@@ -736,6 +736,13 @@
       "when": 1796935009493,
       "tag": "0104_aptidoes_especificas",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796944562747,
+      "tag": "0105_fatigue_program",
+      "breakpoints": true
     }
   ]
 }

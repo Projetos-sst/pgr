@@ -38,14 +38,22 @@ const newTables = [
   "medical_exam_plan_critical_activities",
   "health_exam_specific_aptitudes",
   "health_exam_specific_aptitude_events",
+  "fatigue_programs",
+  "fatigue_questionnaire_versions",
+  "fatigue_questions",
+  "fatigue_checkins",
+  "fatigue_checkin_answers",
 ];
 /**
  * Tabelas novas com DELETE por desenho, restrito pela RLS (NOB-110): retirar atividade crítica do
  * RASCUNHO do plano (coordenadora) e retirar aptidão específica do exame (só o examinador).
+ * NOB-142: rascunho do questionário de fadiga e suas perguntas (só o coordenador; publicada não).
  */
 const deletableTables = new Set([
   "medical_exam_plan_critical_activities",
   "health_exam_specific_aptitudes",
+  "fatigue_questionnaire_versions",
+  "fatigue_questions",
 ]);
 /** Histórico só de inclusão gravado por gatilho (NOB-110): o app_runtime só lê. */
 const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);

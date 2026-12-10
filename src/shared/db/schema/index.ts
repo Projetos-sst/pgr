@@ -444,3 +444,15 @@ export {
   type HealthExamSpecificAptitude,
   type HealthExamSpecificAptitudeEvent,
 } from "./health-exam-specific-aptitudes";
+export {
+  fatiguePrograms,
+  fatigueQuestionnaireVersions,
+  fatigueQuestions,
+  fatigueCheckins,
+  fatigueCheckinAnswers,
+  type FatigueProgram,
+  type FatigueQuestionnaireVersion,
+  type FatigueQuestion,
+  type FatigueCheckin,
+  type FatigueCheckinAnswer,
+} from "./fatigue-program";
