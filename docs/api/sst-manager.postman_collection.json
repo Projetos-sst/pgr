@@ -325,6 +325,11 @@
       "type": "string"
     },
     {
+      "key": "procedureWaiverId",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "analyticalReportId",
       "value": "",
       "type": "string"
@@ -5737,7 +5742,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"doctorId\": \"{{medicoId}}\",\n  \"examType\": \"admissional\",\n  \"performedAt\": \"2026-01-14\",\n  \"validUntil\": \"2027-01-14\",\n  \"aptitude\": \"fit\"\n}"
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"doctorId\": \"{{medicoId}}\",\n  \"examType\": \"admissional\",\n  \"performedAt\": \"2026-01-14\",\n  \"validUntil\": \"2027-01-14\",\n  \"aptitude\": \"fit\",\n  \"clinicalExamModality\": \"in_person\"\n}"
             }
           }
         },
@@ -5767,7 +5772,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-03-10\",\n  \"validUntil\": \"2026-03-09\",\n  \"aptitude\": \"fit\"\n}"
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-03-10\",\n  \"validUntil\": \"2026-03-09\",\n  \"aptitude\": \"fit\",\n  \"clinicalExamModality\": \"in_person\"\n}"
             }
           }
         },
@@ -5817,7 +5822,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-02-03\",\n  \"aptitude\": \"fit_with_restrictions\"\n}"
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-02-03\",\n  \"aptitude\": \"fit_with_restrictions\",\n  \"clinicalExamModality\": \"in_person\"\n}"
             }
           }
         },
@@ -5909,6 +5914,47 @@
               "path": ["api", "v1", "health-exams", "{{healthExamId}}", "procedures"]
             },
             "description": "Registra exame complementar realizado. Data não futura; 9999 exige otherDescription; sem resultado clínico. Duplicado → 409. 201."
+          }
+        },
+        {
+          "name": "PUT /health-exams/{id}/procedures/{procedureId}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resultStatus\": \"available\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedures/{{examProcedureId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedures",
+                "{{examProcedureId}}"
+              ]
+            },
+            "description": "NOB-110: altera só a situação do resultado (available | pending). Resultado pendente de complementar previsto bloqueia o ASO. 200; 422 valor inválido; 404 outro tenant."
           }
         },
         {
@@ -6176,6 +6222,162 @@
               "path": ["api", "v1", "aso-documents", "{{asoDocumentId}}"]
             },
             "description": "Prévia arquivada com content e contentSha256. Imutável; nunca contém observações clínicas do exame."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/procedure-waivers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-waivers"
+              ]
+            },
+            "description": "NOB-110: histórico de dispensas e revogações de complementares previstos (autor, base examinador/coordenador, revokedById)."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-waivers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"0281\",\n  \"reasonCategory\": \"not_required_on_occasion\",\n  \"justification\": \"Exame não exigido nesta ocasião, avaliado pelo médico (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-waivers"
+              ]
+            },
+            "description": "NOB-110: dispensa fundamentada de complementar previsto no plano aprovado. Só o médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada (identidade verificada); owner, equipe e psicólogo → 403 (também RLS). Justificativa ≥ 15 caracteres; não entra no ASO. 201."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-waivers/{waiverId}/revoke",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Exame passa a ser exigido nesta ocasião (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers/{{procedureWaiverId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-waivers",
+                "{{procedureWaiverId}}",
+                "revoke"
+              ]
+            },
+            "description": "NOB-110: revoga a dispensa com novo registro (só inclusão); a pendência volta a bloquear. Mesma regra de autoria. 201; já revogada → 422."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/aso-documents/{docId}/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/aso-documents/{{asoDocumentId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "aso-documents",
+                "{{asoDocumentId}}",
+                "pdf"
+              ]
+            },
+            "description": "NOB-110: PDF da prévia arquivada, gerado do conteúdo arquivado (hash conferido) via Gotenberg. Marca \"PRÉVIA — sem validade como ASO assinado\"; nunca traz assinatura. 200 application/pdf; cliente 403; outro tenant/exame 404; Gotenberg indisponível 503."
           }
         }
       ]

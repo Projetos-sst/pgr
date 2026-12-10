@@ -72,6 +72,12 @@ export const healthExams = pgTable(
     validUntil: date("valid_until"),
     aptitude: examAptitude("aptitude").notNull(),
     /**
+     * Modalidade do exame clínico (NOB-110): `in_person` (presencial) ou `remote` (telemedicina).
+     * Nula só em exames anteriores à 0097: nada é presumido retroativamente, e o ASO fica pendente
+     * até a equipe informar. Exame remoto não gera ASO ocupacional (CFM Res. 2.323/2022 art. 6º I).
+     */
+    clinicalExamModality: text("clinical_exam_modality").$type<"in_person" | "remote">(),
+    /**
      * Desativada (NOB-155, DT-21): as observações clínicas foram migradas pela 0067 para o
      * prontuário segregado (`health_exam_clinical_notes`), e o CHECK `ck_health_exams_notes_retired`
      * mantém a coluna vazia. Nenhum código lê nem grava; a remoção física fica para uma migration
@@ -88,6 +94,10 @@ export const healthExams = pgTable(
     // Alvo das FKs compostas do prontuário (NOB-155), que vale também para exame sem origem.
     unique("uq_health_exams_id_org").on(table.id, table.orgId),
     check("ck_health_exams_notes_retired", sql`${table.notes} is null`),
+    check(
+      "ck_health_exams_clinical_modality",
+      sql`${table.clinicalExamModality} is null or ${table.clinicalExamModality} in ('in_person','remote')`,
+    ),
     foreignKey({
       columns: [table.companyId, table.orgId],
       foreignColumns: [companies.id, companies.orgId],
@@ -139,6 +149,14 @@ export const healthExamProcedures = pgTable(
     procedureCode: text("procedure_code").notNull(),
     otherDescription: text("other_description"),
     performedAt: date("performed_at").notNull(),
+    /**
+     * Situação do resultado (NOB-110): `pending` mantém o ASO pendente até o resultado estar
+     * disponível. Só a situação, nunca o resultado clínico. Linhas anteriores à 0097 = `available`.
+     */
+    resultStatus: text("result_status")
+      .$type<"available" | "pending">()
+      .notNull()
+      .default("available"),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -158,6 +176,10 @@ export const healthExamProcedures = pgTable(
       .nullsNotDistinct(),
     index("idx_health_exam_procedures_exam").on(table.orgId, table.healthExamId),
     check("ck_health_exam_procedures_code", sql`${table.procedureCode} ~ '^[0-9]{4}$'`),
+    check(
+      "ck_health_exam_procedures_result_status",
+      sql`${table.resultStatus} in ('available','pending')`,
+    ),
     check(
       "ck_health_exam_procedures_other",
       sql`(${table.procedureCode} = '9999') = (${table.otherDescription} is not null)`,

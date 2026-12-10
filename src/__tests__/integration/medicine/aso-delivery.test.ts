@@ -158,6 +158,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData | string) =
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
   const signedExam = async () => {
     const e = await exam();
@@ -183,6 +184,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData | string) =
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     await generateDocument(staff, withPreview.id);
     await expect(

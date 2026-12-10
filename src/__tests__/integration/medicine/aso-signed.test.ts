@@ -182,6 +182,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     const preview = await generateDocument(staff, exam.id);
     return { exam, preview };
@@ -283,6 +284,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     };
     const edit = (overrides: Record<string, string>) =>
       updateHealthExam("org_a", exam.id, {
@@ -364,6 +366,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     };
 
     // Fluxo A: sem edição, sem aviso.
@@ -417,6 +420,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     await registerSignedAso(staff, external.id, externalFields(), pdf("b1"));
     expect(await vigente(external.id)).toMatchObject({ outdated: false });
@@ -425,6 +429,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof updateHealthExam>[2]);
     expect(await vigente(external.id)).toMatchObject({ outdated: true });
   });
@@ -437,6 +442,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
         examType: "periodic",
         performedAt: "2026-10-20",
         aptitude,
+        clinicalExamModality: "in_person",
       }) as Parameters<typeof updateHealthExam>[2];
     const cleared = {
       code: "VALIDATION",
@@ -578,6 +584,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     const first = await registerSignedAso(staff, exam.id, externalFields(), pdf("v1"));
     expect(first).toMatchObject({ origin: "external_clinic", previewDocumentId: null });
