@@ -31,6 +31,7 @@ export const EXTERNAL_ASO_FIELDS = [
   "examDate",
   "examiner",
   "conclusion",
+  "complementary",
 ] as const;
 export type ExternalAsoField = (typeof EXTERNAL_ASO_FIELDS)[number];
 
@@ -42,6 +43,7 @@ export const EXTERNAL_ASO_FIELD_LABELS: Record<ExternalAsoField, string> = {
   examDate: "Data do exame",
   examiner: "Médico examinador (CRM/UF)",
   conclusion: "Conclusão",
+  complementary: "Exame complementar previsto",
 };
 
 /** `registration`: precisa ser corrigida (bloqueia o registro). `clinical`: liberável pelo coordenador. */
@@ -80,6 +82,17 @@ export type ExternalAsoExamFacts = {
   performedAt: string;
   aptitude: ExamAptitude;
   examiner: { name: string; crm: string; uf: string | null } | null;
+  /**
+   * Complementares previstos no plano aprovado que este exame ainda não atende (não registrados
+   * ou com resultado pendente), já descontados aproveitamento e dispensa vigente — mesma conta da
+   * NOB-110 (`plannedComplementaryStatus`). Pendência CLÍNICA no fluxo B: a clínica externa pode
+   * ter feito o exame, e o coordenador revisa e libera. Ausente = não apurado.
+   */
+  pendingComplementary?: {
+    procedureCode: string;
+    label: string;
+    state: "missing" | "result_pending";
+  }[];
 };
 
 /** Dados do exame para comparar lado a lado com o documento (CPF mascarado). */
@@ -198,7 +211,66 @@ export function externalAsoDivergences(
       expected: `${EXAM_APTITUDE_LABELS[exam.aptitude] ?? exam.aptitude} (registro do exame)`,
       found: CONCLUSION_LABELS[doc.conclusion],
     });
+  for (const p of exam.pendingComplementary ?? [])
+    out.push({
+      field: "complementary",
+      kind: "clinical",
+      expected: `${p.procedureCode} ${p.label}: previsto no plano aprovado`,
+      found:
+        p.state === "missing"
+          ? "não registrado neste exame"
+          : "registrado com resultado pendente",
+    });
   return out;
+}
+
+/** Aviso que não bloqueia nem vira pendência (só informa a equipe na conferência). */
+export type ExternalAsoWarning = {
+  field: "examinerName";
+  expected: string;
+  found: string;
+  message: string;
+};
+
+/**
+ * Avisos da conferência: hoje só o nome do examinador diferente do cadastro (sem acentos,
+ * maiúsculas e espaços extras) quando CRM/UF conferem. CRM/UF é que identificam o médico; o nome
+ * impresso pode vir abreviado. Não bloqueia e não é gravado.
+ */
+export function externalAsoWarnings(
+  doc: ExternalAsoDocFacts,
+  exam: ExternalAsoExamFacts,
+): ExternalAsoWarning[] {
+  if (!exam.examiner) return [];
+  const match = compareProfessionalRegistration(exam.examiner, {
+    registration: doc.signerRegistration,
+    uf: doc.signerUf,
+  });
+  if (match !== "match") return [];
+  if (normalizePersonName(doc.signerName) === normalizePersonName(exam.examiner.name))
+    return [];
+  return [
+    {
+      field: "examinerName",
+      expected: exam.examiner.name.trim(),
+      found: doc.signerName.trim(),
+      message: `O nome do médico no documento ("${doc.signerName.trim()}") difere do cadastro do examinador do exame ("${exam.examiner.name.trim()}"), mas o CRM/UF confere. Confira se é o mesmo médico (não bloqueia o registro).`,
+    },
+  ];
+}
+
+/**
+ * Modalidade do exame clínico no fluxo B (NOB-163, CFM Res. 2.323/2022 art. 6º I): remoto é
+ * recusado e não é liberável; sem modalidade (exame legado), a equipe informa antes. `null` = ok.
+ */
+export function externalAsoModalityProblem(
+  modality: "in_person" | "remote" | null,
+): string | null {
+  if (modality === "remote")
+    return "O exame clínico deste exame está registrado como remoto (telemedicina). ASO de exame clínico só por telemedicina não é aceito (CFM Res. 2.323/2022 art. 6º I): o registro do ASO externo é recusado e não pode ser liberado. Se o exame clínico foi presencial, corrija a modalidade do exame.";
+  if (modality === null)
+    return "O exame não informa se o exame clínico foi presencial ou remoto (exame registrado antes desse controle). Informe a modalidade em Exames > Editar exame antes de registrar o ASO externo.";
+  return null;
 }
 
 export const registrationDivergences = (list: readonly ExternalAsoDivergence[]) =>
@@ -383,7 +455,13 @@ export function externalAsoOutdated(
 ): boolean {
   const now = externalAsoDivergences(doc, examNow);
   if (registrationDivergences(now).length) return true;
+  // Só a conclusão × aptidão: complementar pendente resolvido depois (resultado registrado) não
+  // muda o que o documento assinado diz, então não o desatualiza.
   const key = (list: readonly ExternalAsoDivergence[]) =>
-    JSON.stringify(clinicalDivergences(list).map((d) => [d.field, d.expected, d.found]));
+    JSON.stringify(
+      clinicalDivergences(list)
+        .filter((d) => d.field === "conclusion")
+        .map((d) => [d.field, d.expected, d.found]),
+    );
   return key(now) !== key(snapshot);
 }

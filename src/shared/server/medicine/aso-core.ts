@@ -221,6 +221,24 @@ export async function currentAsoComposition(
   };
 }
 
+/**
+ * Pré-requisitos clínicos do ASO de clínica externa (NOB-163, P4), pela mesma conta da NOB-110:
+ * modalidade do exame clínico e complementares previstos no plano aprovado ainda não atendidos
+ * (não registrados ou com resultado pendente; aproveitamento e dispensa vigente atendem). Sem plano
+ * aprovado não há previsto a conferir. Só leitura; nada é gravado.
+ */
+export async function externalAsoPrerequisites(ctx: TenantContext, examId: string) {
+  const facts = await loadFacts(ctx, examUuid(examId));
+  const pendingComplementary = (plannedComplementaryStatus(facts) ?? [])
+    .filter((p) => p.state === "missing" || p.state === "result_pending")
+    .map((p) => ({
+      procedureCode: p.procedureCode,
+      label: p.label,
+      state: p.state as "missing" | "result_pending",
+    }));
+  return { modality: facts.exam.clinicalExamModality, pendingComplementary };
+}
+
 export function listProcedures(ctx: TenantContext, examId: string) {
   return repo.listExamProcedures(ctx, examUuid(examId));
 }

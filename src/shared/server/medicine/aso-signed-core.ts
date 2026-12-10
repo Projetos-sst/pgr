@@ -16,7 +16,9 @@ import { ASO_CONTENT_SCHEMA_VERSION } from "@/shared/domains/medicine/aso";
 import {
   clinicalDivergences,
   externalAsoDivergences,
+  externalAsoModalityProblem,
   externalAsoOutdated,
+  externalAsoWarnings,
   externalConferenceInputSchema,
   externalReleaseInputSchema,
   formatCnpj,
@@ -40,7 +42,7 @@ import {
   signedAsoPath,
 } from "@/shared/integrations/storage/documents-storage";
 
-import { currentAsoComposition } from "./aso-core";
+import { currentAsoComposition, externalAsoPrerequisites } from "./aso-core";
 
 const examUuid = (id: string) => requiredUuid("Exame inválido.").parse(id);
 
@@ -100,6 +102,13 @@ export async function registerSignedAso(
   const composition =
     input.origin === "examiner" ? await currentAsoComposition(ctx, id) : null;
   const currentPreviewSha256 = composition?.contentSha256 ?? null;
+  // Fluxo B (NOB-163, P4): exame clínico remoto ou sem modalidade é recusado antes do upload (o
+  // repositório confere de novo, com o exame travado); complementares previstos não atendidos
+  // viram pendência clínica no instantâneo.
+  const external =
+    input.origin === "external_clinic" ? await externalAsoPrerequisites(ctx, id) : null;
+  const modalityProblem = external ? externalAsoModalityProblem(external.modality) : null;
+  if (modalityProblem) throw new ValidationError(modalityProblem);
 
   await putSignedAsoObject(storagePath, bytes);
   try {
@@ -112,6 +121,7 @@ export async function registerSignedAso(
       currentPreviewSha256,
       // NOB-110: ASO pendente (complementar previsto, exame clínico não presencial) não é assinado.
       composition?.prerequisiteProblem ?? null,
+      external?.pendingComplementary ?? [],
     );
   } catch (error) {
     try {
@@ -235,27 +245,37 @@ export async function previewExternalConference(
   input: unknown,
 ) {
   const doc = externalConferenceInputSchema.parse(input);
-  const facts = await repo.loadExternalExamFacts(ctx, examUuid(examId));
-  const divergences = externalAsoDivergences(
-    {
-      workerName: doc.docWorkerName!,
-      workerCpf: doc.docWorkerCpf!,
-      companyCnpj: doc.docCompanyCnpj!,
-      examType: doc.docExamType!,
-      examDate: doc.docExamDate!,
-      signerName: doc.signerName,
-      signerRegistration: doc.signerRegistration,
-      signerUf: doc.signerUf,
-      conclusion: doc.conclusion,
-    },
-    facts,
-  );
+  const id = examUuid(examId);
+  const [facts, prerequisites] = await Promise.all([
+    repo.loadExternalExamFacts(ctx, id),
+    externalAsoPrerequisites(ctx, id),
+  ]);
+  const docFacts = {
+    workerName: doc.docWorkerName!,
+    workerCpf: doc.docWorkerCpf!,
+    companyCnpj: doc.docCompanyCnpj!,
+    examType: doc.docExamType!,
+    examDate: doc.docExamDate!,
+    signerName: doc.signerName,
+    signerRegistration: doc.signerRegistration,
+    signerUf: doc.signerUf,
+    conclusion: doc.conclusion,
+  };
+  const divergences = externalAsoDivergences(docFacts, {
+    ...facts,
+    pendingComplementary: prerequisites.pendingComplementary,
+  });
   const registration = registrationDivergences(divergences);
   const clinical = clinicalDivergences(divergences);
+  // Modalidade remota ou ausente: recusa não liberável (independe do documento).
+  const modalityProblem = externalAsoModalityProblem(prerequisites.modality);
+  const canRegister = registration.length === 0 && !modalityProblem;
   return {
     divergences,
-    canRegister: registration.length === 0,
-    clinicalReleaseRequired: registration.length === 0 && clinical.length > 0,
+    warnings: externalAsoWarnings(docFacts, facts),
+    modalityProblem,
+    canRegister,
+    clinicalReleaseRequired: canRegister && clinical.length > 0,
     exam: examFactsView(facts),
   };
 }

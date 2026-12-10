@@ -6648,7 +6648,7 @@
                 "external-conference"
               ]
             },
-            "description": "NOB-163 (P4): conferência de 6 campos sem gravar (trabalhador, CPF, CNPJ, tipo, data, examinador) + conclusão × aptidão. 200 com { divergences[{field, kind: registration|clinical, expected, found}], canRegister, clinicalReleaseRequired, exam }. Divergência de cadastro faz o registro (POST signed-asos) ser recusado com 422; pendência clínica é aceita, mas o ASO só vale após a liberação do coordenador."
+            "description": "NOB-163 (P4): conferência de 6 campos sem gravar (trabalhador, CPF, CNPJ, tipo, data, examinador) + conclusão × aptidão. 200 com { divergences[{field, kind: registration|clinical, expected, found}], warnings (nome do examinador diferente com CRM/UF conferindo; não bloqueia), modalityProblem (exame clínico remoto ou sem modalidade: recusa não liberável), canRegister, clinicalReleaseRequired, exam }. Divergência de cadastro ou modalidade faz o registro (POST signed-asos) ser recusado com 422; pendência clínica (conclusão × aptidão, complementar previsto não atendido) é aceita, mas o ASO só vale após a liberação do coordenador."
           }
         },
         {

@@ -6,7 +6,9 @@ import {
   activeExternalRelease,
   clinicalDivergences,
   externalAsoDivergences,
+  externalAsoModalityProblem,
   externalAsoOutdated,
+  externalAsoWarnings,
   externalAsoRefusalMessage,
   externalConferenceEffective,
   externalConferenceInputSchema,
@@ -226,5 +228,67 @@ describe("entradas", () => {
         conclusion: "fit",
       }),
     ).toMatchObject({ docWorkerCpf: "12345678901", signerUf: "" });
+  });
+});
+
+describe("follow-up P4: complementares, modalidade e nome do examinador", () => {
+  const pending = [
+    { procedureCode: "0281", label: "Audiometria", state: "missing" as const },
+    { procedureCode: "0295", label: "Espirometria", state: "result_pending" as const },
+  ];
+
+  it("complementar previsto não atendido é pendência CLÍNICA (não bloqueia o registro)", () => {
+    const list = externalAsoDivergences(doc, { ...exam, pendingComplementary: pending });
+    expect(registrationDivergences(list)).toEqual([]);
+    expect(clinicalDivergences(list)).toEqual([
+      expect.objectContaining({
+        field: "complementary",
+        kind: "clinical",
+        expected: "0281 Audiometria: previsto no plano aprovado",
+        found: "não registrado neste exame",
+      }),
+      expect.objectContaining({
+        field: "complementary",
+        found: "registrado com resultado pendente",
+      }),
+    ]);
+  });
+
+  it("complementar resolvido depois não desatualiza o ASO externo (só a conclusão conta)", () => {
+    const snapshot = externalAsoDivergences(doc, {
+      ...exam,
+      pendingComplementary: pending,
+    });
+    expect(externalAsoOutdated(doc, snapshot, exam)).toBe(false);
+  });
+
+  it("modalidade: remoto recusa sem liberação; sem modalidade pede o preenchimento; presencial ok", () => {
+    expect(externalAsoModalityProblem("remote")).toMatch(
+      /telemedicina.*não é aceito.*CFM Res\. 2\.323\/2022 art\. 6º I.*não pode ser liberado/,
+    );
+    expect(externalAsoModalityProblem(null)).toMatch(/Informe a modalidade/);
+    expect(externalAsoModalityProblem("in_person")).toBeNull();
+  });
+
+  it("nome do examinador diferente com CRM/UF conferindo: só aviso", () => {
+    const named = { ...doc, signerName: "Dr. Fulano Fictício" };
+    expect(externalAsoDivergences(named, exam)).toEqual([]);
+    expect(externalAsoWarnings(named, exam)).toEqual([
+      expect.objectContaining({
+        field: "examinerName",
+        expected: "Dra. Clínica Externa",
+        found: "Dr. Fulano Fictício",
+        message: expect.stringMatching(/não bloqueia/),
+      }),
+    ]);
+    // Nome igual após normalização: sem aviso.
+    expect(
+      externalAsoWarnings({ ...doc, signerName: " DRA.  clinica externa" }, exam),
+    ).toEqual([]);
+    // CRM divergente já é divergência de cadastro: sem aviso de nome.
+    expect(externalAsoWarnings({ ...named, signerRegistration: "88002" }, exam)).toEqual(
+      [],
+    );
+    expect(externalAsoWarnings(named, { ...exam, examiner: null })).toEqual([]);
   });
 });

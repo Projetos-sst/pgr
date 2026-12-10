@@ -81,8 +81,10 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
 -- Custom (NOB-163, P4): ASO de clínica externa novo exige a conferência de 6 campos. O app recusa
 -- antes (com a lista das divergências); o gatilho é a garantia no banco para inclusão direta:
 -- campos do documento presentes, CPF, CNPJ, tipo, data e CRM/UF do examinador iguais aos do exame
--- (o nome é conferido no app, sem diferenciar acentos) e a pendência clínica (conclusão diferente
--- da aptidão registrada) marcada. O legado (anterior a esta migration) não é lido nem alterado.
+-- (o nome é conferido no app, sem diferenciar acentos), exame clínico presencial e a pendência
+-- clínica (conclusão diferente da aptidão registrada) marcada. A pendência de complementar previsto
+-- (plano aprovado, aproveitamento e dispensa) é apurada só no app; o gatilho aceita a marcação.
+-- O legado (anterior a esta migration) não é lido nem alterado.
 -- SECURITY INVOKER: a leitura obedece à RLS de quem grava (o contexto é do próprio tenant).
 CREATE OR REPLACE FUNCTION public.aso_signed_external_conference_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
@@ -100,6 +102,7 @@ BEGIN
       USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
   END IF;
   SELECT h.exam_type::text AS exam_type, h.performed_at, h.aptitude::text AS aptitude, h.doctor_id,
+         h.clinical_exam_modality AS modality,
          regexp_replace(e.cpf, '[^0-9]', '', 'g') AS cpf,
          regexp_replace(coalesce(c.cnpj, ''), '[^0-9]', '', 'g') AS cnpj
     INTO ex
@@ -107,6 +110,11 @@ BEGIN
     JOIN public.employees e ON e.id = h.employee_id AND e.org_id = h.org_id
     JOIN public.companies c ON c.id = NEW.company_id AND c.org_id = NEW.org_id
    WHERE h.id = NEW.health_exam_id AND h.org_id = NEW.org_id;
+  -- Exame clínico só por telemedicina (ou sem modalidade informada) não sustenta ASO externo.
+  IF FOUND AND ex.modality IS DISTINCT FROM 'in_person' THEN
+    RAISE EXCEPTION 'ASO de clínica externa exige exame clínico presencial registrado no exame (CFM Res. 2.323/2022 art. 6º I).'
+      USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
+  END IF;
   IF NOT FOUND OR ex.doctor_id IS NULL OR ex.cpf <> NEW.doc_worker_cpf OR ex.cnpj <> NEW.doc_company_cnpj
      OR ex.exam_type <> NEW.doc_exam_type OR ex.performed_at <> NEW.doc_exam_date THEN
     RAISE EXCEPTION 'O ASO da clínica externa não confere com o exame (CPF, CNPJ, tipo, data ou examinador).'

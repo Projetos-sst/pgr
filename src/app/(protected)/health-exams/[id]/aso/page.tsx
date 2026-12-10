@@ -561,7 +561,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 {doc.clinicalPendencies?.length ? (
                   <span className="flex flex-col gap-1">
                     {doc.clinicalPendencies.map((p) => (
-                      <span key={p.field}>
+                      <span key={`${p.field}-${p.expected}`}>
                         Pendência clínica — {describeDivergence(p)}
                       </span>
                     ))}

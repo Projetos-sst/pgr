@@ -44,6 +44,14 @@ import {
   revokeExternalRelease,
 } from "@/shared/server/medicine/aso-signed-core";
 import { registerDelivery } from "@/shared/server/medicine/aso-delivery-core";
+import { addProcedure, recordProcedureWaiver } from "@/shared/server/medicine/aso-core";
+import {
+  approve,
+  createDraft,
+  decideItem,
+  getPlan,
+} from "@/shared/server/medicine/exam-plan-core";
+import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import { POST as CONFERENCE } from "@/app/api/v1/health-exams/[id]/signed-asos/external-conference/route";
 import {
   GET as LIST_RELEASES,
@@ -549,6 +557,176 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       );
       await expect(listExternalReleases(ownerB, e.id, signed.id)).rejects.toMatchObject({
         code: "NOT_FOUND",
+      });
+    });
+
+    describe("follow-up P4: complementares previstos, modalidade e nome do examinador", () => {
+      /** Plano aprovado com audiometria (0281) prevista para o GES/função do funcionário A. */
+      const approvedPlan = async () => {
+        await admin`update risks set noxious_agent_code='02.01.001' where id=${I.riskA}`;
+        const source = await registerMedicalRiskSource(owner, I.companyA, {
+          kind: "internal",
+          pgrId: I.pgrA,
+        });
+        await admin`update medical_risk_entries set status='validated', reviewed_by='prof', reviewed_at=now() where source_id=${source.id}`;
+        const plan = await createDraft(staff, I.companyA);
+        const [item] = (await getPlan(staff, plan.id)).items;
+        expect(item.procedureCode).toBe("0281");
+        await decideItem(coordinator, plan.id, item.id, {
+          decision: "kept",
+          periodicity: "Admissional, anual e demissional",
+        });
+        await approve(coordinator, plan.id, { note: "Aprovação fictícia." });
+      };
+      const periodic = () => exam({ examType: "periodic" });
+      const periodicDoc = (overrides: Record<string, string> = {}) =>
+        doc({ docExamType: "periodic", ...overrides });
+
+      it("complementar previsto não registrado ou com resultado pendente é pendência clínica, congelada e liberável; dispensa atende", async () => {
+        await approvedPlan();
+        // Não registrado: aceito como pendente (a clínica pode ter feito), não recusado.
+        const missing = await periodic();
+        const signed = await registerSignedAso(
+          staff,
+          missing.id,
+          periodicDoc(),
+          pdf("m"),
+        );
+        expect(signed).toMatchObject({
+          externalStatus: "pending_clinical_release",
+          effective: false,
+          clinicalPendencies: [
+            expect.objectContaining({
+              field: "complementary",
+              kind: "clinical",
+              found: "não registrado neste exame",
+            }),
+          ],
+        });
+        const [row] =
+          await admin`select clinical_release_required, clinical_pendencies from aso_signed_documents where id=${signed.id}`;
+        expect(row.clinical_release_required).toBe(true);
+        expect(row.clinical_pendencies).toEqual([
+          expect.objectContaining({ field: "complementary", kind: "clinical" }),
+        ]);
+        await expect(
+          registerDelivery(staff, missing.id, delivery, null),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+        });
+        await recordExternalRelease(coordinator, missing.id, signed.id, justification);
+        expect(await current(missing.id)).toMatchObject({ effective: true });
+        // Registrar o resultado depois não desatualiza o documento (só muda a pendência resolvida).
+        await addProcedure(staff, missing.id, {
+          code: "0281",
+          performedAt: "2026-10-19",
+        });
+        expect(await current(missing.id)).toMatchObject({ outdated: false });
+
+        // Registrado com resultado pendente: também pendência clínica.
+        const resultPending = await periodic();
+        await addProcedure(staff, resultPending.id, {
+          code: "0281",
+          performedAt: "2026-10-19",
+          resultStatus: "pending",
+        });
+        expect(
+          await registerSignedAso(staff, resultPending.id, periodicDoc(), pdf("r")),
+        ).toMatchObject({
+          externalStatus: "pending_clinical_release",
+          clinicalPendencies: [
+            expect.objectContaining({ found: "registrado com resultado pendente" }),
+          ],
+        });
+
+        // Dispensa fundamentada vigente atende: sem pendência.
+        const waived = await periodic();
+        await recordProcedureWaiver(coordinator, waived.id, {
+          code: "0281",
+          reasonCategory: "not_required_on_occasion",
+          justification: "Exposição abaixo do nível de ação nesta ocasião (fictício).",
+        });
+        expect(
+          await registerSignedAso(staff, waived.id, periodicDoc(), pdf("w")),
+        ).toMatchObject({
+          externalStatus: "conferred",
+          effective: true,
+          clinicalPendencies: [],
+        });
+      });
+
+      it("exame clínico remoto: recusado (não liberável); sem modalidade: pede o preenchimento; gatilho também", async () => {
+        const remote = await exam({ clinicalExamModality: "remote" });
+        await expect(
+          registerSignedAso(staff, remote.id, doc(), pdf()),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+          message: expect.stringMatching(/telemedicina.*não pode ser liberado/),
+        });
+        const legacy = await exam({ clinicalExamModality: null });
+        await expect(
+          registerSignedAso(staff, legacy.id, doc(), pdf()),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+          message: expect.stringMatching(/Informe a modalidade/),
+        });
+        // Recusado antes do upload; nada é gravado.
+        expect(putSignedAsoObject).not.toHaveBeenCalled();
+        expect(await count(remote.id)).toBe(0);
+        await expect(
+          previewExternalConference(staff, remote.id, doc()),
+        ).resolves.toMatchObject({
+          canRegister: false,
+          clinicalReleaseRequired: false,
+          modalityProblem: expect.stringMatching(/telemedicina/),
+        });
+        await expect(
+          runtime.begin(async (tx) => {
+            await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+            await tx`insert into aso_signed_documents (id, org_id, company_id, health_exam_id, origin, signature_method,
+              verification_reference, signer_name, signer_registration, signer_uf, conclusion, signed_on, storage_path,
+              file_sha256, size_bytes, registered_by, doc_worker_name, doc_worker_cpf, doc_company_cnpj, doc_exam_type,
+              doc_exam_date)
+            values (gen_random_uuid(), 'org_a', ${I.companyA}, ${remote.id}, 'external_clinic', 'handwritten', 'Forjado fictício',
+              'Dra. Clínica Externa Fictícia', '88001', 'PI', 'fit', '2026-10-21', ${"org_a/x/" + Math.random()},
+              ${"f".repeat(64)}, 10, 'staff', 'Func A', '12345678901', '11222333000181', 'admissional', '2026-10-20')`;
+          }),
+        ).rejects.toMatchObject({ code: "23514" });
+        expect(await count(remote.id)).toBe(0);
+      });
+
+      it("nome do examinador diferente com CRM/UF conferindo: só aviso na conferência; registro aceito", async () => {
+        const e = await exam();
+        const other = doc({ signerName: "Dr. Nome Diferente Fictício" });
+        const preview = await previewExternalConference(staff, e.id, other);
+        expect(preview).toMatchObject({
+          canRegister: true,
+          clinicalReleaseRequired: false,
+          divergences: [],
+          warnings: [
+            expect.objectContaining({
+              field: "examinerName",
+              expected: "Dra. Clínica Externa Fictícia",
+              found: "Dr. Nome Diferente Fictício",
+            }),
+          ],
+        });
+        // Mesmo nome com acento/maiúscula diferentes: sem aviso.
+        expect(
+          (
+            await previewExternalConference(
+              staff,
+              e.id,
+              doc({ signerName: "DRA. CLINICA EXTERNA FICTICIA" }),
+            )
+          ).warnings,
+        ).toEqual([]);
+        await expect(registerSignedAso(staff, e.id, other, pdf())).resolves.toMatchObject(
+          {
+            externalStatus: "conferred",
+            effective: true,
+          },
+        );
       });
     });
   },

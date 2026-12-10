@@ -70,6 +70,10 @@ const EXTERNAL_DOC_SLOTS = [
 
 type ConferenceResult = {
   divergences: ExternalAsoDivergence[];
+  /** Avisos que não bloqueiam (ex.: nome do examinador diferente com CRM/UF conferindo). */
+  warnings?: { field: string; message: string }[];
+  /** Exame clínico remoto ou sem modalidade: recusa não liberável. */
+  modalityProblem?: string | null;
   canRegister: boolean;
   clinicalReleaseRequired: boolean;
 };
@@ -95,16 +99,36 @@ function conferencePayload(data: FormData) {
 
 /** Resultado da conferência de 6 campos: cadastro bloqueia; pendência clínica exige liberação. */
 function ConferencePanel({ result }: { result: ConferenceResult }) {
+  const warnings = result.warnings ?? [];
+  const warningList = warnings.length ? (
+    <ul className="list-disc rounded-lg bg-slate-50 p-3 pl-8 text-slate-800">
+      {warnings.map((w) => (
+        <li key={w.field}>Aviso: {w.message}</li>
+      ))}
+    </ul>
+  ) : null;
+  const modality = result.modalityProblem ? (
+    <p className="rounded-lg bg-red-50 p-3 font-semibold text-red-900">
+      {result.modalityProblem}
+    </p>
+  ) : null;
   if (!result.divergences.length)
     return (
-      <p role="status" className="rounded-lg bg-emerald-50 p-3 text-emerald-900">
-        Os 6 campos do documento conferem com o exame e não há pendência clínica.
-      </p>
+      <div role="status" className="flex flex-col gap-2">
+        {modality}
+        {modality ? null : (
+          <p className="rounded-lg bg-emerald-50 p-3 text-emerald-900">
+            Os 6 campos do documento conferem com o exame e não há pendência clínica.
+          </p>
+        )}
+        {warningList}
+      </div>
     );
   const registration = result.divergences.filter((d) => d.kind === "registration");
   const clinical = result.divergences.filter((d) => d.kind === "clinical");
   return (
     <div role="status" className="flex flex-col gap-2">
+      {modality}
       {registration.length ? (
         <div className="rounded-lg bg-red-50 p-3 text-red-900">
           <p className="font-semibold">
@@ -126,7 +150,7 @@ function ConferencePanel({ result }: { result: ConferenceResult }) {
           </p>
           <ul className="list-disc pl-5">
             {clinical.map((d) => (
-              <li key={d.field}>
+              <li key={`${d.field}-${d.expected}`}>
                 {EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame &quot;{d.expected}&quot;;
                 no documento &quot;{d.found}&quot;.
               </li>
@@ -134,6 +158,7 @@ function ConferencePanel({ result }: { result: ConferenceResult }) {
           </ul>
         </div>
       ) : null}
+      {warningList}
     </div>
   );
 }
@@ -209,6 +234,7 @@ export function SignedAsoForm({
               ok: false as const,
               error: {
                 message:
+                  result.data.modalityProblem ??
                   "O documento não confere com o exame: veja as divergências abaixo. Nada foi registrado.",
               },
             };

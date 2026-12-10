@@ -25,6 +25,7 @@ import {
   externalAsoRefusalMessage,
   externalConferenceEffective,
   externalConferenceStatus,
+  externalAsoModalityProblem,
   EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
   EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
   maskCpf,
@@ -1042,6 +1043,13 @@ export async function insertSignedAso(
   currentPreviewSha256: string | null,
   /** Fluxo A: pré-requisitos clínicos pendentes (NOB-110), conferidos depois da autorização. */
   prerequisiteProblem: string | null = null,
+  /**
+   * Fluxo B: complementares previstos não atendidos (conta da NOB-110, feita pelo núcleo), que
+   * entram como pendência clínica no instantâneo.
+   */
+  externalPendingComplementary: NonNullable<
+    ExternalAsoExamFacts["pendingComplementary"]
+  > = [],
 ): Promise<AsoSignedItem> {
   return auditedTenantWrite(ctx.tenantId, "medicine.aso_signed.register_rejected", () =>
     actorTx(ctx, async (tx) => {
@@ -1056,7 +1064,13 @@ export async function insertSignedAso(
       // recusa o registro; pendência clínica é aceita, mas o ASO só é efetivo após a liberação.
       let clinical: ExternalAsoDivergence[] = [];
       if (input.origin === "external_clinic") {
-        const facts = await externalExamFactsTx(tx, ctx.tenantId, exam);
+        // Exame clínico remoto: recusado, não liberável; sem modalidade: informar antes.
+        const modalityProblem = externalAsoModalityProblem(exam.clinicalExamModality);
+        if (modalityProblem) throw new ValidationError(modalityProblem);
+        const facts = {
+          ...(await externalExamFactsTx(tx, ctx.tenantId, exam)),
+          pendingComplementary: externalPendingComplementary,
+        };
         const divergences = externalAsoDivergences(
           {
             workerName: input.docWorkerName!,
