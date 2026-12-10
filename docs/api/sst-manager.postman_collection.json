@@ -454,6 +454,14 @@
     {
       "key": "criticalActivityId",
       "value": ""
+    },
+    {
+      "key": "fatigueVersionId",
+      "value": ""
+    },
+    {
+      "key": "fatigueCheckinId",
+      "value": ""
     }
   ],
   "item": [
@@ -6395,6 +6403,475 @@
               ]
             },
             "description": "O médico da conta confirma a periodicidade sugerida, informando o valor que está vendo. Sem sugestão ou valor diferente do registrado → 422."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Programa de fadiga (NOB-142)",
+      "item": [
+        {
+          "name": "GET /companies/{id}/fatigue-program",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "fatigue-program"]
+            },
+            "description": "Programa de fadiga da empresa: { program | null, canConfigure, ges }. Escritório (owner/colaborador) lê; outro tenant → 404; Medicina desligada → 403."
+          }
+        },
+        {
+          "name": "PUT /companies/{id}/fatigue-program",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"enabled\": true,\n  \"objective\": \"Objetivo fictício definido pelo médico coordenador.\",\n  \"scope\": \"company\",\n  \"targetGesIds\": [],\n  \"periodStart\": \"2026-01-01\",\n  \"periodEnd\": null,\n  \"minGroupSize\": 5\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "fatigue-program"]
+            },
+            "description": "Cria ou altera o programa. Só o coordenador do PCMSO em vigor, com identidade verificada (devUser vinculado); demais → 403. minGroupSize ≥ 3 (padrão 5). Sem critério clínico."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/fatigue-program/versions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/versions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "versions"
+              ]
+            },
+            "description": "Versões do questionário (mais recente primeiro), com as perguntas. Nenhuma pergunta vem pronta do sistema."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/fatigue-program/versions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"questions\": [\n    {\n      \"kind\": \"scale_0_10\",\n      \"text\": \"Pergunta fictícia escrita pelo coordenador (escala 0 a 10)\"\n    },\n    {\n      \"kind\": \"yes_no\",\n      \"text\": \"Pergunta fictícia de sim ou não\"\n    },\n    {\n      \"kind\": \"hours\",\n      \"text\": \"Pergunta fictícia de horas (0 a 24)\",\n      \"sourceNote\": \"Fonte fictícia (instrumento e licença, se adotado)\"\n    },\n    {\n      \"kind\": \"free_text\",\n      \"text\": \"Pergunta fictícia aberta (não entra nos agregados)\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/versions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "versions"
+              ]
+            },
+            "description": "Novo rascunho (201), um por programa. Só o coordenador. Perguntas escritas pelo médico; sem escala validada embutida."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/fatigue-program/versions/{versionId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/versions/{{fatigueVersionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "versions",
+                "{{fatigueVersionId}}"
+              ]
+            },
+            "description": "Versão com as perguntas."
+          }
+        },
+        {
+          "name": "PUT /companies/{id}/fatigue-program/versions/{versionId}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"questions\": [\n    {\n      \"kind\": \"scale_0_10\",\n      \"text\": \"Pergunta fictícia escrita pelo coordenador (escala 0 a 10)\"\n    },\n    {\n      \"kind\": \"yes_no\",\n      \"text\": \"Pergunta fictícia de sim ou não\"\n    },\n    {\n      \"kind\": \"hours\",\n      \"text\": \"Pergunta fictícia de horas (0 a 24)\",\n      \"sourceNote\": \"Fonte fictícia (instrumento e licença, se adotado)\"\n    },\n    {\n      \"kind\": \"free_text\",\n      \"text\": \"Pergunta fictícia aberta (não entra nos agregados)\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/versions/{{fatigueVersionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "versions",
+                "{{fatigueVersionId}}"
+              ]
+            },
+            "description": "Substitui as perguntas do rascunho. Versão publicada é imutável → 422."
+          }
+        },
+        {
+          "name": "DELETE /companies/{id}/fatigue-program/versions/{versionId}",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/versions/{{fatigueVersionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "versions",
+                "{{fatigueVersionId}}"
+              ]
+            },
+            "description": "Descarta o rascunho (204). Publicada nunca sai → 422."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/fatigue-program/versions/{versionId}/publish",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/versions/{{fatigueVersionId}}/publish",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "versions",
+                "{{fatigueVersionId}}",
+                "publish"
+              ]
+            },
+            "description": "Publica o rascunho (com ao menos uma pergunta). Daí em diante a versão não muda e vale para novos check-ins."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/fatigue-program/checkins",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/checkins?employeeId={{employeeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "checkins"
+              ],
+              "query": [
+                {
+                  "key": "employeeId",
+                  "value": "{{employeeId}}"
+                }
+              ]
+            },
+            "description": "Check-ins individuais (dado de saúde): só a equipe de saúde — examinador do trabalhador nesta empresa ou coordenador, conta vinculada e verificada. Owner, colaborador e cliente → 403."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/fatigue-program/checkins",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"checkinDate\": \"2026-03-10\",\n  \"channel\": \"health_team\",\n  \"supersedesId\": null,\n  \"answers\": [\n    {\n      \"questionId\": \"<id da pergunta 1>\",\n      \"value\": 6\n    },\n    {\n      \"questionId\": \"<id da pergunta 2>\",\n      \"value\": true\n    },\n    {\n      \"questionId\": \"<id da pergunta 3>\",\n      \"value\": 6.5\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/checkins",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "checkins"
+              ]
+            },
+            "description": "Novo check-in (201) pela equipe de saúde, na versão publicada vigente. channel: worker_portal → 422 \"Portal do trabalhador indisponível (NOB-122/123).\" (também recusado no banco). Correção: supersedesId do check-in corrigido. Sem PUT/DELETE."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/fatigue-program/checkins/{checkinId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/checkins/{{fatigueCheckinId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "checkins",
+                "{{fatigueCheckinId}}"
+              ]
+            },
+            "description": "Check-in com as respostas. Só a equipe de saúde."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/fatigue-program/aggregates",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/aggregates?versionId={{fatigueVersionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "fatigue-program",
+                "aggregates"
+              ],
+              "query": [
+                {
+                  "key": "versionId",
+                  "value": "{{fatigueVersionId}}"
+                }
+              ]
+            },
+            "description": "Agregados (escritório): por pergunta, empresa e GES; n, trabalhadores, média/mediana/faixas (escala e horas) ou sim/não. Grupo com menos de minGroupSize trabalhadores → insufficient; GES insuficiente oculta o detalhamento da pergunta (withheld). Texto livre nunca. Sem interpretação."
           }
         }
       ]
