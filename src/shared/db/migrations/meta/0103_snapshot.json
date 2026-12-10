@@ -1,5 +1,5 @@
 {
-  "id": "d938f4a6-d982-4035-bc0b-a550a43eaa1d",
+  "id": "5cf9ea4b-85e1-4911-a87a-220dc07e3f21",
   "prevId": "9aed2fb7-53d9-4626-8744-380e4eb1e2d3",
   "version": "7",
   "dialect": "postgresql",
@@ -5220,7 +5220,7 @@
           "to": [
             "app_runtime"
           ],
-          "using": "exists (select 1 from public.org_memberships m where m.org_id = current_setting('app.current_org', true) and m.user_id = current_setting('app.current_actor', true) and m.role in ('owner','org:admin')) or \"clinical_record_access_events\".\"actor_user_id\" = current_setting('app.current_actor', true)"
+          "using": "(exists (select 1 from public.org_memberships m where m.org_id = current_setting('app.current_org', true) and m.user_id = current_setting('app.current_actor', true) and m.role in ('owner','org:admin')) and \"clinical_record_access_events\".\"action\" not in ('chronic_read','chronic_recorded')) or \"clinical_record_access_events\".\"actor_user_id\" = current_setting('app.current_actor', true)"
         },
         "clinical_record_access_events_insert": {
           "name": "clinical_record_access_events_insert",
@@ -8685,6 +8685,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "previous_returned_on": {
+          "name": "previous_returned_on",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "actor_user_id": {
           "name": "actor_user_id",
           "type": "text",
@@ -8783,7 +8795,11 @@
       "checkConstraints": {
         "ck_employee_absence_events_kind": {
           "name": "ck_employee_absence_events_kind",
-          "value": "\"employee_absence_events\".\"kind\" in ('created','end_updated','returned','cancelled','return_exam_linked','return_exam_unlinked')"
+          "value": "\"employee_absence_events\".\"kind\" in ('created','end_updated','returned','cancelled','return_exam_linked','return_exam_unlinked','return_corrected')"
+        },
+        "ck_employee_absence_events_correction": {
+          "name": "ck_employee_absence_events_correction",
+          "value": "\"employee_absence_events\".\"kind\" <> 'return_corrected' or (\"employee_absence_events\".\"returned_on\" is not null and \"employee_absence_events\".\"previous_returned_on\" is not null and \"employee_absence_events\".\"reason\" is not null and length(btrim(\"employee_absence_events\".\"reason\")) >= 10)"
         }
       },
       "isRLSEnabled": true

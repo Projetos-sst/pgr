@@ -1,16 +1,17 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
-import type {
-  ClinicalAccessBasis,
-  ClinicalAccessEventView,
-  ClinicalNoteView,
-  ClinicalRecordView,
-  WorkRestrictionValues,
-  WorkRestrictionView,
+import {
+  OWNER_VISIBLE_CLINICAL_ACCESS_ACTIONS,
+  type ClinicalAccessBasis,
+  type ClinicalAccessEventView,
+  type ClinicalNoteView,
+  type ClinicalRecordView,
+  type WorkRestrictionValues,
+  type WorkRestrictionView,
 } from "@/shared/domains/medicine/clinical-record";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 
@@ -327,10 +328,19 @@ export async function listClinicalAccessEvents(
         and(eq(medicos.id, accessEvents.medicoId), eq(medicos.orgId, accessEvents.orgId)),
       )
       .where(
-        and(eq(accessEvents.orgId, ctx.tenantId), eq(accessEvents.healthExamId, examId)),
+        and(
+          eq(accessEvents.orgId, ctx.tenantId),
+          eq(accessEvents.healthExamId, examId),
+          // NOB-143: a trilha do owner não distingue condições crônicas (a RLS também esconde).
+          inArray(accessEvents.action, OWNER_VISIBLE_CLINICAL_ACCESS_ACTIONS),
+        ),
       )
       .orderBy(desc(accessEvents.occurredAt), desc(accessEvents.id))
       .limit(200);
-    return rows.map((r) => ({ ...r, occurredAt: r.occurredAt.toISOString() }));
+    return rows.map((r) => ({
+      ...r,
+      action: r.action as ClinicalAccessEventView["action"],
+      occurredAt: r.occurredAt.toISOString(),
+    }));
   });
 }

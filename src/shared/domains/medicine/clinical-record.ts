@@ -79,9 +79,15 @@ export const CLINICAL_ACCESS_ACTION_LABELS = {
   read: "Leitura do prontuário",
   note_added: "Observação clínica registrada",
   restriction_recorded: "Comunicação de restrição registrada",
-  chronic_read: "Leitura das condições crônicas",
-  chronic_recorded: "Condição crônica registrada ou alterada",
 } as const;
+
+/**
+ * Ações da trilha que o owner vê. As das condições crônicas (`chronic_read`, `chronic_recorded`,
+ * NOB-143) ficam fora (RLS e servidor): revelariam que o trabalhador tem doença crônica.
+ */
+export const OWNER_VISIBLE_CLINICAL_ACCESS_ACTIONS = Object.keys(
+  CLINICAL_ACCESS_ACTION_LABELS,
+) as (keyof typeof CLINICAL_ACCESS_ACTION_LABELS)[];
 
 export type ClinicalNoteView = {
   id: string;

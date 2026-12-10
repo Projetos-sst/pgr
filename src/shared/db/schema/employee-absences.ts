@@ -167,12 +167,17 @@ export const employeeAbsenceEvents = pgTable(
         | "cancelled"
         | "return_exam_linked"
         | "return_exam_unlinked"
+        | "return_corrected"
       >()
       .notNull(),
     endsOn: date("ends_on"),
     returnedOn: date("returned_on"),
     // Proveniência do vínculo (NOB-139): sem FK, para o histórico sobreviver à exclusão do exame.
     returnExamId: uuid("return_exam_id"),
+    // Correção da data do retorno (NOB-139): valor anterior e motivo obrigatório. O motivo também
+    // explica o vínculo desfeito pela exclusão do exame (evento do trigger).
+    previousReturnedOn: date("previous_returned_on"),
+    reason: text("reason"),
     actorUserId: text("actor_user_id").notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -189,7 +194,11 @@ export const employeeAbsenceEvents = pgTable(
     index("idx_employee_absence_events_absence").on(t.orgId, t.absenceId, t.occurredAt),
     check(
       "ck_employee_absence_events_kind",
-      sql`${t.kind} in ('created','end_updated','returned','cancelled','return_exam_linked','return_exam_unlinked')`,
+      sql`${t.kind} in ('created','end_updated','returned','cancelled','return_exam_linked','return_exam_unlinked','return_corrected')`,
+    ),
+    check(
+      "ck_employee_absence_events_correction",
+      sql`${t.kind} <> 'return_corrected' or (${t.returnedOn} is not null and ${t.previousReturnedOn} is not null and ${t.reason} is not null and length(btrim(${t.reason})) >= 10)`,
     ),
     pgPolicy("employee_absence_events_isolation", {
       for: "all",

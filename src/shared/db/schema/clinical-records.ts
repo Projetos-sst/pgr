@@ -223,7 +223,9 @@ export const clinicalRecordAccessEvents = pgTable(
       as: "restrictive",
       for: "select",
       to: appRuntimeRole,
-      using: sql`${actorIsOwner} or ${t.actorUserId} = ${actor}`,
+      // NOB-143: o owner não vê as ações das condições crônicas (revelariam que o trabalhador tem
+      // doença crônica); a própria conta do médico vê as suas.
+      using: sql`(${actorIsOwner} and ${t.action} not in ('chronic_read','chronic_recorded')) or ${t.actorUserId} = ${actor}`,
     }),
     pgPolicy("clinical_record_access_events_insert", {
       as: "restrictive",

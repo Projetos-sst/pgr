@@ -28,7 +28,10 @@ import {
   listChronicConditions,
   updateChronicCondition,
 } from "@/shared/server/medicine/chronic-conditions-core";
-import { listClinicalAccessEvents } from "@/shared/server/medicine/clinical-record-core";
+import {
+  addClinicalNote,
+  listClinicalAccessEvents,
+} from "@/shared/server/medicine/clinical-record-core";
 import {
   createChronicConditionAction,
   listChronicConditionsAction,
@@ -43,6 +46,7 @@ import {
 } from "@/app/api/v1/health-exams/[id]/chronic-conditions/[conditionId]/route";
 import { POST as CONFIRM } from "@/app/api/v1/health-exams/[id]/chronic-conditions/[conditionId]/periodicity-confirmation/route";
 import { GET as SHOW_EXAM } from "@/app/api/v1/health-exams/[id]/route";
+import { GET as ACCESS_EVENTS } from "@/app/api/v1/health-exams/[id]/clinical-access-events/route";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 import { linkByInvitation as link } from "../_helpers/professional-link";
@@ -240,16 +244,36 @@ const params2 = (id: string, conditionId: string) => ({
       }),
     ).rejects.toMatchObject({ name: "ZodError" });
 
-    // Trilha do prontuário: leituras e gravações, sem conteúdo.
-    const trail = await listClinicalAccessEvents(owner, exam.id);
-    expect(trail.map((e) => e.action)).toEqual(
-      expect.arrayContaining(["chronic_read", "chronic_recorded"]),
-    );
-    expect(JSON.stringify(trail)).not.toContain(MARK);
+    // Trilha do prontuário: leituras e gravações ficam registradas, sem conteúdo, mas o owner não
+    // as vê (revelariam a doença crônica) — nem no servidor, nem no REST, nem direto no banco.
     const [{ n }] = await admin<{ n: number }[]>`
       select count(*)::int as n from clinical_record_access_events
       where action in ('chronic_read','chronic_recorded')`;
     expect(n).toBeGreaterThanOrEqual(7);
+    await addClinicalNote(examiner, exam.id, { content: "Observação comum fictícia." });
+    const trail = await listClinicalAccessEvents(owner, exam.id);
+    expect(trail.map((e) => e.action)).toContain("note_added");
+    expect(trail.map((e) => e.action)).not.toEqual(
+      expect.arrayContaining(["chronic_read"]),
+    );
+    expect(trail.map((e) => e.action)).not.toEqual(
+      expect.arrayContaining(["chronic_recorded"]),
+    );
+    expect(JSON.stringify(trail)).not.toMatch(/chronic|crônic/i);
+    expect(JSON.stringify(trail)).not.toContain(MARK);
+    const rest = await ACCESS_EVENTS(req(owner), params(exam.id));
+    expect(rest.status).toBe(200);
+    expect(JSON.stringify(await rest.json())).not.toMatch(/chronic|crônic/i);
+    const chronicSeenBy = (actor: string) =>
+      asRuntime(
+        actor,
+        (tx) =>
+          tx`select count(*)::int as n from clinical_record_access_events where action in ('chronic_read','chronic_recorded')`,
+      ).then((rows) => (rows as unknown as { n: number }[])[0].n);
+    expect(await chronicSeenBy("owner")).toBe(0);
+    expect(await chronicSeenBy("staff")).toBe(0);
+    // A própria conta do médico vê as suas ações.
+    expect(await chronicSeenBy("examiner")).toBeGreaterThan(0);
   });
 
   it("owner, colaborador, médico sem relação, cliente e outro tenant: recusados no servidor, na action e no REST", async () => {
@@ -460,5 +484,80 @@ const params2 = (id: string, conditionId: string) => ({
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
       code: "IN_USE",
     });
+  });
+
+  it("segregação por empresa e perda de acesso: examinador de outra empresa, vínculo e identidade revogados", async () => {
+    const COMPANY_A2 = "11111111-1111-4111-8111-1111111111c2";
+    const EXAMINER_A2 = "aaaaaaaa-0000-4000-8000-000000000084";
+    await admin`insert into companies (id, org_id, cnpj, razao_social) values (${COMPANY_A2}, 'org_a', '33444555000166', 'A2 Ltda')`;
+    await admin`insert into company_modules (org_id, company_id, module, enabled) values ('org_a', ${COMPANY_A2}, 'medicine', true)`;
+    await admin`insert into users (id,email) values ('examiner-a2','e2@example.test')`;
+    await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','examiner-a2','collaborator')`;
+    await admin`insert into medicos (id, org_id, name, crm, profession, status) values
+      (${EXAMINER_A2}, 'org_a', 'Dr. Examinador A2 Fictício', '90004', 'physician', 'active')`;
+    await link(owner, EXAMINER_A2, { userId: "examiner-a2", reason: "Examinador A2." });
+    const examinerA2: TenantContext = {
+      ...owner,
+      userId: "examiner-a2",
+      role: "collaborator",
+    };
+
+    // Condição registrada na empresa A, pelo exame feito em A.
+    const examA = await newExam();
+    const row = await createChronicCondition(examiner, examA.id, {
+      description: `${MARK} condição da empresa A`,
+    });
+    // O trabalhador passa para a empresa A2 e faz exame lá com outro examinador.
+    await admin`update employees set company_id = ${COMPANY_A2}, ges_id = null, job_role_id = null where id = ${I.employeeA}`;
+    const examA2 = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      doctorId: EXAMINER_A2,
+      examType: "periodic",
+      performedAt: "2026-11-20",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    });
+    // Pelo exame de A2 ele não vê a condição de A; pelo exame de A não tem acesso; no banco, zero.
+    expect((await listChronicConditions(examinerA2, examA2.id)).conditions).toEqual([]);
+    await expect(listChronicConditions(examinerA2, examA.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      getChronicCondition(examinerA2, examA2.id, row.id),
+    ).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+    const seen = await asRuntime(
+      "examiner-a2",
+      (tx) => tx`select count(*)::int as n from employee_chronic_conditions`,
+    );
+    expect((seen as unknown as { n: number }[])[0].n).toBe(0);
+    // O examinador de A continua vendo pela empresa A (MED-07).
+    expect((await listChronicConditions(examiner, examA.id)).conditions).toHaveLength(1);
+
+    const examinerRows = () =>
+      asRuntime(
+        "examiner",
+        (tx) => tx`select count(*)::int as n from employee_chronic_conditions`,
+      ).then((rows) => (rows as unknown as { n: number }[])[0].n);
+    // Vínculo revogado: perde o acesso (servidor e banco); restaurado, volta.
+    await admin`update medico_user_links set revoked_at=now(), revoked_by='owner', revoke_reason='Saída fictícia.' where medico_id=${EXAMINER}`;
+    await expect(listChronicConditions(examiner, examA.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    expect(await examinerRows()).toBe(0);
+    await admin`update medico_user_links set revoked_at=null, revoked_by=null, revoke_reason=null where medico_id=${EXAMINER}`;
+    expect(await examinerRows()).toBe(1);
+    // Identidade revogada: perde o acesso.
+    await admin`insert into professional_identity_review_events (org_id, kind, verification_id, reason, actor_user_id)
+      select org_id, 'revoked', id, 'Revogação fictícia de teste.', 'platform-verifier-test'
+      from professional_identity_verifications where user_id = 'examiner'`;
+    await expect(listChronicConditions(examiner, examA.id)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      updateChronicCondition(examiner, examA.id, row.id, { description: "Tentativa." }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(await examinerRows()).toBe(0);
   });
 });
