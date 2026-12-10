@@ -148,7 +148,11 @@ export const companyHealthCampaigns = pgTable(
 
 export type CompanyHealthCampaign = InferSelectModel<typeof companyHealthCampaigns>;
 
-export type HealthCampaignEventType = "created" | "updated" | "status_changed" | "deleted";
+export type HealthCampaignEventType =
+  | "created"
+  | "updated"
+  | "status_changed"
+  | "deleted";
 
 /**
  * Histórico só inclusão das campanhas (NOB-108): cada criação, alteração, mudança de situação e

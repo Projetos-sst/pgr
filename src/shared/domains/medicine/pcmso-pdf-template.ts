@@ -5,9 +5,9 @@ import { PCMSO_TEXT_SOURCE_LABELS, type PcmsoTextSource } from "./pcmso-text-tem
 /**
  * HTML do PDF da PRÉVIA do PCMSO (NOB-109), montado só a partir do conteúdo ARQUIVADO da prévia
  * (imutável, com SHA-256). Puro: sem rede, sem banco; o logo chega pronto como data URI (ou não
- * chega). Aceita prévias v1–v5: campos ausentes são omitidos, nunca inventados — em especial, o
- * texto-base (v4), o plano por tipo e o cronograma nominal (v5) só aparecem se estiverem no
- * conteúdo arquivado. O PCMSO não tem dado clínico
+ * chega). Aceita prévias v1–v6: campos ausentes são omitidos, nunca inventados — em especial, o
+ * texto-base (v4), o plano por tipo e o cronograma nominal (v5) e as campanhas de saúde da empresa
+ * (v6) só aparecem se estiverem no conteúdo arquivado. O PCMSO não tem dado clínico
  * individual, e o template só lê os campos conhecidos do conteúdo.
  *
  * O PDF é prévia, não PCMSO assinado: faixa e marca d'água "PRÉVIA", rodapé com a faixa em toda
@@ -29,7 +29,7 @@ type ArchivedTextBlock = {
   authoredAt?: string | null;
 };
 
-/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 5). */
+/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 6). */
 export type ArchivedPcmsoContent = {
   schemaVersion?: number;
   notice?: string;
@@ -156,6 +156,22 @@ export type ArchivedPcmsoContent = {
     summary?: Record<string, number>;
     note?: string;
   } | null;
+  /** v6: campanhas de saúde planejadas pela empresa no ciclo (NOB-108). */
+  healthCampaigns?: {
+    reference?: string;
+    basis?: string;
+    items?: {
+      catalogCode?: string | null;
+      origin?: string;
+      theme?: string;
+      periodStart?: string;
+      periodEnd?: string;
+      targetAudience?: string;
+      responsibleName?: string;
+      status?: string;
+      statusLabel?: string;
+    }[];
+  };
 };
 
 export type PcmsoPdfOptions = {
@@ -418,6 +434,32 @@ function scheduleSection(content: ArchivedPcmsoContent): string {
   return `${intro}${warnings}<table class="grid schedule"><thead><tr><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="wk">Trabalhador</th><th class="month">Mês previsto</th><th class="cl">Clínica/local</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
+function healthCampaignsSection(content: ArchivedPcmsoContent): string {
+  const campaigns = content.healthCampaigns;
+  if (!campaigns) return "";
+  const items = campaigns.items ?? [];
+  const period = (start?: string, end?: string) =>
+    start && end && start !== end
+      ? `${formatDateBr(start)} a ${formatDateBr(end)}`
+      : formatDateBr(start ?? end ?? null);
+  return `<h3>Campanhas de saúde do ciclo</h3>${paragraphs(campaigns.basis)}${
+    items.length
+      ? `<table class="grid campaigns"><thead><tr><th class="th">Tema</th><th class="pe">Período</th><th>Público-alvo</th><th class="re">Responsável</th><th class="st">Situação</th></tr></thead><tbody>${items
+          .map(
+            (c) =>
+              `<tr><td><strong>${text(c.theme)}</strong>${
+                c.origin?.trim()
+                  ? `<br><span class="small muted">${text(c.origin)}</span>`
+                  : ""
+              }</td><td class="pe">${period(c.periodStart, c.periodEnd)}</td><td>${text(
+                c.targetAudience,
+              )}</td><td>${text(c.responsibleName)}</td><td>${text(c.statusLabel)}</td></tr>`,
+          )
+          .join("")}</tbody></table>`
+      : `<p class="muted">Nenhuma campanha de saúde planejada pela empresa para este ciclo.</p>`
+  }${campaigns.reference ? `<p class="ref">Referência: ${escapeHtml(campaigns.reference)}</p>` : ""}`;
+}
+
 function interpretationSection(content: ArchivedPcmsoContent): string {
   const i = content.interpretation;
   if (!i) return "";
@@ -557,7 +599,7 @@ function sections(content: ArchivedPcmsoContent): Section[] {
     {
       id: "acoes",
       title: "Planejamento das ações de saúde",
-      html: block("health_actions"),
+      html: `${block("health_actions")}${healthCampaignsSection(content)}`,
     },
     {
       id: "primeiros-socorros",
@@ -683,6 +725,22 @@ ul.warn { color: #7c4a03; font-size: 8.5px; }
 .schedule-head p { margin: 0; font-size: 10px; color: #334155; }
 `;
 
+/**
+ * Estilo da tabela de campanhas (v6). Só entra quando o conteúdo arquivado tem a seção: prévias
+ * v1–v5 geram exatamente o mesmo HTML de antes da NOB-108.
+ */
+const CAMPAIGNS_STYLE = `
+table.campaigns { font-size: 9.5px; }
+table.campaigns th.th { width: 30%; }
+table.campaigns th.pe { width: 17%; }
+table.campaigns td.pe { white-space: nowrap; }
+table.campaigns th.re { width: 16%; }
+table.campaigns th.st { width: 11%; }
+`;
+
+const styleFor = (content: ArchivedPcmsoContent) =>
+  content.healthCampaigns ? `${STYLE}${CAMPAIGNS_STYLE}` : STYLE;
+
 export function buildPcmsoPdfHtml(
   content: ArchivedPcmsoContent,
   options: PcmsoPdfOptions,
@@ -702,7 +760,7 @@ export function buildPcmsoPdfHtml(
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <title>PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
-<style>${STYLE}</style></head><body>
+<style>${styleFor(content)}</style></head><body>
 <div class="watermark" aria-hidden="true">PRÉVIA</div>
 <div class="content">
 <div class="cover">

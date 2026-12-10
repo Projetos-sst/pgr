@@ -17,6 +17,12 @@ import type { PcmsoReadinessItem } from "./pcmso-readiness";
 import { criteriaCoverage, type CurrentCriterion } from "./interpretation-criteria";
 import { getProcedure } from "./procedure-catalog";
 import {
+  campaignsInCycle,
+  HEALTH_CAMPAIGN_STATUS_LABELS,
+  healthCampaignOriginLabel,
+  type HealthCampaignForCycle,
+} from "./health-campaigns";
+import {
   PCMSO_TEXT_TEMPLATE_VERSION,
   resolvePcmsoTextBlocks,
   type CurrentPcmsoTextBlock,
@@ -33,7 +39,8 @@ import {
 // v2 (NOB-153): critérios de interpretação; v3 (NOB-154): referência ao relatório analítico;
 // v4 (NOB-109): texto-base (blocos fixos e editáveis do coordenador), logo da empresa (só o
 // caminho) e citação só de relatório analítico FINALIZADO; v5 (NOB-109, questionário P2): plano por
-// tipo de exame (`examPlanByType`) e cronograma nominal congelado (`schedule`).
+// tipo de exame (`examPlanByType`) e cronograma nominal congelado (`schedule`); v6 (NOB-108):
+// campanhas de saúde planejadas pela empresa no ciclo (`healthCampaigns`), no lugar da seção pendente.
 /**
  * Fonte de riscos usada no PCMSO, com a origem explícita (NOB-111): "PGR interno" ou "PGR externo
  * validado". Externa sem risco validado nunca recebe o rótulo de validada.
@@ -59,7 +66,7 @@ export function riskBasisOrigin(sources: readonly PcmsoRiskSource[]): string {
   return labels.length ? labels.join(" e ") : "Nenhuma fonte com risco validado";
 }
 
-export const PCMSO_CONTENT_SCHEMA_VERSION = 5;
+export const PCMSO_CONTENT_SCHEMA_VERSION = 6;
 export const PCMSO_PREVIEW_NOTICE =
   "PRÉVIA — documento sem assinatura do médico responsável e sem validade legal (MED-12).";
 
@@ -155,6 +162,11 @@ export type PcmsoCompositionInput = {
     contentSha256: string;
     finalizedOn?: string | null;
   } | null;
+  /**
+   * Campanhas de saúde persistidas da empresa (v6; NOB-108). Entram só as não canceladas que cruzam
+   * o ciclo; nunca o catálogo de sugestões. Ausente = nenhuma.
+   */
+  healthCampaigns?: readonly HealthCampaignForCycle[] | null;
   pendingSections: PcmsoReadinessItem[];
 };
 
@@ -325,6 +337,22 @@ export function composePcmso(input: PcmsoCompositionInput) {
     ),
     examPlanByType: examPlanByType(input.plan.items),
     schedule,
+    healthCampaigns: {
+      reference: "NR-7 (ações de saúde do programa); MED-08",
+      basis:
+        "Campanhas e ações de saúde planejadas pela empresa para o ciclo, com tema, período, público-alvo, responsável e situação. O calendário do Ministério da Saúde é usado como sugestão, não como obrigação; ação coletiva, sem dado clínico individual.",
+      items: campaignsInCycle(input.healthCampaigns ?? [], planningCycle).map((c) => ({
+        catalogCode: c.catalogCode,
+        origin: healthCampaignOriginLabel(c.catalogCode),
+        theme: c.theme,
+        periodStart: c.periodStart,
+        periodEnd: c.periodEnd,
+        targetAudience: c.targetAudience,
+        responsibleName: c.responsibleName,
+        status: c.status,
+        statusLabel: HEALTH_CAMPAIGN_STATUS_LABELS[c.status],
+      })),
+    },
     examiners: input.examiners,
     pendingSections: input.pendingSections.map(({ code, message, reference }) => ({
       code,

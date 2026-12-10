@@ -1,6 +1,6 @@
 /**
- * Conferência do PCMSO (NOB-148): o que bloqueia, o que só avisa e as etapas que o sistema
- * ainda não tem (nunca simuladas). Dados fictícios.
+ * Conferência do PCMSO (NOB-148): o que bloqueia e o que só avisa. Desde a NOB-108 não há
+ * etapa inexistente (as campanhas de saúde têm cadastro). Dados fictícios.
  */
 import {
   buildExamProposal,
@@ -12,7 +12,6 @@ import {
 } from "@/shared/domains/medicine/pcmso-readiness";
 
 const COMPANY = "c1111111-1111-4111-8111-111111111111";
-const NOT_AVAILABLE = ["health_campaigns"];
 
 function source(overrides: Partial<ProposalSource> = {}): ProposalSource {
   return {
@@ -165,13 +164,33 @@ describe("checkPcmsoReadiness", () => {
     ).toEqual([]);
   });
 
-  it("com todos os dados existentes, só restam as etapas inexistentes, e nunca está pronto", () => {
+  it("com todos os dados existentes, não há etapa inexistente e a conferência fica pronta (NOB-108)", () => {
     const result = checkPcmsoReadiness(input());
     expect(codes(result, "blocking")).toEqual([]);
     expect(codes(result, "warning")).toEqual([]);
-    expect(codes(result, "not_available")).toEqual(NOT_AVAILABLE);
-    expect(result.ready).toBe(false);
-    expect(result.counts).toEqual({ blocking: 0, warning: 0, not_available: 1 });
+    expect(codes(result, "not_available")).toEqual([]);
+    expect(result.ready).toBe(true);
+    expect(result.counts).toEqual({ blocking: 0, warning: 0, not_available: 0 });
+  });
+
+  it("campanhas de saúde (NOB-108): sem campanha no ciclo só avisa, com link; com campanha, nada", () => {
+    const cycle = { cycleStart: "2026-11-01", cycleEnd: "2027-10-31" };
+    const none = checkPcmsoReadiness(
+      input({ healthCampaigns: { ...cycle, planned: 0 } }),
+    );
+    expect(codes(none, "warning")).toEqual(["health_campaigns"]);
+    expect(codes(none, "blocking")).toEqual([]);
+    expect(none.ready).toBe(true);
+    const item = none.items.find((i) => i.code === "health_campaigns")!;
+    expect(item.message).toContain("01/11/2026 a 31/10/2027");
+    expect(item.message).toMatch(/sugestão/);
+    expect(item.href).toBe(`/companies/${COMPANY}/health-campaigns`);
+    expect(
+      codes(
+        checkPcmsoReadiness(input({ healthCampaigns: { ...cycle, planned: 2 } })),
+        "warning",
+      ),
+    ).toEqual([]);
   });
 
   it("relatório analítico (NOB-154): sem relatório arquivado avisa, com link; com relatório, nada", () => {

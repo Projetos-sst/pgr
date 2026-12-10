@@ -6,6 +6,7 @@ import type { ExamProposal } from "./exam-proposal";
  * - `blocking`: falta dado que já existe no sistema (corrigível pelo escritório);
  * - `warning`: o PCMSO pode seguir, mas o responsável precisa saber;
  * - `not_available`: a etapa ainda não existe no PGR-e — nunca é simulada e impede a geração.
+ *   (Desde a NOB-108 nenhuma etapa está nessa situação: as campanhas de saúde têm cadastro.)
  * Referências conferidas na NR-7 (Portaria MTP nº 567/2022) e no Word do Dr. Alcides (MED-08).
  */
 export type PcmsoReadinessSeverity = "blocking" | "warning" | "not_available";
@@ -84,7 +85,15 @@ export type PcmsoReadinessInput = {
     title: string;
     reason: "not_reviewed" | "template_updated";
   }[];
+  /**
+   * Campanhas de saúde da empresa que cruzam o ciclo de planejamento conferido (NOB-108), sem as
+   * canceladas. Ausente/`null` = não conferido.
+   */
+  healthCampaigns?: { cycleStart: string; cycleEnd: string; planned: number } | null;
 };
+
+const brDate = (iso: string) =>
+  `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 export type PcmsoReadiness = {
   ready: boolean;
@@ -315,13 +324,16 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "MED-08; MED-04",
       planHref,
     );
-  add(
-    "health_campaigns",
-    "not_available",
-    "Ações e campanhas de saúde do programa: ainda sem registro no sistema.",
-    "MED-08",
-    null,
-  );
+  // Campanhas de saúde (NOB-108; P5): sugestão, nunca bloqueio. Ausente = não conferido.
+  const campaigns = input.healthCampaigns;
+  if (campaigns && campaigns.planned === 0)
+    add(
+      "health_campaigns",
+      "warning",
+      `Nenhuma campanha ou ação de saúde planejada para o ciclo de ${brDate(campaigns.cycleStart)} a ${brDate(campaigns.cycleEnd)}. O calendário do Ministério da Saúde é só sugestão: a empresa define as suas campanhas (tema, período, público-alvo e responsável). Não impede a prévia.`,
+      "MED-08; NR-7 (ações de saúde do programa)",
+      `/companies/${input.companyId}/health-campaigns`,
+    );
   if (!input.analyticalReport)
     add(
       "analytical_report",

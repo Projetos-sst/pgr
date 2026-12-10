@@ -3,6 +3,8 @@
  * "PRÉVIA", não traz dado clínico individual, omite logo inválido, aceita prévias v1–v3 sem
  * inventar o texto-base e é determinístico. Fictício.
  */
+import { createHash } from "node:crypto";
+
 import {
   composePcmso,
   type PcmsoCompositionInput,
@@ -283,7 +285,7 @@ describe("buildPcmsoPdfHtml", () => {
       }),
     ) as unknown as ArchivedPcmsoContent;
     const html = buildPcmsoPdfHtml(v5, options);
-    expect(html).toContain("esquema v5");
+    expect(html).toContain("esquema v6");
     expect(html).toContain("Exames por tipo de exame ocupacional");
     expect(html).toContain("A cada 12 meses");
     expect(html).toContain("Clínica &lt;Fictícia&gt;");
@@ -306,6 +308,79 @@ describe("buildPcmsoPdfHtml", () => {
     delete old.schedule;
     expect(buildPcmsoPdfHtml(old, { ...options, scheduleOnly: true })).toContain(
       "não tem cronograma nominal",
+    );
+  });
+
+  it("v6 (NOB-108): campanhas da empresa na seção de ações de saúde, com escape", () => {
+    const v6 = composePcmso(
+      input({
+        healthCampaigns: [
+          {
+            catalogCode: "MS-OUTUBRO-ROSA",
+            theme: "Outubro Rosa <script>x</script>",
+            periodStart: "2027-10-01",
+            periodEnd: "2027-10-31",
+            targetAudience: "Trabalhadoras & todos",
+            responsibleName: "Enf. Fictícia",
+            status: "planned",
+          },
+          {
+            catalogCode: null,
+            theme: "Ginástica laboral",
+            periodStart: "2027-03-03",
+            periodEnd: "2027-03-03",
+            targetAudience: "Produção",
+            responsibleName: "SESMT fictício",
+            status: "done",
+          },
+          {
+            catalogCode: null,
+            theme: "Cancelada fictícia",
+            periodStart: "2027-02-01",
+            periodEnd: "2027-02-28",
+            targetAudience: "Todos",
+            responsibleName: "Ninguém",
+            status: "cancelled",
+          },
+        ],
+      }),
+    ) as unknown as ArchivedPcmsoContent;
+    const html = buildPcmsoPdfHtml(v6, options);
+    expect(html).toContain("Campanhas de saúde do ciclo");
+    expect(html).toContain('<table class="grid campaigns">');
+    expect(html).toContain("Outubro Rosa &lt;script&gt;x&lt;/script&gt;");
+    expect(html).not.toContain("<script>x</script>");
+    expect(html).toContain("Trabalhadoras &amp; todos");
+    expect(html).toContain("01/10/2027 a 31/10/2027");
+    expect(html).toContain("03/03/2027");
+    expect(html).toContain("Sugestão do catálogo (Lei federal)");
+    expect(html).toContain("Campanha própria da empresa");
+    expect(html).toContain("Realizada");
+    expect(html).not.toContain("Cancelada fictícia");
+    // A seção fica dentro de "Planejamento das ações de saúde", depois do texto do bloco.
+    const actions = html.indexOf('id="acoes"');
+    expect(html.indexOf("Campanhas de saúde do ciclo")).toBeGreaterThan(actions);
+    expect(html.indexOf("Campanhas de saúde do ciclo")).toBeLessThan(
+      html.indexOf('id="primeiros-socorros"'),
+    );
+    expect(html).toContain("table.campaigns");
+    // Nunca o catálogo inteiro.
+    expect(html).not.toContain("Hanseníase");
+    const empty = buildPcmsoPdfHtml(content(), options);
+    expect(empty).toContain("Nenhuma campanha de saúde planejada pela empresa");
+  });
+
+  it("prévia v5 arquivada (antes da NOB-108) gera exatamente o mesmo HTML de antes", () => {
+    const v5 = content();
+    delete v5.healthCampaigns;
+    v5.schemaVersion = 5;
+    v5.textTemplate = { ...v5.textTemplate, version: "pcmso-texto-2026.12-2" };
+    const html = buildPcmsoPdfHtml(v5, options);
+    expect(html).not.toContain("Campanhas de saúde do ciclo");
+    expect(html).not.toContain("table.campaigns");
+    // SHA-256 do HTML gerado pelo template anterior (bc8a0016) para o mesmo conteúdo.
+    expect(createHash("sha256").update(html).digest("hex")).toBe(
+      "447c0ebe3d6f01eef2034e14c53268b0ac9e370acdea85ef2378fb0961608931",
     );
   });
 

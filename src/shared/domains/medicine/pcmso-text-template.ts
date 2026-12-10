@@ -14,7 +14,7 @@ import { z } from "zod";
  * coordenador (DT-23) e ficam na seção própria. Mudar qualquer texto padrão exige trocar
  * `PCMSO_TEXT_TEMPLATE_VERSION` (a versão vai para o conteúdo arquivado da prévia).
  */
-export const PCMSO_TEXT_TEMPLATE_VERSION = "pcmso-texto-2026.12-2";
+export const PCMSO_TEXT_TEMPLATE_VERSION = "pcmso-texto-2026.12-3";
 
 export type PcmsoTextBlockKind = "fixed" | "editable";
 
@@ -90,7 +90,7 @@ export const PCMSO_TEXT_BLOCKS = [
     title: "Planejamento das ações de saúde",
     reference: "NR-7",
     defaultBody:
-      "As ações de saúde do ciclo de planejamento, como campanhas, ações educativas e acompanhamentos coletivos, são definidas pelo médico responsável a partir dos riscos do PGR e dos resultados agregados do programa. O registro dessas ações no sistema ainda não está disponível: enquanto isso, a seção de campanhas consta como pendente neste documento.",
+      "As ações de saúde do ciclo de planejamento, como campanhas, ações educativas e acompanhamentos coletivos, são definidas a partir dos riscos do PGR e dos resultados agregados do programa. As campanhas planejadas pela empresa para este ciclo, com tema, período, público-alvo, responsável e situação, constam da seção de campanhas de saúde deste documento, e a realização de cada uma é registrada no sistema. O calendário de campanhas do Ministério da Saúde serve de sugestão: a empresa escolhe as campanhas adequadas aos seus trabalhadores.",
   },
   {
     key: "first_aid",

@@ -185,7 +185,7 @@ describe("critérios de interpretação (NOB-153)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(5);
+    expect(content.schemaVersion).toBe(6);
     expect(content.interpretation.reference).toBe("NR-7 7.5.4 c");
     expect(content.interpretation.authorship).toMatch(/não gera nem sugere/);
     expect(content.interpretation.items).toEqual([
@@ -251,7 +251,7 @@ describe("texto-base, logo e citação do relatório (v4, NOB-109)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(5);
+    expect(content.schemaVersion).toBe(6);
     expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
     expect(content.textTemplate.blocks.map((b) => b.key)).toEqual(
       PCMSO_TEXT_BLOCKS.map((b) => b.key),
@@ -479,5 +479,69 @@ describe("plano por tipo e cronograma nominal (v5)", () => {
         .schedule!.rows.filter((r) => r.exam.startsWith("0281") && r.kind === "planned")
         .map((r) => r.monthLabel),
     ).toEqual(["08/2026", "02/2027", "08/2027"]);
+  });
+});
+
+describe("campanhas de saúde da empresa (v6, NOB-108)", () => {
+  const campaign = (
+    theme: string,
+    periodStart: string,
+    periodEnd: string,
+    status: "planned" | "in_progress" | "done" | "cancelled" = "planned",
+    catalogCode: string | null = null,
+  ) => ({
+    catalogCode,
+    theme,
+    periodStart,
+    periodEnd,
+    targetAudience: "Todos os trabalhadores (fictício)",
+    responsibleName: "Responsável Fictício",
+    status,
+  });
+
+  it("só as campanhas persistidas da empresa que cruzam o ciclo, sem canceladas, por data", () => {
+    const content = composePcmso(
+      input({
+        healthCampaigns: [
+          campaign(
+            "Outubro Rosa",
+            "2027-10-01",
+            "2027-10-31",
+            "planned",
+            "MS-OUTUBRO-ROSA",
+          ),
+          campaign("Antes do ciclo", "2026-09-01", "2026-09-30"),
+          campaign("Cruza o início", "2026-10-15", "2026-11-15", "done"),
+          campaign("Cancelada", "2027-01-01", "2027-01-31", "cancelled"),
+          campaign("Depois do ciclo", "2027-11-01", "2027-11-30"),
+          campaign("Ação própria", "2027-03-01", "2027-03-31", "in_progress"),
+        ],
+      }),
+    );
+    expect(content.schemaVersion).toBe(6);
+    expect(content.healthCampaigns.items.map((c) => [c.theme, c.statusLabel])).toEqual([
+      ["Cruza o início", "Realizada"],
+      ["Ação própria", "Em andamento"],
+      ["Outubro Rosa", "Planejada"],
+    ]);
+    expect(content.healthCampaigns.items[2]).toEqual({
+      catalogCode: "MS-OUTUBRO-ROSA",
+      origin: "Sugestão do catálogo (Lei federal)",
+      theme: "Outubro Rosa",
+      periodStart: "2027-10-01",
+      periodEnd: "2027-10-31",
+      targetAudience: "Todos os trabalhadores (fictício)",
+      responsibleName: "Responsável Fictício",
+      status: "planned",
+      statusLabel: "Planejada",
+    });
+    expect(content.healthCampaigns.items[1].origin).toBe("Campanha própria da empresa");
+    expect(content.healthCampaigns.basis).toMatch(/sugestão/);
+  });
+
+  it("sem campanhas, a seção existe vazia — nunca o catálogo inteiro", () => {
+    const content = composePcmso(input());
+    expect(content.healthCampaigns.items).toEqual([]);
+    expect(JSON.stringify(content)).not.toContain("MS-JANEIRO-ROXO");
   });
 });
