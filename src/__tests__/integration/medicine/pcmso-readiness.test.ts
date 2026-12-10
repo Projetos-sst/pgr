@@ -91,13 +91,15 @@ const gate = (tenantId = "org_a") =>
     // de ser etapa inexistente. O aviso com exames sem critério é testado em interpretation-criteria.
     // Sem relatório analítico elaborado (NOB-154): aviso, não etapa inexistente. Texto-base ainda
     // no padrão do modelo (NOB-109): aviso que não impede a prévia.
+    // Sem campanha de saúde planejada no ciclo (NOB-108): aviso, nunca bloqueio.
     expect(codes(result.data.items, "warning")).toEqual([
+      "health_campaigns",
       "analytical_report",
       "pcmso_text_defaults",
     ]);
-    // Clínicas deixaram de ser etapa inexistente (cadastro de clínicas, questionário P2).
-    expect(codes(result.data.items, "not_available")).toEqual(["health_campaigns"]);
-    expect(result.data.ready).toBe(false);
+    // Clínicas (questionário P2) e campanhas de saúde (NOB-108) deixaram de ser etapa inexistente.
+    expect(codes(result.data.items, "not_available")).toEqual([]);
+    expect(result.data.ready).toBe(true);
   });
 
   it("plano aprovado legado (sem tipos nem clínica): avisos, sem bloquear e sem preencher o item", async () => {
@@ -157,6 +159,7 @@ const gate = (tenantId = "org_a") =>
     ]);
     expect(codes(result.data.items, "warning")).toEqual([
       "pending_risks",
+      "health_campaigns",
       "analytical_report",
       "pcmso_text_defaults",
     ]);

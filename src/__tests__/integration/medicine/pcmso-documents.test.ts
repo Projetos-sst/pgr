@@ -181,7 +181,9 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect(content.interpretation.items).toEqual([
       expect.objectContaining({ procedureCode: "0281", status: "pending" }),
     ]);
-    expect(content.pendingSections.map((s) => s.code)).toEqual(["health_campaigns"]);
+    // Campanhas de saúde têm cadastro desde a NOB-108: seção própria (vazia), não pendência.
+    expect(content.pendingSections).toEqual([]);
+    expect(content.healthCampaigns.items).toEqual([]);
     // Sem relatório analítico elaborado (NOB-154), a prévia registra a pendência própria.
     expect(content.analyticalReport).toMatchObject({ status: "pending" });
     expect(doc.contentSha256).toBe(pcmsoContentHash(content));
@@ -194,7 +196,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       cycleStart: "2026-11-01",
     });
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
-    expect(content.schemaVersion).toBe(5);
+    expect(content.schemaVersion).toBe(6);
     // O exame clínico (0295) entra por tipo, mas não na tabela de complementares do grupo.
     expect(content.groups[0].exams.map((e) => e.procedureCode)).toEqual(["0281"]);
     const periodic = content.examPlanByType.types.find((t) => t.type === "periodic")!;
