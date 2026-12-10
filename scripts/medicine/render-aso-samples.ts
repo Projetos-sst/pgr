@@ -125,7 +125,7 @@ const samples: { file: string; facts: AsoFacts; logo: string | null }[] = [
       company: {
         razaoSocial: "EXEMPLO Indústria Metalúrgica Fictícia S.A.",
         cnpj: "33444555000166",
-        logo: { path: "org-exemplo/logos/exemplo.png", sha256: "e".repeat(64) },
+        logo: { path: "org-exemplo/logos/00000000-0000-4000-8000-000000000001.png" },
       },
       employee: { ...base.employee, jobRole: "Soldador (EXEMPLO)", gesName: "Produção" },
       examiner: { ...base.examiner!, rqe: "4321" },

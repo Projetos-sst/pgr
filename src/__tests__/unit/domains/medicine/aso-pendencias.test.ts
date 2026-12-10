@@ -161,6 +161,50 @@ describe("complementar previsto (NOB-110, P3)", () => {
     ).toContain("planned_not_done_0281");
   });
 
+  it("aproveitado com resultado pendente: a correção aponta o exame anterior (data), não esta página", () => {
+    const f = admissional({
+      priorProcedures: [
+        {
+          procedureCode: "0281",
+          otherDescription: null,
+          performedAt: "2026-09-28",
+          resultStatus: "pending",
+          companyId: "c1",
+          healthExamId: "e-anterior",
+          examPerformedAt: "2026-09-30",
+        },
+      ],
+    });
+    expect(blocking(f)).toEqual(["planned_result_pending_0281"]);
+    const item = asoReadiness(f).find((i) => i.code === "planned_result_pending_0281")!;
+    expect(item.message).toMatch(/exame anterior de 2026-09-30/);
+    expect(item.message).toMatch(/no ASO daquele exame \(de 2026-09-30\)/);
+    expect(item.message).not.toMatch(/nesta página/);
+    expect(plannedComplementaryStatus(f)?.[0]).toMatchObject({
+      state: "result_pending",
+      performedAt: "2026-09-28",
+      pendingInPreviousExam: {
+        healthExamId: "e-anterior",
+        examPerformedAt: "2026-09-30",
+      },
+    });
+    // Pendente neste exame continua apontando esta página.
+    const here = facts({
+      procedures: [
+        {
+          procedureCode: "0281",
+          otherDescription: null,
+          performedAt: "2026-10-18",
+          resultStatus: "pending",
+        },
+      ],
+    });
+    expect(
+      asoReadiness(here).find((i) => i.code === "planned_result_pending_0281")?.message,
+    ).toMatch(/nesta página/);
+    expect(plannedComplementaryStatus(here)?.[0].pendingInPreviousExam).toBeNull();
+  });
+
   it("dispensa fundamentada vigente libera e aparece como aviso, sem a justificativa", () => {
     const f = facts({ waivers: [waiver()] });
     expect(blocking(f)).toEqual([]);
@@ -296,7 +340,7 @@ describe("conteúdo v4", () => {
         company: {
           razaoSocial: "Empresa Fictícia",
           cnpj: "11222333000181",
-          logo: { path: "org_a/logos/x.png", sha256: "a".repeat(64) },
+          logo: { path: "org_a/logos/x.png" },
         },
         risks: {
           validated: [
@@ -315,10 +359,8 @@ describe("conteúdo v4", () => {
     );
     expect(content.schemaVersion).toBe(ASO_CONTENT_SCHEMA_VERSION);
     expect(ASO_CONTENT_SCHEMA_VERSION).toBe(4);
-    expect(content.company.logo).toEqual({
-      path: "org_a/logos/x.png",
-      sha256: "a".repeat(64),
-    });
+    // Só o caminho: os bytes do logo (storage) não entram no conteúdo nem no hash.
+    expect(content.company.logo).toEqual({ path: "org_a/logos/x.png" });
     expect(content.examiner.rqe).toBe("123");
     expect(content.procedures.clinical).toMatchObject({
       modality: "in_person",

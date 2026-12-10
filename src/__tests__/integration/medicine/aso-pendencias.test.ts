@@ -19,6 +19,9 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 jest.mock("@/shared/integrations/pdf/gotenberg", () => ({
   htmlToPdf: jest.fn(),
 }));
+jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
+  downloadCompanyLogo: jest.fn(),
+}));
 jest.mock("@/shared/integrations/storage/documents-storage", () => {
   const actual = jest.requireActual("@/shared/integrations/storage/documents-storage");
   return {
@@ -32,7 +35,13 @@ jest.mock("@/shared/integrations/storage/documents-storage", () => {
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { asoContentHash, type AsoContent } from "@/shared/domains/medicine/aso";
-import { createHealthExam } from "@/shared/db/repositories/health-exams";
+import { deleteEmployee } from "@/shared/db/repositories/employees";
+import {
+  createHealthExam,
+  deleteHealthExam,
+  updateHealthExam,
+} from "@/shared/db/repositories/health-exams";
+import { downloadCompanyLogo } from "@/shared/integrations/storage/company-logo-storage";
 import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import {
@@ -51,7 +60,10 @@ import {
   recordProcedureWaiver,
   revokeProcedureWaiver,
 } from "@/shared/server/medicine/aso-core";
-import { registerSignedAso } from "@/shared/server/medicine/aso-signed-core";
+import {
+  listSignedAsos,
+  registerSignedAso,
+} from "@/shared/server/medicine/aso-signed-core";
 import { recordProcedureWaiverAction } from "@/shared/server/actions/medicine/aso";
 import { PUT as SET_RESULT_STATUS } from "@/app/api/v1/health-exams/[id]/procedures/[procedureId]/route";
 import {
@@ -123,6 +135,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
   beforeEach(async () => {
     jest.clearAllMocks();
     (htmlToPdf as jest.Mock).mockResolvedValue(Buffer.from("%PDF-1.7 fictício"));
+    (downloadCompanyLogo as jest.Mock).mockResolvedValue(null);
     await seedPgrBase(admin);
     await admin`insert into users (id,email) values ('owner','o@example.test'),('staff','s@example.test'),('doctor','d@example.test'),('examiner','e@example.test'),('psy','p@example.test'),('owner-b','ob@example.test')`;
     await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','owner','owner'),('org_a','staff','collaborator'),('org_a','doctor','collaborator'),('org_a','examiner','collaborator'),('org_a','psy','collaborator'),('org_b','owner-b','owner')`;
@@ -551,5 +564,173 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       ).status,
     ).toBe(404);
     expect(htmlToPdf).toHaveBeenCalledTimes(3);
+  });
+
+  const signedFields = (previewDocumentId: string, conclusion = "unfit") => ({
+    origin: "examiner",
+    previewDocumentId,
+    signatureMethod: "icp_brasil",
+    verificationReference: "Verificador ITI, relatório fictício 001",
+    signerName: "Dr. Examinador Fictício",
+    signerRegistration: "61002",
+    signerUf: "MA",
+    conclusion,
+    signedOn: "2026-10-21",
+  });
+  const signedPdf = () =>
+    new File(["%PDF-1.7\nASO assinado fictício\n%%EOF"], "aso.pdf", {
+      type: "application/pdf",
+    });
+
+  it("ASO assinado sobre prévia v3: o novo esquema não o desatualiza; a conclusão sim; com bloqueio, não comparável", async () => {
+    const exam = await newExam({ aptitude: "unfit" });
+    await addProcedure(staff, exam.id, { code: "0281", performedAt: "2026-10-18" });
+    const preview = await generateDocument(staff, exam.id);
+    await registerSignedAso(examiner, exam.id, signedFields(preview.id), signedPdf());
+    const vigente = async () =>
+      (await listSignedAsos(staff, exam.id)).find((d) => d.replacedById === null);
+    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: true });
+
+    // A prévia assinada passa a ter o leiaute v3 (anterior à NOB-110): hash diferente da
+    // composição v4 atual, mesmos fatos. Não pode aparecer como desatualizado.
+    const v4 = structuredClone((await getDocument(staff, preview.id)).content) as {
+      schemaVersion: number;
+      riskGroups?: unknown;
+      company: { logo?: unknown };
+      examiner: { rqe?: unknown };
+      procedures: {
+        clinical: { performedAt: string };
+        complementary: { origin?: string }[];
+      };
+    };
+    const v3 = {
+      ...v4,
+      schemaVersion: 3,
+      riskGroups: undefined,
+      company: { ...v4.company, logo: undefined },
+      examiner: { ...v4.examiner, rqe: undefined },
+      procedures: {
+        clinical: { performedAt: v4.procedures.clinical.performedAt },
+        complementary: v4.procedures.complementary.map(
+          ({ origin: _origin, ...rest }) => rest,
+        ),
+      },
+    };
+    const v3Json = JSON.parse(JSON.stringify(v3)) as AsoContent;
+    const v3Hash = asoContentHash(v3Json);
+    await admin`update aso_documents set content=${admin.json(v3Json as never)}, content_sha256=${v3Hash} where id=${preview.id}`;
+    expect(v3Hash).not.toBe(asoContentHash(v4 as unknown as AsoContent));
+    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: true });
+
+    // Mudança real (conclusão do exame): desatualizado.
+    const input = {
+      employeeId: I.employeeA,
+      doctorId: EXAMINER,
+      examType: "periodic",
+      performedAt: "2026-10-20",
+      clinicalExamModality: "in_person",
+    };
+    await updateHealthExam("org_a", exam.id, {
+      ...input,
+      aptitude: "fit",
+    } as Parameters<typeof updateHealthExam>[2]);
+    expect(await vigente()).toMatchObject({ outdated: true, outdatedComparable: true });
+
+    // Conferência com bloqueio (modalidade apagada): não comparável e não desatualizado.
+    await admin`update health_exams set clinical_exam_modality=null where id=${exam.id}`;
+    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: false });
+  });
+
+  it("logo: o conteúdo guarda só o caminho; nada lê o storage fora do PDF; falha do storage não muda o hash", async () => {
+    const logoPath = "org_a/logos/0f8b6c1e-2a3d-4e5f-8a9b-0c1d2e3f4a5b.png";
+    await admin`update companies set logo_path=${logoPath} where id=${I.companyA}`;
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    (downloadCompanyLogo as jest.Mock).mockResolvedValue(png);
+    const exam = await newExam({ aptitude: "unfit" });
+    await addProcedure(staff, exam.id, { code: "0281", performedAt: "2026-10-18" });
+    await getAsoReadiness(staff, exam.id);
+    const doc = await generateDocument(staff, exam.id);
+    await registerSignedAso(examiner, exam.id, signedFields(doc.id), signedPdf());
+    await listSignedAsos(staff, exam.id);
+    expect(downloadCompanyLogo).not.toHaveBeenCalled();
+    const content = (await getDocument(staff, doc.id)).content as AsoContent;
+    expect(content.company.logo).toEqual({ path: logoPath });
+
+    // Storage fora do ar: a composição é a mesma (o vigente não fica desatualizado).
+    (downloadCompanyLogo as jest.Mock).mockRejectedValue(
+      new Error("storage indisponível"),
+    );
+    expect(
+      (await listSignedAsos(staff, exam.id)).find((d) => d.replacedById === null),
+    ).toMatchObject({ outdated: false });
+
+    // O PDF lê o logo ao imprimir; falhou, sai sem logo.
+    const params = { params: Promise.resolve({ id: exam.id, docId: doc.id }) };
+    (downloadCompanyLogo as jest.Mock).mockResolvedValue(png);
+    expect((await PREVIEW_PDF(req(staff), params)).status).toBe(200);
+    expect(downloadCompanyLogo).toHaveBeenCalledWith(logoPath);
+    expect((htmlToPdf as jest.Mock).mock.calls[0][0]).toContain("data:image/png;base64,");
+    (downloadCompanyLogo as jest.Mock).mockRejectedValue(
+      new Error("storage indisponível"),
+    );
+    expect((await PREVIEW_PDF(req(staff), params)).status).toBe(200);
+    expect((htmlToPdf as jest.Mock).mock.calls[1][0]).not.toContain("data:image");
+
+    // Caminho fora do leiaute do upload deste tenant: sem referência no conteúdo.
+    await admin`update companies set logo_path=${"org_b/logos/0f8b6c1e-2a3d-4e5f-8a9b-0c1d2e3f4a5b.png"} where id=${I.companyA}`;
+    const other = await newExam({ aptitude: "unfit" });
+    await addProcedure(staff, other.id, { code: "0281", performedAt: "2026-10-18" });
+    const otherDoc = await generateDocument(staff, other.id);
+    expect(
+      ((await getDocument(staff, otherDoc.id)).content as AsoContent).company.logo,
+    ).toBeNull();
+  });
+
+  it("dispensa é ato clínico: exame e funcionário com dispensa não são excluídos (IN_USE)", async () => {
+    const exam = await newExam();
+    await waive(examiner, exam.id);
+    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/dispensa médica/),
+    });
+    await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/dispensa médica/),
+    });
+    expect(await admin`select id from health_exams where id=${exam.id}`).toHaveLength(1);
+    expect(await admin`select id from aso_procedure_waivers`).toHaveLength(1);
+  });
+
+  it("dispensa do examinador vale só enquanto ele for o examinador; a do coordenador continua", async () => {
+    const OTHER_EXAMINER = "aaaaaaaa-0000-4000-8000-000000000145";
+    await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, affiliation, status)
+      values (${OTHER_EXAMINER}, 'org_a', 'Dra. Outra Examinadora Fictícia', '61004', 'physician', 'MA', 'external', 'active')`;
+    const exam = await newExam();
+    await waive(examiner, exam.id);
+    expect(await blocking(exam.id)).toEqual([]);
+    // Examinador trocado: a dispensa dele deixa de contar e o histórico mostra por quê.
+    await admin`update health_exams set doctor_id=${OTHER_EXAMINER} where id=${exam.id}`;
+    expect(await blocking(exam.id)).toEqual(["planned_not_done_0281"]);
+    expect(await listProcedureWaivers(staff, exam.id)).toEqual([
+      expect.objectContaining({
+        authorBasis: "examiner",
+        supersededByExaminerChange: true,
+      }),
+    ]);
+    // Voltou o examinador: volta a valer.
+    await admin`update health_exams set doctor_id=${EXAMINER} where id=${exam.id}`;
+    expect(await blocking(exam.id)).toEqual([]);
+
+    // Dispensa do coordenador em vigor continua valendo com outro examinador.
+    const second = await newExam();
+    await admin`update health_exams set doctor_id=${OTHER_EXAMINER} where id=${second.id}`;
+    const byCoordinator = await waive(doctor, second.id);
+    expect(byCoordinator).toMatchObject({ authorBasis: "coordinator" });
+    expect(await blocking(second.id)).toEqual([]);
+    await admin`update health_exams set doctor_id=${EXAMINER} where id=${second.id}`;
+    expect(await blocking(second.id)).toEqual([]);
+    expect(await listProcedureWaivers(staff, second.id)).toEqual([
+      expect.objectContaining({ supersededByExaminerChange: false }),
+    ]);
   });
 });

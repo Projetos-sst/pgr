@@ -32,7 +32,7 @@ export type ArchivedAsoContent = {
   company?: {
     razaoSocial?: string;
     cnpj?: string;
-    logo?: { path?: string; sha256?: string | null } | null;
+    logo?: { path?: string } | null;
   };
   employee?: { fullName?: string; cpf?: string; jobRole?: string };
   risks?: { description?: string; agentType?: string }[];
@@ -67,7 +67,7 @@ export type ArchivedAsoContent = {
 };
 
 export type AsoPdfOptions = {
-  /** Logo da empresa como data URI, já conferido contra o SHA-256 arquivado; `null` = sem logo. */
+  /** Logo da empresa como data URI, lido ao imprimir; `null` = sem logo. */
   logoDataUrl?: string | null;
   version: number;
   contentSha256: string;

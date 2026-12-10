@@ -1,7 +1,5 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
-
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/aso";
 import { asoContentHash, type AsoContent } from "@/shared/domains/medicine/aso";
@@ -9,6 +7,7 @@ import {
   buildAsoPdfHtml,
   type ArchivedAsoContent,
 } from "@/shared/domains/medicine/aso-pdf-template";
+import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -31,21 +30,20 @@ function imageMime(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | n
 }
 
 /**
- * Logo arquivado na prévia (v4) como data URI, só se os bytes lidos agora tiverem o SHA-256
- * arquivado. Sem referência, sem hash, outro tenant, falha do storage ou hash diferente: o PDF sai
- * sem logo (nunca falha por causa dele).
+ * Logo referenciado na prévia (v4) como data URI, lido do storage no momento da impressão. Sem
+ * referência, caminho fora do leiaute do upload deste tenant, falha do storage ou formato que não
+ * é PNG/JPEG/WebP: o PDF sai sem logo (nunca falha por causa dele). A conferência de integridade
+ * do documento é o SHA-256 do conteúdo arquivado, que guarda só o caminho.
  */
 async function archivedLogo(
   ctx: TenantContext,
   content: ArchivedAsoContent,
 ): Promise<string | null> {
   const logo = content.company?.logo;
-  if (!logo?.path || !logo.sha256 || !logo.path.startsWith(`${ctx.tenantId}/`))
-    return null;
+  if (!logo?.path || !isTenantCompanyLogoPath(ctx.tenantId, logo.path)) return null;
   try {
     const bytes = await downloadCompanyLogo(logo.path);
     if (!bytes) return null;
-    if (createHash("sha256").update(bytes).digest("hex") !== logo.sha256) return null;
     const mime = imageMime(bytes);
     return mime ? `data:${mime};base64,${bytes.toString("base64")}` : null;
   } catch {

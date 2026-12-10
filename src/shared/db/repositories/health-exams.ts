@@ -89,7 +89,7 @@ export const EXAM_WITH_CLINICAL_HISTORY_MESSAGE =
   "Exame com prontuário clínico ou comunicação de restrição registrados não pode ser excluído: o histórico médico é preservado.";
 
 export const EXAM_WITH_ASO_MESSAGE =
-  "Exame com prévia de ASO arquivada não pode ser excluído: o histórico do ASO é preservado.";
+  "Exame com prévia de ASO arquivada, ASO assinado ou dispensa médica de exame complementar não pode ser excluído: o histórico do ASO é preservado.";
 
 export const EXAMINER_REQUIRED_MESSAGE =
   "O exame já tem prévia de ASO, ASO assinado ou confirmação do médico examinador: o médico responsável não pode ser removido. Para corrigir, escolha o médico certo.";

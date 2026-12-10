@@ -20,6 +20,7 @@ import {
 import {
   ASO_SIGNATURE_METHOD_LABELS,
   ASO_SIGNED_CONCLUSION_LABELS,
+  ASO_SIGNED_NOT_COMPARABLE_MESSAGE,
   ASO_SIGNED_OUTDATED_MESSAGE,
   ASO_SIGNED_ORIGIN_LABELS,
   currentSignedAso,
@@ -319,6 +320,22 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 </span>{" "}
                 — {PLANNED_STATE_LABELS[p.state]}
                 {p.performedAt ? ` · ${p.performedAt}` : ""}
+                {p.pendingInPreviousExam ? (
+                  <>
+                    {" "}
+                    · resultado pendente no exame anterior de{" "}
+                    {p.pendingInPreviousExam.healthExamId ? (
+                      <a
+                        className="underline"
+                        href={`/health-exams/${p.pendingInPreviousExam.healthExamId}/aso`}
+                      >
+                        {p.pendingInPreviousExam.examPerformedAt}
+                      </a>
+                    ) : (
+                      p.pendingInPreviousExam.examPerformedAt
+                    )}
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>
@@ -335,6 +352,9 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                     {w.authorName ?? "médico"} ({ASO_WAIVER_BASIS_LABELS[w.authorBasis]})
                     · {formatInstantDate(w.recordedAt)}
                     {w.revokedById ? " · revogada" : ""}
+                    {!w.revokedById && w.supersededByExaminerChange
+                      ? " · sem efeito: o examinador do exame foi trocado"
+                      : ""}
                   </span>
                   {w.reasonCategory ? (
                     <span>Motivo: {ASO_WAIVER_REASON_LABELS[w.reasonCategory]}</span>
@@ -471,6 +491,11 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
         {currentSigned?.outdated ? (
           <p className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
             {ASO_SIGNED_OUTDATED_MESSAGE}
+          </p>
+        ) : null}
+        {currentSigned?.outdatedComparable === false ? (
+          <p className="text-text-subtle rounded-lg bg-slate-50 p-3">
+            {ASO_SIGNED_NOT_COMPARABLE_MESSAGE}
           </p>
         ) : null}
         {!signedDocs.ok ? (

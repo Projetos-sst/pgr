@@ -1,7 +1,5 @@
 import "server-only";
 
-import { createHash } from "node:crypto";
-
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/aso";
 import { getExamPlan, listExamPlans } from "@/shared/db/repositories/medical-exam-plans";
@@ -18,11 +16,12 @@ import {
   procedureResultStatusInputSchema,
   procedureWaiverInputSchema,
   procedureWaiverRevokeSchema,
+  type AsoContent,
   type AsoFacts,
   type AsoLogoReference,
 } from "@/shared/domains/medicine/aso";
-import { downloadCompanyLogo } from "@/shared/integrations/storage/company-logo-storage";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
+import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 import { formatProfessionalRegistration } from "@/shared/domains/pgr/medicos";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { z } from "zod";
@@ -44,33 +43,24 @@ const norm = (value: string | null | undefined) =>
   (value ?? "").trim().toLocaleLowerCase("pt-BR");
 
 /**
- * Referência do logo da empresa para a prévia (v4): o caminho cadastrado e o SHA-256 dos bytes
- * lidos agora (`null` se o storage não devolveu o arquivo). O PDF só embute o logo se os bytes
- * lidos no momento da impressão tiverem esse mesmo hash.
+ * Referência do logo da empresa para a prévia (v4): só o caminho cadastrado, se tiver o leiaute do
+ * upload deste tenant. Nada é lido do storage aqui: a composição e o hash não dependem dele; o PDF
+ * lê o arquivo ao imprimir (falhou, sai sem logo).
  */
-async function logoReference(
+function logoReference(
   ctx: TenantContext,
   logoPath: string | null,
-): Promise<AsoLogoReference | null> {
-  // O caminho veio da leitura `withOrg` do tenant; confere o prefixo do tenant mesmo assim.
-  if (!logoPath || !logoPath.startsWith(`${ctx.tenantId}/`)) return null;
-  const bytes = await downloadCompanyLogo(logoPath);
-  return {
-    path: logoPath,
-    sha256: bytes ? createHash("sha256").update(bytes).digest("hex") : null,
-  };
+): AsoLogoReference | null {
+  return logoPath && isTenantCompanyLogoPath(ctx.tenantId, logoPath)
+    ? { path: logoPath }
+    : null;
 }
 
 /**
  * Reúne os fatos do ASO: dados do exame (empresa onde foi realizado, MED-07), riscos validados
- * do GES/função, coordenador vigente na data do exame e exames mantidos no plano aprovado. O logo
- * só é lido quando a prévia é composta (`withLogo`), não na conferência.
+ * do GES/função, coordenador vigente na data do exame e exames mantidos no plano aprovado.
  */
-async function loadFacts(
-  ctx: TenantContext,
-  examId: string,
-  { withLogo = false }: { withLogo?: boolean } = {},
-): Promise<AsoFacts> {
+async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> {
   const data = await repo.loadAsoExamFacts(ctx, examUuid(examId));
   // Sem origem comprovada, a referência é a empresa atual do funcionário; a conferência bloqueia.
   const companyId = data.exam.companyId ?? data.employee.companyId;
@@ -122,7 +112,7 @@ async function loadFacts(
     company: {
       razaoSocial: data.company.razaoSocial,
       cnpj: data.company.cnpj,
-      ...(withLogo ? { logo: await logoReference(ctx, data.company.logoPath) } : {}),
+      logo: logoReference(ctx, data.company.logoPath),
     },
     examiner: examiner
       ? {
@@ -193,6 +183,8 @@ export type AsoCurrentComposition = {
    * `null` quando a conferência tem bloqueio (nenhuma prévia poderia ser gerada hoje).
    */
   contentSha256: string | null;
+  /** Conteúdo dessa prévia (mesma regra de `generateDocument`); `null` com bloqueio. */
+  content: AsoContent | null;
   /**
    * Apto ou inapto do exame hoje: o registrado, ou a confirmação vigente do examinador para "apto
    * com restrição"; `null` quando ainda não há conclusão apto/inapto. O sistema não conclui nada.
@@ -213,15 +205,17 @@ export async function currentAsoComposition(
   ctx: TenantContext,
   examId: string,
 ): Promise<AsoCurrentComposition> {
-  const facts = await loadFacts(ctx, examId, { withLogo: true });
+  const facts = await loadFacts(ctx, examId);
   const items = asoReadiness(facts);
   const blocked = items.some((item) => item.severity === "blocking");
   const conclusion =
     facts.exam.aptitude === "fit_with_restrictions"
       ? (facts.examinerConclusion?.conclusion ?? null)
       : facts.exam.aptitude;
+  const content = blocked ? null : composeAso(facts);
   return {
-    contentSha256: blocked ? null : asoContentHash(composeAso(facts)),
+    contentSha256: content ? asoContentHash(content) : null,
+    content,
     conclusion,
     prerequisiteProblem: asoClinicalPrerequisiteMessage(items),
   };
@@ -283,7 +277,7 @@ export function getDocument(ctx: TenantContext, id: string) {
  * aptidão, não assina e não emite: a prévia repete a conclusão registrada do examinador.
  */
 export async function generateDocument(ctx: TenantContext, examId: string) {
-  const facts = await loadFacts(ctx, examId, { withLogo: true });
+  const facts = await loadFacts(ctx, examId);
   const blocking = asoReadiness(facts).filter((item) => item.severity === "blocking");
   if (blocking.length)
     throw new ValidationError(

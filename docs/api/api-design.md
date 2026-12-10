@@ -1459,7 +1459,7 @@ Primeira entrega do ASO (NOB-152, filha da NOB-110), em `domains/medicine/aso.ts
 - `CHECK status = 'preview'`. A RLS exige exame com examinador e `generated_by` = ator.
 - `app_runtime` só com SELECT e INSERT.
 - O conteúdo nunca inclui `notes` nem `certificatePath`.
-- Excluir exame ou funcionário com prévia → `409 IN_USE` (o histórico é preservado).
+- Excluir exame ou funcionário com prévia, ASO assinado ou dispensa médica de complementar (NOB-110) → `409 IN_USE` (o histórico é preservado).
 
 **Confirmação do examinador (`aso_examiner_conclusions`).**
 
@@ -1506,16 +1506,17 @@ examinador e o fluxo A do ASO assinado. A mensagem diz o item exato e onde corri
 - `planned_result_pending_<código>`: realizado com resultado pendente;
 - exceções:
   - **aproveitamento**: só no admissional, complementar do mesmo trabalhador **na mesma empresa** nos 90 dias anteriores (NR-7 7.5.17; `COMPLEMENTARY_REUSE_WINDOWS` em `domains/medicine/aso.ts`). Exame de outra empresa não vale (MED-07). Gera aviso e entra no ASO com a data original;
-  - **dispensa médica** (`aso_procedure_waivers`): médico examinador do exame ou coordenador do PCMSO em vigor, pela conta vinculada com identidade verificada (`actor_clinical_medico_ids`) e profissão médico. Owner, equipe e psicólogo não dispensam (servidor e RLS). Motivo (`not_required_on_occasion` | `normative_exception`) e justificativa de 15 a 1.000 caracteres. Só inclusão; revogar é um novo registro (`revokes_id`, único), que volta a bloquear. A justificativa não entra no ASO;
+  - **dispensa médica** (`aso_procedure_waivers`): médico examinador do exame ou coordenador do PCMSO em vigor, pela conta vinculada com identidade verificada (`actor_clinical_medico_ids`) e profissão médico. Owner, equipe e psicólogo não dispensam (servidor e RLS). Motivo (`not_required_on_occasion` | `normative_exception`) e justificativa de 15 a 1.000 caracteres. Só inclusão; revogar é um novo registro (`revokes_id`, único), que volta a bloquear. A dispensa do examinador só conta enquanto ele for o examinador do exame; a do coordenador continua valendo. Ato clínico: exame ou funcionário com dispensa não é excluído (`IN_USE`). A justificativa não entra no ASO;
 - `clinical_exam_modality` (`in_person` | `remote`) é obrigatória na entrada do exame. Remoto bloqueia (`clinical_exam_remote`, CFM Res. 2.323/2022 art. 6º I e nota técnica ANAMT 2026). Exame legado sem modalidade (NULL) bloqueia (`clinical_exam_modality_missing`) até a equipe informar na edição.
 
 **Conteúdo v4 e PDF da prévia.** `ASO_CONTENT_SCHEMA_VERSION = 4` acrescenta a referência do logo
-da empresa (`path` + `sha256`), o RQE do examinador, a modalidade do exame clínico e os riscos por
+da empresa (só o `path`; os bytes não entram no conteúdo nem no hash, que não dependem do storage), o RQE do examinador, a modalidade do exame clínico e os riscos por
 grupo (psicossociais junto com ergonômicos: "Ergonômicos e psicossociais"). Sem dado clínico. As
 prévias v1–v3 continuam abrindo e gerando PDF como foram arquivadas. O PDF
 (`domains/medicine/aso-pdf-template.ts`) é montado do conteúdo **arquivado** (hash conferido), com a
-marca "PRÉVIA — sem validade como ASO assinado", cabeçalho com razão social, CNPJ e logo (só se o
-SHA-256 do arquivo confere), seções a)–g) e rodapé `ASO_FOOTER_LAYOUT`: à esquerda o coordenador
+marca "PRÉVIA — sem validade como ASO assinado", cabeçalho com razão social, CNPJ e logo (lido do
+storage ao imprimir, só com caminho no leiaute do upload do tenant, `<org>/logos/<uuid>.png|jpg`, e
+imagem PNG/JPEG/WebP; falhou, sai sem logo), seções a)–g) e rodapé `ASO_FOOTER_LAYOUT`: à esquerda o coordenador
 (nome, CRM/UF, RQE) e a linha de assinatura do trabalhador; à direita a data do exame, o examinador
 (nome, CRM/UF, RQE) e a linha de assinatura. Decisão editorial reversível (questionário 2026, P1);
 nunca imprime assinatura.
@@ -1554,7 +1555,10 @@ O ASO oficial é o PDF **assinado pelo médico examinador** (NR-7 7.5.19.1 g). O
   - a substituição fica no mesmo exame (FK composta);
   - o anterior continua acessível.
 - **ASO vigente divergente do exame (MED-11):** a edição do exame (aptidão, data, tipo, examinador) e dos exames complementares continua livre — bloquear impediria a própria correção, que exige nova prévia. Em vez disso, `listSignedAsos` marca o **vigente** com `outdated` (`signedAsoOutdated` em `domains/medicine/aso-signed.ts`):
-  - fluxo A: `true` quando o SHA-256 da prévia assinada difere da composição atual (ou a conferência tem bloqueio hoje);
+  - fluxo A: só mudança real (NOB-110):
+    - conferência com bloqueio hoje: `outdated: false` e `outdatedComparable: false` (a tela diz que a comparação não foi possível; a conferência mostra os bloqueios);
+    - prévia assinada de versão de esquema anterior à atual (ex.: v3 depois da v4): compara só os fatos estáveis (`asoStableFacts`: trabalhador e CPF, empresa, tipo e data do exame, CRM/UF do examinador, conclusão, conjunto de riscos e de complementares deste exame), não o hash;
+    - mesma versão: `true` quando o SHA-256 da prévia assinada difere da composição atual;
   - fluxo B (sem prévia): `true` só quando o exame tem apto/inapto efetivo (registrado ou confirmado pelo examinador) diferente da conclusão do documento; "apto com restrição" sem confirmação não é comparado;
   - os substituídos não levam o campo. A tela mostra "Os dados do exame mudaram depois do ASO assinado vigente. Gere nova prévia, colha a assinatura e registre a substituição." O documento assinado nunca é alterado.
 - **Só inclusão:** sem UPDATE ou DELETE para o `app_runtime`. Conclusão só `fit` ou `unfit`. O histórico bloqueia a exclusão do exame e do funcionário (`IN_USE`).

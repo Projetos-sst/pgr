@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, isNull, max, ne, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, max, ne, notExists, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -134,6 +134,9 @@ export type AsoExamFacts = {
     performedAt: string;
     resultStatus: ProcedureResultStatus;
     companyId: string;
+    /** Exame anterior onde o complementar foi registrado (onde se corrige o resultado). */
+    healthExamId: string;
+    examPerformedAt: string;
   }[];
   /** Dispensas fundamentadas vigentes (não revogadas) do exame. */
   waivers: AsoActiveWaiver[];
@@ -206,6 +209,8 @@ export async function loadAsoExamFacts(
             performedAt: procedures.performedAt,
             resultStatus: procedures.resultStatus,
             companyId: procedures.companyId,
+            healthExamId: procedures.healthExamId,
+            examPerformedAt: healthExams.performedAt,
           })
           .from(procedures)
           .innerJoin(
@@ -224,7 +229,7 @@ export async function loadAsoExamFacts(
             ),
           )
       : [];
-    const activeWaivers = await activeWaiversTx(tx, ctx.tenantId, exam.id);
+    const activeWaivers = await activeWaiversTx(tx, ctx.tenantId, exam);
     const [conclusion] = exam.doctorId
       ? await tx
           .select()
@@ -253,11 +258,15 @@ export async function loadAsoExamFacts(
   });
 }
 
-/** Dispensas do exame ainda não revogadas (a revogação é outra linha que aponta a dispensa). */
+/**
+ * Dispensas do exame ainda não revogadas (a revogação é outra linha que aponta a dispensa). A
+ * dispensa do examinador só vale enquanto ele for o examinador do exame: trocado o médico, ela
+ * deixa de contar (o novo examinador decide). A do coordenador do PCMSO continua valendo.
+ */
 async function activeWaiversTx(
   tx: TenantTransaction,
   orgId: string,
-  examId: string,
+  exam: { id: string; doctorId: string | null },
 ): Promise<AsoActiveWaiver[]> {
   const revoking = alias(waivers, "revoking");
   const revocations = tx
@@ -277,9 +286,15 @@ async function activeWaiversTx(
     .where(
       and(
         eq(waivers.orgId, orgId),
-        eq(waivers.healthExamId, examId),
+        eq(waivers.healthExamId, exam.id),
         eq(waivers.action, "waived"),
         notExists(revocations),
+        exam.doctorId
+          ? or(
+              eq(waivers.authorBasis, "coordinator"),
+              eq(waivers.authorMedicoId, exam.doctorId),
+            )
+          : eq(waivers.authorBasis, "coordinator"),
       ),
     )
     .orderBy(asc(waivers.recordedAt));
@@ -470,15 +485,16 @@ export async function insertAsoDocument(
 }
 
 /**
- * Exame com prévia ou ASO assinado arquivado? Bloqueia a exclusão do exame e do funcionário: o
- * histórico documental é preservado (MED-11, MED-18).
+ * Exame com prévia, ASO assinado arquivado ou dispensa médica de complementar (NOB-110, ato
+ * clínico)? Bloqueia a exclusão do exame e do funcionário: o histórico é preservado (MED-11,
+ * MED-18).
  */
 export async function hasAsoDocumentsTx(
   tx: TenantTransaction,
   orgId: string,
   filter: { examId: string } | { employeeId: string },
 ): Promise<boolean> {
-  for (const table of [docs, signed]) {
+  for (const table of [docs, signed, waivers]) {
     const rows =
       "examId" in filter
         ? await tx
@@ -631,6 +647,11 @@ export type AsoProcedureWaiverItem = Omit<AsoProcedureWaiver, "recordedAt"> & {
   authorName: string | null;
   /** Dispensa revogada por outra linha (a revogação não aparece como dispensa vigente). */
   revokedById: string | null;
+  /**
+   * Dispensa do examinador anterior: o médico do exame foi trocado e ela não conta mais (o novo
+   * examinador decide). Só em dispensa não revogada.
+   */
+  supersededByExaminerChange: boolean;
 };
 
 /** Histórico de dispensas e revogações do exame, do mais antigo ao mais recente. */
@@ -654,6 +675,10 @@ export async function listProcedureWaivers(
       recordedAt: waiver.recordedAt.toISOString(),
       authorName: authorName ?? null,
       revokedById: rows.find((r) => r.waiver.revokesId === waiver.id)?.waiver.id ?? null,
+      supersededByExaminerChange:
+        waiver.action === "waived" &&
+        waiver.authorBasis === "examiner" &&
+        waiver.authorMedicoId !== exam.doctorId,
     }));
   });
 }
@@ -719,7 +744,7 @@ export async function insertProcedureWaiver(
           "Só um exame previsto no plano aprovado para o grupo e a função do trabalhador pode ser dispensado.",
         );
       const otherDescription = input.otherDescription ?? null;
-      const active = await activeWaiversTx(tx, ctx.tenantId, exam.id);
+      const active = await activeWaiversTx(tx, ctx.tenantId, exam);
       if (
         active.some(
           (w) =>

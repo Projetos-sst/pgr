@@ -12,7 +12,9 @@ import {
   signedAsoOutdated,
   signedOnProblem,
 } from "@/shared/domains/medicine/aso-signed";
+import { ASO_CONTENT_SCHEMA_VERSION } from "@/shared/domains/medicine/aso";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
+import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import {
   getSignedDownloadUrl,
@@ -100,9 +102,10 @@ export async function registerSignedAso(
 }
 
 /**
- * ASOs assinados do exame. O vigente leva `outdated` (MED-11): o exame mudou depois da assinatura
- * (fluxo A: prévia assinada ≠ composição atual; fluxo B: conclusão ≠ a do exame). Só avisa: a
- * edição do exame segue livre, e a correção é a substituição a partir de nova prévia.
+ * ASOs assinados do exame. O vigente leva `outdated` (MED-11) quando o exame mudou de fato depois
+ * da assinatura (regra em `signedAsoOutdated`) e `outdatedComparable: false` quando a comparação
+ * não é possível agora (conferência com bloqueio). Só avisa: a edição do exame segue livre, e a
+ * correção é a substituição a partir de nova prévia. Nada é lido do storage aqui.
  */
 export async function listSignedAsos(ctx: TenantContext, examId: string) {
   const id = examUuid(examId);
@@ -110,14 +113,32 @@ export async function listSignedAsos(ctx: TenantContext, examId: string) {
   const current = currentSignedAso(items);
   if (!current) return items;
   const composition = await currentAsoComposition(ctx, id);
-  const previews = current.previewDocumentId ? await repo.listAsoDocuments(ctx, id) : [];
-  const signedPreview = previews.find((doc) => doc.id === current.previewDocumentId);
-  const outdated = signedAsoOutdated(current, {
-    previewSha256: signedPreview?.contentSha256 ?? null,
-    currentSha256: composition.contentSha256,
+  const signedPreview = current.previewDocumentId
+    ? await repo
+        .getAsoDocument(ctx, current.previewDocumentId)
+        .catch((error: unknown) => {
+          if (error instanceof NotFoundError) return null;
+          throw error;
+        })
+    : null;
+  const { outdated, comparable } = signedAsoOutdated(current, {
+    preview:
+      signedPreview && signedPreview.healthExamId === id
+        ? { sha256: signedPreview.contentSha256, content: signedPreview.content }
+        : null,
+    current:
+      composition.content && composition.contentSha256
+        ? {
+            sha256: composition.contentSha256,
+            content: composition.content,
+            schemaVersion: ASO_CONTENT_SCHEMA_VERSION,
+          }
+        : null,
     conclusion: composition.conclusion,
   });
-  return items.map((item) => (item.id === current.id ? { ...item, outdated } : item));
+  return items.map((item) =>
+    item.id === current.id ? { ...item, outdated, outdatedComparable: comparable } : item,
+  );
 }
 
 /** URL assinada curta para baixar o PDF; o caminho sai do registro do tenant, nunca do cliente. */

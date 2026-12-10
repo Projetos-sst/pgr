@@ -45,7 +45,7 @@ import {
  *   modalidade informada também bloqueia.
  */
 // v2 (NOB-156): `risksAbsence` com a declaração de inexistência vigente.
-// v4 (NOB-110): logo da empresa (caminho + SHA-256), RQE do examinador, modalidade do exame
+// v4 (NOB-110): referência do logo da empresa (só o caminho no storage), RQE do examinador, modalidade do exame
 // clínico, riscos agrupados por categoria (`riskGroups`) e origem de cada complementar. `risks`
 // continua plano, como nas versões anteriores. Prévias v1–v3 arquivadas não mudam.
 export const ASO_CONTENT_SCHEMA_VERSION = 4;
@@ -207,7 +207,10 @@ export type AsoFacts = {
   company: {
     razaoSocial: string;
     cnpj: string | null;
-    /** Logo cadastrado (v4): caminho no storage e SHA-256 dos bytes lidos, se lidos. */
+    /**
+     * Logo cadastrado (v4): só o caminho no storage. Os bytes não entram no conteúdo nem no hash:
+     * a composição não depende do storage; o PDF lê o arquivo ao imprimir.
+     */
     logo?: AsoLogoReference | null;
   };
   examiner: {
@@ -257,12 +260,15 @@ export type AsoFacts = {
     performedAt: string;
     resultStatus: ProcedureResultStatus;
     companyId: string;
+    /** Exame anterior onde o complementar está registrado e a data desse exame. */
+    healthExamId?: string;
+    examPerformedAt?: string;
   }[];
   /** Dispensas fundamentadas vigentes (não revogadas) deste exame. */
   waivers?: AsoActiveWaiver[];
 };
 
-export type AsoLogoReference = { path: string; sha256: string | null };
+export type AsoLogoReference = { path: string };
 
 export const ASO_WAIVER_REASON_CATEGORIES = [
   "not_required_on_occasion",
@@ -369,6 +375,11 @@ export type PlannedComplementary = {
   /** Data do complementar que atende ao previsto (realizado ou aproveitado). */
   performedAt: string | null;
   waiver: AsoActiveWaiver | null;
+  /**
+   * Resultado pendente em complementar de exame ANTERIOR (aproveitamento): é lá que a situação do
+   * resultado se corrige. `null` quando o pendente é deste exame ou não há pendência.
+   */
+  pendingInPreviousExam: { healthExamId: string | null; examPerformedAt: string } | null;
 };
 
 /**
@@ -422,29 +433,41 @@ export function plannedComplementaryStatus(
       otherDescription: planned.otherDescription,
       label: procedureLabel(planned.procedureCode, planned.otherDescription),
     };
+    const none = { waiver: null, pendingInPreviousExam: null };
     if (done.length)
-      result.push({
-        ...base,
-        state: "performed",
-        performedAt: latest(done),
-        waiver: null,
-      });
+      result.push({ ...base, ...none, state: "performed", performedAt: latest(done) });
     else if (reused.length)
+      result.push({ ...base, ...none, state: "reused", performedAt: latest(reused) });
+    else if (waiver)
       result.push({
         ...base,
-        state: "reused",
-        performedAt: latest(reused),
-        waiver: null,
+        ...none,
+        state: "waived",
+        performedAt: null,
+        waiver,
       });
-    else if (waiver) result.push({ ...base, state: "waived", performedAt: null, waiver });
-    else if (here.length || prior.length)
+    else if (here.length)
       result.push({
         ...base,
+        ...none,
         state: "result_pending",
-        performedAt: latest([...here, ...prior]),
-        waiver: null,
+        performedAt: latest(here),
       });
-    else result.push({ ...base, state: "missing", performedAt: null, waiver: null });
+    else if (prior.length) {
+      const pending = [...prior]
+        .sort((a, b) => a.performedAt.localeCompare(b.performedAt))
+        .at(-1)!;
+      result.push({
+        ...base,
+        ...none,
+        state: "result_pending",
+        performedAt: pending.performedAt,
+        pendingInPreviousExam: {
+          healthExamId: pending.healthExamId ?? null,
+          examPerformedAt: pending.examPerformedAt ?? pending.performedAt,
+        },
+      });
+    } else result.push({ ...base, ...none, state: "missing", performedAt: null });
   }
   return result;
 }
@@ -620,7 +643,9 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
         block(
           codeFor("planned_result_pending_", p.procedureCode),
           "d",
-          `${name}: realizado, mas com resultado pendente. O ASO fica pendente até o resultado estar disponível: atualize a situação do resultado em Exames realizados (nesta página).`,
+          p.pendingInPreviousExam
+            ? `${name}: aproveitado do exame anterior de ${p.pendingInPreviousExam.examPerformedAt} (realizado em ${p.performedAt}), mas com resultado pendente. O ASO fica pendente até o resultado estar disponível: atualize a situação do resultado em Exames realizados no ASO daquele exame (de ${p.pendingInPreviousExam.examPerformedAt}), ou registre o procedimento neste exame.`
+            : `${name}: realizado, mas com resultado pendente. O ASO fica pendente até o resultado estar disponível: atualize a situação do resultado em Exames realizados (nesta página).`,
           "NR-7 7.5.19.1 d; questionário 2026 (P3)",
         );
       else if (p.state === "reused")
