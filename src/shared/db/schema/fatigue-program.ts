@@ -99,10 +99,7 @@ export const fatiguePrograms = pgTable(
       sql`${t.periodEnd} is null or ${t.periodEnd} >= ${t.periodStart}`,
     ),
     // Grupo mínimo dos agregados: nunca abaixo de 3 (padrão 5).
-    check(
-      "ck_fatigue_programs_min_group",
-      sql`${t.minGroupSize} between 3 and 1000`,
-    ),
+    check("ck_fatigue_programs_min_group", sql`${t.minGroupSize} between 3 and 1000`),
     pgPolicy("fatigue_programs_isolation", {
       for: "all",
       to: appRuntimeRole,
@@ -162,9 +159,17 @@ export const fatigueQuestionnaireVersions = pgTable(
     foreignKey({
       name: "fk_fatigue_questionnaire_versions_program",
       columns: [t.programId, t.orgId, t.companyId],
-      foreignColumns: [fatiguePrograms.id, fatiguePrograms.orgId, fatiguePrograms.companyId],
+      foreignColumns: [
+        fatiguePrograms.id,
+        fatiguePrograms.orgId,
+        fatiguePrograms.companyId,
+      ],
     }).onDelete("cascade"),
-    unique("uq_fatigue_questionnaire_versions_number").on(t.orgId, t.programId, t.version),
+    unique("uq_fatigue_questionnaire_versions_number").on(
+      t.orgId,
+      t.programId,
+      t.version,
+    ),
     unique("uq_fatigue_questionnaire_versions_identity").on(t.id, t.orgId),
     unique("uq_fatigue_questionnaire_versions_program").on(t.id, t.orgId, t.programId),
     uniqueIndex("uq_fatigue_questionnaire_versions_one_draft")
@@ -247,7 +252,10 @@ export const fatigueQuestions = pgTable(
     foreignKey({
       name: "fk_fatigue_questions_version",
       columns: [t.versionId, t.orgId],
-      foreignColumns: [fatigueQuestionnaireVersions.id, fatigueQuestionnaireVersions.orgId],
+      foreignColumns: [
+        fatigueQuestionnaireVersions.id,
+        fatigueQuestionnaireVersions.orgId,
+      ],
     }).onDelete("cascade"),
     unique("uq_fatigue_questions_position").on(t.orgId, t.versionId, t.position),
     unique("uq_fatigue_questions_identity").on(t.id, t.orgId),
@@ -330,7 +338,11 @@ export const fatigueCheckins = pgTable(
     foreignKey({
       name: "fk_fatigue_checkins_program",
       columns: [t.programId, t.orgId, t.companyId],
-      foreignColumns: [fatiguePrograms.id, fatiguePrograms.orgId, fatiguePrograms.companyId],
+      foreignColumns: [
+        fatiguePrograms.id,
+        fatiguePrograms.orgId,
+        fatiguePrograms.companyId,
+      ],
     }).onDelete("restrict"),
     foreignKey({
       name: "fk_fatigue_checkins_version",
@@ -363,7 +375,10 @@ export const fatigueCheckins = pgTable(
       sql`${t.channel} in ('health_team','worker_portal')`,
     ),
     // Portal do trabalhador indisponível (NOB-122/123): remover junto com a entrega do portal.
-    check("ck_fatigue_checkins_worker_portal_disabled", sql`${t.channel} <> 'worker_portal'`),
+    check(
+      "ck_fatigue_checkins_worker_portal_disabled",
+      sql`${t.channel} <> 'worker_portal'`,
+    ),
     check(
       "ck_fatigue_checkins_supersedes",
       sql`${t.supersedesId} is null or ${t.supersedesId} <> ${t.id}`,

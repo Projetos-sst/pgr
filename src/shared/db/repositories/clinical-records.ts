@@ -49,6 +49,9 @@ const CLINICAL_FK_CONSTRAINTS = [
   // NOB-143: condições crônicas do prontuário barram a exclusão do funcionário e da empresa.
   "fk_employee_chronic_conditions_employee",
   "fk_employee_chronic_conditions_company",
+  // NOB-142: check-ins de fadiga (dado clínico) barram a exclusão do funcionário e da empresa.
+  "fk_fatigue_checkins_employee",
+  "fk_fatigue_checkins_program",
 ];
 
 /**
