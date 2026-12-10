@@ -424,6 +424,11 @@
       "key": "commercialOneOffOrderId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "externalReleaseId",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -6488,6 +6493,41 @@
                   "type": "text"
                 },
                 {
+                  "key": "docWorkerName",
+                  "value": "Func A",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docWorkerCpf",
+                  "value": "123.456.789-01",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docCompanyCnpj",
+                  "value": "11.222.333/0001-81",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docExamType",
+                  "value": "admissional",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docExamDate",
+                  "value": "2026-10-20",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
                   "key": "replacesId",
                   "value": "",
                   "type": "text"
@@ -6535,6 +6575,200 @@
               "path": ["api", "v1", "signed-asos", "{{signedAsoId}}", "download"]
             },
             "description": "{ url, expiresInSeconds, sha256 }: URL assinada curta do PDF; o caminho sai do registro do tenant."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/signed-asos/external-conference",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/external-conference",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "external-conference"
+              ]
+            },
+            "description": "NOB-163 (P4): dados do exame para comparar com o ASO da clínica externa (CPF mascarado, só os 2 últimos dígitos). Não preenchem o documento. 200; outro tenant 404; cliente 403."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/external-conference (conferência prévia)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"docWorkerName\": \"Func A\",\n  \"docWorkerCpf\": \"123.456.789-01\",\n  \"docCompanyCnpj\": \"11.222.333/0001-81\",\n  \"docExamType\": \"admissional\",\n  \"docExamDate\": \"2026-10-20\",\n  \"signerName\": \"Dra. Clínica Externa Fictícia\",\n  \"signerRegistration\": \"88001\",\n  \"signerUf\": \"PI\",\n  \"conclusion\": \"fit\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/external-conference",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "external-conference"
+              ]
+            },
+            "description": "NOB-163 (P4): conferência de 6 campos sem gravar (trabalhador, CPF, CNPJ, tipo, data, examinador) + conclusão × aptidão. 200 com { divergences[{field, kind: registration|clinical, expected, found}], canRegister, clinicalReleaseRequired, exam }. Divergência de cadastro faz o registro (POST signed-asos) ser recusado com 422; pendência clínica é aceita, mas o ASO só vale após a liberação do coordenador."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/signed-asos/{signedId}/external-releases",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/external-releases",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "external-releases"
+              ]
+            },
+            "description": "NOB-163 (P4): histórico de liberações clínicas e revogações do ASO externo (com revokedById). 200; outro tenant 404; cliente 403."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/{signedId}/external-releases",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Restrição compatível com a função, conferida no PCMSO (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/external-releases",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "external-releases"
+              ]
+            },
+            "description": "NOB-163 (P4): liberação clínica pelo coordenador do PCMSO em vigor (médico, conta vinculada e identidade verificada; devUser = a conta do coordenador). O ASO assinado não é alterado: a conclusão continua sendo do médico examinador. 201; owner/equipe/psicólogo/outro médico (inclusive o examinador) 403; sem pendência clínica ou já liberado 422."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/{signedId}/external-releases/{releaseId}/revoke",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Restrição compatível com a função, conferida no PCMSO (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/external-releases/{{externalReleaseId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "external-releases",
+                "{{externalReleaseId}}",
+                "revoke"
+              ]
+            },
+            "description": "NOB-163 (P4): revoga a liberação com novo registro (só inclusão); o ASO volta a ficar pendente e não pode ser disponibilizado. Mesma regra de autoria. 201; já revogada 422."
           }
         }
       ]
