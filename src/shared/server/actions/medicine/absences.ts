@@ -7,6 +7,7 @@ import {
   cancelAbsence,
   canAccessClinical,
   confirmReturn,
+  correctReturn,
   createAbsence,
   getAbsence,
   linkReturnExam,
@@ -56,6 +57,18 @@ export async function confirmAbsenceReturnAction(id: string, input: unknown) {
     "medicine.absences.return",
     async (ctx) => {
       const row = await confirmReturn(ctx, id, input);
+      revalidatePath(employeePath(row.employeeId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function correctAbsenceReturnAction(id: string, input: unknown) {
+  return officeAction(
+    "medicine.absences.return_correction",
+    async (ctx) => {
+      const row = await correctReturn(ctx, id, input);
       revalidatePath(employeePath(row.employeeId));
       return row;
     },

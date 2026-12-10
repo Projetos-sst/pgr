@@ -232,7 +232,7 @@ describe("vínculo do exame de retorno (NOB-139, NR-7 7.5.9)", () => {
     ...base,
     id: ABS,
     employeeId: EMP,
-    endsOn: "2026-02-14",
+    endsOn: "2026-02-14" as string | null,
     returnedOn: "2026-02-15" as string | null, // 45 dias de ausência
     returnExamId: null as string | null,
   };
@@ -341,6 +341,25 @@ describe("vínculo do exame de retorno (NOB-139, NR-7 7.5.9)", () => {
         returnedOn: null,
         cancelledAt: "2026-01-02T00:00:00Z" as never,
       }).status,
+    ).toBe("not_required");
+  });
+
+  it("limite dos 30 dias: exatamente 30 exige, 29 não; aberto que já soma 30 fica pendente", () => {
+    // 01/01 a 30/01 = 30 dias (contando o primeiro e o último).
+    const thirty = { ...returned, endsOn: "2026-01-30", returnedOn: "2026-01-31" };
+    expect(linkOf(thirty).status).toBe("missing");
+    expect(linkOf({ ...thirty, returnedOn: null }).status).toBe("return_exam_required");
+    expect(linkOf({ ...returned, endsOn: "2026-01-29", returnedOn: null }).status).toBe(
+      "not_required",
+    );
+    // Em andamento, sem fim: 01/01 a TODAY (01/06) já soma mais de 30 dias.
+    expect(linkOf({ ...returned, endsOn: null, returnedOn: null }).status).toBe(
+      "return_exam_required",
+    );
+    // Em andamento, sem fim, com 10 dias até hoje: ainda não exigido.
+    expect(
+      linkOf({ ...returned, startsOn: "2026-05-23", endsOn: null, returnedOn: null })
+        .status,
     ).toBe("not_required");
   });
 

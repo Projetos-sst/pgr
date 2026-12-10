@@ -20,6 +20,7 @@ import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   cancelAbsenceAction,
   confirmAbsenceReturnAction,
+  correctAbsenceReturnAction,
   createAbsenceAction,
   linkAbsenceReturnExamAction,
   updateAbsenceEndAction,
@@ -127,6 +128,59 @@ function ReturnExamLink({ item }: { item: AbsenceItem }) {
         )
       ) : null}
     </div>
+  );
+}
+
+/**
+ * Correção da data do retorno confirmado (NOB-139): motivo obrigatório, histórico com o valor
+ * anterior. Só sem exame de retorno vinculado.
+ */
+function ReturnCorrection({ item }: { item: AbsenceItem }) {
+  const { pending, feedback, run } = useRun();
+  if (!item.returnedOn || item.cancelledAt) return null;
+  if (item.returnExamLink.status === "linked")
+    return (
+      <p className="text-text-subtle mt-1 text-xs">
+        Para corrigir a data do retorno, desfaça antes o vínculo do exame de retorno.
+      </p>
+    );
+  return (
+    <details className="mt-1">
+      <summary className="text-primary cursor-pointer text-sm font-semibold">
+        Corrigir a data do retorno
+      </summary>
+      <form
+        className="mt-2 flex flex-col gap-2"
+        onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          run(
+            () =>
+              correctAbsenceReturnAction(item.id, {
+                returnedOn: fd.get("returnedOn"),
+                reason: fd.get("reason"),
+              }),
+            { slots: ["returnedOn", "reason"] },
+          );
+        }}
+      >
+        <FormError message={feedback.formError} details={feedback.details} />
+        <TextField
+          label="Data correta do retorno"
+          name="returnedOn"
+          type="date"
+          required
+          error={feedback.fields.returnedOn}
+        />
+        <TextField
+          label="Motivo da correção"
+          name="reason"
+          required
+          error={feedback.fields.reason}
+        />
+        <SubmitButton pending={pending} label="Corrigir retorno" />
+      </form>
+    </details>
   );
 }
 
@@ -274,6 +328,7 @@ export function AbsencesSection({
                           : ""}
                     </p>
                     <ReturnExamLink item={item} />
+                    <ReturnCorrection item={item} />
                     {a.socialSecurityReferral?.flagged ? (
                       <p className="mt-1 rounded bg-amber-50 p-2 text-amber-900">
                         {a.socialSecurityReferral.reason}

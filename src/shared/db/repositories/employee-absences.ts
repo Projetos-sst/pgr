@@ -7,6 +7,7 @@ import { ForbiddenError } from "@/shared/auth/errors";
 import {
   checkReturnExamLink,
   periodsOverlap,
+  RETURN_CORRECTION_LINKED_MESSAGE,
   RETURN_EXAM_LINK_REJECTION_MESSAGES,
   type AbsenceClinicalNoteValues,
   type AbsenceValues,
@@ -186,6 +187,8 @@ export async function getEmployeeAbsence(
     endsOn: string | null;
     returnedOn: string | null;
     returnExamId: string | null;
+    previousReturnedOn: string | null;
+    reason: string | null;
     actorUserId: string;
     occurredAt: string;
   }[];
@@ -198,6 +201,8 @@ export async function getEmployeeAbsence(
         endsOn: events.endsOn,
         returnedOn: events.returnedOn,
         returnExamId: events.returnExamId,
+        previousReturnedOn: events.previousReturnedOn,
+        reason: events.reason,
         actorUserId: events.actorUserId,
         occurredAt: events.occurredAt,
       })
@@ -222,11 +227,14 @@ async function eventTx(
     | "returned"
     | "cancelled"
     | "return_exam_linked"
-    | "return_exam_unlinked",
+    | "return_exam_unlinked"
+    | "return_corrected",
   values: {
     endsOn?: string | null;
     returnedOn?: string | null;
     returnExamId?: string | null;
+    previousReturnedOn?: string | null;
+    reason?: string | null;
   } = {},
 ) {
   await tx.insert(events).values({
@@ -237,6 +245,8 @@ async function eventTx(
     endsOn: values.endsOn ?? null,
     returnedOn: values.returnedOn ?? null,
     returnExamId: values.returnExamId ?? null,
+    previousReturnedOn: values.previousReturnedOn ?? null,
+    reason: values.reason ?? null,
     actorUserId: ctx.userId,
   });
 }
@@ -385,6 +395,60 @@ export async function cancelEmployeeAbsence(
         .where(and(eq(absences.orgId, ctx.tenantId), eq(absences.id, id)))
         .returning(columns);
       await eventTx(tx, ctx, updated, "cancelled");
+      return updated;
+    }),
+  );
+}
+
+/**
+ * Corrige a data do retorno confirmado digitada errada (NOB-139). Motivo obrigatório; o histórico
+ * guarda o valor anterior e o novo. Só sem exame de retorno vinculado (desfazer o vínculo antes):
+ * a janela do vínculo parte desta data. O trigger `employee_absences_closed_guard` só permite
+ * esta mudança (data do retorno e o fim que a acompanha) num afastamento com retorno confirmado.
+ */
+export async function correctAbsenceReturn(
+  ctx: TenantContext,
+  id: string,
+  returnedOn: string,
+  reason: string,
+): Promise<AbsenceRow> {
+  return auditedTenantWrite(ctx.tenantId, "medicine.absences.write_rejected", () =>
+    actorTx(ctx, async (tx) => {
+      const row = await absenceTx(tx, ctx.tenantId, id);
+      await assertCompanyModuleTx(tx, ctx.tenantId, row.companyId, "medicine");
+      if (row.cancelledAt)
+        throw new ValidationError("Afastamento cancelado não pode ser alterado.");
+      if (!row.returnedOn)
+        throw new ValidationError(
+          "Só um retorno confirmado é corrigido; para confirmar, use o registro do retorno.",
+        );
+      if (row.returnExamId) throw new ValidationError(RETURN_CORRECTION_LINKED_MESSAGE);
+      if (returnedOn === row.returnedOn)
+        throw new ValidationError("A nova data é igual à registrada.");
+      if (returnedOn <= row.startsOn)
+        throw new ValidationError(
+          "O retorno precisa ser posterior ao início do afastamento.",
+        );
+      await lockEmployee(tx, row.employeeId);
+      const endsOn = addDays(returnedOn, -1);
+      await assertNoOverlapTx(
+        tx,
+        ctx.tenantId,
+        row.employeeId,
+        { startsOn: row.startsOn, endsOn, returnedOn },
+        row.id,
+      );
+      const [updated] = await tx
+        .update(absences)
+        .set({ endsOn, returnedOn, lastChangedBy: ctx.userId, lastChangedAt: new Date() })
+        .where(and(eq(absences.orgId, ctx.tenantId), eq(absences.id, id)))
+        .returning(columns);
+      await eventTx(tx, ctx, updated, "return_corrected", {
+        endsOn,
+        returnedOn,
+        previousReturnedOn: row.returnedOn,
+        reason,
+      });
       return updated;
     }),
   );

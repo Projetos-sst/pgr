@@ -9,6 +9,7 @@ import {
   absenceEndSchema,
   absenceInputSchema,
   absenceListFilterSchema,
+  absenceReturnCorrectionSchema,
   absenceReturnExamSchema,
   absenceReturnSchema,
   assessAbsence,
@@ -92,6 +93,14 @@ export async function confirmReturn(ctx: TenantContext, id: string, input: unkno
   const absence = absenceUuid(id);
   const { returnedOn } = absenceReturnSchema.parse(input);
   await repo.confirmAbsenceReturn(ctx, absence, returnedOn);
+  return getAbsence(ctx, absence);
+}
+
+/** Corrige a data do retorno confirmado (motivo obrigatório; só sem exame vinculado). */
+export async function correctReturn(ctx: TenantContext, id: string, input: unknown) {
+  const absence = absenceUuid(id);
+  const { returnedOn, reason } = absenceReturnCorrectionSchema.parse(input);
+  await repo.correctAbsenceReturn(ctx, absence, returnedOn, reason);
   return getAbsence(ctx, absence);
 }
 

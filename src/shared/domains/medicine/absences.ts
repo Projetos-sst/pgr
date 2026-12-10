@@ -95,6 +95,28 @@ export const absenceReturnSchema = z
     message: "O retorno confirmado não pode ser no futuro.",
   });
 
+/**
+ * Correção da data do retorno confirmado (NOB-139): data digitada errada. Motivo obrigatório; o
+ * histórico guarda o valor anterior e o novo. Só sem exame de retorno vinculado.
+ */
+export const absenceReturnCorrectionSchema = z
+  .object({
+    returnedOn: isoDate("Data de retorno inválida."),
+    reason: z
+      .string({ error: "Descreva o motivo da correção." })
+      .trim()
+      .min(10, "Descreva o motivo (mínimo de 10 caracteres).")
+      .max(1000, "Máximo de 1000 caracteres."),
+  })
+  .strict()
+  .refine((v) => v.returnedOn <= todayInSaoPaulo(), {
+    path: ["returnedOn"],
+    message: "O retorno confirmado não pode ser no futuro.",
+  });
+
+export const RETURN_CORRECTION_LINKED_MESSAGE =
+  "Desfaça o vínculo do exame de retorno antes de corrigir a data do retorno.";
+
 export const absenceCancelSchema = z
   .object({
     reason: z
