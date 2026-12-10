@@ -429,6 +429,10 @@
       "key": "externalReleaseId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "pcmsoTextBlockKey",
+      "value": "methodology"
     }
   ],
   "item": [
@@ -4624,6 +4628,40 @@
             },
             "description": "Versão arquivada com content e contentSha256. Imutável; status sempre preview."
           }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-documents/{docId}/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-documents/{{pcmsoDocumentId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "pcmso-documents",
+                "{{pcmsoDocumentId}}",
+                "pdf"
+              ]
+            },
+            "description": "PDF da prévia arquivada do PCMSO (application/pdf, anexo pcmso-previa-v{n}.pdf), gerado do conteúdo arquivado pelo Gotenberg, com a faixa \"PRÉVIA — sem validade como PCMSO assinado\" e página X de Y. Hash divergente → 422; client → 403; outro tenant ou prévia de outra empresa → 404; Gotenberg fora → 503. Use \"Send and Download\". NOB-109."
+          }
         }
       ]
     },
@@ -4741,6 +4779,146 @@
               ]
             },
             "description": "Histórico (todas as versões) do procedimento, da mais recente à mais antiga. Código inválido → 422."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Texto-base do PCMSO (NOB-109)",
+      "item": [
+        {
+          "name": "GET /companies/{id}/pcmso-text-blocks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-text-blocks"]
+            },
+            "description": "Blocos do texto-base em ordem (fixos e editáveis), com o texto efetivo, a proveniência (fixed, default, default_adopted, edited), a versão e canEdit (coordenador em vigor). 404 outro tenant; 403 sem Medicina ou client."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pcmso-text-blocks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"methodology\",\n  \"body\": \"Texto do médico coordenador.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-text-blocks"]
+            },
+            "description": "Nova versão de bloco editável: { key, body } (texto próprio, até 8.000 caracteres) ou { key, revertToDefault: true } (adota o texto padrão do modelo). Só a conta vinculada ao coordenador em vigor, médico com identidade verificada (x-dev-user = usuário vinculado); owner, equipe, psicólogo e outros médicos → 403. Bloco fixo ou inválido → 422. Só inclusão. 201."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pcmso-text-blocks (adotar o padrão)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"first_aid\",\n  \"revertToDefault\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-text-blocks"]
+            },
+            "description": "Adoção expressa do texto padrão do modelo para o bloco (sem texto próprio). Mesmas regras de autoria. 201."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-text-blocks/{key}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks/{{pcmsoTextBlockKey}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "pcmso-text-blocks",
+                "{{pcmsoTextBlockKey}}"
+              ]
+            },
+            "description": "Histórico do bloco editável (todas as versões, da mais recente à mais antiga) e o texto padrão do modelo. Chave fixa ou inválida → 422."
           }
         }
       ]
