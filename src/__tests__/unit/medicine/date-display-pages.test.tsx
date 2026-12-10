@@ -94,6 +94,14 @@ jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   addClinicalNoteAction: jest.fn(),
   recordWorkRestrictionAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/chronic-conditions", () => ({
+  listChronicConditionsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { basis: "examiner", conditions: [] } }),
+  createChronicConditionAction: jest.fn(),
+  updateChronicConditionAction: jest.fn(),
+  confirmChronicPeriodicityAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/medicine/clinics", () => ({
   listClinicOptionsAction: jest.fn().mockResolvedValue({
     ok: true,
