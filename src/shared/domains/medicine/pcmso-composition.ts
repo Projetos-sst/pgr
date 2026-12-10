@@ -2,11 +2,25 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { CLINICAL_EXAM_NOTE } from "./exam-rules";
+import type { ExamType } from "../pgr/health-exams";
+import { examPlanByType } from "./exam-plan";
+import { CLINICAL_EXAM_NOTE, isClinicalExamProcedure } from "./exam-rules";
+import {
+  buildNominalSchedule,
+  freezeNominalSchedule,
+  type NominalScheduleEmployee,
+  type NominalScheduleExam,
+  type NominalScheduleProcedure,
+} from "./nominal-schedule";
 import { addDays, addMonths } from "./nr7-schedule-rules";
 import type { PcmsoReadinessItem } from "./pcmso-readiness";
 import { criteriaCoverage, type CurrentCriterion } from "./interpretation-criteria";
 import { getProcedure } from "./procedure-catalog";
+import {
+  PCMSO_TEXT_TEMPLATE_VERSION,
+  resolvePcmsoTextBlocks,
+  type CurrentPcmsoTextBlock,
+} from "./pcmso-text-template";
 
 /**
  * Composição do PCMSO (NOB-151) a partir do que já foi validado e aprovado: empresa, coordenador
@@ -16,7 +30,10 @@ import { getProcedure } from "./procedure-catalog";
  * documento oficial (MED-12). Seções que o sistema ainda não tem entram como pendentes, nunca
  * com texto inventado. O leiaute final depende do modelo do Dr. Alcides (MED-08), não enviado.
  */
-// v2 (NOB-153): critérios de interpretação; v3 (NOB-154): referência ao relatório analítico.
+// v2 (NOB-153): critérios de interpretação; v3 (NOB-154): referência ao relatório analítico;
+// v4 (NOB-109): texto-base (blocos fixos e editáveis do coordenador), logo da empresa (só o
+// caminho) e citação só de relatório analítico FINALIZADO; v5 (NOB-109, questionário P2): plano por
+// tipo de exame (`examPlanByType`) e cronograma nominal congelado (`schedule`).
 /**
  * Fonte de riscos usada no PCMSO, com a origem explícita (NOB-111): "PGR interno" ou "PGR externo
  * validado". Externa sem risco validado nunca recebe o rótulo de validada.
@@ -42,7 +59,7 @@ export function riskBasisOrigin(sources: readonly PcmsoRiskSource[]): string {
   return labels.length ? labels.join(" e ") : "Nenhuma fonte com risco validado";
 }
 
-export const PCMSO_CONTENT_SCHEMA_VERSION = 3;
+export const PCMSO_CONTENT_SCHEMA_VERSION = 5;
 export const PCMSO_PREVIEW_NOTICE =
   "PRÉVIA — documento sem assinatura do médico responsável e sem validade legal (MED-12).";
 
@@ -97,18 +114,46 @@ export type PcmsoCompositionInput = {
       decision: "kept" | "removed";
       periodicity: string;
       origin: "suggested" | "added";
+      /** Cronograma por tipo (v5); ausentes/nulos = a definir (plano anterior). */
+      examTypes?: readonly ExamType[] | null;
+      periodicityMonths?: number | null;
+      clinicName?: string | null;
+      gesId?: string | null;
     }[];
   };
+  /**
+   * Fontes do cronograma nominal (v5): trabalhadores da empresa, exames de cada um e a data de
+   * referência (hoje, America/Sao_Paulo). Ausente = cronograma não composto (`schedule: null`).
+   */
+  scheduleSources?: {
+    companyId: string;
+    today: string;
+    employees: readonly NominalScheduleEmployee[];
+    examsByEmployee: Readonly<Record<string, readonly NominalScheduleExam[]>>;
+    /** Último de cada complementar por trabalhador; ausente = nenhum registrado. */
+    proceduresByEmployee?: Readonly<Record<string, readonly NominalScheduleProcedure[]>>;
+  } | null;
   examiners: { name: string; registration: string }[];
+  /**
+   * Logo cadastrado da empresa (só o caminho, já conferido no leiaute do upload do tenant); o PDF
+   * lê o arquivo ao imprimir. Ausente/`null` = sem logo.
+   */
+  companyLogo?: { path: string } | null;
+  /** Versões vigentes dos blocos editáveis do texto-base (NOB-109); ausentes = texto padrão. */
+  textBlocks?: CurrentPcmsoTextBlock[];
   /** Critérios vigentes do médico coordenador (NR-7 7.5.4 c; NOB-153). */
   interpretationCriteria: CurrentCriterion[];
-  /** Último relatório analítico arquivado (NOB-154); `null` se não houver. */
+  /**
+   * Último relatório analítico FINALIZADO pelo médico responsável e não corrigido (NOB-154,
+   * NOB-109); `null` se não houver. Prévia não finalizada nunca é citada.
+   */
   analyticalReport: {
     id: string;
     version: number;
     periodStart: string;
     periodEnd: string;
     contentSha256: string;
+    finalizedOn?: string | null;
   } | null;
   pendingSections: PcmsoReadinessItem[];
 };
@@ -150,6 +195,8 @@ export function composePcmso(input: PcmsoCompositionInput) {
     });
   for (const item of input.plan.items) {
     if (item.decision !== "kept") continue;
+    // A tabela por GES lista os complementares; o exame clínico está na tabela por tipo.
+    if (isClinicalExamProcedure(item.procedureCode)) continue;
     group(item.exposureGroup, item.jobRole).exams.push({
       procedureCode: item.procedureCode,
       description:
@@ -160,14 +207,41 @@ export function composePcmso(input: PcmsoCompositionInput) {
       origin: item.origin,
     });
   }
+  const planningCycle = {
+    start: input.cycleStart,
+    end: addDays(addMonths(input.cycleStart, 12), -1),
+  };
+  const sources = input.scheduleSources;
+  const schedule = sources
+    ? freezeNominalSchedule(
+        buildNominalSchedule({
+          companyId: sources.companyId,
+          today: sources.today,
+          cycle: planningCycle,
+          employees: sources.employees,
+          lastExamsByEmployee: sources.examsByEmployee,
+          lastProceduresByEmployee: sources.proceduresByEmployee,
+          planItems: input.plan.items.map((item) => ({
+            exposureGroup: item.exposureGroup,
+            jobRole: item.jobRole,
+            gesId: item.gesId ?? null,
+            procedureCode: item.procedureCode,
+            otherDescription: item.otherDescription,
+            decision: item.decision,
+            examTypes: item.examTypes ?? null,
+            periodicityMonths: item.periodicityMonths ?? null,
+            clinicName: item.clinicName ?? null,
+          })),
+        }),
+      )
+    : null;
   return {
     schemaVersion: PCMSO_CONTENT_SCHEMA_VERSION,
     status: "preview" as const,
     notice: PCMSO_PREVIEW_NOTICE,
     // Três conceitos distintos; a NR-7 não fixa prazo de validade do PCMSO.
     planningCycle: {
-      start: input.cycleStart,
-      end: addDays(addMonths(input.cycleStart, 12), -1),
+      ...planningCycle,
       basis:
         "Ciclo de planejamento de 12 meses a partir da data-base, conforme a resposta do médico coordenador (MED-14). Não é prazo de validade normativo: a NR-7 não fixa validade do PCMSO.",
     },
@@ -188,14 +262,19 @@ export function composePcmso(input: PcmsoCompositionInput) {
           periodStart: input.analyticalReport.periodStart,
           periodEnd: input.analyticalReport.periodEnd,
           contentSha256: input.analyticalReport.contentSha256,
-          note: "Último relatório analítico elaborado pelo médico coordenador (prévia arquivada, NR-7 7.5.4 e).",
+          finalizedOn: input.analyticalReport.finalizedOn ?? null,
+          note: "Último relatório analítico finalizado pelo médico responsável (documento próprio; NR-7 7.5.4 e; 7.6.2).",
         }
       : {
           frequency: "Anual, considerando a data do último relatório (NR-7 7.6.2).",
           status: "pending" as const,
-          note: "Nenhum relatório analítico elaborado pelo médico coordenador ainda.",
+          note: "Pendente: nenhum relatório analítico finalizado pelo médico responsável. Prévias de relatório não finalizadas não são citadas.",
         },
-    company: input.company,
+    company: { ...input.company, logo: input.companyLogo ?? null },
+    textTemplate: {
+      version: PCMSO_TEXT_TEMPLATE_VERSION,
+      blocks: resolvePcmsoTextBlocks(input.textBlocks ?? []),
+    },
     coordinator: { ...input.coordinator, reference: "NR-7 7.4.1 c; 7.5.2" },
     riskBasis: {
       origin: riskBasisOrigin(input.riskSources),
@@ -244,6 +323,8 @@ export function composePcmso(input: PcmsoCompositionInput) {
         a.exposureGroup.localeCompare(b.exposureGroup, "pt-BR") ||
         a.jobRole.localeCompare(b.jobRole, "pt-BR"),
     ),
+    examPlanByType: examPlanByType(input.plan.items),
+    schedule,
     examiners: input.examiners,
     pendingSections: input.pendingSections.map(({ code, message, reference }) => ({
       code,

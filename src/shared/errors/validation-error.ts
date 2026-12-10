@@ -10,7 +10,7 @@ export class ValidationError extends AppError {
   readonly code = "VALIDATION" as const;
   readonly status = 422;
 
-  constructor(message: string) {
-    super(message);
+  constructor(message: string, fields?: Record<string, string>) {
+    super(message, fields);
   }
 }

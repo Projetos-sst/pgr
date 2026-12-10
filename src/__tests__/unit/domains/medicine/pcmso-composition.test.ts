@@ -9,6 +9,10 @@ import {
   stableStringify,
   type PcmsoCompositionInput,
 } from "@/shared/domains/medicine/pcmso-composition";
+import {
+  PCMSO_TEXT_BLOCKS,
+  PCMSO_TEXT_TEMPLATE_VERSION,
+} from "@/shared/domains/medicine/pcmso-text-template";
 
 function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoCompositionInput {
   return {
@@ -181,7 +185,7 @@ describe("critérios de interpretação (NOB-153)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(3);
+    expect(content.schemaVersion).toBe(5);
     expect(content.interpretation.reference).toBe("NR-7 7.5.4 c");
     expect(content.interpretation.authorship).toMatch(/não gera nem sugere/);
     expect(content.interpretation.items).toEqual([
@@ -229,6 +233,78 @@ describe("relatório analítico na composição (NOB-154)", () => {
   });
 });
 
+describe("texto-base, logo e citação do relatório (v4, NOB-109)", () => {
+  it("inclui todos os blocos: fixos, padrão não revisado e versão vigente do coordenador", () => {
+    const content = composePcmso(
+      input({
+        textBlocks: [
+          {
+            key: "methodology",
+            version: 3,
+            body: "Metodologia fictícia da coordenadora.",
+            revertedToDefault: false,
+            adoptedDefaultSha256: null,
+            templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
+            authorName: "Dra. Fictícia",
+            authoredAt: "2026-11-02T10:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    expect(content.schemaVersion).toBe(5);
+    expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
+    expect(content.textTemplate.blocks.map((b) => b.key)).toEqual(
+      PCMSO_TEXT_BLOCKS.map((b) => b.key),
+    );
+    const methodology = content.textTemplate.blocks.find((b) => b.key === "methodology");
+    expect(methodology).toMatchObject({
+      kind: "editable",
+      source: "edited",
+      body: "Metodologia fictícia da coordenadora.",
+      version: 3,
+      authorName: "Dra. Fictícia",
+      authoredAt: "2026-11-02T10:00:00.000Z",
+    });
+    expect(content.textTemplate.blocks.find((b) => b.key === "objective")).toMatchObject({
+      kind: "fixed",
+      source: "fixed",
+    });
+    expect(
+      content.textTemplate.blocks.find((b) => b.key === "program_review"),
+    ).toMatchObject({ source: "default", version: null, authorName: null });
+    // Mudar um bloco muda o hash do conteúdo.
+    expect(pcmsoContentHash(content)).not.toBe(pcmsoContentHash(composePcmso(input())));
+  });
+
+  it("logo só como caminho; sem logo = null; sem valores indefinidos no conteúdo", () => {
+    expect(composePcmso(input()).company.logo).toBeNull();
+    const withLogo = composePcmso(input({ companyLogo: { path: "org_a/logos/x.png" } }));
+    expect(withLogo.company.logo).toEqual({ path: "org_a/logos/x.png" });
+    expect(JSON.stringify(withLogo)).not.toContain("data:image");
+  });
+
+  it("cita relatório finalizado com a data; sem relatório finalizado, pendente com nota clara", () => {
+    expect(composePcmso(input()).analyticalReport).toMatchObject({
+      status: "pending",
+      note: expect.stringMatching(/finalizado.*não finalizadas não são citadas/),
+    });
+    expect(
+      composePcmso(
+        input({
+          analyticalReport: {
+            id: "r1",
+            version: 2,
+            periodStart: "2025-11-01",
+            periodEnd: "2026-10-31",
+            contentSha256: "c".repeat(64),
+            finalizedOn: "2026-11-03",
+          },
+        }),
+      ).analyticalReport,
+    ).toMatchObject({ status: "available", finalizedOn: "2026-11-03" });
+  });
+});
+
 describe("pcmsoGenerationSchema", () => {
   it("exige data-base ISO válida", () => {
     expect(pcmsoGenerationSchema.safeParse({ cycleStart: "2026-11-01" }).success).toBe(
@@ -260,5 +336,148 @@ describe("pcmsoGenerationSchema", () => {
       pcmsoGenerationSchema.safeParse({ cycleStart: "2026-2-1" }).error?.issues[0]
         ?.message,
     ).toBe("Informe a data-base (AAAA-MM-DD).");
+  });
+});
+
+describe("plano por tipo e cronograma nominal (v5)", () => {
+  const items = (): PcmsoCompositionInput["plan"]["items"] => [
+    {
+      exposureGroup: "Produção",
+      jobRole: "",
+      procedureCode: "0295",
+      otherDescription: null,
+      decision: "kept",
+      periodicity: "Todos os exames",
+      origin: "suggested",
+      examTypes: [
+        "admissional",
+        "periodic",
+        "change_of_function",
+        "return_to_work",
+        "dismissal",
+      ],
+      periodicityMonths: 12,
+      clinicName: "Clínica Fictícia",
+      gesId: "g1",
+    },
+    {
+      exposureGroup: "Produção",
+      jobRole: "",
+      procedureCode: "0281",
+      otherDescription: null,
+      decision: "kept",
+      periodicity: "Anual",
+      origin: "suggested",
+      examTypes: ["admissional", "periodic", "dismissal"],
+      periodicityMonths: 12,
+      clinicName: null,
+      gesId: "g1",
+    },
+  ];
+
+  it("exame clínico fica fora da tabela de complementares e dos critérios, mas entra por tipo", () => {
+    const content = composePcmso(input({ plan: { ...input().plan, items: items() } }));
+    const production = content.groups.find((g) => g.exposureGroup === "Produção")!;
+    expect(production.exams.map((e) => e.procedureCode)).toEqual(["0281"]);
+    expect(content.interpretation.items.map((i) => i.procedureCode)).toEqual(["0281"]);
+    const periodic = content.examPlanByType.types.find((t) => t.type === "periodic")!;
+    expect(periodic.procedures.map((p) => [p.procedureCode, p.clinic])).toEqual([
+      ["0281", "a definir"],
+      ["0295", "Clínica Fictícia"],
+    ]);
+  });
+
+  it("congela o cronograma com o ciclo da prévia; sem fontes, `schedule` é nulo", () => {
+    const content = composePcmso(
+      input({
+        plan: { ...input().plan, items: items() },
+        scheduleSources: {
+          companyId: "c1",
+          today: "2026-11-05",
+          employees: [
+            {
+              id: "e1",
+              name: "Ana EXEMPLO",
+              status: "active",
+              gesId: "g1",
+              gesName: "Produção",
+              jobRoleTitle: "Operadora",
+              admissionDate: "2024-01-10",
+            },
+          ],
+          examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+          proceduresByEmployee: {
+            e1: [
+              {
+                procedureCode: "0281",
+                otherDescription: null,
+                performedAt: "2026-02-20",
+                companyId: "c1",
+              },
+            ],
+          },
+        },
+      }),
+    );
+    expect(content.schedule).toMatchObject({
+      cycle: { start: "2026-11-01", end: "2027-10-31" },
+      referenceDate: "2026-11-05",
+      summary: { employees: 1, planned: 2, inCycle: 2 },
+    });
+    expect(content.schedule!.rows.filter((r) => r.kind === "planned")).toEqual([
+      expect.objectContaining({
+        exam: expect.stringMatching(/^0281/),
+        monthLabel: "02/2027",
+      }),
+      expect.objectContaining({
+        exam: expect.stringMatching(/^0295/),
+        monthLabel: "02/2027",
+      }),
+    ]);
+    expect(composePcmso(input()).schedule).toBeNull();
+    // Congelado também traz as recorrências no ciclo de um periódico menor que 12 meses.
+    const semiannual = composePcmso(
+      input({
+        plan: {
+          ...input().plan,
+          items: items().map((i) =>
+            i.procedureCode === "0281" ? { ...i, periodicityMonths: 6 } : i,
+          ),
+        },
+        scheduleSources: content.schedule
+          ? {
+              companyId: "c1",
+              today: "2026-11-05",
+              employees: [
+                {
+                  id: "e1",
+                  name: "Ana EXEMPLO",
+                  status: "active",
+                  gesId: "g1",
+                  gesName: "Produção",
+                  jobRoleTitle: "Operadora",
+                  admissionDate: "2024-01-10",
+                },
+              ],
+              examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+              proceduresByEmployee: {
+                e1: [
+                  {
+                    procedureCode: "0281",
+                    otherDescription: null,
+                    performedAt: "2026-02-20",
+                    companyId: "c1",
+                  },
+                ],
+              },
+            }
+          : null,
+      }),
+    );
+    expect(
+      semiannual
+        .schedule!.rows.filter((r) => r.exam.startsWith("0281") && r.kind === "planned")
+        .map((r) => r.monthLabel),
+    ).toEqual(["08/2026", "02/2027", "08/2027"]);
   });
 });

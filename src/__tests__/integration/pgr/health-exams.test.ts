@@ -61,6 +61,7 @@ const asOwner = (tenantId: string) =>
       performedAt: "2026-01-14",
       validUntil: "2027-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
@@ -78,6 +79,7 @@ const asOwner = (tenantId: string) =>
       examType: "periodic",
       performedAt: "2026-02-03",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
     });
     expect(updated.ok && updated.data.aptitude).toBe("fit_with_restrictions");
     expect(updated.ok && updated.data.doctorId).toBeNull();
@@ -95,12 +97,14 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     await createHealthExamAction({
       employeeId: PGR_IDS.employeeA,
       examType: "periodic",
       performedAt: "2026-03-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
 
     const byType = await listHealthExamsAction({ examType: "periodic" });
@@ -132,6 +136,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("FK_NOT_FOUND");
@@ -143,6 +148,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("FK_NOT_FOUND");
@@ -154,6 +160,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2999-01-01",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("VALIDATION");
@@ -165,6 +172,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
