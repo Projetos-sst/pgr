@@ -2,16 +2,33 @@
 
 import { useId, type FormEvent } from "react";
 
+import {
+  ASO_WAIVER_REASON_CATEGORIES,
+  ASO_WAIVER_REASON_LABELS,
+  PROCEDURE_RESULT_STATUS_LABELS,
+  PROCEDURE_RESULT_STATUSES,
+  type ProcedureResultStatus,
+} from "@/shared/domains/medicine/aso";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   addExamProcedureAction,
   confirmExamCompanyOriginAction,
   confirmExaminerConclusionAction,
   generateAsoDocumentAction,
+  recordProcedureWaiverAction,
   removeExamProcedureAction,
+  revokeProcedureWaiverAction,
+  setExamProcedureResultStatusAction,
 } from "@/shared/server/actions/medicine/aso";
 
-import { FieldError, FormError, SubmitButton, TextField } from "../../../_ui/form";
+import {
+  FieldError,
+  FormError,
+  SelectField,
+  SubmitButton,
+  TextAreaField,
+  TextField,
+} from "../../../_ui/form";
 import { useActionFeedback } from "../../../_ui/use-action-feedback";
 
 const describeAsoPath = pathDescriber({
@@ -19,14 +36,28 @@ const describeAsoPath = pathDescriber({
     code: "Código do procedimento",
     otherDescription: "Descrição do procedimento",
     performedAt: "Data de realização",
-    justification: "Comprovação da empresa de origem",
+    resultStatus: "Situação do resultado",
+    reasonCategory: "Motivo da dispensa",
+    justification: "Justificativa",
     conclusion: "Conclusão para o ASO",
   },
 });
 
 const useSubmit = () => useActionFeedback({ describe: describeAsoPath });
 
-/** Registra um exame complementar realizado: código da Tabela 27 e data. Sem resultado clínico. */
+const RESULT_STATUS_OPTIONS = PROCEDURE_RESULT_STATUSES.map((value) => ({
+  value,
+  label: PROCEDURE_RESULT_STATUS_LABELS[value],
+}));
+const WAIVER_REASON_OPTIONS = ASO_WAIVER_REASON_CATEGORIES.map((value) => ({
+  value,
+  label: ASO_WAIVER_REASON_LABELS[value],
+}));
+
+/**
+ * Registra um exame complementar realizado: código da Tabela 27, data e se o resultado já está
+ * disponível (NOB-110). Sem resultado clínico.
+ */
 export function ProcedureForm({ examId }: { examId: string }) {
   const { pending, feedback, run } = useSubmit();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -39,8 +70,12 @@ export function ProcedureForm({ examId }: { examId: string }) {
           code: fd.get("code"),
           otherDescription: (fd.get("otherDescription") as string) || undefined,
           performedAt: fd.get("performedAt"),
+          resultStatus: fd.get("resultStatus") || "available",
         }),
-      { slots: ["code", "otherDescription", "performedAt"], onOk: () => form.reset() },
+      {
+        slots: ["code", "otherDescription", "performedAt", "resultStatus"],
+        onOk: () => form.reset(),
+      },
     );
   }
   return (
@@ -65,6 +100,14 @@ export function ProcedureForm({ examId }: { examId: string }) {
         type="date"
         required
         error={feedback.fields.performedAt}
+      />
+      <SelectField
+        label="Situação do resultado"
+        name="resultStatus"
+        required
+        defaultValue="available"
+        options={RESULT_STATUS_OPTIONS}
+        error={feedback.fields.resultStatus}
       />
       <SubmitButton pending={pending} label="Registrar exame realizado" />
     </form>
@@ -95,6 +138,142 @@ export function RemoveProcedureButton({
       >
         Remover
       </button>
+    </form>
+  );
+}
+
+/** Marca o resultado do complementar como disponível ou pendente (nunca o resultado clínico). */
+export function ProcedureResultStatusButton({
+  examId,
+  procedureId,
+  current,
+}: {
+  examId: string;
+  procedureId: string;
+  current: ProcedureResultStatus;
+}) {
+  const { pending, feedback, run } = useSubmit();
+  const next: ProcedureResultStatus = current === "pending" ? "available" : "pending";
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() =>
+          setExamProcedureResultStatusAction(examId, procedureId, { resultStatus: next }),
+        );
+      }}
+      className="inline-flex items-center gap-2"
+    >
+      <FormError message={feedback.formError} details={feedback.details} />
+      <button
+        type="submit"
+        disabled={pending}
+        className="text-xs underline disabled:opacity-50"
+      >
+        {next === "available"
+          ? "Marcar resultado disponível"
+          : "Marcar resultado pendente"}
+      </button>
+    </form>
+  );
+}
+
+export type WaivableProcedure = {
+  procedureCode: string;
+  otherDescription: string | null;
+  label: string;
+};
+
+/**
+ * Dispensa fundamentada de complementar previsto (NOB-110): só o médico examinador do exame ou o
+ * coordenador do PCMSO em vigor, pela conta vinculada (o servidor e o banco conferem).
+ */
+export function ProcedureWaiverForm({
+  examId,
+  procedures,
+}: {
+  examId: string;
+  procedures: WaivableProcedure[];
+}) {
+  const { pending, feedback, run } = useSubmit();
+  const options = procedures.map((p, index) => ({
+    value: String(index),
+    label: `${p.procedureCode} ${p.label}`,
+  }));
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    const chosen = procedures[Number(fd.get("procedure"))];
+    run(
+      () =>
+        recordProcedureWaiverAction(examId, {
+          code: chosen?.procedureCode ?? "",
+          otherDescription: chosen?.otherDescription ?? undefined,
+          reasonCategory: fd.get("reasonCategory"),
+          justification: fd.get("justification"),
+        }),
+      { slots: ["reasonCategory", "justification"], onOk: () => form.reset() },
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <FormError message={feedback.formError} details={feedback.details} />
+      <SelectField
+        label="Exame previsto a dispensar"
+        name="procedure"
+        required
+        options={options}
+      />
+      <SelectField
+        label="Motivo da dispensa"
+        name="reasonCategory"
+        required
+        options={WAIVER_REASON_OPTIONS}
+        error={feedback.fields.reasonCategory}
+      />
+      <TextAreaField
+        label="Justificativa técnica (mínimo de 15 caracteres; sem resultado, diagnóstico ou CID)"
+        name="justification"
+        required
+        rows={3}
+        error={feedback.fields.justification}
+      />
+      <SubmitButton pending={pending} label="Registrar dispensa como médico" />
+    </form>
+  );
+}
+
+/** Revoga uma dispensa (nova linha com justificativa; a dispensa original fica no histórico). */
+export function RevokeWaiverForm({
+  examId,
+  waiverId,
+}: {
+  examId: string;
+  waiverId: string;
+}) {
+  const { pending, feedback, run } = useSubmit();
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fd = new FormData(event.currentTarget);
+    run(
+      () =>
+        revokeProcedureWaiverAction(examId, waiverId, {
+          justification: fd.get("justification"),
+        }),
+      { slots: ["justification"] },
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-2">
+      <FormError message={feedback.formError} details={feedback.details} />
+      <TextField
+        label="Motivo da revogação (mínimo de 15 caracteres)"
+        name="justification"
+        required
+        error={feedback.fields.justification}
+      />
+      <SubmitButton pending={pending} label="Revogar dispensa" />
     </form>
   );
 }

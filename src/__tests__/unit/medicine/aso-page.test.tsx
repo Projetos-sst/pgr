@@ -6,9 +6,16 @@
 import { render, screen, within } from "@testing-library/react";
 
 import AsoPage from "@/app/(protected)/health-exams/[id]/aso/page";
-import { asoChecklist, composeAso } from "@/shared/domains/medicine/aso";
+import {
+  asoChecklist,
+  asoReadiness,
+  composeAso,
+  plannedComplementaryStatus,
+  type AsoFacts,
+} from "@/shared/domains/medicine/aso";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
+  canReleaseExternalAsoAction,
   getAsoDocumentAction,
   getAsoReadinessAction,
   listAsoDocumentsAction,
@@ -46,6 +53,15 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   voidAsoDeliveryAction: jest.fn(),
   reviewAsoDeliveryEvidenceAction: jest.fn(),
   getAsoDeliveryEvidenceAction: jest.fn(),
+  listProcedureWaiversAction: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  recordProcedureWaiverAction: jest.fn(),
+  revokeProcedureWaiverAction: jest.fn(),
+  setExamProcedureResultStatusAction: jest.fn(),
+  getExternalConferenceExamAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
+  previewExternalConferenceAction: jest.fn(),
+  recordExternalReleaseAction: jest.fn(),
+  revokeExternalReleaseAction: jest.fn(),
 }));
 
 const EXAM = "e1111111-1111-4111-8111-111111111111";
@@ -54,6 +70,7 @@ const content = composeAso({
     examType: "periodic",
     performedAt: "2026-10-20",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
     companyId: "c1",
   },
   examinerConclusion: null,
@@ -542,5 +559,268 @@ describe("AsoPage", () => {
     );
     expect(screen.queryByText(/Registre o ASO assinado antes/)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Registrar" })).not.toBeInTheDocument();
+  });
+  describe("NOB-110: prévias v3/v4, PDF e complementares previstos", () => {
+    const ready = () =>
+      (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: { items: [], checklist: asoChecklist([]), planned: null },
+      });
+
+    it("prévia v3 arquivada (sem grupos, RQE e modalidade) aparece como antes", async () => {
+      ready();
+      const v3 = {
+        ...content,
+        schemaVersion: 3,
+        riskGroups: undefined,
+        company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+        procedures: {
+          clinical: { performedAt: "2026-10-20" },
+          complementary: [
+            {
+              procedureCode: "0281",
+              description: "Audiometria",
+              performedAt: "2026-10-18",
+            },
+          ],
+        },
+        examiner: { ...content.examiner, rqe: undefined },
+      };
+      (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [DOC] });
+      (getAsoDocumentAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: { ...DOC, content: v3 },
+      });
+      await renderPage();
+      const article = within(screen.getByRole("article"));
+      expect(article.getByText("Ruído")).toBeInTheDocument();
+      expect(article.getByText("Exame clínico — 2026-10-20")).toBeInTheDocument();
+      expect(article.queryByText(/· RQE/)).not.toBeInTheDocument();
+      // Cada versão arquivada tem o PDF da prévia.
+      expect(screen.getByRole("link", { name: "Baixar PDF da prévia" })).toHaveAttribute(
+        "href",
+        `/api/v1/health-exams/${EXAM}/aso-documents/d1/pdf`,
+      );
+    });
+
+    it("prévia v4: riscos agrupados (psicossociais com ergonômicos), RQE e modalidade", async () => {
+      ready();
+      const v4 = composeAso({
+        exam: {
+          examType: "periodic",
+          performedAt: "2026-10-20",
+          aptitude: "fit",
+          companyId: "c1",
+          clinicalExamModality: "in_person",
+        },
+        examinerConclusion: null,
+        employee: {
+          fullName: "Pessoa Fictícia",
+          cpf: "00000000191",
+          companyId: "c1",
+          jobRole: "Soldador",
+          gesId: "g1",
+          gesName: "Produção",
+        },
+        company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+        examiner: {
+          name: "Dr. Examinador",
+          profession: "physician",
+          registration: "CRM 1/MA",
+          registrationUf: "MA",
+          rqe: "4321",
+        },
+        coordinator: null,
+        risks: {
+          validated: [
+            { description: "Postura", agentType: "ergonomic" },
+            { description: "Metas abusivas", agentType: "psychosocial" },
+          ],
+          pending: 0,
+          usableSources: 1,
+        },
+        procedures: [],
+        plannedProcedures: null,
+        riskAbsence: null,
+      });
+      (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [DOC] });
+      (getAsoDocumentAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: { ...DOC, content: v4 },
+      });
+      await renderPage();
+      const article = within(screen.getByRole("article"));
+      expect(article.getByText("Ergonômicos e psicossociais:")).toBeInTheDocument();
+      expect(article.getByText(/Postura; Metas abusivas/)).toBeInTheDocument();
+      expect(article.getByText(/RQE 4321/)).toBeInTheDocument();
+      expect(article.getByText(/Exame clínico \(Presencial\)/)).toBeInTheDocument();
+    });
+
+    it("complementar previsto não realizado: bloqueio exato, situação e dispensa só médica", async () => {
+      const facts: AsoFacts = {
+        exam: {
+          examType: "periodic",
+          performedAt: "2026-10-20",
+          aptitude: "fit",
+          companyId: "c1",
+          clinicalExamModality: "in_person",
+        },
+        examinerConclusion: null,
+        employee: {
+          fullName: "Pessoa Fictícia",
+          cpf: "00000000191",
+          companyId: "c1",
+          jobRole: "Soldador",
+          gesId: "g1",
+          gesName: "Produção",
+        },
+        company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+        examiner: null,
+        coordinator: null,
+        risks: { validated: [], pending: 0, usableSources: 1 },
+        procedures: [],
+        plannedProcedures: [{ procedureCode: "0281", otherDescription: null }],
+        riskAbsence: null,
+      };
+      const items = asoReadiness(facts);
+      (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: {
+          items,
+          checklist: asoChecklist(items),
+          planned: plannedComplementaryStatus(facts),
+        },
+      });
+      (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+      await renderPage();
+      expect(
+        screen.getByText(
+          /0281 Audiometria tonal ocupacional: previsto no plano aprovado e não realizado/,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/Não realizado — ASO pendente/)).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Registrar dispensa como médico" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Gerar prévia do ASO" }),
+      ).not.toBeInTheDocument();
+    });
+  });
+
+  describe("ASO de clínica externa: conferência de 6 campos e liberação clínica (NOB-163, P4)", () => {
+    const external = {
+      ...SIGNED_FOR_LOAD_ERROR,
+      conclusion: "unfit",
+      docFacts: {
+        workerName: "Func A",
+        workerCpfMasked: "***.***.***-01",
+        companyCnpj: "11222333000181",
+        examType: "periodic",
+        examDate: "2026-10-20",
+      },
+      clinicalPendencies: [
+        {
+          field: "conclusion",
+          kind: "clinical",
+          expected: "Apto c/ restrição (registro do exame)",
+          found: "Inapto",
+        },
+      ],
+      externalStatus: "pending_clinical_release",
+      effective: false,
+      activeRelease: null,
+    };
+    const withSigned = (doc: Record<string, unknown>) => {
+      (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: { items: [], checklist: asoChecklist([]) },
+      });
+      (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+      (listSignedAsosAction as jest.Mock).mockResolvedValue({ ok: true, data: [doc] });
+      (listAsoDeliveriesAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: {
+          currentSignedDocumentId: doc.id,
+          summary: {
+            state: "none",
+            physicalCopyPending: false,
+            previousVersionDelivered: false,
+          },
+          deliveries: [],
+        },
+      });
+    };
+
+    it("pendência clínica: não efetivo, sem entrega; equipe não vê a liberação", async () => {
+      withSigned(external);
+      await renderPage();
+      expect(
+        screen.getByText(/Pendência clínica: o ASO da clínica externa não é efetivo/),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/no exame "Apto c\/ restrição/)).toBeInTheDocument();
+      expect(screen.getByText(/CPF \*\*\*\.\*\*\*\.\*\*\*-01/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/não é efetivo e não pode ser disponibilizado/),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Liberar pendência clínica" }),
+      ).not.toBeInTheDocument();
+      // Sem o formulário de entrega.
+      expect(screen.queryByText("O que registrar")).not.toBeInTheDocument();
+    });
+
+    it("coordenador em vigor vê a liberação, com a conclusão mantida no examinador", async () => {
+      withSigned(external);
+      (canReleaseExternalAsoAction as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        data: true,
+      });
+      await renderPage();
+      expect(
+        screen.getByRole("button", { name: "Liberar pendência clínica" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          "Liberação clínica pelo coordenador do PCMSO — a conclusão continua sendo do médico examinador Dra. Clínica Fictícia, CRM 88001/PI.",
+        ),
+      ).toBeInTheDocument();
+    });
+
+    it("liberado: efetivo, mostra quem liberou e a autoria do examinador", async () => {
+      withSigned({
+        ...external,
+        externalStatus: "clinically_released",
+        effective: true,
+        activeRelease: {
+          id: "r1",
+          releasedByMedicoId: "m1",
+          releasedByName: "Dra. Coordenadora Fictícia",
+          justification: "Restrição compatível com a função.",
+          recordedAt: "2026-10-23T10:00:00.000Z",
+        },
+      });
+      await renderPage();
+      expect(
+        screen.getByText(/Liberado por Dra. Coordenadora Fictícia/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
+      expect(screen.getByText("O que registrar")).toBeInTheDocument();
+    });
+
+    it("legado sem os 6 campos: aviso de registro anterior à conferência", async () => {
+      withSigned({
+        ...SIGNED_FOR_LOAD_ERROR,
+        docFacts: null,
+        clinicalPendencies: [],
+        externalStatus: "legacy",
+        effective: true,
+        activeRelease: null,
+      });
+      await renderPage();
+      expect(
+        screen.getByText(/registrado antes da conferência de 6 campos/),
+      ).toBeInTheDocument();
+    });
   });
 });

@@ -12,11 +12,21 @@ import {
   getDocument,
   listDocuments,
   listProcedures,
+  listProcedureWaivers,
+  recordProcedureWaiver,
   removeProcedure,
+  revokeProcedureWaiver,
+  setProcedureResultStatus,
 } from "@/shared/server/medicine/aso-core";
 import {
+  canReleaseExternalAso,
+  externalConferenceExam,
+  listExternalReleases,
   listSignedAsos,
+  previewExternalConference,
+  recordExternalRelease,
   registerSignedAso,
+  revokeExternalRelease,
   signedAsoDownload,
   signedAsoFields,
 } from "@/shared/server/medicine/aso-signed-core";
@@ -46,6 +56,22 @@ export async function addExamProcedureAction(examId: string, input: unknown) {
     "medicine.exam_procedures.add",
     async (ctx) => {
       const row = await addProcedure(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function setExamProcedureResultStatusAction(
+  examId: string,
+  procedureId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.exam_procedures.result_status",
+    async (ctx) => {
+      const row = await setProcedureResultStatus(ctx, examId, procedureId, input);
       revalidatePath(asoPath(examId));
       return row;
     },
@@ -114,6 +140,42 @@ export async function confirmExaminerConclusionAction(examId: string, input: unk
   );
 }
 
+// ── Dispensa fundamentada de complementar previsto (NOB-110) ─────────────────
+
+export async function listProcedureWaiversAction(examId: string) {
+  return officeAction("medicine.aso_waivers.list", (ctx) =>
+    listProcedureWaivers(ctx, examId),
+  );
+}
+
+export async function recordProcedureWaiverAction(examId: string, input: unknown) {
+  return officeAction(
+    "medicine.aso_waivers.record",
+    async (ctx) => {
+      const row = await recordProcedureWaiver(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function revokeProcedureWaiverAction(
+  examId: string,
+  waiverId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.aso_waivers.revoke",
+    async (ctx) => {
+      const row = await revokeProcedureWaiver(ctx, examId, waiverId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
 // ── ASO assinado arquivado (NOB-163) ─────────────────────────────────────────
 
 export async function listSignedAsosAction(examId: string) {
@@ -142,6 +204,67 @@ export async function registerSignedAsoAction(examId: string, form: FormData) {
 export async function getSignedAsoDownloadAction(id: string) {
   return officeAction("medicine.aso_signed.download", (ctx) =>
     signedAsoDownload(ctx, id),
+  );
+}
+
+// ── Conferência de 6 campos e liberação clínica do ASO externo (NOB-163, P4) ─
+
+/** Dados do exame para comparar com o documento externo (não preenchem o formulário). */
+export async function getExternalConferenceExamAction(examId: string) {
+  return officeAction("medicine.aso_external.exam", (ctx) =>
+    externalConferenceExam(ctx, examId),
+  );
+}
+
+/** Conferência prévia, sem gravar: divergências dos 6 campos e pendência clínica. */
+export async function previewExternalConferenceAction(examId: string, input: unknown) {
+  return officeAction("medicine.aso_external.conference", (ctx) =>
+    previewExternalConference(ctx, examId, input),
+  );
+}
+
+export async function canReleaseExternalAsoAction(examId: string) {
+  return officeAction("medicine.aso_external_release.eligibility", (ctx) =>
+    canReleaseExternalAso(ctx, examId),
+  );
+}
+
+export async function listExternalReleasesAction(examId: string, signedId: string) {
+  return officeAction("medicine.aso_external_release.list", (ctx) =>
+    listExternalReleases(ctx, examId, signedId),
+  );
+}
+
+export async function recordExternalReleaseAction(
+  examId: string,
+  signedId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.aso_external_release.record",
+    async (ctx) => {
+      const row = await recordExternalRelease(ctx, examId, signedId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function revokeExternalReleaseAction(
+  examId: string,
+  signedId: string,
+  releaseId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.aso_external_release.revoke",
+    async (ctx) => {
+      const row = await revokeExternalRelease(ctx, examId, signedId, releaseId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
   );
 }
 

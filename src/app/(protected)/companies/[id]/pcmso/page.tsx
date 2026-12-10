@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
 import type { PcmsoContent } from "@/shared/domains/medicine/pcmso-composition";
+import { PCMSO_TEXT_SOURCE_LABELS } from "@/shared/domains/medicine/pcmso-text-template";
 import {
   PCMSO_CHANGE_KIND_LABELS,
   PCMSO_SIGNATURE_METHOD_LABELS,
@@ -26,12 +27,22 @@ import { DownloadSignedPcmsoButton, SignedPcmsoForm } from "./signed-pcmso-contr
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Conteúdo arquivado de qualquer versão do esquema (1 a 4): seções que surgiram depois da v1 podem
+ * faltar em prévias antigas e são omitidas, nunca recompostas.
+ */
+type ArchivedPcmso = Omit<
+  PcmsoContent,
+  "analyticalReport" | "interpretation" | "textTemplate"
+> &
+  Partial<Pick<PcmsoContent, "analyticalReport" | "interpretation" | "textTemplate">>;
+
 function Preview({
   content,
   version,
   hash,
 }: {
-  content: PcmsoContent;
+  content: ArchivedPcmso;
   version: number;
   hash: string;
 }) {
@@ -55,12 +66,48 @@ function Preview({
             <li key={trigger}>Revisão: {trigger}</li>
           ))}
           <li>{content.revision.administrativeUpdate}</li>
-          <li>
-            Relatório analítico: {content.analyticalReport.frequency}{" "}
-            {content.analyticalReport.note}
-          </li>
+          {content.analyticalReport ? (
+            <li>
+              Relatório analítico: {content.analyticalReport.frequency}{" "}
+              {content.analyticalReport.note}
+              {content.analyticalReport.status === "available"
+                ? ` Versão ${content.analyticalReport.version}, período ${content.analyticalReport.periodStart} a ${content.analyticalReport.periodEnd}, SHA-256 ${content.analyticalReport.contentSha256.slice(0, 12)}…`
+                : ""}
+            </li>
+          ) : null}
         </ul>
       </section>
+      {content.textTemplate ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-text font-semibold">
+            Texto-base do PCMSO (modelo {content.textTemplate.version})
+          </h3>
+          {content.textTemplate.blocks.map((block) => (
+            <div key={block.key} className="flex flex-col gap-1">
+              <h4 className="text-text font-medium">
+                {block.title}
+                {block.reference ? ` (${block.reference})` : ""}
+              </h4>
+              <p className="text-text-subtle whitespace-pre-line">{block.body}</p>
+              <p
+                className={
+                  block.source === "default" ||
+                  block.source === "default_adopted_outdated"
+                    ? "text-xs text-amber-900"
+                    : "text-text-subtle text-xs"
+                }
+              >
+                {PCMSO_TEXT_SOURCE_LABELS[block.source]}
+                {block.version
+                  ? ` · ${block.authorName ?? "médico responsável"} · versão ${block.version}${
+                      block.authoredAt ? ` · ${formatInstantDate(block.authoredAt)}` : ""
+                    }`
+                  : ""}
+              </p>
+            </div>
+          ))}
+        </section>
+      ) : null}
       <section>
         <h3 className="text-text font-semibold">Empresa</h3>
         <p className="text-text-subtle">
@@ -217,6 +264,14 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
         backHref={`/companies/${id}/pcmso-readiness`}
         description="Composição do PCMSO a partir dos riscos validados e do plano de exames aprovado pelo médico coordenador. Cada geração é uma prévia arquivada, sem assinatura."
       />
+      <p className="text-sm">
+        <Link href={`/companies/${id}/pcmso-text`} className="underline">
+          Texto-base do PCMSO
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — blocos fixos do modelo e textos editáveis pelo médico responsável.
+        </span>
+      </p>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         {!readiness.ok ? (
           <SectionLoadError what="a conferência do PCMSO" retryHref={retryHref} />
@@ -325,7 +380,7 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
       ) : null}
       {latest?.ok ? (
         <Preview
-          content={latest.data.content as PcmsoContent}
+          content={latest.data.content as ArchivedPcmso}
           version={latest.data.version}
           hash={latest.data.contentSha256}
         />
@@ -333,12 +388,23 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
       {docs.data.length ? (
         <section className="glass-card flex flex-col gap-2 rounded-xl p-5">
           <h2 className="text-text text-base font-semibold">Versões arquivadas</h2>
+          <p className="text-text-subtle text-xs">
+            O PDF da prévia é gerado a cada download a partir do conteúdo arquivado, que
+            não muda. O PCMSO assinado se liga à prévia pelo SHA-256 desse conteúdo, não
+            pelo arquivo PDF.
+          </p>
           <ul className="text-text-subtle list-disc pl-5 text-sm">
             {docs.data.map((doc) => (
               <li key={doc.id}>
                 Versão {doc.version} · prévia · ciclo {doc.cycleStart} a {doc.cycleEnd} ·
                 gerada em {formatInstantDate(doc.generatedAt)} · SHA-256{" "}
-                {doc.contentSha256.slice(0, 12)}…
+                {doc.contentSha256.slice(0, 12)}… ·{" "}
+                <a
+                  href={`/api/v1/companies/${id}/pcmso-documents/${doc.id}/pdf`}
+                  className="underline"
+                >
+                  Baixar PDF da prévia
+                </a>
               </li>
             ))}
           </ul>

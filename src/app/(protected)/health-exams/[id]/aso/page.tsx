@@ -2,7 +2,14 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
-import { procedureLabel, type AsoContent } from "@/shared/domains/medicine/aso";
+import {
+  ASO_WAIVER_BASIS_LABELS,
+  ASO_WAIVER_REASON_LABELS,
+  PROCEDURE_RESULT_STATUS_LABELS,
+  procedureLabel,
+  type AsoContent,
+  type PlannedComplementaryState,
+} from "@/shared/domains/medicine/aso";
 import {
   ASO_DELIVERY_EVIDENCE_LABELS,
   ASO_DELIVERY_METHOD_LABELS,
@@ -13,10 +20,19 @@ import {
 import {
   ASO_SIGNATURE_METHOD_LABELS,
   ASO_SIGNED_CONCLUSION_LABELS,
+  ASO_SIGNED_NOT_COMPARABLE_MESSAGE,
   ASO_SIGNED_OUTDATED_MESSAGE,
   ASO_SIGNED_ORIGIN_LABELS,
   currentSignedAso,
 } from "@/shared/domains/medicine/aso-signed";
+import {
+  describeDivergence,
+  EXTERNAL_ASO_LEGACY_MESSAGE,
+  EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
+  EXTERNAL_ASO_PENDING_MESSAGE,
+  externalReleaseWording,
+  formatCnpj,
+} from "@/shared/domains/medicine/aso-external-conference";
 import { EXAM_TYPE_LABELS } from "@/shared/domains/pgr/health-exams";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
@@ -26,7 +42,10 @@ import {
   listExaminerConclusionsAction,
   listAsoDeliveriesAction,
   listExamProceduresAction,
+  listProcedureWaiversAction,
   listSignedAsosAction,
+  canReleaseExternalAsoAction,
+  getExternalConferenceExamAction,
 } from "@/shared/server/actions/medicine/aso";
 
 import { PageHeader } from "../../../_ui/list";
@@ -36,7 +55,10 @@ import {
   ExaminerConclusionForm,
   GenerateAsoButton,
   ProcedureForm,
+  ProcedureResultStatusButton,
+  ProcedureWaiverForm,
   RemoveProcedureButton,
+  RevokeWaiverForm,
 } from "./aso-controls";
 import {
   AsoDeliveryEvidenceButton,
@@ -44,11 +66,47 @@ import {
   ReviewAsoEvidenceForm,
   VoidAsoDeliveryForm,
 } from "./aso-delivery-controls";
-import { DownloadSignedAsoButton, SignedAsoForm } from "./signed-aso-controls";
+import {
+  DownloadSignedAsoButton,
+  ExternalReleaseForm,
+  RevokeExternalReleaseForm,
+  SignedAsoForm,
+} from "./signed-aso-controls";
 
 export const dynamic = "force-dynamic";
 
 const STATUS_LABELS = { ok: "OK", warning: "Atenção", missing: "Pendente" } as const;
+
+const PLANNED_STATE_LABELS: Record<PlannedComplementaryState, string> = {
+  performed: "Realizado neste exame",
+  reused: "Aproveitado de exame anterior nesta empresa",
+  waived: "Dispensado pelo médico (fundamentado)",
+  result_pending: "Realizado, resultado pendente — ASO pendente",
+  missing: "Não realizado — ASO pendente",
+};
+
+/** Riscos do item c: grupos da v4; v1–v3 (sem grupos) seguem como lista simples. */
+function PreviewRisks({ content }: { content: AsoContent }) {
+  const groups = (content as Partial<AsoContent>).riskGroups;
+  if (groups?.length)
+    return (
+      <ul className="list-disc pl-5">
+        {groups.map((group) => (
+          <li key={group.key}>
+            <span className="font-semibold">{group.label}:</span>{" "}
+            {group.risks.map((r) => r.description).join("; ")}
+          </li>
+        ))}
+      </ul>
+    );
+  return (
+    <ul className="list-disc pl-5">
+      {content.risks.map((risk) => (
+        <li key={`${risk.agentType}-${risk.description}`}>{risk.description}</li>
+      ))}
+    </ul>
+  );
+}
 
 function Preview({
   content,
@@ -64,6 +122,11 @@ function Preview({
         content.coordinator.rqe ? ` · RQE ${content.coordinator.rqe}` : ""
       }`
     : "Não designado na data do exame.";
+  // Campos da v4 (NOB-110); prévias v1–v3 arquivadas não os têm e aparecem como antes.
+  const examinerRqe = (content.examiner as Partial<AsoContent["examiner"]>).rqe;
+  const modalityLabel = (
+    content.procedures.clinical as Partial<AsoContent["procedures"]["clinical"]>
+  ).modalityLabel;
   return (
     <article className="glass-card flex flex-col gap-4 rounded-xl p-5 text-sm">
       <p role="note" className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
@@ -92,11 +155,7 @@ function Preview({
         <div>
           <dt className="text-text font-semibold">c) Riscos</dt>
           <dd>
-            <ul className="list-disc pl-5">
-              {content.risks.map((risk) => (
-                <li key={`${risk.agentType}-${risk.description}`}>{risk.description}</li>
-              ))}
-            </ul>
+            <PreviewRisks content={content} />
             {/* Prévias v1 não têm o campo; só a declaração vigente o preenche (NOB-156). */}
             {content.risksAbsence ? (
               <p>
@@ -114,7 +173,10 @@ function Preview({
           <dt className="text-text font-semibold">d) Exames realizados</dt>
           <dd>
             <ul className="list-disc pl-5">
-              <li>Exame clínico — {content.procedures.clinical.performedAt}</li>
+              <li>
+                Exame clínico{modalityLabel ? ` (${modalityLabel})` : ""} —{" "}
+                {content.procedures.clinical.performedAt}
+              </li>
               {content.procedures.complementary.map((p) => (
                 <li key={`${p.procedureCode}-${p.performedAt}-${p.description}`}>
                   {p.procedureCode} {p.description} — {p.performedAt}
@@ -140,7 +202,8 @@ function Preview({
         <div>
           <dt className="text-text font-semibold">g) Médico examinador</dt>
           <dd>
-            {content.examiner.name} · {content.examiner.registration} · exame em{" "}
+            {content.examiner.name} · {content.examiner.registration}
+            {examinerRqe ? ` · RQE ${examinerRqe}` : ""} · exame em{" "}
             {content.examiner.examDate}. {content.examiner.signature.note}
           </dd>
         </div>
@@ -171,15 +234,29 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
   const { id } = await params;
   const exam = await getHealthExamAction(id);
   if (!exam.ok) notFound();
-  const [readiness, procedures, docs, conclusions, signedDocs, deliveries] =
-    await Promise.all([
-      getAsoReadinessAction(id),
-      listExamProceduresAction(id),
-      listAsoDocumentsAction(id),
-      listExaminerConclusionsAction(id),
-      listSignedAsosAction(id),
-      listAsoDeliveriesAction(id),
-    ]);
+  const [
+    readiness,
+    procedures,
+    docs,
+    conclusions,
+    signedDocs,
+    deliveries,
+    waivers,
+    externalExam,
+    releaseEligibility,
+  ] = await Promise.all([
+    getAsoReadinessAction(id),
+    listExamProceduresAction(id),
+    listAsoDocumentsAction(id),
+    listExaminerConclusionsAction(id),
+    listSignedAsosAction(id),
+    listAsoDeliveriesAction(id),
+    listProcedureWaiversAction(id),
+    getExternalConferenceExamAction(id),
+    canReleaseExternalAsoAction(id),
+  ]);
+  // Só orienta a tela: o servidor e a RLS conferem o coordenador em vigor de novo.
+  const viewerIsCoordinator = releaseEligibility?.ok ? releaseEligibility.data : false;
   if (!readiness.ok)
     return (
       <div className="flex flex-col gap-3 p-6">
@@ -187,6 +264,11 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
       </div>
     );
   const procedureRows = procedures.ok ? procedures.data : [];
+  const planned = readiness.data.planned ?? null;
+  const waivable = (planned ?? []).filter(
+    (p) => p.state === "missing" || p.state === "result_pending",
+  );
+  const waiverRows = waivers.ok ? waivers.data : [];
   const docRows = docs.ok ? docs.data : [];
   const latest = docRows[0] ? await getAsoDocumentAction(docRows[0].id) : null;
   const blocking = readiness.data.items.filter((item) => item.severity === "blocking");
@@ -232,6 +314,111 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
           ))}
         </ul>
       </section>
+      {has("clinical_exam_modality_missing") || has("clinical_exam_remote") ? (
+        <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
+          <h2 className="text-text text-base font-semibold">Exame clínico presencial</h2>
+          <p className="text-text-subtle">
+            O ASO ocupacional exige exame clínico presencial (CFM Res. 2.323/2022 art. 6º
+            I).{" "}
+            {has("clinical_exam_remote")
+              ? "Este exame foi registrado como remoto: o ASO fica pendente até o exame clínico presencial ser registrado."
+              : "Este exame foi registrado antes desse controle e não informa a modalidade: o sistema não presume."}{" "}
+            <a className="underline" href={`/health-exams/${id}/edit`}>
+              Editar o exame
+            </a>
+          </p>
+        </section>
+      ) : null}
+      {planned ? (
+        <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
+          <h2 className="text-text text-base font-semibold">
+            Exames previstos no plano aprovado
+          </h2>
+          <p className="text-text-subtle">
+            O ASO fica pendente até cada exame previsto ser realizado (com resultado
+            disponível), aproveitado quando a NR-7 permite ou dispensado de forma
+            fundamentada pelo médico examinador ou pelo médico responsável pelo PCMSO.
+            Dispensa administrativa não existe.
+          </p>
+          <ul className="flex flex-col gap-1">
+            {planned.map((p) => (
+              <li key={`${p.procedureCode}-${p.otherDescription ?? ""}`}>
+                <span className="font-semibold">
+                  {p.procedureCode} {p.label}
+                </span>{" "}
+                — {PLANNED_STATE_LABELS[p.state]}
+                {p.performedAt ? ` · ${p.performedAt}` : ""}
+                {p.pendingInPreviousExam ? (
+                  <>
+                    {" "}
+                    · resultado pendente no exame anterior de{" "}
+                    {p.pendingInPreviousExam.healthExamId ? (
+                      <a
+                        className="underline"
+                        href={`/health-exams/${p.pendingInPreviousExam.healthExamId}/aso`}
+                      >
+                        {p.pendingInPreviousExam.examPerformedAt}
+                      </a>
+                    ) : (
+                      p.pendingInPreviousExam.examPerformedAt
+                    )}
+                  </>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+          {!waivers.ok ? (
+            <SectionLoadError what="as dispensas" retryHref={retryHref} />
+          ) : null}
+          {waiverRows.length ? (
+            <ul className="text-text-subtle flex flex-col gap-2">
+              {waiverRows.map((w) => (
+                <li key={w.id} className="flex flex-col gap-1">
+                  <span className="text-text font-semibold">
+                    {w.action === "waived" ? "Dispensa" : "Revogação"} ·{" "}
+                    {procedureLabel(w.procedureCode, w.otherDescription)} ·{" "}
+                    {w.authorName ?? "médico"} ({ASO_WAIVER_BASIS_LABELS[w.authorBasis]})
+                    · {formatInstantDate(w.recordedAt)}
+                    {w.revokedById ? " · revogada" : ""}
+                    {!w.revokedById && w.supersededByExaminerChange
+                      ? " · sem efeito: o examinador do exame foi trocado"
+                      : ""}
+                  </span>
+                  {w.reasonCategory ? (
+                    <span>Motivo: {ASO_WAIVER_REASON_LABELS[w.reasonCategory]}</span>
+                  ) : null}
+                  <span>Justificativa: {w.justification}</span>
+                  {w.action === "waived" && !w.revokedById ? (
+                    <RevokeWaiverForm examId={id} waiverId={w.id} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {waivable.length ? (
+            <>
+              <h3 className="text-text font-semibold">
+                Dispensa fundamentada (só médico examinador ou médico responsável pelo
+                PCMSO)
+              </h3>
+              <p className="text-text-subtle text-xs">
+                Registrada pela conta vinculada ao médico, com identidade verificada.
+                Equipe do escritório e responsável sem vínculo médico não dispensam. A
+                justificativa fica visível à equipe: não registre resultado, diagnóstico
+                ou CID.
+              </p>
+              <ProcedureWaiverForm
+                examId={id}
+                procedures={waivable.map((p) => ({
+                  procedureCode: p.procedureCode,
+                  otherDescription: p.otherDescription,
+                  label: p.label,
+                }))}
+              />
+            </>
+          ) : null}
+        </section>
+      ) : null}
       {has("exam_company_unverified") ? (
         <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
           <h2 className="text-text text-base font-semibold">
@@ -291,8 +478,13 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             <li key={p.id} className="flex items-center gap-3">
               <span>
                 {p.procedureCode} {procedureLabel(p.procedureCode, p.otherDescription)} —{" "}
-                {p.performedAt}
+                {p.performedAt} · {PROCEDURE_RESULT_STATUS_LABELS[p.resultStatus]}
               </span>
+              <ProcedureResultStatusButton
+                examId={id}
+                procedureId={p.id}
+                current={p.resultStatus}
+              />
               <RemoveProcedureButton examId={id} procedureId={p.id} />
             </li>
           ))}
@@ -329,6 +521,11 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             {ASO_SIGNED_OUTDATED_MESSAGE}
           </p>
         ) : null}
+        {currentSigned?.outdatedComparable === false ? (
+          <p className="text-text-subtle rounded-lg bg-slate-50 p-3">
+            {ASO_SIGNED_NOT_COMPARABLE_MESSAGE}
+          </p>
+        ) : null}
         {!signedDocs.ok ? (
           <SectionLoadError what="os ASOs assinados" retryHref={retryHref} />
         ) : signedRows.length ? (
@@ -347,6 +544,58 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 </span>
                 <span>Conferência: {doc.verificationReference}</span>
                 {doc.replaceReason ? <span>Motivo: {doc.replaceReason}</span> : null}
+                {doc.docFacts ? (
+                  <span className="text-xs">
+                    No documento: {doc.docFacts.workerName} · CPF{" "}
+                    {doc.docFacts.workerCpfMasked} · CNPJ{" "}
+                    {formatCnpj(doc.docFacts.companyCnpj)} ·{" "}
+                    {EXAM_TYPE_LABELS[
+                      doc.docFacts.examType as keyof typeof EXAM_TYPE_LABELS
+                    ] ?? doc.docFacts.examType}{" "}
+                    · {doc.docFacts.examDate}
+                  </span>
+                ) : null}
+                {doc.externalStatus === "legacy" ? (
+                  <span className="text-amber-900">{EXTERNAL_ASO_LEGACY_MESSAGE}</span>
+                ) : null}
+                {doc.clinicalPendencies?.length ? (
+                  <span className="flex flex-col gap-1">
+                    {doc.clinicalPendencies.map((p) => (
+                      <span key={`${p.field}-${p.expected}`}>
+                        Pendência clínica — {describeDivergence(p)}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
+                {doc.externalStatus === "pending_clinical_release" ? (
+                  <span className="rounded-lg bg-amber-50 p-2 font-semibold text-amber-900">
+                    {EXTERNAL_ASO_PENDING_MESSAGE}
+                  </span>
+                ) : null}
+                {doc.activeRelease ? (
+                  <span className="rounded-lg bg-emerald-50 p-2 text-emerald-900">
+                    {externalReleaseWording(doc)} Liberado por{" "}
+                    {doc.activeRelease.releasedByName ?? "coordenador do PCMSO"} em{" "}
+                    {formatInstantDate(doc.activeRelease.recordedAt)}:{" "}
+                    {doc.activeRelease.justification}
+                  </span>
+                ) : null}
+                {viewerIsCoordinator &&
+                doc.id === currentSigned?.id &&
+                doc.externalStatus === "pending_clinical_release" ? (
+                  <ExternalReleaseForm
+                    examId={id}
+                    signedId={doc.id}
+                    wording={externalReleaseWording(doc)}
+                  />
+                ) : null}
+                {viewerIsCoordinator && doc.activeRelease ? (
+                  <RevokeExternalReleaseForm
+                    examId={id}
+                    signedId={doc.id}
+                    releaseId={doc.activeRelease.id}
+                  />
+                ) : null}
                 <span className="text-xs">
                   SHA-256 {doc.fileSha256.slice(0, 16)}… · registrado em{" "}
                   {formatInstantDate(doc.registeredAt)}{" "}
@@ -367,6 +616,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               .slice(0, 1)
               .map((doc) => ({ id: doc.id, version: doc.version }))}
             currentId={currentSigned?.id ?? null}
+            examFacts={externalExam?.ok ? externalExam.data : null}
           />
         ) : null}
       </section>
@@ -472,7 +722,12 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             ))}
           </ul>
         ) : null}
-        {currentSigned && deliveryData ? <AsoDeliveryForm examId={id} /> : null}
+        {currentSigned && deliveryData && currentSigned.effective === false ? (
+          <p className="text-amber-900">{EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE}</p>
+        ) : null}
+        {currentSigned && deliveryData && currentSigned.effective !== false ? (
+          <AsoDeliveryForm examId={id} />
+        ) : null}
       </section>
       {latest && !latest.ok ? (
         <SectionLoadError what="a última prévia" retryHref={retryHref} />
@@ -492,7 +747,14 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               <li key={doc.id}>
                 Versão {doc.version} · prévia · gerada em{" "}
                 {formatInstantDate(doc.generatedAt)} · SHA-256{" "}
-                {doc.contentSha256.slice(0, 12)}…
+                {doc.contentSha256.slice(0, 12)}…{" "}
+                <a
+                  className="underline"
+                  href={`/api/v1/health-exams/${id}/aso-documents/${doc.id}/pdf`}
+                  download
+                >
+                  Baixar PDF da prévia
+                </a>
               </li>
             ))}
           </ul>
