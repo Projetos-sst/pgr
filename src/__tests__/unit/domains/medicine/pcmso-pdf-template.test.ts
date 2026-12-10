@@ -268,6 +268,17 @@ describe("buildPcmsoPdfHtml", () => {
             },
           ],
           examsByEmployee: { e1: [{ performedAt: "2026-03-15", companyId: "c1" }] },
+          // O complementar do item conta do último do MESMO procedimento na empresa.
+          proceduresByEmployee: {
+            e1: [
+              {
+                procedureCode: input().plan.items[0].procedureCode,
+                otherDescription: input().plan.items[0].otherDescription,
+                performedAt: "2026-03-15",
+                companyId: "c1",
+              },
+            ],
+          },
         },
       }),
     ) as unknown as ArchivedPcmsoContent;
