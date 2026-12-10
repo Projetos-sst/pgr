@@ -450,6 +450,10 @@
     {
       "key": "chronicConditionId",
       "value": ""
+    },
+    {
+      "key": "criticalActivityId",
+      "value": ""
     }
   ],
   "item": [
@@ -4722,6 +4726,99 @@
             },
             "description": "Só a coordenadora vinculada. O aprovado anterior vira superseded. Aprovado não muda."
           }
+        },
+        {
+          "name": "GET /exam-plans/{id}/critical-activities",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/critical-activities",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "exam-plans", "{{examPlanId}}", "critical-activities"]
+            },
+            "description": "Atividades críticas declaradas na versão do plano (NR-7 7.5.3). Plano aprovado antes da NOB-110: lista vazia, nada inferido."
+          }
+        },
+        {
+          "name": "POST /exam-plans/{id}/critical-activities",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exposureGroup\": \"Manutenção\",\n  \"jobRole\": \"\",\n  \"activityCode\": \"height_work\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/critical-activities",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "exam-plans", "{{examPlanId}}", "critical-activities"]
+            },
+            "description": "Declara atividade crítica para o grupo/função (201). Só a coordenadora vinculada e só no rascunho (fora → 422; equipe → 403). jobRole vazio = o grupo todo. Repetida → 409. Guarde o id em criticalActivityId."
+          }
+        },
+        {
+          "name": "DELETE /exam-plans/{id}/critical-activities/{activityId}",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/critical-activities/{{criticalActivityId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "exam-plans",
+                "{{examPlanId}}",
+                "critical-activities",
+                "{{criticalActivityId}}"
+              ]
+            },
+            "description": "Retira a atividade crítica do rascunho (204). Só a coordenadora vinculada; plano aprovado → 422."
+          }
         }
       ]
     },
@@ -6229,6 +6326,83 @@
       ]
     },
     {
+      "name": "Aptidões específicas no ASO (NOB-110)",
+      "item": [
+        {
+          "name": "GET /health-exams/{id}/specific-aptitudes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/specific-aptitudes",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "specific-aptitudes"
+              ]
+            },
+            "description": "Aptidões específicas do exame registradas pelo examinador atual + requiredActivities (atividades críticas do plano aprovado para o GES/função do trabalhador). NR-7 7.5.19.2 — NOB-110."
+          }
+        },
+        {
+          "name": "PUT /health-exams/{id}/specific-aptitudes",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"aptitudes\": [\n    {\n      \"activityCode\": \"height_work\",\n      \"result\": \"fit\",\n      \"notes\": \"Observação fictícia, sem diagnóstico.\"\n    }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/specific-aptitudes",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "specific-aptitudes"
+              ]
+            },
+            "description": "Conjunto completo (o que não vier é retirado). Só o médico examinador do exame, pela conta vinculada (devUser = conta do examinador); owner/equipe/outro médico → 403; outro tenant → 404; atividade fora do catálogo (height_work, confined_space, ionizing_radiation) → 422. notes: opcional, sem diagnóstico, não vai ao ASO. Mudança depois do ASO assinado o marca como desatualizado."
+          }
+        }
+      ]
+    },
+    {
       "name": "Afastamentos (NOB-139)",
       "item": [
         {
@@ -7718,6 +7892,27 @@
                   "key": "replaceReason",
                   "value": "",
                   "type": "text"
+                },
+                {
+                  "key": "docAptitude_height_work",
+                  "value": "fit",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (opcional): aptidão específica como impressa no ASO externo (fit|unfit). Obrigatória quando o plano aprovado declara a atividade crítica para o GES/função; sem ela → 422 (NR-7 7.5.19.2, NOB-110)."
+                },
+                {
+                  "key": "docAptitude_confined_space",
+                  "value": "fit",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (opcional): aptidão específica como impressa no ASO externo (fit|unfit). Obrigatória quando o plano aprovado declara a atividade crítica para o GES/função; sem ela → 422 (NR-7 7.5.19.2, NOB-110)."
+                },
+                {
+                  "key": "docAptitude_ionizing_radiation",
+                  "value": "fit",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (opcional): aptidão específica como impressa no ASO externo (fit|unfit). Obrigatória quando o plano aprovado declara a atividade crítica para o GES/função; sem ela → 422 (NR-7 7.5.19.2, NOB-110)."
                 }
               ]
             },
@@ -7816,7 +8011,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"docWorkerName\": \"Func A\",\n  \"docWorkerCpf\": \"123.456.789-01\",\n  \"docCompanyCnpj\": \"11.222.333/0001-81\",\n  \"docExamType\": \"admissional\",\n  \"docExamDate\": \"2026-10-20\",\n  \"signerName\": \"Dra. Clínica Externa Fictícia\",\n  \"signerRegistration\": \"88001\",\n  \"signerUf\": \"PI\",\n  \"conclusion\": \"fit\"\n}"
+              "raw": "{\n  \"docWorkerName\": \"Func A\",\n  \"docWorkerCpf\": \"123.456.789-01\",\n  \"docCompanyCnpj\": \"11.222.333/0001-81\",\n  \"docExamType\": \"admissional\",\n  \"docExamDate\": \"2026-10-20\",\n  \"signerName\": \"Dra. Clínica Externa Fictícia\",\n  \"signerRegistration\": \"88001\",\n  \"signerUf\": \"PI\",\n  \"conclusion\": \"fit\",\n  \"docSpecificAptitudes\": [\n    {\n      \"activityCode\": \"height_work\",\n      \"result\": \"fit\"\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/external-conference",
