@@ -1,6 +1,7 @@
 /**
  * Tela da conferência do PCMSO (NOB-148): agrupa pendências, etapas inexistentes e avisos;
- * nunca afirma que o PCMSO está pronto com etapa inexistente; sem botão de gerar. Dados fictícios.
+ * nunca afirma que o PCMSO está pronto com etapa inexistente; sem botão de gerar. Campanhas de
+ * saúde (NOB-108) são aviso, com link para o cadastro. Dados fictícios.
  */
 import { render, screen } from "@testing-library/react";
 
@@ -59,18 +60,26 @@ describe("PcmsoReadinessPage", () => {
         examPlan: { approved: null, draftVersion: null },
         interpretationCriteriaMissing: null,
         analyticalReport: null,
+        healthCampaigns: { cycleStart: "2026-12-01", cycleEnd: "2027-11-30", planned: 0 },
       }),
     });
     await renderPage();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "O PCMSO ainda não pode ser gerado: 4 pendência(s), 1 etapa(s)",
+      "O PCMSO ainda não pode ser gerado: 4 pendência(s) e 2 aviso(s).",
     );
     expect(
       screen.getByRole("heading", { name: "Pendências que impedem a geração (4)" }),
     ).toBeInTheDocument();
+    // NOB-108: campanhas de saúde deixaram de ser etapa inexistente; viram aviso, com link.
     expect(
-      screen.getByRole("heading", { name: "Etapas que o sistema ainda não tem (1)" }),
+      screen.queryByRole("heading", { name: /Etapas que o sistema ainda não tem/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Nenhuma campanha ou ação de saúde planejada para o ciclo/),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: /Campanhas de saúde da empresa/ }),
+    ).toHaveAttribute("href", `/companies/${COMPANY}/health-campaigns`);
     expect(
       screen.getByText("Designe o médico responsável pelo PCMSO da empresa."),
     ).toBeInTheDocument();

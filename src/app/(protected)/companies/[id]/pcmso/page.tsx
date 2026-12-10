@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
+import { formatCampaignPeriod } from "@/shared/domains/medicine/health-campaigns";
 import type { PcmsoContent } from "@/shared/domains/medicine/pcmso-composition";
 import { PCMSO_TEXT_SOURCE_LABELS } from "@/shared/domains/medicine/pcmso-text-template";
 import {
@@ -28,12 +29,17 @@ import { DownloadSignedPcmsoButton, SignedPcmsoForm } from "./signed-pcmso-contr
 export const dynamic = "force-dynamic";
 
 /**
- * Conteúdo arquivado de qualquer versão do esquema (1 a 5): seções que surgiram depois da v1 podem
+ * Conteúdo arquivado de qualquer versão do esquema (1 a 6): seções que surgiram depois da v1 podem
  * faltar em prévias antigas e são omitidas, nunca recompostas.
  */
 type ArchivedPcmso = Omit<
   PcmsoContent,
-  "analyticalReport" | "interpretation" | "textTemplate" | "examPlanByType" | "schedule"
+  | "analyticalReport"
+  | "interpretation"
+  | "textTemplate"
+  | "examPlanByType"
+  | "schedule"
+  | "healthCampaigns"
 > &
   Partial<
     Pick<
@@ -43,6 +49,7 @@ type ArchivedPcmso = Omit<
       | "textTemplate"
       | "examPlanByType"
       | "schedule"
+      | "healthCampaigns"
     >
   >;
 
@@ -149,6 +156,37 @@ function FrozenSchedule({
         </div>
       ) : (
         <p className="text-text-subtle">Nenhum trabalhador ativo com exame previsto.</p>
+      )}
+    </section>
+  );
+}
+
+/** Campanhas de saúde da empresa no ciclo (v6; NOB-108). */
+function HealthCampaigns({
+  campaigns,
+}: {
+  campaigns: NonNullable<ArchivedPcmso["healthCampaigns"]>;
+}) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-text font-semibold">
+        Campanhas de saúde do ciclo ({campaigns.reference})
+      </h3>
+      <p className="text-text-subtle">{campaigns.basis}</p>
+      {campaigns.items.length ? (
+        <ul className="text-text-subtle list-disc pl-5">
+          {campaigns.items.map((c) => (
+            <li key={`${c.theme}-${c.periodStart}-${c.periodEnd}`}>
+              {c.theme} · {formatCampaignPeriod(c.periodStart, c.periodEnd)} · público:{" "}
+              {c.targetAudience} · responsável: {c.responsibleName} · {c.statusLabel} (
+              {c.origin})
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-text-subtle">
+          Nenhuma campanha de saúde planejada pela empresa para este ciclo.
+        </p>
       )}
     </section>
   );
@@ -322,6 +360,9 @@ function Preview({
       ))}
       {content.examPlanByType ? <ExamPlanByType byType={content.examPlanByType} /> : null}
       {content.schedule ? <FrozenSchedule schedule={content.schedule} /> : null}
+      {content.healthCampaigns ? (
+        <HealthCampaigns campaigns={content.healthCampaigns} />
+      ) : null}
       <section>
         <h3 className="text-text font-semibold">Médicos examinadores</h3>
         <p className="text-text-subtle">
@@ -397,6 +438,15 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
         </Link>{" "}
         <span className="text-text-subtle">
           — trabalhadores ativos de hoje × plano aprovado, com filtros e exportação CSV.
+        </span>
+      </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/health-campaigns`} className="underline">
+          Campanhas de saúde
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — plano anual da empresa (tema, período, público-alvo, responsável e registro da
+          realização); o calendário do Ministério da Saúde é só sugestão.
         </span>
       </p>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
