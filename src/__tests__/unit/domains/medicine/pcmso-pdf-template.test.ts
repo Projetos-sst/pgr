@@ -209,6 +209,8 @@ describe("buildPcmsoPdfHtml", () => {
   it("prévia v3 arquivada: renderiza sem texto-base e sem inventar seções", () => {
     const v3 = { ...content(), schemaVersion: 3 } as ArchivedPcmsoContent;
     delete v3.textTemplate;
+    delete v3.examPlanByType;
+    delete v3.schedule;
     v3.company = { ...v3.company, logo: undefined };
     const html = buildPcmsoPdfHtml(v3, options);
     expect(html).toContain("Identificação da empresa");
@@ -216,6 +218,8 @@ describe("buildPcmsoPdfHtml", () => {
     expect(html).not.toContain("Prontuário médico e sigilo");
     expect(html).not.toContain(escapeLike(getPcmsoTextBlock("objective")!.defaultBody));
     expect(html).toContain("esquema v3");
+    expect(html).not.toContain("Exames por tipo de exame ocupacional");
+    expect(html).not.toContain("Cronograma nominal de exames");
     // v1: sem critérios nem relatório analítico.
     const v1 = { ...v3, schemaVersion: 1 } as ArchivedPcmsoContent;
     delete v1.interpretation;
@@ -223,6 +227,75 @@ describe("buildPcmsoPdfHtml", () => {
     const old = buildPcmsoPdfHtml(v1, options);
     expect(old).not.toContain("Critérios de interpretação");
     expect(old).not.toContain("Relatório analítico");
+  });
+
+  it("v5: tabelas por tipo de exame e cronograma nominal com cabeçalho repetível e escape", () => {
+    const v5 = composePcmso(
+      input({
+        plan: {
+          ...input().plan,
+          items: [
+            {
+              ...input().plan.items[0],
+              examTypes: ["admissional", "periodic", "dismissal"],
+              periodicityMonths: 12,
+              clinicName: "Clínica <Fictícia>",
+              gesId: "g1",
+            },
+          ],
+        },
+        scheduleSources: {
+          companyId: "c1",
+          today: "2026-12-01",
+          employees: [
+            {
+              id: "e1",
+              name: "Ana <EXEMPLO>",
+              status: "active",
+              gesId: "g1",
+              gesName: "Produção <x>",
+              jobRoleTitle: "Soldador",
+              admissionDate: "2025-02-01",
+            },
+            {
+              id: "e2",
+              name: "Sem GES EXEMPLO",
+              status: "active",
+              gesId: null,
+              gesName: null,
+              jobRoleTitle: null,
+              admissionDate: null,
+            },
+          ],
+          examsByEmployee: { e1: [{ performedAt: "2026-03-15", companyId: "c1" }] },
+        },
+      }),
+    ) as unknown as ArchivedPcmsoContent;
+    const html = buildPcmsoPdfHtml(v5, options);
+    expect(html).toContain("esquema v5");
+    expect(html).toContain("Exames por tipo de exame ocupacional");
+    expect(html).toContain("A cada 12 meses");
+    expect(html).toContain("Clínica &lt;Fictícia&gt;");
+    expect(html).toContain("Cronograma nominal de exames");
+    expect(html).toMatch(
+      /<table class="grid schedule"><thead><tr><th class="fg">Função \+ GES<\/th><th class="ex">Exame<\/th><th class="ty">Tipo<\/th><th class="pe">Periodicidade<\/th><th class="wk">Trabalhador<\/th><th class="month">Mês previsto<\/th><th class="cl">Clínica\/local<\/th>/,
+    );
+    expect(html).toContain("Ana &lt;EXEMPLO&gt;");
+    expect(html).toContain("03/2027");
+    expect(html).toContain('class="row-warning"');
+    expect(html).not.toContain("<EXEMPLO>");
+    // Impressão avulsa do cronograma: sem capa nem sumário, com a faixa de prévia.
+    const only = buildPcmsoPdfHtml(v5, { ...options, scheduleOnly: true });
+    expect(only).toContain("Cronograma nominal de exames — PCMSO");
+    expect(only).toContain(PCMSO_PDF_PREVIEW_BANNER);
+    expect(only).not.toContain("Sumário");
+    expect(only).toContain("Ana &lt;EXEMPLO&gt;");
+    // Prévia antiga impressa avulsa avisa em vez de inventar.
+    const old = { ...v5 } as ArchivedPcmsoContent;
+    delete old.schedule;
+    expect(buildPcmsoPdfHtml(old, { ...options, scheduleOnly: true })).toContain(
+      "não tem cronograma nominal",
+    );
   });
 
   it("determinístico: o mesmo conteúdo arquivado gera o mesmo HTML", () => {

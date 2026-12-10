@@ -1,0 +1,263 @@
+/**
+ * Cronograma nominal do PCMSO (questionário do médico, P2): casamento por id e por nome, mês do
+ * periódico, atraso, admissional só sem exame, tipos sob demanda, avisos de cadastro, último exame
+ * só da mesma empresa e CSV. Dados fictícios.
+ */
+import {
+  buildNominalSchedule,
+  filterNominalSchedule,
+  freezeNominalSchedule,
+  nominalScheduleCsv,
+  type NominalScheduleEmployee,
+  type NominalScheduleInput,
+  type NominalSchedulePlanItem,
+} from "@/shared/domains/medicine/nominal-schedule";
+
+const COMPANY = "company-a";
+const OTHER_COMPANY = "company-b";
+const GES_PROD = "ges-prod";
+
+const item = (
+  overrides: Partial<NominalSchedulePlanItem> = {},
+): NominalSchedulePlanItem => ({
+  exposureGroup: "Produção",
+  jobRole: "",
+  gesId: GES_PROD,
+  procedureCode: "0281",
+  otherDescription: null,
+  decision: "kept",
+  examTypes: ["admissional", "periodic", "dismissal"],
+  periodicityMonths: 12,
+  clinicName: "Clínica Fictícia",
+  ...overrides,
+});
+
+const employee = (
+  overrides: Partial<NominalScheduleEmployee> = {},
+): NominalScheduleEmployee => ({
+  id: "e1",
+  name: "Ana EXEMPLO",
+  status: "active",
+  gesId: GES_PROD,
+  gesName: "Produção",
+  jobRoleTitle: "Operadora",
+  admissionDate: "2025-03-10",
+  ...overrides,
+});
+
+function build(overrides: Partial<NominalScheduleInput> = {}) {
+  return buildNominalSchedule({
+    companyId: COMPANY,
+    planItems: [item()],
+    employees: [employee()],
+    lastExamsByEmployee: {},
+    cycle: { start: "2026-12-01", end: "2027-11-30" },
+    today: "2026-12-10",
+    ...overrides,
+  });
+}
+
+const planned = (schedule: ReturnType<typeof build>) =>
+  schedule.rows.filter((r) => r.kind === "planned");
+
+describe("buildNominalSchedule", () => {
+  it("casa pelo id do GES e calcula o periódico a partir do último exame na empresa", () => {
+    const schedule = build({
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-04-15", companyId: COMPANY }] },
+    });
+    const rows = planned(schedule);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      typeLabel: "Periódico",
+      periodicity: "12 meses",
+      worker: "Ana EXEMPLO",
+      functionAndGes: "Operadora · Produção",
+      dueOn: "2027-04-15",
+      dueMonth: "2027-04",
+      monthLabel: "04/2027",
+      status: "in_cycle",
+      basis: "last_exam",
+      clinic: "Clínica Fictícia",
+      matchedBy: "id",
+    });
+    expect(schedule.warnings).toEqual([]);
+  });
+
+  it("id do GES diferente não casa, mesmo com o mesmo nome", () => {
+    const schedule = build({ employees: [employee({ gesId: "outro-ges" })] });
+    expect(planned(schedule)).toHaveLength(0);
+    expect(schedule.rows[0]).toMatchObject({ kind: "warning", worker: "Ana EXEMPLO" });
+  });
+
+  it("sem id no item (PGR externo) casa pelo nome normalizado e avisa", () => {
+    const schedule = build({
+      planItems: [item({ gesId: null, exposureGroup: "  PRODUÇÃO " })],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+    });
+    expect(planned(schedule)[0]).toMatchObject({
+      matchedBy: "name",
+      dueOn: "2027-06-01",
+    });
+    expect(schedule.warnings[0]).toMatch(/pelo nome/);
+  });
+
+  it("item com função só vale para a mesma função; sem função vale para o GES", () => {
+    const schedule = build({
+      planItems: [
+        item({ jobRole: "Soldador", procedureCode: "1057" }),
+        item({ jobRole: "", procedureCode: "0295" }),
+      ],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+    });
+    expect(planned(schedule).map((r) => r.procedureCode)).toEqual(["0295"]);
+  });
+
+  it("último exame de OUTRA empresa não conta: periódico pela admissão e admissional previsto", () => {
+    const schedule = build({
+      lastExamsByEmployee: {
+        e1: [{ performedAt: "2026-11-01", companyId: OTHER_COMPANY }],
+      },
+    });
+    const rows = planned(schedule);
+    expect(rows.map((r) => r.typeLabel)).toEqual(["Admissional", "Periódico"]);
+    expect(rows[0]).toMatchObject({ dueOn: "2025-03-10", status: "overdue" });
+    expect(rows[1]).toMatchObject({
+      dueOn: "2026-03-10",
+      basis: "admission",
+      status: "overdue",
+    });
+    expect(schedule.summary.overdue).toBe(2);
+  });
+
+  it("admissional só para quem não tem exame na empresa", () => {
+    const schedule = build({
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-01-20", companyId: COMPANY }] },
+    });
+    expect(planned(schedule).map((r) => r.typeLabel)).toEqual(["Periódico"]);
+  });
+
+  it("vencimento depois do ciclo fica fora do ciclo", () => {
+    const schedule = build({
+      planItems: [item({ periodicityMonths: 24 })],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+    });
+    expect(planned(schedule)[0]).toMatchObject({
+      dueOn: "2028-06-01",
+      status: "out_of_cycle",
+    });
+  });
+
+  it("retorno, mudança de riscos e demissional são sob demanda, uma linha por grupo e exame", () => {
+    const schedule = build({
+      planItems: [
+        item({
+          examTypes: ["periodic", "change_of_function", "return_to_work", "dismissal"],
+        }),
+      ],
+      employees: [
+        employee(),
+        employee({ id: "e2", name: "Bruno EXEMPLO", jobRoleTitle: "Operador" }),
+      ],
+    });
+    const demand = schedule.rows.filter((r) => r.kind === "on_demand");
+    expect(demand).toHaveLength(1);
+    expect(demand[0]).toMatchObject({
+      typeLabel: "Mudança de riscos ocupacionais, Retorno ao Trabalho, Demissional",
+      periodicity: "sob demanda",
+      monthLabel: "sob demanda",
+      worker: "Todos do grupo (2 trabalhadores)",
+      functionAndGes: "Todas as funções · Produção",
+    });
+  });
+
+  it("item sem tipos (plano legado) vira linha 'a definir' e aviso", () => {
+    const schedule = build({
+      planItems: [item({ examTypes: null, periodicityMonths: null, clinicName: null })],
+    });
+    expect(schedule.rows[0]).toMatchObject({
+      kind: "to_define",
+      typeLabel: "a definir",
+      periodicity: "a definir",
+      monthLabel: "a definir",
+      clinic: "a definir",
+    });
+    expect(schedule.warnings.join(" ")).toMatch(/sem tipos de exame/);
+  });
+
+  it("trabalhador sem GES/função gera linha de aviso; inativos e itens retirados ficam fora", () => {
+    const schedule = build({
+      planItems: [item(), item({ procedureCode: "1057", decision: "removed" })],
+      employees: [
+        employee({ id: "e9", name: "Sem Grupo EXEMPLO", gesId: null, gesName: null }),
+        employee({ id: "e8", name: "Desligado EXEMPLO", status: "dismissed" }),
+      ],
+    });
+    expect(schedule.rows).toHaveLength(1);
+    expect(schedule.rows[0]).toMatchObject({
+      kind: "warning",
+      functionAndGes: "Sem GES/função",
+      worker: "Sem Grupo EXEMPLO",
+    });
+    expect(schedule.summary).toMatchObject({ employees: 1, warnings: 1 });
+  });
+
+  it("sem admissão nem exame, o periódico fica com mês a definir", () => {
+    const schedule = build({ employees: [employee({ admissionDate: null })] });
+    expect(schedule.rows.map((r) => [r.typeLabel, r.monthLabel])).toEqual([
+      ["Admissional", "a definir"],
+      ["Periódico", "a definir"],
+      ["Demissional", "sob demanda"],
+    ]);
+  });
+
+  it("não expõe dado clínico: só as colunas do cronograma", () => {
+    const frozen = freezeNominalSchedule(
+      build({
+        lastExamsByEmployee: { e1: [{ performedAt: "2026-04-15", companyId: COMPANY }] },
+      }),
+    );
+    expect(Object.keys(frozen.rows[0]).sort()).toEqual(
+      [
+        "clinic",
+        "exam",
+        "functionAndGes",
+        "kind",
+        "monthLabel",
+        "periodicity",
+        "status",
+        "typeLabel",
+        "worker",
+      ].sort(),
+    );
+    expect(JSON.stringify(frozen.rows)).not.toMatch(
+      /aptid|apto|resultado|diagn[oó]stico/i,
+    );
+  });
+});
+
+describe("filtros e CSV", () => {
+  const schedule = build({
+    planItems: [item(), item({ procedureCode: "0295", examTypes: ["periodic"] })],
+    lastExamsByEmployee: { e1: [{ performedAt: "2026-04-15", companyId: COMPANY }] },
+  });
+
+  it("filtra por mês, GES e tipo", () => {
+    expect(filterNominalSchedule(schedule.rows, { month: "2027-04" })).toHaveLength(2);
+    expect(filterNominalSchedule(schedule.rows, { month: "2027-05" })).toHaveLength(0);
+    expect(filterNominalSchedule(schedule.rows, { ges: "produção" })).toHaveLength(3);
+    expect(filterNominalSchedule(schedule.rows, { type: "dismissal" })).toHaveLength(1);
+  });
+
+  it("CSV com BOM, ';' e as 7 colunas + situação", () => {
+    const csv = nominalScheduleCsv(schedule.rows);
+    const [header, first] = csv.replace(/^﻿/, "").split("\r\n");
+    expect(csv.startsWith("﻿")).toBe(true);
+    expect(header).toBe(
+      "Função + GES;Exame;Tipo;Periodicidade;Trabalhador;Mês previsto;Clínica/local;Situação",
+    );
+    expect(first.split(";")).toHaveLength(8);
+    expect(
+      nominalScheduleCsv([{ ...schedule.rows[0], worker: 'Nome; "aspas"' }]),
+    ).toContain('"Nome; ""aspas"""');
+  });
+});

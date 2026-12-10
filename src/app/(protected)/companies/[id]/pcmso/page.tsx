@@ -28,14 +28,114 @@ import { DownloadSignedPcmsoButton, SignedPcmsoForm } from "./signed-pcmso-contr
 export const dynamic = "force-dynamic";
 
 /**
- * Conteúdo arquivado de qualquer versão do esquema (1 a 4): seções que surgiram depois da v1 podem
+ * Conteúdo arquivado de qualquer versão do esquema (1 a 5): seções que surgiram depois da v1 podem
  * faltar em prévias antigas e são omitidas, nunca recompostas.
  */
 type ArchivedPcmso = Omit<
   PcmsoContent,
-  "analyticalReport" | "interpretation" | "textTemplate"
+  "analyticalReport" | "interpretation" | "textTemplate" | "examPlanByType" | "schedule"
 > &
-  Partial<Pick<PcmsoContent, "analyticalReport" | "interpretation" | "textTemplate">>;
+  Partial<
+    Pick<
+      PcmsoContent,
+      "analyticalReport" | "interpretation" | "textTemplate" | "examPlanByType" | "schedule"
+    >
+  >;
+
+const cellClass = "border border-white/60 px-2 py-1 align-top";
+
+/** Plano aprovado por tipo de exame (v5). */
+function ExamPlanByType({ byType }: { byType: NonNullable<ArchivedPcmso["examPlanByType"]> }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-text font-semibold">
+        Exames por tipo de exame ocupacional ({byType.reference})
+      </h3>
+      {byType.types.map((t) => (
+        <div key={t.type} className="flex flex-col gap-1">
+          <h4 className="text-text font-medium">{t.label}</h4>
+          {t.procedures.length ? (
+            <ul className="text-text-subtle list-disc pl-5">
+              {t.procedures.map((p) => (
+                <li key={`${p.procedureCode}-${p.description}-${p.periodicity}-${p.clinic}`}>
+                  {p.procedureCode} {p.description} — {p.periodicity} · clínica: {p.clinic} ·{" "}
+                  {p.groups}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-text-subtle">Nenhum exame previsto para este tipo.</p>
+          )}
+        </div>
+      ))}
+      {byType.toDefine.length ? (
+        <p className="text-amber-900">
+          Tipos a definir:{" "}
+          {byType.toDefine.map((t) => `${t.procedureCode} ${t.description}`).join("; ")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Cronograma nominal congelado na prévia (v5): só nomes e exames previstos. */
+function FrozenSchedule({ schedule }: { schedule: NonNullable<ArchivedPcmso["schedule"]> }) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-text font-semibold">Cronograma nominal de exames</h3>
+      <p className="text-text-subtle">
+        Referência {schedule.referenceDate} · ciclo {schedule.cycle.start} a{" "}
+        {schedule.cycle.end} · {schedule.summary.employees} trabalhador(es) ativo(s) ·{" "}
+        {schedule.summary.planned} exame(s) com mês previsto
+        {schedule.summary.overdue ? ` · ${schedule.summary.overdue} atrasado(s)` : ""}.{" "}
+        {schedule.note}
+      </p>
+      {schedule.warnings.length ? (
+        <ul className="list-disc pl-5 text-amber-900">
+          {schedule.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      ) : null}
+      {schedule.rows.length ? (
+        <div className="max-h-[480px] overflow-auto">
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr>
+                {schedule.columns.map((c) => (
+                  <th key={c} className={`${cellClass} text-left`}>
+                    {c}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {schedule.rows.map((r, i) => (
+                <tr
+                  key={i}
+                  className={r.kind === "warning" ? "bg-amber-50 text-amber-900" : undefined}
+                >
+                  <td className={cellClass}>{r.functionAndGes}</td>
+                  <td className={cellClass}>{r.exam}</td>
+                  <td className={cellClass}>{r.typeLabel}</td>
+                  <td className={cellClass}>{r.periodicity}</td>
+                  <td className={cellClass}>{r.worker}</td>
+                  <td className={cellClass}>
+                    {r.monthLabel}
+                    {r.status === "overdue" ? " (atrasado)" : ""}
+                  </td>
+                  <td className={cellClass}>{r.clinic}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-text-subtle">Nenhum trabalhador ativo com exame previsto.</p>
+      )}
+    </section>
+  );
+}
 
 function Preview({
   content,
@@ -203,6 +303,8 @@ function Preview({
           </ul>
         </section>
       ))}
+      {content.examPlanByType ? <ExamPlanByType byType={content.examPlanByType} /> : null}
+      {content.schedule ? <FrozenSchedule schedule={content.schedule} /> : null}
       <section>
         <h3 className="text-text font-semibold">Médicos examinadores</h3>
         <p className="text-text-subtle">
@@ -270,6 +372,14 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
         </Link>{" "}
         <span className="text-text-subtle">
           — blocos fixos do modelo e textos editáveis pelo médico responsável.
+        </span>
+      </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/pcmso-schedule`} className="underline">
+          Cronograma nominal de exames
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — trabalhadores ativos de hoje × plano aprovado, com filtros e exportação CSV.
         </span>
       </p>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">

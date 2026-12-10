@@ -8,6 +8,8 @@
  * A periodicidade é citada da norma, não calculada: o Quadro 1 do Anexo III depende de
  * medições (LSC × LEO) e do tempo de exposição, que o médico avalia.
  */
+import type { ExamType } from "../pgr/health-exams";
+
 export const EXAM_RULES_VERSION =
   "NR-7 (Portaria MTP nº 567/2022) · eSocial S-1.3 NT 07/2026 rev. 20/10/2026 (Tabelas 24 e 27)";
 
@@ -28,6 +30,12 @@ export type ExamRule = {
   condition: string;
   periodicity: string;
   agentNotes?: Partial<Record<RuleAgentCode, string>>;
+  /**
+   * Tipos de exame e meses do periódico que o PRÓPRIO texto da regra fixa (padrão do rascunho do
+   * plano; o coordenador confirma ou altera). Ausente = a norma condiciona (ex.: Quadro 1 do
+   * Anexo III) e o rascunho começa sem tipos, para o coordenador definir.
+   */
+  defaults?: { examTypes: readonly ExamType[]; periodicityMonths: number | null };
 };
 
 const MINERAL_DUSTS: readonly RuleAgentCode[] = ["01.18.001", "01.02.001", "01.07.001"];
@@ -44,6 +52,7 @@ export const EXAM_RULES: readonly ExamRule[] = [
       "Obrigatória para quem exerce ou exercerá atividade em ambiente com níveis de pressão sonora acima dos níveis de ação informados no PGR, independentemente do uso de protetor auditivo (item 2). Confira a avaliação do ruído no PGR.",
     periodicity:
       "No mínimo na admissão, anualmente e na demissão (item 4.1). Na demissão pode ser aceito exame realizado até 120 dias antes do fim do contrato (item 4.1.1). O intervalo pode ser reduzido a critério do médico responsável pelo PCMSO (item 4.2).",
+    defaults: { examTypes: ["admissional", "periodic", "dismissal"], periodicityMonths: 12 },
   },
   {
     id: "nr7-anexo-iii-radiografia-torax",
@@ -64,6 +73,7 @@ export const EXAM_RULES: readonly ExamRule[] = [
     condition:
       "Empregados expostos a poeiras minerais indicadas no inventário de riscos do PGR.",
     periodicity: "No exame admissional e a cada dois anos (item 3.1).",
+    defaults: { examTypes: ["admissional", "periodic"], periodicityMonths: 24 },
     agentNotes: {
       "01.02.001":
         "Nos exames pós-demissionais de expostos ao asbesto, a espirometria segue a periodicidade do exame radiológico (Anexo III, item 3.5).",
@@ -77,8 +87,20 @@ export function rulesForAgent(agentCode: string): readonly ExamRule[] {
   );
 }
 
-/** Exame clínico: obrigatório em todo exame ocupacional; não é sugestão de regra. */
+/** Exame clínico: obrigatório em todo exame ocupacional; não é exame complementar. */
 export const CLINICAL_EXAM_NOTE = {
   reference: "NR-7, itens 7.5.6 e 7.5.7",
   text: "Todos os exames ocupacionais (admissional, periódico, retorno, mudança de risco e demissional) compreendem o exame clínico; os complementares abaixo são propostos a partir dos riscos.",
 } as const;
+
+/**
+ * O exame clínico entra no plano como item próprio (código 0295 da Tabela 27, "Avaliação clínica
+ * ocupacional"), em todos os tipos de exame (NR-7 7.5.6 e 7.5.7), para o cronograma e a tabela por
+ * tipo. Não é complementar: fica fora das pendências de complementares do ASO e dos critérios de
+ * interpretação.
+ */
+export const CLINICAL_EXAM_PROCEDURE_CODE = "0295";
+export const CLINICAL_EXAM_RULE_ID = "nr7-7.5.6-exame-clinico";
+
+export const isClinicalExamProcedure = (code: string) =>
+  code === CLINICAL_EXAM_PROCEDURE_CODE;

@@ -433,6 +433,10 @@
     {
       "key": "pcmsoTextBlockKey",
       "value": "methodology"
+    },
+    {
+      "key": "clinicId",
+      "value": ""
     }
   ],
   "item": [
@@ -3564,6 +3568,182 @@
       ]
     },
     {
+      "name": "Clínicas (NOB-122, P2)",
+      "item": [
+        {
+          "name": "GET /clinics (list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics?search=&status=&page=1&pageSize=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics"],
+              "query": [
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "status",
+                  "value": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /clinics (create)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Clínica Fictícia Saúde\",\n  \"cnpj\": \"11222333000181\",\n  \"zipCode\": \"65000000\",\n  \"street\": \"Rua Fictícia\",\n  \"number\": \"100\",\n  \"district\": \"Centro\",\n  \"city\": \"São Luís\",\n  \"state\": \"MA\",\n  \"phone\": \"(98) 3000-0000\",\n  \"email\": \"contato@clinica.example\",\n  \"contactName\": \"Recepção\",\n  \"notes\": \"Exemplo fictício\",\n  \"status\": \"active\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('clinicId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clinics/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}"]
+            }
+          }
+        },
+        {
+          "name": "PUT /clinics/{id}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Clínica Fictícia Saúde\",\n  \"cnpj\": \"11222333000181\",\n  \"zipCode\": \"65000000\",\n  \"street\": \"Rua Fictícia\",\n  \"number\": \"100\",\n  \"district\": \"Centro\",\n  \"city\": \"São Luís\",\n  \"state\": \"MA\",\n  \"phone\": \"(98) 3000-0000\",\n  \"email\": \"contato@clinica.example\",\n  \"contactName\": \"Recepção\",\n  \"notes\": \"Exemplo fictício\",\n  \"status\": \"inactive\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /clinics/{id}",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}"]
+            }
+          }
+        },
+        {
+          "name": "GET /clinics/{id}/dependents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}/dependents",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}", "dependents"]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Coordenador do PCMSO (MED-02, NOB-121)",
       "description": "Designação do médico responsável pelo PCMSO por empresa e período. Escrita só owner (x-dev-role=owner e x-dev-user com membership owner no tenant). Sem DELETE: histórico preservado.",
       "item": [
@@ -4445,7 +4625,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"decision\": \"removed\",\n  \"periodicity\": \"Anual\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\"\n}"
+              "raw": "{\n  \"decision\": \"removed\",\n  \"periodicity\": \"Anual\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\",\n  \"examTypes\": [\n    \"admissional\",\n    \"periodic\",\n    \"dismissal\"\n  ],\n  \"periodicityMonths\": 12,\n  \"clinicId\": \"{{clinicId}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/items/{{examPlanItemId}}",
@@ -4486,7 +4666,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"exposureGroup\": \"Produção\",\n  \"code\": \"1057\",\n  \"periodicity\": \"Admissional e a cada dois anos\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\"\n}"
+              "raw": "{\n  \"exposureGroup\": \"Produção\",\n  \"code\": \"1057\",\n  \"periodicity\": \"Admissional e a cada dois anos\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\",\n  \"examTypes\": [\n    \"admissional\",\n    \"periodic\",\n    \"dismissal\"\n  ],\n  \"periodicityMonths\": 12,\n  \"clinicId\": \"{{clinicId}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/items",
@@ -4919,6 +5099,85 @@
               ]
             },
             "description": "Histórico do bloco editável (todas as versões, da mais recente à mais antiga) e o texto padrão do modelo. Chave fixa ou inválida → 422."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cronograma nominal do PCMSO (NOB-109, P2)",
+      "item": [
+        {
+          "name": "GET /companies/{id}/pcmso-schedule (JSON)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?month=&ges=&type=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
+              "query": [
+                {
+                  "key": "month",
+                  "value": ""
+                },
+                {
+                  "key": "ges",
+                  "value": ""
+                },
+                {
+                  "key": "type",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-schedule?format=csv",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?format=csv&month=&ges=&type=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv"
+                },
+                {
+                  "key": "month",
+                  "value": ""
+                },
+                {
+                  "key": "ges",
+                  "value": ""
+                },
+                {
+                  "key": "type",
+                  "value": ""
+                }
+              ]
+            }
           }
         }
       ]

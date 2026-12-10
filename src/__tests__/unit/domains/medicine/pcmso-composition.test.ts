@@ -185,7 +185,7 @@ describe("critérios de interpretação (NOB-153)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(4);
+    expect(content.schemaVersion).toBe(5);
     expect(content.interpretation.reference).toBe("NR-7 7.5.4 c");
     expect(content.interpretation.authorship).toMatch(/não gera nem sugere/);
     expect(content.interpretation.items).toEqual([
@@ -251,7 +251,7 @@ describe("texto-base, logo e citação do relatório (v4, NOB-109)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(4);
+    expect(content.schemaVersion).toBe(5);
     expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
     expect(content.textTemplate.blocks.map((b) => b.key)).toEqual(
       PCMSO_TEXT_BLOCKS.map((b) => b.key),
@@ -336,5 +336,94 @@ describe("pcmsoGenerationSchema", () => {
       pcmsoGenerationSchema.safeParse({ cycleStart: "2026-2-1" }).error?.issues[0]
         ?.message,
     ).toBe("Informe a data-base (AAAA-MM-DD).");
+  });
+});
+
+describe("plano por tipo e cronograma nominal (v5)", () => {
+  const items = (): PcmsoCompositionInput["plan"]["items"] => [
+    {
+      exposureGroup: "Produção",
+      jobRole: "",
+      procedureCode: "0295",
+      otherDescription: null,
+      decision: "kept",
+      periodicity: "Todos os exames",
+      origin: "suggested",
+      examTypes: [
+        "admissional",
+        "periodic",
+        "change_of_function",
+        "return_to_work",
+        "dismissal",
+      ],
+      periodicityMonths: 12,
+      clinicName: "Clínica Fictícia",
+      gesId: "g1",
+    },
+    {
+      exposureGroup: "Produção",
+      jobRole: "",
+      procedureCode: "0281",
+      otherDescription: null,
+      decision: "kept",
+      periodicity: "Anual",
+      origin: "suggested",
+      examTypes: ["admissional", "periodic", "dismissal"],
+      periodicityMonths: 12,
+      clinicName: null,
+      gesId: "g1",
+    },
+  ];
+
+  it("exame clínico fica fora da tabela de complementares e dos critérios, mas entra por tipo", () => {
+    const content = composePcmso(input({ plan: { ...input().plan, items: items() } }));
+    const production = content.groups.find((g) => g.exposureGroup === "Produção")!;
+    expect(production.exams.map((e) => e.procedureCode)).toEqual(["0281"]);
+    expect(content.interpretation.items.map((i) => i.procedureCode)).toEqual(["0281"]);
+    const periodic = content.examPlanByType.types.find((t) => t.type === "periodic")!;
+    expect(periodic.procedures.map((p) => [p.procedureCode, p.clinic])).toEqual([
+      ["0281", "a definir"],
+      ["0295", "Clínica Fictícia"],
+    ]);
+  });
+
+  it("congela o cronograma com o ciclo da prévia; sem fontes, `schedule` é nulo", () => {
+    const content = composePcmso(
+      input({
+        plan: { ...input().plan, items: items() },
+        scheduleSources: {
+          companyId: "c1",
+          today: "2026-11-05",
+          employees: [
+            {
+              id: "e1",
+              name: "Ana EXEMPLO",
+              status: "active",
+              gesId: "g1",
+              gesName: "Produção",
+              jobRoleTitle: "Operadora",
+              admissionDate: "2024-01-10",
+            },
+          ],
+          examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+        },
+      }),
+    );
+    expect(content.schedule).toMatchObject({
+      cycle: { start: "2026-11-01", end: "2027-10-31" },
+      referenceDate: "2026-11-05",
+      summary: { employees: 1, planned: 2, inCycle: 2 },
+    });
+    expect(content.schedule!.rows.filter((r) => r.kind === "planned")).toEqual([
+      expect.objectContaining({
+        exam: expect.stringMatching(/^0281/),
+        monthLabel: "02/2027",
+      }),
+      expect.objectContaining({
+        exam: expect.stringMatching(/^0295/),
+        monthLabel: "02/2027",
+      }),
+    ]);
+    expect(composePcmso(input()).schedule).toBeNull();
   });
 });

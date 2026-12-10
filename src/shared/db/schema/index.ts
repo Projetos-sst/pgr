@@ -286,6 +286,7 @@ export {
   type NewMedico,
   type PcmsoCoordinatorAssignment,
 } from "./medicos";
+export { clinics, clinicStatus, type Clinic, type NewClinic } from "./clinics";
 export {
   medicalExamPlans,
   medicalExamPlanItems,

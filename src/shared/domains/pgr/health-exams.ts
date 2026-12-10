@@ -28,10 +28,14 @@ export const examTypeSchema = z.enum(EXAM_TYPES, { error: "Tipo de exame inváli
 
 export type ExamType = (typeof EXAM_TYPES)[number];
 
+/**
+ * Rótulos pt-BR. `change_of_function` mantém o valor do enum, mas o rótulo segue a NR-7 (7.5.6 e
+ * 7.5.10): o gatilho é a mudança de riscos ocupacionais, não a troca de função em si.
+ */
 export const EXAM_TYPE_LABELS: Record<ExamType, string> = {
   admissional: "Admissional",
   periodic: "Periódico",
-  change_of_function: "Mudança de Função",
+  change_of_function: "Mudança de riscos ocupacionais",
   return_to_work: "Retorno ao Trabalho",
   dismissal: "Demissional",
 };

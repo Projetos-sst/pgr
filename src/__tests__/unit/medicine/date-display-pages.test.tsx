@@ -87,6 +87,19 @@ jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   addClinicalNoteAction: jest.fn(),
   recordWorkRestrictionAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/clinics", () => ({
+  listClinicOptionsAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: "c2222222-2222-4222-8222-222222222222",
+        name: "Clínica Fictícia",
+        city: "São Luís",
+        state: "MA",
+      },
+    ],
+  }),
+}));
 jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   listExamPlansAction: jest.fn(),
   getExamPlanAction: jest.fn(),

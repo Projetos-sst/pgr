@@ -26,6 +26,7 @@ import {
   type MedicalRiskStatus,
   type SourceFreshness,
 } from "./risk-sources";
+import { isClinicalExamProcedure } from "./exam-rules";
 
 /**
  * ASO (NOB-152, filha da NOB-110): conferência do conteúdo mínimo da NR-7 7.5.19.1 e prévia
@@ -403,6 +404,8 @@ export function plannedProceduresForEmployee(
     .filter(
       (item) =>
         item.decision === "kept" &&
+        // Exame clínico do plano (0295) é o próprio exame, não complementar previsto.
+        !isClinicalExamProcedure(item.procedureCode) &&
         norm(item.exposureGroup) === norm(employee.gesName) &&
         (!norm(item.jobRole) || norm(item.jobRole) === norm(employee.jobRole)),
     )

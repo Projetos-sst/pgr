@@ -13,6 +13,7 @@ import {
   examProcedureInputSchema,
   groupAsoRisks,
   plannedComplementaryStatus,
+  plannedProceduresForEmployee,
   procedureResultStatusInputSchema,
   procedureWaiverInputSchema,
   procedureWaiverRevokeSchema,
@@ -390,5 +391,23 @@ describe("conteúdo v4", () => {
     expect(groupAsoRisks([{ description: "X", agentType: "novo" }])).toEqual([
       { key: "other", label: "Outros", risks: [{ description: "X", agentType: "novo" }] },
     ]);
+  });
+});
+
+describe("exame clínico do plano não é complementar previsto (questionário do médico, P2)", () => {
+  it("o item 0295 do plano não vira pendência de complementar no ASO", () => {
+    const item = (procedureCode: string) => ({
+      decision: "kept",
+      exposureGroup: "Produção",
+      jobRole: "",
+      procedureCode,
+      otherDescription: null,
+    });
+    expect(
+      plannedProceduresForEmployee([item("0295"), item("0281")], {
+        gesName: "Produção",
+        jobRole: "Operador",
+      }),
+    ).toEqual([{ procedureCode: "0281", otherDescription: null }]);
   });
 });

@@ -5,6 +5,7 @@ import {
   OTHER_PROCEDURE_CODE,
   procedureSelectionSchema,
 } from "./procedure-catalog";
+import { isClinicalExamProcedure } from "./exam-rules";
 
 /**
  * Critérios de interpretação dos achados e planejamento das condutas por exame (NR-7 7.5.4 c;
@@ -96,6 +97,8 @@ export function criteriaCoverage(
   const rows: CoverageRow[] = [];
   const seen = new Set<string>();
   for (const item of planned) {
+    // O exame clínico (0295) integra todo exame ocupacional; critérios são dos complementares.
+    if (isClinicalExamProcedure(item.procedureCode)) continue;
     const key = procedureKey(item.procedureCode, item.otherDescription);
     if (seen.has(key)) continue;
     seen.add(key);

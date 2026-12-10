@@ -129,6 +129,23 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         origin: "suggested",
         ruleId: "nr7-anexo-ii-audiometria",
         decision: "kept",
+        examTypes: ["admissional", "periodic", "dismissal"],
+        periodicityMonths: 12,
+        clinicId: null,
+        gesId: I.gesA,
+      }),
+      expect.objectContaining({
+        procedureCode: "0295",
+        origin: "suggested",
+        ruleId: "nr7-7.5.6-exame-clinico",
+        examTypes: [
+          "admissional",
+          "periodic",
+          "change_of_function",
+          "return_to_work",
+          "dismissal",
+        ],
+        periodicityMonths: 12,
       }),
     ]);
     expect(detail.basedOn).toMatchObject({
@@ -470,6 +487,8 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       code: "1057",
       periodicity: "Admissional e a cada dois anos",
       justification: WHY,
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: 24,
     });
     expect(added).toMatchObject({ origin: "added", createdBy: "doctor" });
     const approved = await approve(doctor, v1.id, { note: "Aprovação fictícia." });
@@ -507,6 +526,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       code: "1057",
       periodicity: "Anual",
       justification: WHY,
+      examTypes: ["admissional"],
     };
     const first = await addExamPlanItemAction(plan.id, input);
     expect(first.ok).toBe(true);
@@ -556,6 +576,109 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       message: expect.stringMatching(/Plano aprovado ou substituído não muda/),
     });
     expect(await countAdded()).toBe(2);
+  });
+
+  it("P2: tipos, meses e clínica só a coordenadora em rascunho; aprovação exige tipos e meses", async () => {
+    const CLINIC = "cccccccc-0000-4000-8000-000000000001";
+    const INACTIVE = "cccccccc-0000-4000-8000-000000000002";
+    const CLINIC_B = "cccccccc-0000-4000-8000-000000000003";
+    await admin`insert into clinics (id, org_id, name, status) values
+      (${CLINIC}, 'org_a', 'Clínica Fictícia', 'active'),
+      (${INACTIVE}, 'org_a', 'Clínica Inativa', 'inactive'),
+      (${CLINIC_B}, 'org_b', 'Clínica de Outro Escritório', 'active')`;
+    const plan = await createDraft(staff, I.companyA);
+    const audiometry = (await getPlan(staff, plan.id)).items.find(
+      (i) => i.procedureCode === "0281",
+    )!;
+    const schedule = {
+      decision: "kept",
+      periodicity: "Anual",
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: 6,
+      clinicId: CLINIC,
+    };
+    // Equipe (owner/colaboradora) não edita: app e RLS.
+    for (const ctx of [owner, staff]) {
+      (requireOfficeStaff as jest.Mock).mockResolvedValue(ctx);
+      const denied = await decideExamPlanItemAction(plan.id, audiometry.id, schedule);
+      expect(!denied.ok && denied.error.code).toBe("FORBIDDEN");
+    }
+    await runtime.begin(async (tx) => {
+      await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+      const rows =
+        await tx`update medical_exam_plan_items set exam_types = '{dismissal}' where id=${audiometry.id} returning id`;
+      expect(rows).toHaveLength(0);
+    });
+    // Coordenadora: clínica inativa ou de outro tenant → VALIDATION em clinicId.
+    (requireOfficeStaff as jest.Mock).mockResolvedValue(doctor);
+    for (const clinicId of [INACTIVE, CLINIC_B]) {
+      const bad = await decideExamPlanItemAction(plan.id, audiometry.id, {
+        ...schedule,
+        clinicId,
+      });
+      expect(!bad.ok && bad.error).toMatchObject({
+        code: "VALIDATION",
+        fields: { clinicId: expect.any(String) },
+      });
+    }
+    // Periódico sem meses → VALIDATION em periodicityMonths.
+    const noMonths = await decideExamPlanItemAction(plan.id, audiometry.id, {
+      ...schedule,
+      periodicityMonths: "",
+    });
+    expect(!noMonths.ok && noMonths.error).toMatchObject({
+      code: "VALIDATION",
+      fields: { periodicityMonths: expect.any(String) },
+    });
+    const ok = await decideExamPlanItemAction(plan.id, audiometry.id, schedule);
+    expect(ok.ok && ok.data).toMatchObject({
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: 6,
+      clinicId: CLINIC,
+    });
+    // Campos ausentes não mudam (retomada sem perda).
+    await decideItem(doctor, plan.id, audiometry.id, {
+      decision: "kept",
+      periodicity: "Anual revisada",
+    });
+    const kept = (await getPlan(staff, plan.id)).items.find(
+      (i) => i.id === audiometry.id,
+    )!;
+    expect(kept).toMatchObject({
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: 6,
+      clinicName: "Clínica Fictícia",
+    });
+    // Item acrescentado sem tipos bloqueia a aprovação, com mensagem em pt-BR.
+    const added = await addItem(doctor, plan.id, {
+      exposureGroup: "Produção",
+      code: "1057",
+      periodicity: "Bienal",
+      justification: WHY,
+    });
+    const blocked = await approveExamPlanAction(plan.id, {});
+    expect(!blocked.ok && blocked.error).toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(
+        /^O plano não pode ser aprovado ainda: defina os tipos/,
+      ),
+    });
+    expect((await getPlan(staff, plan.id)).status).toBe("draft");
+    const rest = await APPROVE(req(doctor, "POST", {}), {
+      params: Promise.resolve({ id: plan.id }),
+    });
+    expect(rest.status).toBe(422);
+    // Retirar o item sem tipos libera a aprovação.
+    await decideItem(doctor, plan.id, added.id, {
+      decision: "removed",
+      periodicity: "Bienal",
+      justification: WHY,
+    });
+    expect((await approve(doctor, plan.id, {})).status).toBe("approved");
+    // Clínica indicada no plano não pode ser excluída (FK RESTRICT como backstop).
+    await expect(admin`delete from clinics where id=${CLINIC}`).rejects.toMatchObject({
+      code: "23503",
+    });
   });
 
   it("revogar o vínculo ou encerrar a designação tira o poder de decidir", async () => {

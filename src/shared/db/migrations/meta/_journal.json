@@ -701,6 +701,13 @@
       "when": 1796895101279,
       "tag": "0099_pcmso_text_blocks",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796898093770,
+      "tag": "0100_clinics_and_exam_plan_types",
+      "breakpoints": true
     }
   ]
 }

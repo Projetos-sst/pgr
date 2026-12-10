@@ -12,7 +12,7 @@ import {
 } from "@/shared/domains/medicine/pcmso-readiness";
 
 const COMPANY = "c1111111-1111-4111-8111-111111111111";
-const NOT_AVAILABLE = ["clinics", "health_campaigns"];
+const NOT_AVAILABLE = ["health_campaigns"];
 
 function source(overrides: Partial<ProposalSource> = {}): ProposalSource {
   return {
@@ -143,13 +143,35 @@ describe("checkPcmsoReadiness", () => {
     expect(codes(otherSource, "warning")).toEqual([]);
   });
 
+  it("plano aprovado sem tipos/meses ou sem clínica: avisos do cronograma, sem bloquear", () => {
+    const result = checkPcmsoReadiness(
+      input({ examPlanSchedule: { missingTypes: 2, withoutClinic: 3 } }),
+    );
+    expect(codes(result, "blocking")).toEqual([]);
+    expect(codes(result, "warning")).toEqual([
+      "exam_plan_types_missing",
+      "exam_plan_clinics_missing",
+    ]);
+    expect(
+      result.items.find((i) => i.code === "exam_plan_types_missing")?.message,
+    ).toMatch(/2 exame\(s\).*"a definir"/);
+    expect(
+      codes(
+        checkPcmsoReadiness(
+          input({ examPlanSchedule: { missingTypes: 0, withoutClinic: 0 } }),
+        ),
+        "warning",
+      ),
+    ).toEqual([]);
+  });
+
   it("com todos os dados existentes, só restam as etapas inexistentes, e nunca está pronto", () => {
     const result = checkPcmsoReadiness(input());
     expect(codes(result, "blocking")).toEqual([]);
     expect(codes(result, "warning")).toEqual([]);
     expect(codes(result, "not_available")).toEqual(NOT_AVAILABLE);
     expect(result.ready).toBe(false);
-    expect(result.counts).toEqual({ blocking: 0, warning: 0, not_available: 2 });
+    expect(result.counts).toEqual({ blocking: 0, warning: 0, not_available: 1 });
   });
 
   it("relatório analítico (NOB-154): sem relatório arquivado avisa, com link; com relatório, nada", () => {

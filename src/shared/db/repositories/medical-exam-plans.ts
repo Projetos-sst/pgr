@@ -8,17 +8,22 @@ import {
   ADDED_ITEM_JUSTIFICATION_MESSAGE,
   EXAM_PLAN_BASIS_MESSAGES,
   EXAM_PLAN_ITEM_DUPLICATE_MESSAGE,
+  ITEM_PERIODIC_MONTHS_MESSAGE,
+  itemScheduleProblem,
+  planApprovalGapMessage,
   planBasisStatus,
   type AddItemValues,
   type ApprovePlanValues,
   type DraftItem,
   type ItemDecisionValues,
 } from "@/shared/domains/medicine/exam-plan";
+import type { ExamType } from "@/shared/domains/pgr/health-exams";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
+import { clinics } from "../schema/clinics";
 import { companies } from "../schema/companies";
 import {
   medicalExamPlanEvents as events,
@@ -34,8 +39,10 @@ import { liveMedicalRiskBasisTx } from "./medical-risk-basis";
 import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
 
+export type ExamPlanItemDetail = MedicalExamPlanItem & { clinicName: string | null };
+
 export type ExamPlanDetail = MedicalExamPlan & {
-  items: MedicalExamPlanItem[];
+  items: ExamPlanItemDetail[];
   events: MedicalExamPlanEvent[];
 };
 
@@ -72,6 +79,48 @@ function assertDraft(plan: MedicalExamPlan) {
     throw new ValidationError(
       "Plano aprovado ou substituído não muda. Prepare uma nova versão a partir da proposta.",
     );
+}
+
+/**
+ * Clínica indicada no item: tem de existir no escritório e estar ativa (a FK composta é o
+ * backstop do tenant). `undefined` = não muda; `null` = a definir.
+ */
+async function assertClinicUsable(
+  tx: TenantTransaction,
+  orgId: string,
+  clinicId: string | null | undefined,
+) {
+  if (!clinicId) return;
+  const [clinic] = await tx
+    .select({ status: clinics.status })
+    .from(clinics)
+    .where(and(eq(clinics.orgId, orgId), eq(clinics.id, clinicId)))
+    .limit(1);
+  if (!clinic)
+    throw new ValidationError("Clínica não encontrada neste escritório.", {
+      clinicId: "Clínica não encontrada neste escritório.",
+    });
+  if (clinic.status !== "active")
+    throw new ValidationError("Clínica inativa: escolha uma clínica ativa.", {
+      clinicId: "Clínica inativa: escolha uma clínica ativa.",
+    });
+}
+
+/** Periódico entre os tipos exige o intervalo em meses (estado resultante do item). */
+function assertPeriodicMonths(state: {
+  examTypes: readonly ExamType[] | null;
+  periodicityMonths: number | null;
+}) {
+  if (
+    itemScheduleProblem({
+      decision: "kept",
+      examTypes: state.examTypes,
+      periodicityMonths: state.periodicityMonths,
+    }) === "missing_months"
+  )
+    throw new ValidationError(ITEM_PERIODIC_MONTHS_MESSAGE, {
+      periodicityMonths: ITEM_PERIODIC_MONTHS_MESSAGE,
+    });
 }
 
 async function logEvent(
@@ -141,10 +190,17 @@ export async function getExamPlan(
     const plan = await planTx(tx, ctx.tenantId, planId);
     const [planItems, planEvents] = await Promise.all([
       tx
-        .select()
+        .select({ item: items, clinicName: clinics.name })
         .from(items)
+        .leftJoin(
+          clinics,
+          and(eq(clinics.orgId, items.orgId), eq(clinics.id, items.clinicId)),
+        )
         .where(and(eq(items.orgId, ctx.tenantId), eq(items.planId, planId)))
-        .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode)),
+        .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode))
+        .then((rows) =>
+          rows.map(({ item, clinicName }) => ({ ...item, clinicName: clinicName ?? null })),
+        ),
       tx
         .select()
         .from(events)
@@ -242,6 +298,9 @@ export async function createExamPlanDraft(
             origin: "suggested" as const,
             ruleId: item.ruleId,
             periodicity: item.periodicity,
+            examTypes: item.examTypes,
+            periodicityMonths: item.periodicityMonths,
+            gesId: item.gesId,
             createdBy: ctx.userId,
             updatedBy: ctx.userId,
           })),
@@ -284,12 +343,27 @@ export async function decideExamPlanItem(
       // tela dizer o motivo em vez de "Valor fora do permitido." (NOB-112).
       if (current.origin === "added" && !input.justification)
         throw new ValidationError(ADDED_ITEM_JUSTIFICATION_MESSAGE);
+      // Campos do cronograma: ausente = mantém o gravado.
+      const next = {
+        examTypes: input.examTypes ?? current.examTypes,
+        periodicityMonths:
+          input.periodicityMonths === undefined
+            ? current.periodicityMonths
+            : input.periodicityMonths,
+        clinicId: input.clinicId === undefined ? current.clinicId : input.clinicId,
+      };
+      assertPeriodicMonths(next);
+      if (next.clinicId !== current.clinicId)
+        await assertClinicUsable(tx, ctx.tenantId, next.clinicId);
       const [updated] = await tx
         .update(items)
         .set({
           decision: input.decision,
           periodicity: input.periodicity,
           justification: input.justification ?? null,
+          examTypes: next.examTypes,
+          periodicityMonths: next.periodicityMonths,
+          clinicId: next.clinicId,
           updatedBy: ctx.userId,
           updatedAt: new Date(),
         })
@@ -299,8 +373,14 @@ export async function decideExamPlanItem(
       await logEvent(tx, ctx, plan, "item_decided", {
         itemId,
         procedureCode: current.procedureCode,
-        from: { decision: current.decision, periodicity: current.periodicity },
-        to: { decision: input.decision, periodicity: input.periodicity },
+        from: {
+          decision: current.decision,
+          periodicity: current.periodicity,
+          examTypes: current.examTypes,
+          periodicityMonths: current.periodicityMonths,
+          clinicId: current.clinicId,
+        },
+        to: { decision: input.decision, periodicity: input.periodicity, ...next },
         justification: input.justification ?? null,
       });
       return updated;
@@ -336,6 +416,11 @@ export async function addExamPlanItem(
           const plan = await planTx(tx, ctx.tenantId, planId);
           assertDraft(plan);
           await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          assertPeriodicMonths({
+            examTypes: input.examTypes ?? null,
+            periodicityMonths: input.periodicityMonths ?? null,
+          });
+          await assertClinicUsable(tx, ctx.tenantId, input.clinicId);
           const [created] = await tx
             .insert(items)
             .values({
@@ -350,6 +435,9 @@ export async function addExamPlanItem(
               origin: "added",
               periodicity: input.periodicity,
               justification: input.justification,
+              examTypes: input.examTypes ?? [],
+              periodicityMonths: input.periodicityMonths ?? null,
+              clinicId: input.clinicId ?? null,
               createdBy: ctx.userId,
               updatedBy: ctx.userId,
             })
@@ -393,6 +481,14 @@ export async function approveExamPlan(
       const live = await liveMedicalRiskBasisTx(tx, ctx.tenantId, plan.companyId);
       const basis = planBasisStatus(plan.basedOn, live);
       if (basis !== "current") throw new ValidationError(EXAM_PLAN_BASIS_MESSAGES[basis]);
+      // Questionário do médico (P2): cada exame mantido precisa dos tipos e, se periódico, dos meses.
+      const planItems = await tx
+        .select()
+        .from(items)
+        .where(and(eq(items.orgId, ctx.tenantId), eq(items.planId, planId)))
+        .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode));
+      const gap = planApprovalGapMessage(planItems);
+      if (gap) throw new ValidationError(gap);
       const superseded = await tx
         .update(plans)
         .set({ status: "superseded", updatedAt: new Date() })

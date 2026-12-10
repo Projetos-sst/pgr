@@ -63,13 +63,13 @@ describe("PcmsoReadinessPage", () => {
     });
     await renderPage();
     expect(screen.getByRole("status")).toHaveTextContent(
-      "O PCMSO ainda não pode ser gerado: 4 pendência(s), 2 etapa(s)",
+      "O PCMSO ainda não pode ser gerado: 4 pendência(s), 1 etapa(s)",
     );
     expect(
       screen.getByRole("heading", { name: "Pendências que impedem a geração (4)" }),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole("heading", { name: "Etapas que o sistema ainda não tem (2)" }),
+      screen.getByRole("heading", { name: "Etapas que o sistema ainda não tem (1)" }),
     ).toBeInTheDocument();
     expect(
       screen.getByText("Designe o médico responsável pelo PCMSO da empresa."),

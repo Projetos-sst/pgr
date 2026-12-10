@@ -25,6 +25,19 @@ jest.mock("@/shared/auth/page-guards", () => ({
 jest.mock("@/shared/server/actions/pgr/companies", () => ({
   getCompanyAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/clinics", () => ({
+  listClinicOptionsAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: "c2222222-2222-4222-8222-222222222222",
+        name: "Clínica Fictícia",
+        city: "São Luís",
+        state: "MA",
+      },
+    ],
+  }),
+}));
 jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   listExamPlansAction: jest.fn(),
   getExamPlanAction: jest.fn(),
@@ -117,6 +130,9 @@ describe("decisão do item do plano de exames: retomada sem perda", () => {
       decision: "kept",
       periodicity: "Admissional e a cada dois anos",
       justification: SAVED_WHY,
+      examTypes: [],
+      periodicityMonths: "",
+      clinicId: "",
     });
   });
 
@@ -134,6 +150,58 @@ describe("decisão do item do plano de exames: retomada sem perda", () => {
       decision: "kept",
       periodicity: "Anual",
       justification: undefined,
+      examTypes: [],
+      periodicityMonths: "",
+      clinicId: "",
     });
+  });
+});
+
+describe("tipos de exame, meses e clínica do item (questionário do médico, P2)", () => {
+  it("abre com os tipos e meses gravados e envia a seleção com a clínica", async () => {
+    (getExamPlanAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        items: [
+          {
+            ...PLAN.items[0],
+            examTypes: ["admissional", "periodic", "dismissal"],
+            periodicityMonths: 12,
+            clinicId: null,
+            clinicName: null,
+          },
+        ],
+      },
+    });
+    const item = await itemOf("0281");
+    expect(item).toHaveTextContent("Tipos: Admissional, Periódico, Demissional");
+    expect(item).toHaveTextContent("Clínica: a definir");
+    expect(within(item).getByRole("checkbox", { name: "Periódico" })).toBeChecked();
+    expect(
+      within(item).getByRole("checkbox", { name: "Retorno ao Trabalho" }),
+    ).not.toBeChecked();
+    expect(
+      within(item).getByRole("checkbox", { name: "Mudança de riscos ocupacionais" }),
+    ).not.toBeChecked();
+    expect(field(item, "periodicityMonths").value).toBe("12");
+    fireEvent.click(within(item).getByRole("checkbox", { name: "Retorno ao Trabalho" }));
+    fireEvent.change(field(item, "periodicityMonths"), { target: { value: "6" } });
+    fireEvent.change(field(item, "clinicId"), {
+      target: { value: "c2222222-2222-4222-8222-222222222222" },
+    });
+    fireEvent.click(within(item).getByRole("button", { name: "Registrar decisão" }));
+    await waitFor(() => expect(decide).toHaveBeenCalledTimes(1));
+    expect(decide.mock.calls[0][2]).toMatchObject({
+      examTypes: ["admissional", "periodic", "return_to_work", "dismissal"],
+      periodicityMonths: "6",
+      clinicId: "c2222222-2222-4222-8222-222222222222",
+    });
+  });
+
+  it("item sem tipos avisa que a aprovação depende deles", async () => {
+    const item = await itemOf("1057");
+    expect(item).toHaveTextContent("Tipos: a definir");
+    expect(item).toHaveTextContent("Defina os tipos de exame antes de aprovar.");
   });
 });

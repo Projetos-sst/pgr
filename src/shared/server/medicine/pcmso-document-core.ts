@@ -6,6 +6,7 @@ import { listEmployees } from "@/shared/db/repositories/employees";
 import { getExamPlan, listExamPlans } from "@/shared/db/repositories/medical-exam-plans";
 import { getMedicoById, listMedicos } from "@/shared/db/repositories/medicos";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
+import { loadNominalScheduleSources } from "@/shared/db/repositories/nominal-schedule";
 import * as repo from "@/shared/db/repositories/pcmso-documents";
 import {
   composePcmso,
@@ -66,8 +67,18 @@ export async function generateDocument(
 
   const company = await getCompanyById(ctx.tenantId, id);
   if (!company) throw new NotFoundError();
-  const [sources, history, plans, active, onLeave, medicos, criteria, report, texts] =
-    await Promise.all([
+  const [
+    sources,
+    history,
+    plans,
+    active,
+    onLeave,
+    medicos,
+    criteria,
+    report,
+    texts,
+    scheduleSources,
+  ] = await Promise.all([
       loadProposalSources(ctx, id),
       listCoordinatorAssignments(ctx, id),
       listExamPlans(ctx, id),
@@ -77,6 +88,7 @@ export async function generateDocument(
       currentCriteria(ctx, id),
       getLatestFinalizedAnalyticalReport(ctx, id),
       currentTextBlocks(ctx, id),
+      loadNominalScheduleSources(ctx, id),
     ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
@@ -162,8 +174,14 @@ export async function generateDocument(
         decision: item.decision,
         periodicity: item.periodicity,
         origin: item.origin,
+        examTypes: item.examTypes,
+        periodicityMonths: item.periodicityMonths,
+        clinicName: item.clinicName,
+        gesId: item.gesId,
       })),
     },
+    // Cronograma nominal congelado na prévia (v5): trabalhadores ativos de hoje × plano aprovado.
+    scheduleSources: { companyId: id, today, ...scheduleSources },
     examiners: medicos.rows
       .filter((m) => m.profession === "physician")
       .map((m) => ({ name: m.name, registration: formatProfessionalRegistration(m) })),

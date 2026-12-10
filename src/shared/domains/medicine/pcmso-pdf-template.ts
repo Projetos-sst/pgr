@@ -5,8 +5,9 @@ import { PCMSO_TEXT_SOURCE_LABELS, type PcmsoTextSource } from "./pcmso-text-tem
 /**
  * HTML do PDF da PRÉVIA do PCMSO (NOB-109), montado só a partir do conteúdo ARQUIVADO da prévia
  * (imutável, com SHA-256). Puro: sem rede, sem banco; o logo chega pronto como data URI (ou não
- * chega). Aceita prévias v1–v4: campos ausentes são omitidos, nunca inventados — em especial, o
- * texto-base (v4) só aparece se estiver no conteúdo arquivado. O PCMSO não tem dado clínico
+ * chega). Aceita prévias v1–v5: campos ausentes são omitidos, nunca inventados — em especial, o
+ * texto-base (v4), o plano por tipo e o cronograma nominal (v5) só aparecem se estiverem no
+ * conteúdo arquivado. O PCMSO não tem dado clínico
  * individual, e o template só lê os campos conhecidos do conteúdo.
  *
  * O PDF é prévia, não PCMSO assinado: faixa e marca d'água "PRÉVIA", rodapé com a faixa em toda
@@ -28,7 +29,7 @@ type ArchivedTextBlock = {
   authoredAt?: string | null;
 };
 
-/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 4). */
+/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 5). */
 export type ArchivedPcmsoContent = {
   schemaVersion?: number;
   notice?: string;
@@ -115,6 +116,46 @@ export type ArchivedPcmsoContent = {
   examiners?: { name?: string; registration?: string }[];
   pendingSections?: { code?: string; message?: string; reference?: string }[];
   textTemplate?: { version?: string; blocks?: ArchivedTextBlock[] };
+  /** v5: plano aprovado por tipo de exame ocupacional. */
+  examPlanByType?: {
+    reference?: string;
+    types?: {
+      type?: string;
+      label?: string;
+      procedures?: {
+        procedureCode?: string;
+        description?: string;
+        periodicity?: string;
+        clinic?: string;
+        groups?: string;
+      }[];
+    }[];
+    toDefine?: {
+      procedureCode?: string;
+      description?: string;
+      groups?: string;
+      clinic?: string;
+    }[];
+  };
+  /** v5: cronograma nominal congelado na data da prévia (`null` = não composto). */
+  schedule?: {
+    cycle?: { start?: string; end?: string };
+    referenceDate?: string;
+    rows?: {
+      kind?: string;
+      status?: string;
+      functionAndGes?: string;
+      exam?: string;
+      typeLabel?: string;
+      periodicity?: string;
+      worker?: string;
+      monthLabel?: string;
+      clinic?: string;
+    }[];
+    warnings?: string[];
+    summary?: Record<string, number>;
+    note?: string;
+  } | null;
 };
 
 export type PcmsoPdfOptions = {
@@ -124,6 +165,8 @@ export type PcmsoPdfOptions = {
   contentSha256: string;
   /** Instante (ISO) em que a prévia foi arquivada = data de emissão da prévia. */
   generatedAt: string;
+  /** Só o cronograma nominal (impressão avulsa do cronograma da prévia), sem capa nem sumário. */
+  scheduleOnly?: boolean;
 };
 
 function text(value: string | null | undefined, fallback = "—"): string {
@@ -297,6 +340,84 @@ function groupsSection(content: ArchivedPcmsoContent): string {
   return `${planLine}<table class="grid groups"><thead><tr><th class="ges">GES / função</th><th>Riscos (PGR) e possíveis agravos</th><th>Exames complementares e periodicidade</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
+function examPlanByTypeSection(content: ArchivedPcmsoContent): string {
+  const byType = content.examPlanByType;
+  if (!byType) return "";
+  const types = (byType.types ?? []).map((t) => {
+    const procedures = t.procedures ?? [];
+    return `<h3>${text(t.label)}</h3>${
+      procedures.length
+        ? `<table class="grid bytype"><thead><tr><th class="code">Código</th><th>Exame</th><th class="per">Periodicidade</th><th class="clinic">Clínica/local</th><th>GES / função</th></tr></thead><tbody>${procedures
+            .map(
+              (p) =>
+                `<tr><td class="code">${text(p.procedureCode, "")}</td><td>${text(p.description)}</td><td class="per">${text(p.periodicity)}</td><td class="clinic">${text(p.clinic)}</td><td class="small">${text(p.groups)}</td></tr>`,
+            )
+            .join("")}</tbody></table>`
+        : `<p class="muted">Nenhum exame previsto para este tipo no plano aprovado.</p>`
+    }`;
+  });
+  const toDefine = byType.toDefine ?? [];
+  return `<p class="body">Exames do plano aprovado em cada tipo de exame ocupacional. O exame clínico (0295) integra todos os tipos.</p>${types.join("")}${
+    toDefine.length
+      ? `<h3>Tipos a definir</h3><p class="body pending-note">Exames do plano sem tipos de exame definidos (plano anterior ao cronograma por tipo):</p><ul>${toDefine
+          .map(
+            (t) =>
+              `<li><strong>${text(t.procedureCode, "")}</strong> ${text(t.description)} <span class="small muted">(${text(t.groups)})</span></li>`,
+          )
+          .join("")}</ul>`
+      : ""
+  }${byType.reference ? `<p class="ref">Referência: ${escapeHtml(byType.reference)}</p>` : ""}`;
+}
+
+const SCHEDULE_STATUS_LABEL: Record<string, string> = {
+  overdue: "atrasado",
+  in_cycle: "",
+  out_of_cycle: "fora do ciclo",
+  on_demand: "",
+  to_define: "",
+  warning: "",
+};
+
+function scheduleSection(content: ArchivedPcmsoContent): string {
+  const schedule = content.schedule;
+  if (!schedule) return "";
+  const rows = schedule.rows ?? [];
+  const summary = schedule.summary ?? {};
+  const intro = `<p class="body">Cronograma na data de referência ${formatDateBr(
+    schedule.referenceDate ?? null,
+  )}, para o ciclo de ${formatDateBr(schedule.cycle?.start ?? null)} a ${formatDateBr(
+    schedule.cycle?.end ?? null,
+  )}: ${typeof summary.employees === "number" ? summary.employees : "—"} trabalhador(es) ativo(s), ${
+    typeof summary.planned === "number" ? summary.planned : "—"
+  } exame(s) com mês previsto${
+    summary.overdue ? `, ${summary.overdue} atrasado(s)` : ""
+  }.</p>${paragraphs(schedule.note)}`;
+  const warnings = (schedule.warnings ?? []).length
+    ? `<ul class="warn">${(schedule.warnings ?? []).map((w) => `<li>${text(w)}</li>`).join("")}</ul>`
+    : "";
+  if (!rows.length)
+    return `${intro}${warnings}<p class="muted">Nenhum trabalhador ativo com exame previsto.</p>`;
+  const body = rows
+    .map((r) => {
+      const status = SCHEDULE_STATUS_LABEL[r.status ?? ""] ?? "";
+      const cls =
+        r.kind === "warning"
+          ? ' class="row-warning"'
+          : r.status === "overdue"
+            ? ' class="row-overdue"'
+            : "";
+      return `<tr${cls}><td>${text(r.functionAndGes)}</td><td>${text(r.exam)}</td><td>${text(
+        r.typeLabel,
+      )}</td><td>${text(r.periodicity)}</td><td>${text(r.worker)}</td><td class="month">${text(
+        r.monthLabel,
+      )}${status ? `<br><span class="flag">${escapeHtml(status)}</span>` : ""}</td><td>${text(
+        r.clinic,
+      )}</td></tr>`;
+    })
+    .join("");
+  return `${intro}${warnings}<table class="grid schedule"><thead><tr><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="wk">Trabalhador</th><th class="month">Mês previsto</th><th class="cl">Clínica/local</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
 function interpretationSection(content: ArchivedPcmsoContent): string {
   const i = content.interpretation;
   if (!i) return "";
@@ -411,6 +532,11 @@ function sections(content: ArchivedPcmsoContent): Section[] {
       html: groupsSection(content),
     },
     {
+      id: "exames-por-tipo",
+      title: "Exames por tipo de exame ocupacional",
+      html: examPlanByTypeSection(content),
+    },
+    {
       id: "exame-clinico",
       title: "Diretrizes do exame clínico",
       html: `${block("clinical_exam_guidelines")}${
@@ -452,6 +578,11 @@ function sections(content: ArchivedPcmsoContent): Section[] {
       id: "examinadores",
       title: "Médicos examinadores",
       html: examinersSection(content),
+    },
+    {
+      id: "cronograma",
+      title: "Cronograma nominal de exames",
+      html: scheduleSection(content),
     },
     { id: "pendencias", title: "Seções pendentes", html: pendingSection(content) },
   ];
@@ -526,6 +657,29 @@ td.hash { font-family: "Courier New", monospace; font-size: 8.5px; }
 .sign-name { text-align: center; font-weight: 700; }
 .sign-caption { text-align: center; font-size: 9.5px; color: #444; }
 .sign-place { margin-top: 14px; }
+table.bytype { font-size: 9.5px; }
+table.bytype td.code, table.bytype th.code { width: 42px; white-space: nowrap; }
+table.bytype th.per { width: 92px; }
+table.bytype th.clinic { width: 110px; }
+section#cronograma, section.schedule-only { font-size: 8.5px; }
+table.schedule { font-size: 8px; line-height: 1.25; table-layout: fixed; }
+table.schedule th, table.schedule td { padding: 2px 3px; }
+table.schedule thead th { font-size: 8px; }
+table.schedule th.fg { width: 19%; }
+table.schedule th.ex { width: 21%; }
+table.schedule th.ty { width: 10%; }
+table.schedule th.pe { width: 9%; }
+table.schedule th.wk { width: 17%; }
+table.schedule th.month { width: 9%; }
+table.schedule th.cl { width: 15%; }
+table.schedule td.month { white-space: nowrap; }
+table.schedule tr.row-overdue td.month { color: #b42828; font-weight: 700; }
+table.schedule tr.row-warning td { background: #fff8e6; color: #7c4a03; }
+table.schedule .flag { font-size: 7px; text-transform: uppercase; letter-spacing: 0.2px; }
+ul.warn { color: #7c4a03; font-size: 8.5px; }
+.schedule-head { border-bottom: 2px solid #5b63f5; margin-bottom: 6px; padding-bottom: 4px; }
+.schedule-head h1 { font-size: 16px; margin: 4px 0 2px; color: #1e293b; }
+.schedule-head p { margin: 0; font-size: 10px; color: #334155; }
 `;
 
 export function buildPcmsoPdfHtml(
@@ -535,6 +689,7 @@ export function buildPcmsoPdfHtml(
   const logo = safeLogo(options.logoDataUrl);
   const company = content.company ?? {};
   const coordinator = content.coordinator;
+  if (options.scheduleOnly) return scheduleOnlyHtml(content, options, logo);
   const list = sections(content);
   const cycle = content.planningCycle;
   const body = list
@@ -576,6 +731,39 @@ export function buildPcmsoPdfHtml(
     .map((s) => `<li>${escapeHtml(s.title)}</li>`)
     .join("")}</ol></nav>
 ${body}
+</div>
+</body></html>`;
+}
+
+/**
+ * Impressão avulsa do cronograma nominal da prévia (mesmo conteúdo arquivado): cabeçalho curto com
+ * empresa, médico responsável e ciclo, a faixa de prévia e a tabela; sem capa nem sumário.
+ */
+function scheduleOnlyHtml(
+  content: ArchivedPcmsoContent,
+  options: PcmsoPdfOptions,
+  logo: string | null,
+): string {
+  const company = content.company ?? {};
+  const coordinator = content.coordinator;
+  const cycle = content.planningCycle;
+  return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>Cronograma nominal do PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
+<style>${STYLE}</style></head><body>
+<div class="watermark" aria-hidden="true">PRÉVIA</div>
+<div class="content">
+<div class="banner" role="note">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</div>
+<div class="schedule-head">
+  ${logo ? `<img src="${logo}" alt="Logo da empresa" style="max-height:12mm;max-width:40mm;object-fit:contain">` : ""}
+  <h1>Cronograma nominal de exames — PCMSO</h1>
+  <p><strong>${text(company.razaoSocial)}</strong> · CNPJ ${formatCnpj(company.cnpj)}</p>
+  <p>Médico responsável: ${text(coordinator?.name)} · ${registration(coordinator)} · ciclo de planejamento ${formatDateBr(
+    cycle?.start ?? null,
+  )} a ${formatDateBr(cycle?.end ?? null)} · prévia v${options.version}</p>
+</div>
+<section class="doc schedule-only" id="cronograma">${scheduleSection(content) || `<p class="muted">Esta prévia não tem cronograma nominal (versão do esquema anterior à 5).</p>`}</section>
+<p class="meta small muted">Gerado do conteúdo arquivado da prévia · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)}.</p>
 </div>
 </body></html>`;
 }

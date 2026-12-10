@@ -61,6 +61,12 @@ export type PcmsoReadinessInput = {
    * `null` sem plano aprovado.
    */
   interpretationCriteriaMissing: { procedureCode: string; description: string }[] | null;
+  /**
+   * Cronograma por tipo no plano aprovado (questionário do médico, P2): exames mantidos sem tipos
+   * ou periódico sem meses (plano anterior ao cronograma) e sem clínica. Ausente/`null` = sem plano
+   * aprovado ou não conferido.
+   */
+  examPlanSchedule?: { missingTypes: number; withoutClinic: number } | null;
   /** Último relatório analítico arquivado (NR-7 7.6.2; NOB-154); `null` se não houver. */
   analyticalReport: { version: number; periodStart: string; periodEnd: string } | null;
   /**
@@ -292,13 +298,23 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "NR-7 7.5.4 c",
       `/companies/${input.companyId}/interpretation-criteria`,
     );
-  add(
-    "clinics",
-    "not_available",
-    "Clínicas que executam os exames complementares: cadastro de clínicas ainda não existe.",
-    "MED-08; MED-04",
-    null,
-  );
+  const schedule = input.examPlanSchedule;
+  if (schedule?.missingTypes)
+    add(
+      "exam_plan_types_missing",
+      "warning",
+      `${schedule.missingTypes} exame(s) do plano aprovado sem tipos de exame ou sem intervalo do periódico em meses (plano anterior ao cronograma por tipo). No cronograma nominal aparecem como "a definir". Prepare nova versão do plano para o médico coordenador definir.`,
+      "NR-7 7.5.6; 7.5.8",
+      planHref,
+    );
+  if (schedule?.withoutClinic)
+    add(
+      "exam_plan_clinics_missing",
+      "warning",
+      `${schedule.withoutClinic} exame(s) do plano aprovado sem clínica ou local de execução definido: no cronograma aparecem como "a definir".`,
+      "MED-08; MED-04",
+      planHref,
+    );
   add(
     "health_campaigns",
     "not_available",

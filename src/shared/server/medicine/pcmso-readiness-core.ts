@@ -8,7 +8,7 @@ import { listMedicos } from "@/shared/db/repositories/medicos";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
 import { buildExamProposal } from "@/shared/domains/medicine/exam-proposal";
 import { criteriaCoverage } from "@/shared/domains/medicine/interpretation-criteria";
-import { planRiskIds } from "@/shared/domains/medicine/exam-plan";
+import { itemScheduleProblem, planRiskIds } from "@/shared/domains/medicine/exam-plan";
 import { checkPcmsoReadiness } from "@/shared/domains/medicine/pcmso-readiness";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { canUseMedicalRisk } from "@/shared/domains/medicine/risk-sources";
@@ -133,6 +133,14 @@ export async function getPcmsoReadinessOn(
     textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
     interpretationCriteriaMissing: planned
       ? criteriaCoverage(planned.items, criteria).missing
+      : null,
+    examPlanSchedule: planned
+      ? {
+          missingTypes: planned.items.filter(
+            (item) => itemScheduleProblem({ ...item, decision: "kept" }) !== null,
+          ).length,
+          withoutClinic: planned.items.filter((item) => !item.clinicId).length,
+        }
       : null,
   });
 }
