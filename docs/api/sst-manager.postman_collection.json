@@ -442,6 +442,10 @@
     {
       "key": "clinicId",
       "value": ""
+    },
+    {
+      "key": "healthCampaignId",
+      "value": ""
     }
   ],
   "item": [
@@ -5189,6 +5193,306 @@
                   "key": "sort",
                   "value": ""
                 }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Campanhas de saúde (NOB-108)",
+      "description": "Plano anual de campanhas e ações de saúde da empresa. O calendário do Ministério da Saúde é só sugestão (GET /health-campaign-catalog). Cinco campos obrigatórios: tema, período, público-alvo, responsável e, ao realizar, o registro da realização. Sem dado clínico. DELETE só de campanha planejada.",
+      "item": [
+        {
+          "name": "GET /health-campaign-catalog (sugestões versionadas)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-campaign-catalog",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health-campaign-catalog"]
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/health-campaigns (list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns?year=2027&status=&page=1&pageSize=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "health-campaigns"],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "2027"
+                },
+                {
+                  "key": "status",
+                  "value": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /companies/{id}/health-campaigns (create)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "health-campaigns"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"catalogCode\": null,\n  \"status\": \"planned\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": \"\",\n  \"indicator\": \"\",\n  \"notes\": \"\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('healthCampaignId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /companies/{id}/health-campaigns/suggestions (do catálogo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/suggestions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "suggestions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"year\": 2027,\n  \"responsibleName\": \"Enfermeira do trabalho fictícia\",\n  \"items\": [\n    {\n      \"code\": \"MS-OUTUBRO-ROSA\"\n    },\n    {\n      \"code\": \"MS-NOVEMBRO-AZUL\"\n    },\n    {\n      \"code\": \"MS-INFLUENZA-2026\",\n      \"periodStart\": \"2027-04-05\",\n      \"periodEnd\": \"2027-05-29\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/health-campaigns/{campaignId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PUT /companies/{id}/health-campaigns/{campaignId}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"catalogCode\": null,\n  \"status\": \"in_progress\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": \"\",\n  \"indicator\": \"\",\n  \"notes\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /companies/{id}/health-campaigns/{campaignId}/execution (registro da realização)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}/execution",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}",
+                "execution"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"performedOn\": \"2026-12-01\",\n  \"executionRecord\": \"Sessões de 15 minutos nos três turnos (fictício).\",\n  \"participantsCount\": 42,\n  \"evidencePath\": \"\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/health-campaigns/{campaignId}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}/history",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}",
+                "history"
+              ]
+            }
+          }
+        },
+        {
+          "name": "DELETE /companies/{id}/health-campaigns/{campaignId} (só planejada)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}"
               ]
             }
           }
