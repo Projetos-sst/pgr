@@ -12,6 +12,16 @@ import {
   registeredNotCanonicalMessage,
 } from "@/shared/domains/pgr/medicos";
 
+import {
+  getSpecificActivity,
+  SPECIFIC_ACTIVITIES,
+  SPECIFIC_ACTIVITY_CODES,
+  SPECIFIC_APTITUDE_RESULT_LABELS,
+  SPECIFIC_APTITUDE_RESULTS,
+  type SpecificActivityCode,
+  type SpecificAptitudeResult,
+} from "./specific-aptitudes";
+
 /**
  * Conferência de 6 campos do ASO de clínica externa (NOB-163, questionário P4).
  *
@@ -26,6 +36,11 @@ import {
  * signatário do documento É o coordenador em vigor, ele próprio já avaliou os resultados: o ASO é
  * registrado como efetivo, com a nota "resultado alterado avaliado pelo próprio examinador
  * (coordenador)", sem linha de liberação (não é autoliberação).
+ *
+ * Aptidões específicas (NR-7 7.5.19.2): quando o plano aprovado declara atividade crítica para o
+ * GES/função do trabalhador (NR-7 7.5.3), o documento externo precisa consigná-la — a equipe informa
+ * a aptidão como impressa no documento; ausente → bloqueio de registro (422). Aptidão registrada no
+ * sistema pelo examinador diferente da impressa também diverge.
  */
 
 export const EXTERNAL_ASO_FIELDS = [
@@ -37,6 +52,7 @@ export const EXTERNAL_ASO_FIELDS = [
   "examiner",
   "conclusion",
   "complementary",
+  "specificAptitude",
   "alteredResult",
 ] as const;
 export type ExternalAsoField = (typeof EXTERNAL_ASO_FIELDS)[number];
@@ -50,6 +66,7 @@ export const EXTERNAL_ASO_FIELD_LABELS: Record<ExternalAsoField, string> = {
   examiner: "Médico examinador (CRM/UF)",
   conclusion: "Conclusão",
   complementary: "Exame complementar previsto",
+  specificAptitude: "Aptidão para atividade específica",
   alteredResult: "Complementar a revisar pelo coordenador do PCMSO",
 };
 
@@ -81,6 +98,16 @@ export type ExternalAsoDocFacts = {
   signerRegistration: string;
   signerUf: string;
   conclusion: "fit" | "unfit";
+  /**
+   * Aptidões para atividades específicas como impressas no documento (NR-7 7.5.19.2). `null` ou
+   * ausente = não informadas (registro anterior à 0104): nada é comparado com o registrado.
+   */
+  specificAptitudes?: ExternalDocSpecificAptitude[] | null;
+};
+
+export type ExternalDocSpecificAptitude = {
+  activityCode: SpecificActivityCode;
+  result: SpecificAptitudeResult;
 };
 
 /** Dados cadastrados do exame que o documento precisa reproduzir. */
@@ -110,6 +137,14 @@ export type ExternalAsoExamFacts = {
    * Ausente = não apurado.
    */
   alteredComplementary?: ClinicalReviewComplementary[];
+  /**
+   * Atividades críticas do plano aprovado para o GES/função do trabalhador (NR-7 7.5.3): o
+   * documento precisa consignar a aptidão de cada uma (7.5.19.2). BLOQUEIO de registro, como o
+   * complementar previsto. Ausente = não apurado.
+   */
+  requiredSpecificActivities?: readonly SpecificActivityCode[];
+  /** Aptidões registradas no sistema pelo examinador atual do exame (pela conta dele). */
+  recordedSpecificAptitudes?: readonly { activityCode: string; result: string }[];
 };
 
 /** Complementar que exige revisão do coordenador: alterado ou sem interpretação informada. */
@@ -248,6 +283,30 @@ export function externalAsoDivergences(
         ? "Registre o complementar realizado (com resultado disponível) em Exames realizados antes de registrar o ASO externo; o ASO fica pendente até o exame ser realizado."
         : "Atualize a situação do resultado para disponível antes de registrar o ASO externo; o ASO fica pendente até lá.",
     );
+  const stated = new Map(
+    (doc.specificAptitudes ?? []).map((a) => [a.activityCode as string, a.result]),
+  );
+  for (const code of exam.requiredSpecificActivities ?? []) {
+    const activity = getSpecificActivity(code);
+    if (!activity || stated.has(code)) continue;
+    registration(
+      "specificAptitude",
+      `${activity.label} (${activity.reference}): atividade crítica do plano aprovado`,
+      "aptidão não consta no documento",
+      "O plano aprovado do PCMSO exige a aptidão para esta atividade no ASO (NR-7 7.5.19.2). Informe a aptidão como impressa no documento; se o documento não a traz, a clínica precisa emitir o ASO com ela.",
+    );
+  }
+  if (doc.specificAptitudes)
+    for (const recorded of exam.recordedSpecificAptitudes ?? []) {
+      const activity = getSpecificActivity(recorded.activityCode);
+      const found = stated.get(recorded.activityCode);
+      if (!activity || !found || found === recorded.result) continue;
+      registration(
+        "specificAptitude",
+        `${activity.label}: ${SPECIFIC_APTITUDE_RESULT_LABELS[recorded.result as SpecificAptitudeResult] ?? recorded.result} (registrada pelo examinador no sistema)`,
+        `${activity.label}: ${SPECIFIC_APTITUDE_RESULT_LABELS[found]}`,
+      );
+    }
   for (const p of exam.alteredComplementary ?? [])
     out.push({
       field: "alteredResult",
@@ -319,7 +378,8 @@ export const clinicalDivergences = (list: readonly ExternalAsoDivergence[]) =>
 export function describeDivergence(d: ExternalAsoDivergence): string {
   if (d.field === "alteredResult")
     return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} (${d.found}). Requer a análise do médico responsável pelo PCMSO em vigor.`;
-  if (d.field === "complementary")
+  // Complementar previsto e aptidão exigida pelo plano: "o que se espera — o que falta".
+  if (d.field === "complementary" || (d.field === "specificAptitude" && d.note))
     return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} — ${d.found}.${d.note ? ` ${d.note}` : ""}`;
   const base = `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
   return d.note ? `${base} ${d.note}` : base;
@@ -499,7 +559,43 @@ export const externalDocFieldsSchema = z.object({
     .optional()
     .transform((v) => (v ? v : null))
     .pipe(z.iso.date("Data do exame no documento inválida.").nullable()),
+  // Aptidões para atividades específicas como impressas no documento (NR-7 7.5.19.2), opcionais.
+  docSpecificAptitudes: z
+    .array(
+      z
+        .object({
+          activityCode: z.enum(SPECIFIC_ACTIVITY_CODES, {
+            error: "Atividade específica do documento inválida.",
+          }),
+          result: z.enum(SPECIFIC_APTITUDE_RESULTS, {
+            error: "Aptidão específica do documento: apto ou inapto.",
+          }),
+        })
+        .strict(),
+    )
+    .max(SPECIFIC_ACTIVITIES.length)
+    .optional()
+    .default([])
+    .refine(
+      (list) => new Set(list.map((a) => a.activityCode)).size === list.length,
+      "Cada atividade específica aparece uma vez só.",
+    ),
 });
+
+/**
+ * Campos de formulário (multipart) das aptidões específicas do documento: `docAptitude_<código>`
+ * com `fit`/`unfit`; vazio = não consta no documento.
+ */
+export const docAptitudeFieldName = (code: SpecificActivityCode) => `docAptitude_${code}`;
+
+export function docSpecificAptitudesFromForm(
+  read: (key: string) => string,
+): { activityCode: string; result: string }[] {
+  return SPECIFIC_ACTIVITY_CODES.map((code) => ({
+    activityCode: code,
+    result: read(docAptitudeFieldName(code)).trim(),
+  })).filter((a) => a.result !== "");
+}
 
 export const EXTERNAL_DOC_FIELD_KEYS = [
   "docWorkerName",
@@ -551,6 +647,13 @@ export function externalAsoOutdated(
   _snapshot: readonly ExternalAsoDivergence[],
   examNow: ExternalAsoExamFacts,
 ): boolean {
-  const { pendingComplementary: _p, alteredComplementary: _a, ...fields } = examNow;
+  // Atividade crítica do plano é conferida no registro (como o complementar previsto): mudança do
+  // plano depois não desatualiza o documento. Aptidão registrada diferente da impressa, sim.
+  const {
+    pendingComplementary: _p,
+    alteredComplementary: _a,
+    requiredSpecificActivities: _r,
+    ...fields
+  } = examNow;
   return registrationDivergences(externalAsoDivergences(doc, fields)).length > 0;
 }

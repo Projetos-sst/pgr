@@ -3,12 +3,14 @@ import { revalidatePath } from "next/cache";
 
 import { officeAction } from "@/shared/server/office-action";
 import {
+  addCriticalActivity,
   addItem,
   approve,
   createDraft,
   decideItem,
   getPlan,
   listPlans,
+  removeCriticalActivity,
 } from "@/shared/server/medicine/exam-plan-core";
 
 export async function listExamPlansAction(companyId: string) {
@@ -66,6 +68,34 @@ export async function approveExamPlanAction(planId: string, input: unknown) {
       const plan = await approve(ctx, planId, input);
       revalidatePath(`/companies/${plan.companyId}/exam-plan`);
       return plan;
+    },
+    { audit: true },
+  );
+}
+
+/** Atividade crítica do plano (NR-7 7.5.3): só a coordenadora, só no rascunho. */
+export async function addExamPlanCriticalActivityAction(planId: string, input: unknown) {
+  return officeAction(
+    "medicine.exam_plans.critical_activity_add",
+    async (ctx) => {
+      const row = await addCriticalActivity(ctx, planId, input);
+      revalidatePath(`/companies/${row.companyId}/exam-plan`);
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function removeExamPlanCriticalActivityAction(
+  planId: string,
+  activityId: string,
+) {
+  return officeAction(
+    "medicine.exam_plans.critical_activity_remove",
+    async (ctx) => {
+      const row = await removeCriticalActivity(ctx, planId, activityId);
+      revalidatePath(`/companies/${row.companyId}/exam-plan`);
+      return row;
     },
     { audit: true },
   );

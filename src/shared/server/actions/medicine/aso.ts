@@ -43,6 +43,11 @@ import {
   reviewDeliveryEvidence,
   voidDelivery,
 } from "@/shared/server/medicine/aso-delivery-core";
+import {
+  canRecordSpecificAptitudes,
+  getSpecificAptitudes,
+  putSpecificAptitudes,
+} from "@/shared/server/medicine/specific-aptitudes-core";
 
 const asoPath = (examId: string) => `/health-exams/${examId}/aso`;
 
@@ -380,6 +385,33 @@ export async function reviewAsoDeliveryEvidenceAction(
       const row = await reviewDeliveryEvidence(ctx, examId, deliveryId, input);
       revalidatePath(asoPath(examId));
       return row;
+    },
+    { audit: true },
+  );
+}
+
+// ── Aptidões para atividades específicas (NOB-110, NR-7 7.5.19.2) ────────────
+
+export async function getSpecificAptitudesAction(examId: string) {
+  return officeAction("medicine.specific_aptitudes.list", (ctx) =>
+    getSpecificAptitudes(ctx, examId),
+  );
+}
+
+export async function canRecordSpecificAptitudesAction(examId: string) {
+  return officeAction("medicine.specific_aptitudes.eligibility", (ctx) =>
+    canRecordSpecificAptitudes(ctx, examId),
+  );
+}
+
+/** Só o médico examinador do exame (conta vinculada); owner e equipe recebem FORBIDDEN. */
+export async function putSpecificAptitudesAction(examId: string, input: unknown) {
+  return officeAction(
+    "medicine.specific_aptitudes.put",
+    async (ctx) => {
+      const rows = await putSpecificAptitudes(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return rows;
     },
     { audit: true },
   );

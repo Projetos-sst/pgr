@@ -159,6 +159,8 @@ export const asoSignedInputSchema = z
       docCompanyCnpj: external ? v.docCompanyCnpj : null,
       docExamType: external ? v.docExamType : null,
       docExamDate: external ? v.docExamDate : null,
+      // Fluxo B: aptidões específicas impressas no documento (lista, vazia = nenhuma consta).
+      docSpecificAptitudes: external ? v.docSpecificAptitudes : null,
     };
   });
 
@@ -221,6 +223,8 @@ export type AsoSignedItem = {
     companyCnpj: string;
     examType: string;
     examDate: string;
+    /** Aptidões específicas impressas no documento; `null` = não informadas (antes da 0104). */
+    specificAptitudes: { activityCode: string; result: string }[] | null;
   } | null;
   /** Fluxo B: pendências clínicas apuradas no registro (instantâneo); vazio sem pendência. */
   clinicalPendencies: ExternalAsoDivergence[];
@@ -246,7 +250,7 @@ export type AsoSignedItem = {
   } | null;
 };
 
-/** Conteúdo arquivado de qualquer versão (1 a 4): só os campos estáveis são lidos. */
+/** Conteúdo arquivado de qualquer versão (1 a 5): só os campos estáveis são lidos. */
 type ArchivedAsoFacts = {
   schemaVersion?: number;
   examType?: { code?: string };
@@ -264,6 +268,8 @@ type ArchivedAsoFacts = {
   };
   conclusion?: { result?: string };
   examiner?: { registration?: string; examDate?: string };
+  /** v5: aptidões para atividades específicas (NR-7 7.5.19.2). */
+  specificAptitudes?: { activityCode?: string; result?: string }[];
 };
 
 /**
@@ -271,6 +277,9 @@ type ArchivedAsoFacts = {
  * exame, CRM/UF do examinador, conclusão e os conjuntos de riscos e de complementares realizados
  * NESTE exame (o aproveitamento de exame anterior só existe desde a v4). Serve para comparar uma
  * prévia de versão anterior com a composição atual sem depender do hash, que muda com o esquema.
+ * Desde a v5 entram também as aptidões para atividades específicas (NR-7 7.5.19.2): prévia v1–v4
+ * não tem nenhuma, então registrar uma aptidão depois da assinatura desatualiza o ASO assinado; sem
+ * aptidão registrada, os dois lados ficam vazios e nada muda.
  */
 export function asoStableFacts(content: unknown) {
   const c = (content ?? {}) as ArchivedAsoFacts;
@@ -293,6 +302,11 @@ export function asoStableFacts(content: unknown) {
           (p) =>
             `${text(p.procedureCode)}\u0000${text(p.description)}\u0000${text(p.performedAt)}`,
         ),
+    ),
+    specificAptitudes: sortedSet(
+      (Array.isArray(c.specificAptitudes) ? c.specificAptitudes : []).map(
+        (a) => `${text(a.activityCode)}\u0000${text(a.result)}`,
+      ),
     ),
   };
 }

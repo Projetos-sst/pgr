@@ -341,6 +341,91 @@ export const medicalExamPlanEvents = pgTable(
   ],
 ).enableRLS();
 
+/**
+ * Atividades críticas do plano (NOB-110; NR-7 7.5.3 e 7.5.19.2): o médico coordenador declara, por
+ * grupo de exposição (e, opcionalmente, função), as atividades do catálogo fechado
+ * (`SPECIFIC_ACTIVITIES`: altura, espaço confinado, radiação ionizante) que exigem a aptidão
+ * específica consignada no ASO. Mesma autoridade dos itens: só a coordenadora, só em rascunho;
+ * aprovado não muda. Plano anterior à 0104 não tem nenhuma, e nada é preenchido automaticamente
+ * (nem inferido de nome de risco ou do PGR). Sem UPDATE: retirar é DELETE no rascunho.
+ */
+export const medicalExamPlanCriticalActivities = pgTable(
+  "medical_exam_plan_critical_activities",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    planId: uuid("plan_id").notNull(),
+    exposureGroup: text("exposure_group").notNull(),
+    /** Vazio = vale para o grupo todo (mesma convenção dos itens do plano). */
+    jobRole: text("job_role").notNull().default(""),
+    activityCode: text("activity_code").notNull(),
+    createdBy: text("created_by").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => {
+    const draftPlan = sql`exists (select 1 from public.medical_exam_plans p where p.id = ${t.planId} and p.org_id = ${t.orgId} and p.status = 'draft')`;
+    const coordinator = actorCoordinatesCompany(t.orgId, t.companyId);
+    return [
+      foreignKey({
+        name: "fk_exam_plan_critical_activities_plan",
+        columns: [t.planId, t.orgId, t.companyId],
+        foreignColumns: [
+          medicalExamPlans.id,
+          medicalExamPlans.orgId,
+          medicalExamPlans.companyId,
+        ],
+      }).onDelete("restrict"),
+      uniqueIndex("uq_exam_plan_critical_activities").on(
+        t.planId,
+        t.exposureGroup,
+        t.jobRole,
+        t.activityCode,
+      ),
+      index("idx_exam_plan_critical_activities_plan").on(t.orgId, t.planId),
+      check(
+        "ck_exam_plan_critical_activities_code",
+        sql`${t.activityCode} in ('height_work','confined_space','ionizing_radiation')`,
+      ),
+      check(
+        "ck_exam_plan_critical_activities_group",
+        sql`char_length(btrim(${t.exposureGroup})) between 1 and 500 and char_length(${t.jobRole}) <= 500`,
+      ),
+      pgPolicy("exam_plan_critical_activities_isolation", {
+        for: "all",
+        to: appRuntimeRole,
+        using: tenantScope,
+        withCheck: tenantScope,
+      }),
+      pgPolicy("exam_plan_critical_activities_module_access", {
+        as: "restrictive",
+        for: "all",
+        to: appRuntimeRole,
+        using: companyModuleScope(t.orgId, t.companyId, "medicine"),
+        withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
+      }),
+      // Só a coordenadora em vigor (identidade verificada), só em rascunho, com a própria conta.
+      pgPolicy("exam_plan_critical_activities_insert", {
+        as: "restrictive",
+        for: "insert",
+        to: appRuntimeRole,
+        withCheck: sql`${draftPlan} and ${t.createdBy} = ${actor} and ${coordinator}`,
+      }),
+      pgPolicy("exam_plan_critical_activities_delete", {
+        as: "restrictive",
+        for: "delete",
+        to: appRuntimeRole,
+        using: sql`${draftPlan} and ${coordinator}`,
+      }),
+    ];
+  },
+).enableRLS();
+
 export type MedicalExamPlan = InferSelectModel<typeof medicalExamPlans>;
 export type MedicalExamPlanItem = InferSelectModel<typeof medicalExamPlanItems>;
 export type MedicalExamPlanEvent = InferSelectModel<typeof medicalExamPlanEvents>;
+export type MedicalExamPlanCriticalActivity = InferSelectModel<
+  typeof medicalExamPlanCriticalActivities
+>;

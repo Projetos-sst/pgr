@@ -19,6 +19,10 @@ import {
   type ItemDecisionValues,
 } from "@/shared/domains/medicine/exam-plan";
 import type { ExamType } from "@/shared/domains/pgr/health-exams";
+import {
+  CRITICAL_ACTIVITY_DUPLICATE_MESSAGE,
+  type CriticalActivityValues,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -28,10 +32,12 @@ import { clinics } from "../schema/clinics";
 import { companies } from "../schema/companies";
 import { ges } from "../schema/ges";
 import {
+  medicalExamPlanCriticalActivities as criticalActivities,
   medicalExamPlanEvents as events,
   medicalExamPlanItems as items,
   medicalExamPlans as plans,
   type MedicalExamPlan,
+  type MedicalExamPlanCriticalActivity,
   type MedicalExamPlanEvent,
   type MedicalExamPlanItem,
 } from "../schema/medical-exam-plans";
@@ -46,6 +52,8 @@ export type ExamPlanItemDetail = MedicalExamPlanItem & { clinicName: string | nu
 export type ExamPlanDetail = MedicalExamPlan & {
   items: ExamPlanItemDetail[];
   events: MedicalExamPlanEvent[];
+  /** Atividades críticas declaradas pela coordenadora (NR-7 7.5.3); vazio em plano anterior à 0104. */
+  criticalActivities: MedicalExamPlanCriticalActivity[];
 };
 
 async function actorTx<T>(ctx: TenantContext, fn: (tx: TenantTransaction) => Promise<T>) {
@@ -205,6 +213,39 @@ export async function approvedPlanItemsTx(
     .where(and(eq(items.orgId, orgId), eq(items.planId, approved.id)));
 }
 
+/**
+ * Atividades críticas do plano aprovado (versão mais recente aprovada) da empresa, na transação de
+ * quem chama; `null` sem plano aprovado. Para releituras com o exame travado (ASO externo).
+ */
+export async function approvedPlanCriticalActivitiesTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+): Promise<MedicalExamPlanCriticalActivity[] | null> {
+  const [approved] = await tx
+    .select({ id: plans.id })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, orgId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .orderBy(desc(plans.version))
+    .limit(1);
+  if (!approved) return null;
+  return tx
+    .select()
+    .from(criticalActivities)
+    .where(
+      and(
+        eq(criticalActivities.orgId, orgId),
+        eq(criticalActivities.planId, approved.id),
+      ),
+    );
+}
+
 export async function listExamPlans(
   ctx: TenantContext,
   companyId: string,
@@ -225,7 +266,7 @@ export async function getExamPlan(
 ): Promise<ExamPlanDetail> {
   return actorTx(ctx, async (tx) => {
     const plan = await planTx(tx, ctx.tenantId, planId);
-    const [planItems, planEvents] = await Promise.all([
+    const [planItems, planEvents, planActivities] = await Promise.all([
       tx
         .select({ item: items, clinicName: clinics.name })
         .from(items)
@@ -246,8 +287,27 @@ export async function getExamPlan(
         .from(events)
         .where(and(eq(events.orgId, ctx.tenantId), eq(events.planId, planId)))
         .orderBy(desc(events.createdAt), desc(events.id)),
+      tx
+        .select()
+        .from(criticalActivities)
+        .where(
+          and(
+            eq(criticalActivities.orgId, ctx.tenantId),
+            eq(criticalActivities.planId, planId),
+          ),
+        )
+        .orderBy(
+          asc(criticalActivities.exposureGroup),
+          asc(criticalActivities.jobRole),
+          asc(criticalActivities.activityCode),
+        ),
     ]);
-    return { ...plan, items: planItems, events: planEvents };
+    return {
+      ...plan,
+      items: planItems,
+      events: planEvents,
+      criticalActivities: planActivities,
+    };
   });
 }
 
@@ -432,18 +492,21 @@ export async function decideExamPlanItem(
 }
 
 const DUPLICATE_PROCEDURE_INDEX = "uq_exam_plan_items_procedure";
+const DUPLICATE_CRITICAL_ACTIVITY_INDEX = "uq_exam_plan_critical_activities";
 
-function isDuplicateProcedureViolation(error: unknown): boolean {
+function isUniqueViolation(error: unknown, constraint: string): boolean {
   let current: unknown = error;
   for (let depth = 0; depth <= 5 && current; depth += 1) {
     if (typeof current !== "object") return false;
     const pg = current as { code?: unknown; constraint_name?: unknown; cause?: unknown };
-    if (pg.code === "23505" && pg.constraint_name === DUPLICATE_PROCEDURE_INDEX)
-      return true;
+    if (pg.code === "23505" && pg.constraint_name === constraint) return true;
     current = pg.cause;
   }
   return false;
 }
+
+const isDuplicateProcedureViolation = (error: unknown) =>
+  isUniqueViolation(error, DUPLICATE_PROCEDURE_INDEX);
 
 export async function addExamPlanItem(
   ctx: TenantContext,
@@ -579,5 +642,101 @@ export async function approveExamPlan(
       });
       return approved;
     }),
+  );
+}
+
+// ── Atividades críticas do plano (NOB-110; NR-7 7.5.3 e 7.5.19.2) ────────────
+
+/**
+ * A coordenadora declara uma atividade crítica (catálogo fechado) para o grupo/função, só no
+ * rascunho. Mesma autoridade dos exames acrescentados; a RLS repete a regra. Duplicada → DUPLICATE.
+ */
+export async function addExamPlanCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  input: CriticalActivityValues,
+): Promise<MedicalExamPlanCriticalActivity> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    async () => {
+      try {
+        return await actorTx(ctx, async (tx) => {
+          const plan = await planTx(tx, ctx.tenantId, planId);
+          assertDraft(plan);
+          await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          const [created] = await tx
+            .insert(criticalActivities)
+            .values({
+              orgId: ctx.tenantId,
+              companyId: plan.companyId,
+              planId,
+              exposureGroup: input.exposureGroup,
+              jobRole: input.jobRole,
+              activityCode: input.activityCode,
+              createdBy: ctx.userId,
+            })
+            .returning();
+          await logEvent(tx, ctx, plan, "critical_activity_added", {
+            criticalActivityId: created.id,
+            activityCode: input.activityCode,
+            exposureGroup: input.exposureGroup,
+            jobRole: input.jobRole,
+          });
+          return created;
+        });
+      } catch (error) {
+        if (isUniqueViolation(error, DUPLICATE_CRITICAL_ACTIVITY_INDEX))
+          throw new DuplicateError(CRITICAL_ACTIVITY_DUPLICATE_MESSAGE);
+        throw error;
+      }
+    },
+  );
+}
+
+/** A coordenadora retira a atividade crítica do rascunho (aprovado não muda). */
+export async function removeExamPlanCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  activityId: string,
+): Promise<MedicalExamPlanCriticalActivity> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const plan = await planTx(tx, ctx.tenantId, planId);
+        const [current] = await tx
+          .select()
+          .from(criticalActivities)
+          .where(
+            and(
+              eq(criticalActivities.orgId, ctx.tenantId),
+              eq(criticalActivities.planId, planId),
+              eq(criticalActivities.id, activityId),
+            ),
+          )
+          .limit(1);
+        if (!current) throw new NotFoundError();
+        assertDraft(plan);
+        await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        const [removed] = await tx
+          .delete(criticalActivities)
+          .where(
+            and(
+              eq(criticalActivities.orgId, ctx.tenantId),
+              eq(criticalActivities.id, activityId),
+            ),
+          )
+          .returning();
+        if (!removed) throw new ForbiddenError();
+        await logEvent(tx, ctx, plan, "critical_activity_removed", {
+          criticalActivityId: removed.id,
+          activityCode: removed.activityCode,
+          exposureGroup: removed.exposureGroup,
+          jobRole: removed.jobRole,
+        });
+        return removed;
+      }),
   );
 }

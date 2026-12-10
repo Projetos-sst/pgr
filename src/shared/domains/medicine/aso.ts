@@ -28,6 +28,14 @@ import {
 } from "./risk-sources";
 import { isClinicalExamProcedure } from "./exam-rules";
 import { addMonths } from "./nr7-schedule-rules";
+import {
+  asoSpecificAptitudeLines,
+  missingSpecificAptitudeMessage,
+  missingSpecificAptitudes,
+  SPECIFIC_ACTIVITY_REFERENCE,
+  type SpecificActivityCode,
+  type SpecificAptitudeResult,
+} from "./specific-aptitudes";
 
 /**
  * ASO (NOB-152, filha da NOB-110): conferência do conteúdo mínimo da NR-7 7.5.19.1 e prévia
@@ -50,7 +58,10 @@ import { addMonths } from "./nr7-schedule-rules";
 // v4 (NOB-110): referência do logo da empresa (só o caminho no storage), RQE do examinador, modalidade do exame
 // clínico, riscos agrupados por categoria (`riskGroups`) e origem de cada complementar. `risks`
 // continua plano, como nas versões anteriores. Prévias v1–v3 arquivadas não mudam.
-export const ASO_CONTENT_SCHEMA_VERSION = 4;
+// v5 (NOB-110, NR-7 7.5.19.2): aptidões para atividades específicas (`specificAptitudes`: altura,
+// espaço confinado, radiação ionizante) registradas pelo examinador, com a referência normativa.
+// Prévias v1–v4 arquivadas não mudam (nem o PDF delas).
+export const ASO_CONTENT_SCHEMA_VERSION = 5;
 export const ASO_PREVIEW_NOTICE =
   "PRÉVIA — sem assinatura do médico examinador; não é ASO emitido e não tem validade legal (MED-12).";
 
@@ -333,6 +344,16 @@ export type AsoFacts = {
   waivers?: AsoActiveWaiver[];
   /** Aceites de aproveitamento vigentes (não revogados) deste exame (NR-7 7.5.17). */
   reuses?: AsoActiveReuse[];
+  /**
+   * Atividades críticas que o plano aprovado (coordenador, NR-7 7.5.3) declara para o GES/função
+   * do trabalhador; `null`/ausente sem plano aprovado. Exigem a aptidão registrada (7.5.19.2).
+   */
+  requiredSpecificActivities?: SpecificActivityCode[] | null;
+  /**
+   * Aptidões para atividades específicas registradas pelo médico examinador ATUAL do exame (pela
+   * conta dele). Ausente = nenhuma. Nunca derivam a aptidão geral.
+   */
+  specificAptitudes?: { activityCode: string; result: SpecificAptitudeResult }[];
 };
 
 export type PriorProcedure = {
@@ -988,7 +1009,7 @@ export function plannedComplementaryStatus(
  * examinador e o registro do ASO assinado a partir da prévia (fluxo A).
  */
 const CLINICAL_PREREQUISITE_CODE =
-  /^(planned_not_done_|planned_result_pending_|clinical_exam_)/;
+  /^(planned_not_done_|planned_result_pending_|clinical_exam_|specific_aptitude_missing_)/;
 
 export function asoClinicalPrerequisiteBlocks(items: AsoReadinessItem[]) {
   return items.filter(
@@ -1214,6 +1235,19 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
     if (!facts.examiner.registrationUf)
       block("examiner_registration", "g", "CRM do médico examinador sem UF.");
   }
+  // NR-7 7.5.19.2: atividade crítica do plano aprovado exige a aptidão registrada pelo examinador.
+  // A aptidão geral continua a do examinador: nada é derivado das específicas.
+  for (const activity of missingSpecificAptitudes(
+    facts.requiredSpecificActivities,
+    facts.specificAptitudes,
+  ))
+    block(
+      `specific_aptitude_missing_${activity.code}`,
+      "e",
+      missingSpecificAptitudeMessage(activity),
+      `${activity.reference}; ${SPECIFIC_ACTIVITY_REFERENCE}; plano aprovado`,
+    );
+
   if (facts.exam.aptitude === "fit_with_restrictions" && !facts.examinerConclusion)
     block(
       "aptitude_confirmation_required",
@@ -1430,6 +1464,8 @@ export function composeAso(facts: AsoFacts) {
       complementary: asoComplementaryLines(facts),
     },
     conclusion: asoConclusion(facts),
+    // v5: aptidões para atividades específicas (NR-7 7.5.19.2); vazio = seção fora do documento.
+    specificAptitudes: asoSpecificAptitudeLines(facts.specificAptitudes ?? []),
     coordinator: facts.coordinator,
     examiner: {
       name: facts.examiner?.name ?? "",

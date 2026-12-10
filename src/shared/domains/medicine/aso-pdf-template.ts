@@ -1,10 +1,11 @@
 import { groupAsoRisks, type AsoRiskGroup } from "./aso";
+import { SPECIFIC_ACTIVITY_REFERENCE } from "./specific-aptitudes";
 
 /**
  * HTML do PDF da PRÉVIA do ASO (NOB-110), montado só a partir do conteúdo ARQUIVADO da prévia
  * (imutável, com SHA-256). Puro: sem rede, sem banco; o logo chega pronto como data URI (ou não
- * chega). Aceita prévias v1–v4: campos novos são opcionais e os ausentes são omitidos, nunca
- * inventados. Nada clínico entra aqui (resultado, diagnóstico, CID, questionário): o conteúdo
+ * chega). Aceita prévias v1–v5: campos novos são opcionais e os ausentes são omitidos, nunca
+ * inventados (prévia v1–v4 sai byte a byte igual: a seção da v5 só existe com aptidão registrada). Nada clínico entra aqui (resultado, diagnóstico, CID, questionário): o conteúdo
  * arquivado já não tem esses dados, e o template não lê os avisos da conferência.
  *
  * O PDF é prévia, não ASO assinado: leva a faixa e a marca d'água "PRÉVIA" e linhas de assinatura
@@ -24,7 +25,7 @@ export type AsoFooterBlock = "coordinator_and_worker" | "examiner";
 
 export const ASO_PDF_PREVIEW_BANNER = "PRÉVIA — sem validade como ASO assinado";
 
-/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 4). */
+/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 5). */
 export type ArchivedAsoContent = {
   schemaVersion?: number;
   notice?: string;
@@ -57,6 +58,14 @@ export type ArchivedAsoContent = {
     }[];
   };
   conclusion?: { result?: string; label?: string; source?: string; basis?: string };
+  /** v5 (NR-7 7.5.19.2): aptidões para atividades específicas registradas pelo examinador. */
+  specificAptitudes?: {
+    activityCode?: string;
+    label?: string;
+    result?: string;
+    resultLabel?: string;
+    reference?: string;
+  }[];
   coordinator?: { name?: string; registration?: string; rqe?: string | null } | null;
   examiner?: {
     name?: string;
@@ -184,6 +193,23 @@ function conclusionSection(content: ArchivedAsoContent): string {
   }`;
 }
 
+/**
+ * "Aptidões específicas" (v5, NR-7 7.5.19.2): só com aptidão registrada; sem nenhuma (e em toda
+ * prévia v1–v4) a seção não existe e o HTML não muda.
+ */
+function specificAptitudesSection(content: ArchivedAsoContent): string {
+  const lines = Array.isArray(content.specificAptitudes) ? content.specificAptitudes : [];
+  if (!lines.length) return "";
+  return `
+<section><h2>Aptidões específicas (${escapeHtml(SPECIFIC_ACTIVITY_REFERENCE)})</h2>
+<table class="grid"><thead><tr><th>Atividade</th><th>Aptidão</th><th>Referência</th></tr></thead><tbody>${lines
+    .map(
+      (l) =>
+        `<tr><td>${text(l.label)}</td><td><strong>${text(l.resultLabel)}</strong></td><td>${text(l.reference)}</td></tr>`,
+    )
+    .join("")}</tbody></table></section>`;
+}
+
 function footerBlock(block: AsoFooterBlock, content: ArchivedAsoContent): string {
   if (block === "examiner") {
     const examiner = content.examiner ?? {};
@@ -278,7 +304,7 @@ footer.signatures .side { flex: 1; border: 1px solid #ccc; border-radius: 4px; p
 </tbody></table></section>
 <section><h2>c) Riscos ocupacionais (PGR) com controle médico no PCMSO</h2>${risksSection(content)}</section>
 <section><h2>d) Exames realizados</h2>${examsSection(content)}</section>
-<section><h2>e) Conclusão</h2>${conclusionSection(content)}</section>
+<section><h2>e) Conclusão</h2>${conclusionSection(content)}</section>${specificAptitudesSection(content)}
 <section><h2>f) Médico responsável pelo PCMSO</h2>
 <p>${coordinator ? professional(coordinator).replace(/<br>/g, " · ") : "Não designado na data do exame."}</p></section>
 <section><h2>g) Médico examinador</h2>

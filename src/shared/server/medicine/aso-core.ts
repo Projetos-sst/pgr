@@ -27,6 +27,7 @@ import {
   type AsoLogoReference,
 } from "@/shared/domains/medicine/aso";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
+import { criticalActivitiesForEmployee } from "@/shared/domains/medicine/specific-aptitudes";
 import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 import { formatProfessionalRegistration } from "@/shared/domains/pgr/medicos";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
@@ -158,6 +159,13 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
     waivers: data.waivers,
     reuses: data.reuses,
     plannedProcedures: plannedProceduresForEmployee(plan?.items ?? null, data.employee),
+    // NR-7 7.5.3/7.5.19.2: atividades críticas do plano aprovado (coordenador) e as aptidões
+    // registradas pelo examinador atual. Nada é inferido de risco ou do PGR.
+    requiredSpecificActivities: criticalActivitiesForEmployee(
+      plan?.criticalActivities ?? null,
+      data.employee,
+    ),
+    specificAptitudes: data.specificAptitudes,
   };
 }
 
@@ -170,6 +178,8 @@ export async function getAsoReadiness(ctx: TenantContext, examId: string) {
     checklist: asoChecklist(items),
     // Situação de cada complementar previsto no plano aprovado (NOB-110); `null` sem plano.
     planned: plannedComplementaryStatus(facts),
+    // Atividades críticas do plano aprovado para o trabalhador (NR-7 7.5.3); `null` sem plano.
+    requiredSpecificActivities: facts.requiredSpecificActivities ?? null,
   };
 }
 
@@ -234,6 +244,7 @@ export async function externalAsoPrerequisites(ctx: TenantContext, examId: strin
       plannedComplementaryStatus(facts),
     ),
     alteredComplementary: alteredComplementary(facts),
+    requiredSpecificActivities: facts.requiredSpecificActivities ?? [],
   };
 }
 

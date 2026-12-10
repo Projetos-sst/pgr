@@ -107,7 +107,12 @@ import {
 import { jobRoles } from "../schema/job-roles";
 import { medicos, type Medico } from "../schema/medicos";
 import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
-import { approvedPlanItemsTx } from "./medical-exam-plans";
+import {
+  approvedPlanCriticalActivitiesTx,
+  approvedPlanItemsTx,
+} from "./medical-exam-plans";
+import { currentSpecificAptitudesTx } from "./health-exam-specific-aptitudes";
+import { criticalActivitiesForEmployee } from "@/shared/domains/medicine/specific-aptitudes";
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
@@ -199,6 +204,8 @@ export type AsoExamFacts = {
   reuses: AsoActiveReuse[];
   /** Confirmação vigente: a mais recente do examinador atual sobre o registro atual do exame. */
   examinerConclusion: AsoExaminerConclusion | null;
+  /** Aptidões para atividades específicas do examinador atual (NR-7 7.5.19.2). */
+  specificAptitudes: { activityCode: string; result: "fit" | "unfit" }[];
 };
 
 /** Dados cadastrados do exame para o ASO, numa transação. Nunca lê `notes` para fora daqui. */
@@ -325,6 +332,7 @@ async function examFactsTx(
     waivers: activeWaivers,
     reuses: activeReuses,
     examinerConclusion: conclusion ?? null,
+    specificAptitudes: await currentSpecificAptitudesTx(tx, ctx.tenantId, exam),
   };
 }
 
@@ -1400,6 +1408,7 @@ function toSignedItem(
             companyCnpj: row.docCompanyCnpj ?? "",
             examType: row.docExamType ?? "",
             examDate: row.docExamDate ?? "",
+            specificAptitudes: row.docSpecificAptitudes ?? null,
           }
         : null,
     clinicalPendencies: (row.clinicalPendencies as ExternalAsoDivergence[] | null) ?? [],
@@ -1514,6 +1523,9 @@ async function externalExamFactsTx(
     performedAt: exam.performedAt,
     aptitude: exam.aptitude,
     examiner: examiner ?? null,
+    // NR-7 7.5.19.2: aptidões específicas registradas pelo examinador atual (conferidas com as do
+    // documento externo, quando ele as traz).
+    recordedSpecificAptitudes: await currentSpecificAptitudesTx(tx, orgId, exam),
   };
 }
 
@@ -1571,6 +1583,11 @@ async function complementaryStateTx(
 ) {
   const data = await examFactsTx(tx, ctx, exam);
   const planItems = await approvedPlanItemsTx(tx, ctx.tenantId, companyId);
+  const planActivities = await approvedPlanCriticalActivitiesTx(
+    tx,
+    ctx.tenantId,
+    companyId,
+  );
   const procedureFacts = data.procedures.map((p) => ({
     procedureCode: p.procedureCode,
     otherDescription: p.otherDescription,
@@ -1602,7 +1619,10 @@ async function complementaryStateTx(
     }),
   );
   const altered = alteredComplementary(reusedFacts);
-  return { pending, altered };
+  // NR-7 7.5.3/7.5.19.2: atividades críticas do plano aprovado para o GES/função do trabalhador.
+  const requiredSpecificActivities =
+    criticalActivitiesForEmployee(planActivities, data.employee) ?? [];
+  return { pending, altered, requiredSpecificActivities };
 }
 
 export type SignedAsoFile = {
@@ -1658,6 +1678,7 @@ export async function insertSignedAso(
           ...(await externalExamFactsTx(tx, ctx.tenantId, exam)),
           pendingComplementary: state.pending,
           alteredComplementary: state.altered,
+          requiredSpecificActivities: state.requiredSpecificActivities,
         };
         const divergences = externalAsoDivergences(
           {
@@ -1670,6 +1691,7 @@ export async function insertSignedAso(
             signerRegistration: input.signerRegistration,
             signerUf: input.signerUf,
             conclusion: input.conclusion,
+            specificAptitudes: input.docSpecificAptitudes ?? [],
           },
           facts,
         );
@@ -1791,6 +1813,7 @@ export async function insertSignedAso(
             docCompanyCnpj: input.docCompanyCnpj,
             docExamType: input.docExamType,
             docExamDate: input.docExamDate,
+            docSpecificAptitudes: input.docSpecificAptitudes,
             clinicalReleaseRequired: clinical.length > 0,
             clinicalPendencies: clinical.length ? clinical : null,
           })
@@ -2018,6 +2041,9 @@ export async function insertExternalRelease(
               signerRegistration: target.signerRegistration,
               signerUf: target.signerUf,
               conclusion: target.conclusion,
+              specificAptitudes:
+                (target.docSpecificAptitudes as ExternalAsoDocFacts["specificAptitudes"]) ??
+                null,
             },
             await externalExamFactsTx(tx, ctx.tenantId, exam),
           ),

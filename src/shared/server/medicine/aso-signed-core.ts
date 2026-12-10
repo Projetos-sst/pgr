@@ -20,11 +20,13 @@ import {
   externalAsoOutdated,
   externalAsoRefusalMessage,
   externalAsoWarnings,
+  docSpecificAptitudesFromForm,
   externalConferenceInputSchema,
   externalReleaseInputSchema,
   formatCnpj,
   maskCpf,
   registrationDivergences,
+  type ExternalAsoDocFacts,
   type ExternalAsoExamFacts,
   type ExternalConferenceExamView,
 } from "@/shared/domains/medicine/aso-external-conference";
@@ -71,6 +73,8 @@ export function signedAsoFields(form: FormData) {
     docCompanyCnpj: text("docCompanyCnpj"),
     docExamType: text("docExamType"),
     docExamDate: text("docExamDate"),
+    // Fluxo B (NOB-110, NR-7 7.5.19.2): `docAptitude_<atividade>` = fit/unfit, como impresso.
+    docSpecificAptitudes: docSpecificAptitudesFromForm(text),
   };
 }
 
@@ -111,7 +115,11 @@ export async function registerSignedAso(
     input.origin === "external_clinic" ? await externalAsoPrerequisites(ctx, id) : null;
   const modalityProblem = external ? externalAsoModalityProblem(external.modality) : null;
   if (modalityProblem) throw new ValidationError(modalityProblem);
-  if (external?.pendingComplementary.length) {
+  if (
+    external?.pendingComplementary.length ||
+    external?.requiredSpecificActivities.length ||
+    (external && input.docSpecificAptitudes?.length)
+  ) {
     const pending = registrationDivergences(
       externalAsoDivergences(
         {
@@ -124,10 +132,12 @@ export async function registerSignedAso(
           signerRegistration: input.signerRegistration,
           signerUf: input.signerUf,
           conclusion: input.conclusion,
+          specificAptitudes: input.docSpecificAptitudes ?? [],
         },
         {
           ...(await repo.loadExternalExamFacts(ctx, id)),
           pendingComplementary: external.pendingComplementary,
+          requiredSpecificActivities: external.requiredSpecificActivities,
         },
       ),
     );
@@ -184,6 +194,8 @@ export async function listSignedAsos(ctx: TenantContext, examId: string) {
         signerRegistration: row.signerRegistration,
         signerUf: row.signerUf,
         conclusion: row.conclusion,
+        specificAptitudes:
+          (row.docSpecificAptitudes as ExternalAsoDocFacts["specificAptitudes"]) ?? null,
       },
       current.clinicalPendencies,
       examNow,
@@ -286,11 +298,13 @@ export async function previewExternalConference(
     signerRegistration: doc.signerRegistration,
     signerUf: doc.signerUf,
     conclusion: doc.conclusion,
+    specificAptitudes: doc.docSpecificAptitudes,
   };
   const divergences = externalAsoDivergences(docFacts, {
     ...facts,
     pendingComplementary: prerequisites.pendingComplementary,
     alteredComplementary: prerequisites.alteredComplementary,
+    requiredSpecificActivities: prerequisites.requiredSpecificActivities,
   });
   const registration = registrationDivergences(divergences);
   const clinical = clinicalDivergences(divergences);

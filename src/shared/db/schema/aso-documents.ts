@@ -432,6 +432,11 @@ export const asoSignedDocuments = pgTable(
     docCompanyCnpj: text("doc_company_cnpj"),
     docExamType: text("doc_exam_type"),
     docExamDate: date("doc_exam_date"),
+    // Fluxo B (NOB-110, NR-7 7.5.19.2): aptidões para atividades específicas como impressas no
+    // documento externo (`[{activityCode, result}]`). Nulo no fluxo A e no fluxo B anterior à 0104.
+    docSpecificAptitudes: jsonb("doc_specific_aptitudes").$type<
+      { activityCode: string; result: "fit" | "unfit" }[]
+    >(),
     // Pendência clínica apurada no registro — desde a 0101, só complementar com resultado
     // ALTERADO ou SEM INTERPRETAÇÃO (antes: conclusão × aptidão do exame, hoje bloqueio de
     // cadastro): o ASO só é efetivo depois da liberação clínica pelo coordenador do PCMSO ou da
@@ -508,6 +513,10 @@ export const asoSignedDocuments = pgTable(
         and (${t.docWorkerCpf} is null or ${t.docWorkerCpf} ~ '^[0-9]{11}$')
         and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[0-9]{14}$')
         and (${t.docExamType} is null or ${t.docExamType} in ('admissional','periodic','change_of_function','return_to_work','dismissal'))`,
+    ),
+    check(
+      "ck_aso_signed_doc_specific_aptitudes",
+      sql`${t.docSpecificAptitudes} is null or (${t.origin} = 'external_clinic' and ${t.docWorkerName} is not null and jsonb_typeof(${t.docSpecificAptitudes}) = 'array')`,
     ),
     // Pendência clínica só em ASO externo conferido, sempre com a lista apurada.
     check(

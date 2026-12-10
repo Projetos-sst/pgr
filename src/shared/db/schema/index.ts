@@ -291,12 +291,14 @@ export {
   medicalExamPlans,
   medicalExamPlanItems,
   medicalExamPlanEvents,
+  medicalExamPlanCriticalActivities,
   examPlanStatus,
   examPlanItemOrigin,
   examPlanItemDecision,
   type MedicalExamPlan,
   type MedicalExamPlanItem,
   type MedicalExamPlanEvent,
+  type MedicalExamPlanCriticalActivity,
 } from "./medical-exam-plans";
 export {
   pcmsoDocuments,
@@ -436,3 +438,7 @@ export {
   type EmployeeChronicConditionEvent,
   type ChronicConditionEventKind,
 } from "./chronic-conditions";
+export {
+  healthExamSpecificAptitudes,
+  type HealthExamSpecificAptitude,
+} from "./health-exam-specific-aptitudes";
