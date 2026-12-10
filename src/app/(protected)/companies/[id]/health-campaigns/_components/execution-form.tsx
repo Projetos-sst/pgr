@@ -33,9 +33,12 @@ export function ExecutionForm({
   companyId,
   campaignId,
   initial,
+  correction = false,
 }: {
   companyId: string;
   campaignId: string;
+  /** Campanha já realizada: o registro só é corrigido aqui (continua obrigatório). */
+  correction?: boolean;
   initial: {
     performedOn: string | null;
     executionRecord: string | null;
@@ -65,7 +68,9 @@ export function ExecutionForm({
     <form onSubmit={onSubmit} className="flex flex-col gap-4">
       <FormError message={feedback.formError} details={feedback.details} />
       <FormSection
-        title="Registro da realização"
+        title={
+          correction ? "Correção do registro da realização" : "Registro da realização"
+        }
         description={HEALTH_CAMPAIGN_NO_CLINICAL_DATA_NOTICE}
       >
         <TextField
@@ -105,7 +110,10 @@ export function ExecutionForm({
         />
       </FormSection>
       <FormActions>
-        <SubmitButton pending={pending} label="Registrar realização" />
+        <SubmitButton
+          pending={pending}
+          label={correction ? "Corrigir registro" : "Registrar realização"}
+        />
       </FormActions>
     </form>
   );

@@ -4,11 +4,11 @@ import { useState, type FormEvent } from "react";
 
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
+  catalogPeriodForYear,
   HEALTH_CAMPAIGN_CATALOG,
   HEALTH_CAMPAIGN_CATALOG_REFERENCE_DATE,
   HEALTH_CAMPAIGN_CATALOG_VERSION,
   HEALTH_CAMPAIGN_CATEGORY_LABELS,
-  HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL,
   healthCampaignSourceLabel,
 } from "@/shared/domains/medicine/health-campaign-catalog";
 import { suggestHealthCampaignsAction } from "@/shared/server/actions/medicine/health-campaigns";
@@ -47,6 +47,8 @@ export function CatalogSuggestForm({
     {},
   );
   const [result, setResult] = useState<string | null>(null);
+  const [year, setYear] = useState(String(defaultYear));
+  const yearNumber = Number(year) || defaultYear;
   const existing = new Set(existingCodes);
 
   function toggle(code: string) {
@@ -73,7 +75,7 @@ export function CatalogSuggestForm({
     run(
       () =>
         suggestHealthCampaignsAction(companyId, {
-          year: fd.get("year"),
+          year,
           responsibleName: fd.get("responsibleName"),
           items: codes.map((code) => ({
             code,
@@ -117,7 +119,8 @@ export function CatalogSuggestForm({
           name="year"
           type="number"
           required
-          defaultValue={String(defaultYear)}
+          value={year}
+          onChange={setYear}
           error={feedback.fields.year}
         />
         <TextField
@@ -131,7 +134,9 @@ export function CatalogSuggestForm({
       <ul className="flex flex-col gap-2">
         {HEALTH_CAMPAIGN_CATALOG.map((entry) => {
           const checked = selected.includes(entry.code);
-          const variable = entry.suggestedPeriod.kind === "variable";
+          // Data variável só vale no ano de referência; em outro ano a empresa define o período.
+          const period = catalogPeriodForYear(entry, yearNumber);
+          const variable = period.needsPeriod;
           return (
             <li
               key={entry.code}
@@ -155,7 +160,7 @@ export function CatalogSuggestForm({
                     ) : null}
                   </span>
                   <span className="text-text-muted">
-                    {entry.suggestedPeriod.label} ·{" "}
+                    {variable ? "período a informar" : period.label} ·{" "}
                     {HEALTH_CAMPAIGN_CATEGORY_LABELS[entry.category]} · público sugerido:{" "}
                     {entry.suggestedAudience}
                   </span>
@@ -172,7 +177,7 @@ export function CatalogSuggestForm({
                   </span>
                   {variable ? (
                     <span className="text-accent-amber-strong text-xs font-semibold">
-                      {HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL}
+                      {period.label}
                     </span>
                   ) : null}
                 </span>

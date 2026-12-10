@@ -13,6 +13,7 @@ import {
 import {
   getHealthCampaignAction,
   healthCampaignHistoryAction,
+  healthCampaignResponsibleOptionsAction,
 } from "@/shared/server/actions/medicine/health-campaigns";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 
@@ -59,7 +60,10 @@ export default async function HealthCampaignPage({
     );
   }
   const c = campaign.data;
-  const history = await healthCampaignHistoryAction(id, campaignId);
+  const [history, accounts] = await Promise.all([
+    healthCampaignHistoryAction(id, campaignId),
+    healthCampaignResponsibleOptionsAction(id),
+  ]);
   const entry = c.catalogCode ? getHealthCampaignCatalogEntry(c.catalogCode) : null;
   const base = `/companies/${id}/health-campaigns`;
 
@@ -106,8 +110,9 @@ export default async function HealthCampaignPage({
         ) : null}
         {c.status !== "planned" ? (
           <p className="text-text-subtle text-xs">
-            Campanha iniciada, realizada ou cancelada não é excluída: fica no plano e no
-            histórico. Para desistir, mude a situação para &quot;Cancelada&quot;.
+            {c.status === "done"
+              ? "Campanha realizada é final: a situação não muda e não é excluída. O registro da realização só é corrigido pelo formulário de correção abaixo."
+              : 'Campanha iniciada ou cancelada não é excluída: fica no plano e no histórico. Para desistir, mude a situação para "Cancelada"; cancelada só volta a "Planejada".'}
           </p>
         ) : null}
       </section>
@@ -116,6 +121,7 @@ export default async function HealthCampaignPage({
         companyId={id}
         campaignId={c.id}
         defaultYear={c.referenceYear}
+        responsibleOptions={accounts.ok ? accounts.data : []}
         initial={{
           catalogCode: c.catalogCode,
           theme: c.theme,
@@ -145,6 +151,7 @@ export default async function HealthCampaignPage({
         <ExecutionForm
           companyId={id}
           campaignId={c.id}
+          correction={c.status === "done"}
           initial={{
             performedOn: c.performedOn,
             executionRecord: c.executionRecord,

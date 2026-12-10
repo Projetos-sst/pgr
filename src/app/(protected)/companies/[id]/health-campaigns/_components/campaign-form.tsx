@@ -4,15 +4,16 @@ import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
 import {
+  catalogPeriodForYear,
   getHealthCampaignCatalogEntry,
   HEALTH_CAMPAIGN_CATALOG,
-  HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL,
   healthCampaignSourceLabel,
   suggestedPeriodForYear,
 } from "@/shared/domains/medicine/health-campaign-catalog";
 import {
   HEALTH_CAMPAIGN_NO_CLINICAL_DATA_NOTICE,
   HEALTH_CAMPAIGN_STATUS_LABELS,
+  healthCampaignStatusOptions,
   type HealthCampaignStatus,
 } from "@/shared/domains/medicine/health-campaigns";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
@@ -60,6 +61,7 @@ const SLOTS = [
   "periodEnd",
   "targetAudience",
   "responsibleName",
+  "responsibleUserId",
   "status",
   "objective",
   "goal",
@@ -102,11 +104,14 @@ export function CampaignForm({
   campaignId,
   initial,
   defaultYear,
+  responsibleOptions = [],
 }: {
   companyId: string;
   campaignId?: string;
   initial?: CampaignFormInitial;
   defaultYear: number;
+  /** Equipe do escritório com acesso à empresa (só orienta; o servidor confere). */
+  responsibleOptions?: { userId: string; label: string }[];
 }) {
   const router = useRouter();
   const { pending, feedback, run } = useActionFeedback({ describe });
@@ -116,13 +121,27 @@ export function CampaignForm({
   const [start, setStart] = useState(initial?.periodStart ?? "");
   const [end, setEnd] = useState(initial?.periodEnd ?? "");
   const entry = catalogCode ? getHealthCampaignCatalogEntry(catalogCode) : null;
-  const done = initial?.status === "done";
+  const current = initial?.status;
+  // Só as transições permitidas a partir da situação atual; "Realizada" só pelo registro da
+  // realização (exige data e relato). Realizada é final.
   const statusOptions = (
-    Object.keys(HEALTH_CAMPAIGN_STATUS_LABELS) as HealthCampaignStatus[]
+    current
+      ? healthCampaignStatusOptions(current)
+      : (["planned", "in_progress"] as HealthCampaignStatus[])
   )
-    // "Realizada" só pelo registro da realização (exige data e relato).
-    .filter((value) => value !== "done" || done)
+    .filter((value) => value !== "done" || current === "done")
     .map((value) => ({ value, label: HEALTH_CAMPAIGN_STATUS_LABELS[value] }));
+  const year = Number((start || `${defaultYear}`).slice(0, 4)) || defaultYear;
+  const accounts = responsibleOptions.map((o) => ({ value: o.userId, label: o.label }));
+  // Conta atual que não está mais na lista (perdeu o acesso): continua até alguém trocar.
+  if (
+    initial?.responsibleUserId &&
+    !accounts.some((o) => o.value === initial.responsibleUserId)
+  )
+    accounts.unshift({
+      value: initial.responsibleUserId,
+      label: "Conta atual (fora da equipe com acesso a esta empresa)",
+    });
 
   function pickCatalog(code: string) {
     setCatalogCode(code);
@@ -130,7 +149,6 @@ export function CampaignForm({
     if (!picked) return;
     setTheme(picked.theme);
     setAudience(picked.suggestedAudience);
-    const year = Number((start || `${defaultYear}`).slice(0, 4)) || defaultYear;
     const period = suggestedPeriodForYear(picked, year);
     // Período variável: nunca reaproveitar as datas do ano de referência.
     setStart(period?.start ?? "");
@@ -148,7 +166,8 @@ export function CampaignForm({
       periodEnd: end,
       targetAudience: audience,
       responsibleName: text("responsibleName"),
-      responsibleUserId: initial?.responsibleUserId ?? "",
+      // Vazio limpa a conta vinculada (fica só o nome do responsável).
+      responsibleUserId: text("responsibleUserId") || null,
       status: text("status") || "planned",
       objective: text("objective"),
       goal: text("goal"),
@@ -210,9 +229,7 @@ export function CampaignForm({
             · {entry.description}
             {entry.suggestedPeriod.kind === "variable" ? (
               <strong className="text-accent-amber-strong block">
-                {HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL}: as datas de{" "}
-                {entry.suggestedPeriod.referenceYear} ({entry.suggestedPeriod.label}) não
-                valem para outro ano.
+                {catalogPeriodForYear(entry, year).label}
               </strong>
             ) : null}
           </p>
@@ -261,6 +278,14 @@ export function CampaignForm({
           placeholder="Ex.: Enfermeira do trabalho; SESMT"
           defaultValue={initial?.responsibleName}
           error={feedback.fields.responsibleName}
+        />
+        <SelectField
+          label="Conta do responsável (opcional)"
+          name="responsibleUserId"
+          defaultValue={initial?.responsibleUserId ?? ""}
+          options={accounts}
+          emptyLabel="Sem conta vinculada (só o nome)"
+          error={feedback.fields.responsibleUserId}
         />
         <SelectField
           label="Situação"

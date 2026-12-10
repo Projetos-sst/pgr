@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { todayInSaoPaulo } from "@/shared/dates";
+import { healthCampaignResponsibleOptionsAction } from "@/shared/server/actions/medicine/health-campaigns";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 
 import { PageHeader } from "../../../../_ui/list";
@@ -22,6 +23,7 @@ export default async function NewHealthCampaignPage({
   const { year } = await searchParams;
   const company = await getCompanyAction(id);
   if (!company.ok) notFound();
+  const accounts = await healthCampaignResponsibleOptionsAction(id);
   const parsed = Number(year);
   const defaultYear =
     Number.isInteger(parsed) && parsed >= 2000 && parsed <= 2100
@@ -34,7 +36,11 @@ export default async function NewHealthCampaignPage({
         backHref={`/companies/${id}/health-campaigns?year=${defaultYear}`}
         description="Tema, período, público-alvo e responsável. O registro da realização é feito depois, na própria campanha."
       />
-      <CampaignForm companyId={id} defaultYear={defaultYear} />
+      <CampaignForm
+        companyId={id}
+        defaultYear={defaultYear}
+        responsibleOptions={accounts.ok ? accounts.data : []}
+      />
     </div>
   );
 }
