@@ -4819,6 +4819,80 @@
             },
             "description": "Retira a atividade crítica do rascunho (204). Só a coordenadora vinculada; plano aprovado → 422."
           }
+        },
+        {
+          "name": "POST /exam-plans/{id}/critical-activities/copy-previous",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/critical-activities/copy-previous",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "exam-plans",
+                "{{examPlanId}}",
+                "critical-activities",
+                "copy-previous"
+              ]
+            },
+            "description": "\"Copiar atividades críticas da versão anterior\" (NOB-110): traz para o rascunho as atividades da versão aprovada em vigor que ainda não estão nele (201, { companyId, copied[] }; já copiadas → copied vazio). Só a coordenadora vinculada e só no rascunho (equipe → 403; fora do rascunho ou sem atividade na versão anterior → 422)."
+          }
+        },
+        {
+          "name": "POST /exam-plans/{id}/critical-activities/withdrawals",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"exposureGroup\": \"Manutenção\",\n  \"jobRole\": \"\",\n  \"activityCode\": \"height_work\",\n  \"reason\": \"Atividade em altura terceirizada desde 2026-11.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/critical-activities/withdrawals",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "exam-plans",
+                "{{examPlanId}}",
+                "critical-activities",
+                "withdrawals"
+              ]
+            },
+            "description": "Retira, com motivo (10 a 1000 caracteres), atividade crítica da versão aprovada em vigor que não segue no rascunho (201; evento critical_activity_withdrawn no plano). Sem isso (ou sem copiar), a aprovação do rascunho → 422. Só a coordenadora vinculada e só no rascunho (equipe → 403). Atividade que não está na versão anterior ou que está no rascunho → 422; já retirada → 409."
+          }
         }
       ]
     },
