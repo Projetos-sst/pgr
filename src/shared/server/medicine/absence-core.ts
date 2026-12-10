@@ -8,39 +8,63 @@ import {
   absenceClinicalNoteSchema,
   absenceEndSchema,
   absenceInputSchema,
+  absenceListFilterSchema,
+  absenceReturnExamSchema,
   absenceReturnSchema,
   assessAbsence,
+  assessReturnExamLink,
+  matchesReturnExamFilter,
+  type ReturnExamRef,
 } from "@/shared/domains/medicine/absences";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 
 const employeeUuid = (id: string) => requiredUuid("Funcionário inválido.").parse(id);
 const absenceUuid = (id: string) => requiredUuid("Afastamento inválido.").parse(id);
 
-/** Afastamento administrativo com a avaliação derivada (retorno NR-7 7.5.9, sinalização 7.5.19.5 c). */
-function withAssessment(row: repo.AbsenceRow, returnExamDates: string[], today: string) {
+/**
+ * Afastamento administrativo com a avaliação derivada (retorno NR-7 7.5.9, sinalização
+ * 7.5.19.5 c) e a situação do vínculo do exame de retorno (só id e data do exame).
+ */
+function withAssessment(
+  row: repo.AbsenceRow,
+  returnExams: ReturnExamRef[],
+  today: string,
+) {
+  const assessment = assessAbsence(
+    row,
+    returnExams.map((e) => e.performedAt),
+    today,
+  );
   return {
     ...row,
     cancelledAt: row.cancelledAt ? row.cancelledAt.toISOString() : null,
     createdAt: row.createdAt.toISOString(),
-    assessment: assessAbsence(row, returnExamDates, today),
+    assessment,
+    returnExamLink: assessReturnExamLink(row, assessment, returnExams),
   };
 }
 
 export type AbsenceView = ReturnType<typeof withAssessment>;
 
-export async function listAbsences(ctx: TenantContext, employeeId: string) {
-  const { rows, returnExamDates } = await repo.listEmployeeAbsences(
-    ctx,
-    employeeUuid(employeeId),
-  );
+/** Afastamentos do funcionário; `returnExam` filtra pela situação do exame de retorno. */
+export async function listAbsences(
+  ctx: TenantContext,
+  employeeId: string,
+  filter: unknown = {},
+) {
+  const employee = employeeUuid(employeeId);
+  const { returnExam } = absenceListFilterSchema.parse(filter ?? {});
+  const { rows, returnExams } = await repo.listEmployeeAbsences(ctx, employee);
   const today = todayInSaoPaulo();
-  return rows.map((row) => withAssessment(row, returnExamDates, today));
+  return rows
+    .map((row) => withAssessment(row, returnExams, today))
+    .filter((item) => matchesReturnExamFilter(item.returnExamLink.status, returnExam));
 }
 
 export async function getAbsence(ctx: TenantContext, id: string) {
   const data = await repo.getEmployeeAbsence(ctx, absenceUuid(id));
   return {
-    ...withAssessment(data.absence, data.returnExamDates, todayInSaoPaulo()),
+    ...withAssessment(data.absence, data.returnExams, todayInSaoPaulo()),
     events: data.events,
   };
 }
@@ -68,6 +92,14 @@ export async function confirmReturn(ctx: TenantContext, id: string, input: unkno
   const absence = absenceUuid(id);
   const { returnedOn } = absenceReturnSchema.parse(input);
   await repo.confirmAbsenceReturn(ctx, absence, returnedOn);
+  return getAbsence(ctx, absence);
+}
+
+/** Vincula o exame de retorno ao retorno confirmado, ou desfaz com `healthExamId: null`. */
+export async function linkReturnExam(ctx: TenantContext, id: string, input: unknown) {
+  const absence = absenceUuid(id);
+  const { healthExamId } = absenceReturnExamSchema.parse(input);
+  await repo.linkAbsenceReturnExam(ctx, absence, healthExamId);
   return getAbsence(ctx, absence);
 }
 

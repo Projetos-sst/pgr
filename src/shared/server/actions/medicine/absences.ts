@@ -9,6 +9,7 @@ import {
   confirmReturn,
   createAbsence,
   getAbsence,
+  linkReturnExam,
   listAbsences,
   readClinicalNotes,
   updateAbsenceEnd,
@@ -16,8 +17,10 @@ import {
 
 const employeePath = (employeeId: string) => `/employees/${employeeId}`;
 
-export async function listAbsencesAction(employeeId: string) {
-  return officeAction("medicine.absences.list", (ctx) => listAbsences(ctx, employeeId));
+export async function listAbsencesAction(employeeId: string, filter?: unknown) {
+  return officeAction("medicine.absences.list", (ctx) =>
+    listAbsences(ctx, employeeId, filter),
+  );
 }
 
 export async function getAbsenceAction(id: string) {
@@ -53,6 +56,18 @@ export async function confirmAbsenceReturnAction(id: string, input: unknown) {
     "medicine.absences.return",
     async (ctx) => {
       const row = await confirmReturn(ctx, id, input);
+      revalidatePath(employeePath(row.employeeId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function linkAbsenceReturnExamAction(id: string, input: unknown) {
+  return officeAction(
+    "medicine.absences.return_exam",
+    async (ctx) => {
+      const row = await linkReturnExam(ctx, id, input);
       revalidatePath(employeePath(row.employeeId));
       return row;
     },

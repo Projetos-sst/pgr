@@ -245,6 +245,227 @@ export const RETURN_EXAM_STATE_LABELS: Record<ReturnExamState, string> = {
   required: "Exame de retorno sugerido (confirmação médica)",
 };
 
+// ── Vínculo do exame de retorno (NR-7 7.5.9) ────────────────────────────────
+
+/**
+ * Janela do vínculo (decisão de PRODUTO, não regra da norma): o exame de retorno vinculado foi
+ * feito no dia do retorno ou até 15 dias antes, e nunca antes do início do afastamento. A NR-7
+ * 7.5.9 só exige o exame "antes que o empregado reassuma"; o limite inferior evita vincular um
+ * exame antigo, que não avaliou o retorno. Mudar o valor exige migration (trigger da 0103).
+ */
+export const RETURN_EXAM_LINK_WINDOW_DAYS = 15;
+
+export const RETURN_EXAM_LINK_STATUSES = [
+  "return_exam_required",
+  "linked",
+  "missing",
+  "not_required",
+] as const;
+export type ReturnExamLinkStatus = (typeof RETURN_EXAM_LINK_STATUSES)[number];
+/** Pendentes: exame exigido ainda antes do retorno, ou retorno confirmado sem exame vinculado. */
+export const PENDING_RETURN_EXAM_STATUSES: readonly ReturnExamLinkStatus[] = [
+  "return_exam_required",
+  "missing",
+];
+
+export const RETURN_EXAM_LINK_STATUS_LABELS: Record<ReturnExamLinkStatus, string> = {
+  return_exam_required: "Exame de retorno exigido antes de reassumir",
+  linked: "Exame de retorno vinculado",
+  missing: "Retorno confirmado sem exame de retorno vinculado",
+  not_required: "Exame de retorno não exigido pela regra",
+};
+
+/** Exame de retorno ao trabalho do funcionário: só id e data (nada clínico). */
+export type ReturnExamRef = {
+  id: string;
+  performedAt: string;
+  /** Afastamento ao qual o exame já está vinculado, se houver. */
+  linkedAbsenceId: string | null;
+};
+
+export type ReturnExamLinkView = {
+  status: ReturnExamLinkStatus;
+  reason: string;
+  examId: string | null;
+  examPerformedAt: string | null;
+  /** Janela aceita para o vínculo; só com retorno confirmado. */
+  window: { from: string; to: string } | null;
+  /** Exames de retorno do funcionário que cabem na janela e estão livres. */
+  candidates: { id: string; performedAt: string }[];
+  reference: "NR-7 7.5.9";
+};
+
+export function returnExamLinkWindow(absence: {
+  startsOn: string;
+  returnedOn: string | null;
+}): { from: string; to: string } | null {
+  if (!absence.returnedOn) return null;
+  const earliest = addDays(absence.returnedOn, -RETURN_EXAM_LINK_WINDOW_DAYS);
+  return {
+    from: earliest > absence.startsOn ? earliest : absence.startsOn,
+    to: absence.returnedOn,
+  };
+}
+
+export type ReturnExamLinkRejection =
+  | "cancelled"
+  | "not_returned"
+  | "other_employee"
+  | "wrong_type"
+  | "out_of_window";
+
+export const RETURN_EXAM_LINK_REJECTION_MESSAGES: Record<
+  ReturnExamLinkRejection,
+  string
+> = {
+  cancelled: "Afastamento cancelado não recebe vínculo de exame.",
+  not_returned:
+    "Confirme o retorno antes de vincular o exame de retorno: a janela do vínculo parte da data do retorno.",
+  other_employee: "O exame é de outro funcionário.",
+  wrong_type: "Só um exame do tipo retorno ao trabalho pode ser vinculado.",
+  out_of_window: `O exame precisa ter sido feito no dia do retorno ou até ${RETURN_EXAM_LINK_WINDOW_DAYS} dias antes, e não antes do início do afastamento.`,
+};
+
+/** Regra fechada do vínculo: mesmo funcionário, tipo retorno ao trabalho e data na janela. */
+export function checkReturnExamLink(
+  absence: {
+    employeeId: string;
+    startsOn: string;
+    returnedOn: string | null;
+    cancelledAt: string | Date | null;
+  },
+  exam: { employeeId: string; examType: string; performedAt: string },
+): { ok: true } | { ok: false; reason: ReturnExamLinkRejection } {
+  if (absence.cancelledAt) return { ok: false, reason: "cancelled" };
+  const window = returnExamLinkWindow(absence);
+  if (!window) return { ok: false, reason: "not_returned" };
+  if (exam.employeeId !== absence.employeeId)
+    return { ok: false, reason: "other_employee" };
+  if (exam.examType !== "return_to_work") return { ok: false, reason: "wrong_type" };
+  if (exam.performedAt < window.from || exam.performedAt > window.to)
+    return { ok: false, reason: "out_of_window" };
+  return { ok: true };
+}
+
+/**
+ * Situação derivada do exame de retorno do afastamento (NR-7 7.5.9: ausência ≥ 30 dias por
+ * doença ou acidente, ocupacional ou não). Nunca bloqueia o registro do retorno: é aviso e
+ * pendência. `exams` são os exames de retorno ao trabalho do funcionário (id e data).
+ * - `linked`: há exame vinculado que ainda cumpre a regra do vínculo;
+ * - `not_required`: cancelado, outro motivo ou menos de 30 dias (em andamento abaixo de 30 dias
+ *   também, até chegar a 30);
+ * - `return_exam_required`: exigido e o retorno ainda não foi confirmado;
+ * - `missing`: exigido, retorno confirmado e nenhum exame vinculado.
+ */
+export function assessReturnExamLink(
+  absence: {
+    id: string;
+    employeeId: string;
+    startsOn: string;
+    returnedOn: string | null;
+    cancelledAt: string | Date | null;
+    returnExamId: string | null;
+  },
+  assessment: Pick<AbsenceAssessment, "status" | "returnExam">,
+  exams: readonly ReturnExamRef[],
+): ReturnExamLinkView {
+  const window = absence.cancelledAt ? null : returnExamLinkWindow(absence);
+  const candidates = window
+    ? exams
+        .filter(
+          (e) =>
+            e.performedAt >= window.from &&
+            e.performedAt <= window.to &&
+            (e.linkedAbsenceId === null || e.linkedAbsenceId === absence.id),
+        )
+        .map((e) => ({ id: e.id, performedAt: e.performedAt }))
+        .sort((a, b) => (a.performedAt < b.performedAt ? 1 : -1))
+    : [];
+  const base = { window, candidates, reference: "NR-7 7.5.9" as const };
+  const linked = absence.returnExamId
+    ? (exams.find((e) => e.id === absence.returnExamId) ?? null)
+    : null;
+  const linkHolds =
+    !!linked &&
+    checkReturnExamLink(absence, {
+      employeeId: absence.employeeId,
+      examType: "return_to_work",
+      performedAt: linked.performedAt,
+    }).ok;
+  if (assessment.status === "cancelled")
+    return {
+      ...base,
+      status: "not_required",
+      reason: "Afastamento cancelado.",
+      examId: null,
+      examPerformedAt: null,
+    };
+  if (linked && linkHolds)
+    return {
+      ...base,
+      status: "linked",
+      reason: `Exame de retorno feito em ${linked.performedAt} vinculado ao retorno de ${absence.returnedOn}.`,
+      examId: linked.id,
+      examPerformedAt: linked.performedAt,
+    };
+  const staleLink = absence.returnExamId
+    ? " O exame vinculado deixou de cumprir a regra do vínculo (tipo ou data alterados) e não conta."
+    : "";
+  if (assessment.returnExam.state !== "required")
+    return {
+      ...base,
+      status: "not_required",
+      reason: `${assessment.returnExam.reason}${staleLink}`,
+      examId: null,
+      examPerformedAt: null,
+    };
+  if (!absence.returnedOn)
+    return {
+      ...base,
+      status: "return_exam_required",
+      reason: `Ausência de 30 dias ou mais por doença ou acidente: o exame de retorno é feito antes de reassumir as funções (NR-7 7.5.9). O registro do retorno não é bloqueado.${staleLink}`,
+      examId: null,
+      examPerformedAt: null,
+    };
+  return {
+    ...base,
+    status: "missing",
+    reason: `Retorno confirmado em ${absence.returnedOn} sem exame de retorno vinculado. Vincule o exame feito antes de reassumir ou registre-o no cadastro de exames.${staleLink}`,
+    examId: null,
+    examPerformedAt: null,
+  };
+}
+
+export const absenceReturnExamSchema = z
+  .object({
+    healthExamId: z.union([requiredUuid("Exame inválido."), z.null()], {
+      error: "Informe o exame de retorno ou null para desfazer o vínculo.",
+    }),
+  })
+  .strict();
+
+export const absenceListFilterSchema = z
+  .object({
+    returnExam: z
+      .enum(["pending", ...RETURN_EXAM_LINK_STATUSES], {
+        error:
+          "Filtro inválido (pending, return_exam_required, linked, missing, not_required).",
+      })
+      .optional(),
+  })
+  .strict();
+export type AbsenceListFilter = z.output<typeof absenceListFilterSchema>;
+
+/** Filtro "pendentes" (ou uma situação exata) sobre a situação derivada. */
+export function matchesReturnExamFilter(
+  status: ReturnExamLinkStatus,
+  filter: AbsenceListFilter["returnExam"],
+): boolean {
+  if (!filter) return true;
+  if (filter === "pending") return PENDING_RETURN_EXAM_STATUSES.includes(status);
+  return status === filter;
+}
+
 // ── Área clínica (atestado e CID) ────────────────────────────────────────────
 
 export const absenceClinicalNoteSchema = z

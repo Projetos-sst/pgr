@@ -6,11 +6,14 @@ import { useState, type FormEvent } from "react";
 import {
   ABSENCE_CAUSE_LABELS,
   ABSENCE_CAUSES,
+  PENDING_RETURN_EXAM_STATUSES,
+  RETURN_EXAM_LINK_STATUS_LABELS,
   RETURN_EXAM_STATE_LABELS,
   WORK_RELATION_LABELS,
   WORK_RELATIONS,
   type AbsenceAssessment,
   type AbsenceCause,
+  type ReturnExamLinkView,
   type WorkRelation,
 } from "@/shared/domains/medicine/absences";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
@@ -18,6 +21,7 @@ import {
   cancelAbsenceAction,
   confirmAbsenceReturnAction,
   createAbsenceAction,
+  linkAbsenceReturnExamAction,
   updateAbsenceEndAction,
 } from "@/shared/server/actions/medicine/absences";
 
@@ -34,6 +38,7 @@ export type AbsenceItem = {
   cancelledAt: string | null;
   cancelReason: string | null;
   assessment: AbsenceAssessment;
+  returnExamLink: ReturnExamLinkView;
 };
 
 const fmt = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
@@ -47,10 +52,83 @@ const describeAbsencePath = pathDescriber({
     endsOn: "Último dia",
     returnedOn: "Retorno confirmado em",
     reason: "Motivo do cancelamento",
+    healthExamId: "Exame de retorno",
   },
 });
 
 const useRun = () => useActionFeedback({ describe: describeAbsencePath });
+
+const LINK_TONE: Record<ReturnExamLinkView["status"], string> = {
+  linked: "bg-emerald-50 text-emerald-900",
+  not_required: "bg-slate-50 text-slate-800",
+  return_exam_required: "bg-amber-50 text-amber-900",
+  missing: "bg-red-50 text-red-900",
+};
+
+/**
+ * Exame de retorno (NOB-139, NR-7 7.5.9): situação derivada e vínculo com o retorno confirmado.
+ * Só o id e a data do exame aparecem; nunca aptidão ou conteúdo clínico. É aviso e pendência: o
+ * registro do retorno não é bloqueado.
+ */
+function ReturnExamLink({ item }: { item: AbsenceItem }) {
+  const { pending, feedback, run } = useRun();
+  const link = item.returnExamLink;
+  const [choice, setChoice] = useState("");
+  return (
+    <div className={`mt-1 flex flex-col gap-2 rounded p-2 ${LINK_TONE[link.status]}`}>
+      <p role="status">
+        <strong>{RETURN_EXAM_LINK_STATUS_LABELS[link.status]}:</strong> {link.reason}
+      </p>
+      <FormError message={feedback.formError} details={feedback.details} />
+      {link.status === "linked" ? (
+        <button
+          type="button"
+          disabled={pending}
+          className="self-start text-sm font-semibold underline disabled:opacity-60"
+          onClick={() =>
+            run(() => linkAbsenceReturnExamAction(item.id, { healthExamId: null }))
+          }
+        >
+          Desfazer o vínculo
+        </button>
+      ) : link.window ? (
+        link.candidates.length ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              run(
+                () =>
+                  linkAbsenceReturnExamAction(item.id, { healthExamId: choice || null }),
+                { slots: ["healthExamId"] },
+              );
+            }}
+          >
+            <SelectField
+              label="Exame de retorno na janela"
+              name="healthExamId"
+              value={choice}
+              onChange={setChoice}
+              required
+              emptyLabel="— selecione —"
+              options={link.candidates.map((c) => ({
+                value: c.id,
+                label: `Retorno ao trabalho em ${fmt(c.performedAt)}`,
+              }))}
+              error={feedback.fields.healthExamId}
+            />
+            <SubmitButton pending={pending} label="Vincular exame" />
+          </form>
+        ) : (
+          <p className="text-xs">
+            Nenhum exame de retorno ao trabalho entre {fmt(link.window.from)} e{" "}
+            {fmt(link.window.to)} no cadastro de exames.
+          </p>
+        )
+      ) : null}
+    </div>
+  );
+}
 
 function AbsenceActions({ item }: { item: AbsenceItem }) {
   const { pending, feedback, run } = useRun();
@@ -134,6 +212,10 @@ export function AbsencesSection({
   const { pending, feedback, run } = useRun();
   const fields = feedback.fields;
   const [cause, setCause] = useState<AbsenceCause | "">("");
+  const [onlyPending, setOnlyPending] = useState(false);
+  const visible = onlyPending
+    ? items.filter((i) => PENDING_RETURN_EXAM_STATUSES.includes(i.returnExamLink.status))
+    : items;
 
   return (
     <section
@@ -149,9 +231,17 @@ export function AbsencesSection({
         retorno é sugestão; quem decide a conduta e a aptidão é o médico.
       </p>
       {loadError ? <p role="alert">{loadError}</p> : null}
-      {items.length ? (
+      <label className="text-text flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={onlyPending}
+          onChange={(e) => setOnlyPending(e.target.checked)}
+        />
+        Só pendentes de exame de retorno
+      </label>
+      {visible.length ? (
         <ul className="flex flex-col gap-3">
-          {items.map((item) => {
+          {visible.map((item) => {
             const a = item.assessment;
             return (
               <li key={item.id} className="border-border rounded-lg border p-3">
@@ -183,6 +273,7 @@ export function AbsencesSection({
                           ? "Nenhum exame de retorno registrado (o agendamento não é controlado aqui)."
                           : ""}
                     </p>
+                    <ReturnExamLink item={item} />
                     {a.socialSecurityReferral?.flagged ? (
                       <p className="mt-1 rounded bg-amber-50 p-2 text-amber-900">
                         {a.socialSecurityReferral.reason}
@@ -202,7 +293,11 @@ export function AbsencesSection({
           })}
         </ul>
       ) : (
-        <p className="text-text-subtle">Nenhum afastamento registrado.</p>
+        <p className="text-text-subtle">
+          {onlyPending
+            ? "Nenhum afastamento com exame de retorno pendente."
+            : "Nenhum afastamento registrado."}
+        </p>
       )}
       <form
         className="flex flex-col gap-3"

@@ -1,13 +1,16 @@
 import "server-only";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
 import {
+  checkReturnExamLink,
   periodsOverlap,
+  RETURN_EXAM_LINK_REJECTION_MESSAGES,
   type AbsenceClinicalNoteValues,
   type AbsenceValues,
+  type ReturnExamRef,
 } from "@/shared/domains/medicine/absences";
 import { addDays } from "@/shared/domains/medicine/nr7-schedule-rules";
 import { NotFoundError } from "@/shared/errors/not-found-error";
@@ -52,6 +55,7 @@ export type AbsenceRow = Pick<
   | "cancelledAt"
   | "cancelReason"
   | "createdAt"
+  | "returnExamId"
 >;
 
 const columns = {
@@ -66,6 +70,7 @@ const columns = {
   cancelledAt: absences.cancelledAt,
   cancelReason: absences.cancelReason,
   createdAt: absences.createdAt,
+  returnExamId: absences.returnExamId,
 };
 
 async function employeeTx(tx: TenantTransaction, orgId: string, employeeId: string) {
@@ -120,7 +125,7 @@ async function assertNoOverlapTx(
 export async function listEmployeeAbsences(
   ctx: TenantContext,
   employeeId: string,
-): Promise<{ rows: AbsenceRow[]; returnExamDates: string[] }> {
+): Promise<{ rows: AbsenceRow[]; returnExams: ReturnExamRef[] }> {
   return actorTx(ctx, async (tx) => {
     const emp = await employeeTx(tx, ctx.tenantId, employeeId);
     if (!emp) throw new NotFoundError();
@@ -132,28 +137,42 @@ export async function listEmployeeAbsences(
       .orderBy(desc(absences.startsOn), desc(absences.createdAt));
     return {
       rows,
-      returnExamDates: await returnExamDatesTx(tx, ctx.tenantId, employeeId),
+      returnExams: await returnExamsTx(tx, ctx.tenantId, employeeId),
     };
   });
 }
 
-/** Datas dos exames de retorno ao trabalho registrados (só tipo e data; nada clínico). */
-async function returnExamDatesTx(
+/**
+ * Exames de retorno ao trabalho do funcionário: só id, data e o afastamento ao qual já estão
+ * vinculados (NOB-139). Nada clínico (aptidão, observações e prontuário ficam fora).
+ */
+async function returnExamsTx(
   tx: TenantTransaction,
   orgId: string,
   employeeId: string,
-) {
-  const rows = await tx
-    .select({ performedAt: healthExams.performedAt })
+): Promise<ReturnExamRef[]> {
+  return tx
+    .select({
+      id: healthExams.id,
+      performedAt: healthExams.performedAt,
+      linkedAbsenceId: absences.id,
+    })
     .from(healthExams)
+    .leftJoin(
+      absences,
+      and(
+        eq(absences.orgId, healthExams.orgId),
+        eq(absences.returnExamId, healthExams.id),
+      ),
+    )
     .where(
       and(
         eq(healthExams.orgId, orgId),
         eq(healthExams.employeeId, employeeId),
         eq(healthExams.examType, "return_to_work"),
       ),
-    );
-  return rows.map((r) => r.performedAt);
+    )
+    .orderBy(desc(healthExams.performedAt));
 }
 
 export async function getEmployeeAbsence(
@@ -161,11 +180,12 @@ export async function getEmployeeAbsence(
   id: string,
 ): Promise<{
   absence: AbsenceRow;
-  returnExamDates: string[];
+  returnExams: ReturnExamRef[];
   events: {
     kind: string;
     endsOn: string | null;
     returnedOn: string | null;
+    returnExamId: string | null;
     actorUserId: string;
     occurredAt: string;
   }[];
@@ -177,6 +197,7 @@ export async function getEmployeeAbsence(
         kind: events.kind,
         endsOn: events.endsOn,
         returnedOn: events.returnedOn,
+        returnExamId: events.returnExamId,
         actorUserId: events.actorUserId,
         occurredAt: events.occurredAt,
       })
@@ -185,7 +206,7 @@ export async function getEmployeeAbsence(
       .orderBy(events.occurredAt, events.id);
     return {
       absence,
-      returnExamDates: await returnExamDatesTx(tx, ctx.tenantId, absence.employeeId),
+      returnExams: await returnExamsTx(tx, ctx.tenantId, absence.employeeId),
       events: history.map((e) => ({ ...e, occurredAt: e.occurredAt.toISOString() })),
     };
   });
@@ -195,8 +216,18 @@ async function eventTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   absence: { id: string; companyId: string },
-  kind: "created" | "end_updated" | "returned" | "cancelled",
-  values: { endsOn?: string | null; returnedOn?: string | null } = {},
+  kind:
+    | "created"
+    | "end_updated"
+    | "returned"
+    | "cancelled"
+    | "return_exam_linked"
+    | "return_exam_unlinked",
+  values: {
+    endsOn?: string | null;
+    returnedOn?: string | null;
+    returnExamId?: string | null;
+  } = {},
 ) {
   await tx.insert(events).values({
     orgId: ctx.tenantId,
@@ -205,6 +236,7 @@ async function eventTx(
     kind,
     endsOn: values.endsOn ?? null,
     returnedOn: values.returnedOn ?? null,
+    returnExamId: values.returnExamId ?? null,
     actorUserId: ctx.userId,
   });
 }
@@ -353,6 +385,82 @@ export async function cancelEmployeeAbsence(
         .where(and(eq(absences.orgId, ctx.tenantId), eq(absences.id, id)))
         .returning(columns);
       await eventTx(tx, ctx, updated, "cancelled");
+      return updated;
+    }),
+  );
+}
+
+/**
+ * Vincula (ou desfaz) o exame de retorno ao retorno confirmado (NOB-139, NR-7 7.5.9). Só o
+ * vínculo, nunca o conteúdo do exame. Regra fechada: mesmo funcionário, tipo retorno ao trabalho e
+ * data na janela (`checkReturnExamLink`); um exame fecha um afastamento só. O trigger
+ * `employee_absences_closed_guard` repete a regra no banco.
+ */
+export async function linkAbsenceReturnExam(
+  ctx: TenantContext,
+  id: string,
+  healthExamId: string | null,
+): Promise<AbsenceRow> {
+  return auditedTenantWrite(ctx.tenantId, "medicine.absences.write_rejected", () =>
+    actorTx(ctx, async (tx) => {
+      const row = await absenceTx(tx, ctx.tenantId, id);
+      await assertCompanyModuleTx(tx, ctx.tenantId, row.companyId, "medicine");
+      await lockEmployee(tx, row.employeeId);
+      if (healthExamId === null) {
+        if (row.cancelledAt)
+          throw new ValidationError(RETURN_EXAM_LINK_REJECTION_MESSAGES.cancelled);
+        if (!row.returnExamId) return row;
+      } else {
+        const [exam] = await tx
+          .select({
+            id: healthExams.id,
+            employeeId: healthExams.employeeId,
+            examType: healthExams.examType,
+            performedAt: healthExams.performedAt,
+          })
+          .from(healthExams)
+          .where(
+            and(eq(healthExams.orgId, ctx.tenantId), eq(healthExams.id, healthExamId)),
+          )
+          .limit(1);
+        if (!exam)
+          throw new ReferenceNotFoundError("Exame não encontrado neste escritório.");
+        const check = checkReturnExamLink(row, exam);
+        if (!check.ok)
+          throw new ValidationError(RETURN_EXAM_LINK_REJECTION_MESSAGES[check.reason]);
+        if (row.returnExamId === exam.id) return row;
+        const [taken] = await tx
+          .select({ id: absences.id })
+          .from(absences)
+          .where(
+            and(
+              eq(absences.orgId, ctx.tenantId),
+              eq(absences.returnExamId, exam.id),
+              ne(absences.id, row.id),
+            ),
+          )
+          .limit(1);
+        if (taken)
+          throw new ValidationError(
+            "Este exame de retorno já está vinculado a outro afastamento.",
+          );
+      }
+      const [updated] = await tx
+        .update(absences)
+        .set({
+          returnExamId: healthExamId,
+          lastChangedBy: ctx.userId,
+          lastChangedAt: new Date(),
+        })
+        .where(and(eq(absences.orgId, ctx.tenantId), eq(absences.id, id)))
+        .returning(columns);
+      await eventTx(
+        tx,
+        ctx,
+        updated,
+        healthExamId ? "return_exam_linked" : "return_exam_unlinked",
+        { returnExamId: healthExamId ?? row.returnExamId },
+      );
       return updated;
     }),
   );
