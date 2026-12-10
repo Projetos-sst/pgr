@@ -663,6 +663,18 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       periodicityMonths: 6,
       clinicName: "Clínica Fictícia",
     });
+    // Só tipos de evento: os meses não são exigidos e o intervalo antigo é limpo.
+    const events = await decideExamPlanItemAction(plan.id, audiometry.id, {
+      decision: "kept",
+      periodicity: "Admissional e demissional",
+      examTypes: ["dismissal", "admissional"],
+      periodicityMonths: "",
+    });
+    expect(events.ok && events.data).toMatchObject({
+      examTypes: ["admissional", "dismissal"],
+      periodicityMonths: null,
+      clinicId: CLINIC,
+    });
     // Item acrescentado sem tipos bloqueia a aprovação, com mensagem em pt-BR.
     const added = await addItem(doctor, plan.id, {
       exposureGroup: "Produção",

@@ -8,6 +8,7 @@ import {
   ADDED_ITEM_JUSTIFICATION_MESSAGE,
   EXAM_PLAN_BASIS_MESSAGES,
   EXAM_PLAN_ITEM_DUPLICATE_MESSAGE,
+  effectivePeriodicityMonths,
   ITEM_PERIODIC_MONTHS_MESSAGE,
   itemScheduleProblem,
   planApprovalGapMessage,
@@ -199,7 +200,10 @@ export async function getExamPlan(
         .where(and(eq(items.orgId, ctx.tenantId), eq(items.planId, planId)))
         .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode))
         .then((rows) =>
-          rows.map(({ item, clinicName }) => ({ ...item, clinicName: clinicName ?? null })),
+          rows.map(({ item, clinicName }) => ({
+            ...item,
+            clinicName: clinicName ?? null,
+          })),
         ),
       tx
         .select()
@@ -344,12 +348,15 @@ export async function decideExamPlanItem(
       if (current.origin === "added" && !input.justification)
         throw new ValidationError(ADDED_ITEM_JUSTIFICATION_MESSAGE);
       // Campos do cronograma: ausente = mantém o gravado.
+      const examTypes = input.examTypes ?? current.examTypes;
       const next = {
-        examTypes: input.examTypes ?? current.examTypes,
-        periodicityMonths:
+        examTypes,
+        periodicityMonths: effectivePeriodicityMonths(
+          examTypes,
           input.periodicityMonths === undefined
             ? current.periodicityMonths
             : input.periodicityMonths,
+        ),
         clinicId: input.clinicId === undefined ? current.clinicId : input.clinicId,
       };
       assertPeriodicMonths(next);
@@ -436,7 +443,10 @@ export async function addExamPlanItem(
               periodicity: input.periodicity,
               justification: input.justification,
               examTypes: input.examTypes ?? [],
-              periodicityMonths: input.periodicityMonths ?? null,
+              periodicityMonths: effectivePeriodicityMonths(
+                input.examTypes ?? [],
+                input.periodicityMonths ?? null,
+              ),
               clinicId: input.clinicId ?? null,
               createdBy: ctx.userId,
               updatedBy: ctx.userId,

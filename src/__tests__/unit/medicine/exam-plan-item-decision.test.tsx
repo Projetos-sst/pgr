@@ -199,6 +199,34 @@ describe("tipos de exame, meses e clínica do item (questionário do médico, P2
     });
   });
 
+  it("clínica gravada e depois inativada continua escolhida (não vira 'a definir' no envio)", async () => {
+    const OLD = "c3333333-3333-4333-8333-333333333333";
+    (getExamPlanAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        items: [
+          {
+            ...PLAN.items[0],
+            examTypes: ["admissional"],
+            periodicityMonths: null,
+            clinicId: OLD,
+            clinicName: "Clínica Antiga",
+          },
+        ],
+      },
+    });
+    const item = await itemOf("0281");
+    const select = field(item, "clinicId") as unknown as HTMLSelectElement;
+    expect(select.value).toBe(OLD);
+    expect(
+      within(item).getByRole("option", { name: "Clínica Antiga (inativa)" }),
+    ).toBeTruthy();
+    fireEvent.click(within(item).getByRole("button", { name: "Registrar decisão" }));
+    await waitFor(() => expect(decide).toHaveBeenCalledTimes(1));
+    expect(decide.mock.calls[0][2]).toMatchObject({ clinicId: OLD });
+  });
+
   it("item sem tipos avisa que a aprovação depende deles", async () => {
     const item = await itemOf("1057");
     expect(item).toHaveTextContent("Tipos: a definir");

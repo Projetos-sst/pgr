@@ -4,10 +4,7 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate, formatInstantDateTime } from "@/shared/dates";
 import { clinicLocation } from "@/shared/domains/medicine/clinics";
-import {
-  examTypesLabel,
-  itemScheduleProblem,
-} from "@/shared/domains/medicine/exam-plan";
+import { examTypesLabel, itemScheduleProblem } from "@/shared/domains/medicine/exam-plan";
 import { getProcedure } from "@/shared/domains/medicine/procedure-catalog";
 import { listClinicOptionsAction } from "@/shared/server/actions/medicine/clinics";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
@@ -63,13 +60,12 @@ export default async function ExamPlanPage({
   const plan = detail?.ok ? detail.data : null;
   const editable = plan?.status === "draft" && plan.canDecide;
   const clinicOptions = editable ? await listClinicOptionsAction() : null;
-  const clinics =
-    clinicOptions?.ok
-      ? clinicOptions.data.map((c) => ({
-          id: c.id,
-          label: clinicLocation(c) === "—" ? c.name : `${c.name} · ${clinicLocation(c)}`,
-        }))
-      : [];
+  const clinics = clinicOptions?.ok
+    ? clinicOptions.data.map((c) => ({
+        id: c.id,
+        label: clinicLocation(c) === "—" ? c.name : `${c.name} · ${clinicLocation(c)}`,
+      }))
+    : [];
   // Rascunho sobre riscos que já mudaram não se aprova; um novo rascunho o arquiva.
   const staleDraft =
     plan?.status === "draft" && (plan.basis === "outdated" || plan.basis === "legacy");
@@ -179,6 +175,7 @@ export default async function ExamPlanPage({
                       examTypes={item.examTypes}
                       periodicityMonths={item.periodicityMonths}
                       clinicId={item.clinicId}
+                      clinicName={item.clinicName}
                       clinics={clinics}
                     />
                   ) : null}

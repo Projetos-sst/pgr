@@ -7,6 +7,7 @@ import {
   approvePlanSchema,
   basedOnFromProposal,
   draftItemsFromProposal,
+  effectivePeriodicityMonths,
   examPlanByType,
   itemDecisionSchema,
   itemScheduleProblem,
@@ -341,6 +342,25 @@ describe("campos do cronograma nos schemas do item", () => {
     expect(
       itemDecisionSchema.parse({ decision: "kept", periodicity: "Anual" }),
     ).not.toHaveProperty("examTypes");
+  });
+
+  it("meses só com periódico: tipos de evento nunca carregam meses; tipos nulos não mudam", () => {
+    expect(effectivePeriodicityMonths(["admissional", "periodic"], 6)).toBe(6);
+    expect(effectivePeriodicityMonths(["admissional", "dismissal"], 6)).toBeNull();
+    expect(
+      effectivePeriodicityMonths(["return_to_work", "change_of_function"], 12),
+    ).toBeNull();
+    expect(effectivePeriodicityMonths([], 12)).toBeNull();
+    expect(effectivePeriodicityMonths(null, null)).toBeNull();
+    // Eventos sem meses são válidos no schema (meses vazios só são exigidos com o periódico).
+    expect(
+      itemDecisionSchema.safeParse({
+        decision: "kept",
+        periodicity: "Sob demanda",
+        examTypes: ["return_to_work", "dismissal"],
+        periodicityMonths: "",
+      }).success,
+    ).toBe(true);
   });
 });
 

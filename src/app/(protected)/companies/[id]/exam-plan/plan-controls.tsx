@@ -51,17 +51,22 @@ function ScheduleFields({
   examTypes,
   periodicityMonths,
   clinicId,
+  clinicName = null,
   clinics,
   fields,
 }: {
   examTypes: readonly ExamType[];
   periodicityMonths: number | null;
   clinicId: string | null;
+  clinicName?: string | null;
   clinics: readonly ClinicChoice[];
   fields: Record<string, string | undefined>;
 }) {
   const typesErrorId = useId();
   const clinicErrorId = useId();
+  // Clínica gravada que saiu das opções (inativada): continua escolhida, para o envio do formulário
+  // não a trocar em silêncio por "a definir".
+  const currentMissing = !!clinicId && !clinics.some((clinic) => clinic.id === clinicId);
   return (
     <div className="flex flex-col gap-2">
       <fieldset
@@ -100,6 +105,11 @@ function ScheduleFields({
           aria-describedby={fields.clinicId ? clinicErrorId : undefined}
         >
           <option value="">A definir</option>
+          {currentMissing ? (
+            <option
+              value={clinicId ?? ""}
+            >{`${clinicName ?? "Clínica atual"} (inativa)`}</option>
+          ) : null}
           {clinics.map((clinic) => (
             <option key={clinic.id} value={clinic.id}>
               {clinic.label}
@@ -167,6 +177,7 @@ export function ItemDecisionForm({
   examTypes = [],
   periodicityMonths = null,
   clinicId = null,
+  clinicName = null,
   clinics = [],
 }: {
   planId: string;
@@ -178,6 +189,7 @@ export function ItemDecisionForm({
   examTypes?: readonly ExamType[] | null;
   periodicityMonths?: number | null;
   clinicId?: string | null;
+  clinicName?: string | null;
   clinics?: readonly ClinicChoice[];
 }) {
   const { pending, feedback, run } = useSubmit();
@@ -237,6 +249,7 @@ export function ItemDecisionForm({
         examTypes={examTypes ?? []}
         periodicityMonths={periodicityMonths}
         clinicId={clinicId}
+        clinicName={clinicName}
         clinics={clinics}
         fields={feedback.fields}
       />

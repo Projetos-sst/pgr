@@ -165,7 +165,7 @@ export type RiskExposure = "exposed" | "not_exposed" | "unknown";
 /**
  * NR-7 7.5.8 II, sem data: intervalo máximo sugerido do periódico em meses (12 exposto ou com
  * doença crônica que aumente a susceptibilidade; 24 sem exposição; `null` levantamento não
- * concluído). Base de `suggestPeriodicInterval` e do padrão do plano de exames.
+ * concluído). Mesma regra de `suggestPeriodicInterval`, sem data; padrão do plano de exames.
  */
 export function suggestedPeriodicMonths(input: {
   exposure: RiskExposure;

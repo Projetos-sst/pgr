@@ -3,6 +3,7 @@ import { z } from "zod";
 import { EXAM_TYPE_LABELS, EXAM_TYPES, type ExamType } from "../pgr/health-exams";
 import { optionalUuidWith } from "../pgr/form-fields";
 import {
+  CLINICAL_EXAM_NOTE,
   CLINICAL_EXAM_PROCEDURE_CODE,
   CLINICAL_EXAM_RULE_ID,
   EXAM_RULES,
@@ -60,7 +61,11 @@ export const sortExamTypes = (types: readonly ExamType[]): ExamType[] =>
   EXAM_TYPES.filter((type) => types.includes(type));
 
 export const examTypesLabel = (types: readonly ExamType[] | null | undefined) =>
-  types?.length ? sortExamTypes(types).map((t) => EXAM_TYPE_LABELS[t]).join(", ") : "";
+  types?.length
+    ? sortExamTypes(types)
+        .map((t) => EXAM_TYPE_LABELS[t])
+        .join(", ")
+    : "";
 
 const examTypesSchema = z
   .array(z.enum(EXAM_TYPES, { error: "Tipo de exame inválido." }), {
@@ -220,15 +225,16 @@ export function clinicalExamPeriodicityText(months: number): string {
 export function draftItemsFromProposal(proposal: ExamProposal): DraftItem[] {
   return proposal.groups.flatMap((group) => {
     const gesId = groupGesId(group);
-    const months = suggestedPeriodicMonths({ exposure: groupExposure(group) }) ?? 12;
+    // Sem sugestão da norma (levantamento não concluído), nada é inventado: tipos e meses vazios.
+    const months = suggestedPeriodicMonths({ exposure: groupExposure(group) });
     const clinical: DraftItem = {
       exposureGroup: group.exposureGroup,
       jobRole: group.jobRole ?? "",
       procedureCode: CLINICAL_EXAM_PROCEDURE_CODE,
       otherDescription: null,
       ruleId: CLINICAL_EXAM_RULE_ID,
-      periodicity: clinicalExamPeriodicityText(months),
-      examTypes: [...EXAM_TYPES],
+      periodicity: months ? clinicalExamPeriodicityText(months) : CLINICAL_EXAM_NOTE.text,
+      examTypes: months ? [...EXAM_TYPES] : [],
       periodicityMonths: months,
       gesId,
     };
@@ -270,6 +276,19 @@ export function itemScheduleProblem(
 
 export const ITEM_PERIODIC_MONTHS_MESSAGE = PERIODICITY_MONTHS_MESSAGE;
 
+/**
+ * Meses gravados no item: só existem com o periódico entre os tipos. Tipos de evento (admissional,
+ * retorno, mudança de riscos, demissional) nunca carregam meses; desmarcar o periódico limpa o
+ * intervalo para não deixar valor órfão. Tipos nulos (plano anterior) ficam como estão.
+ */
+export function effectivePeriodicityMonths(
+  examTypes: readonly ExamType[] | null,
+  months: number | null,
+): number | null {
+  if (examTypes === null) return months;
+  return examTypes.includes("periodic") ? months : null;
+}
+
 type GapItem = ScheduleItemState & {
   exposureGroup: string;
   jobRole: string;
@@ -280,8 +299,7 @@ type GapItem = ScheduleItemState & {
 const itemLabel = (item: GapItem) =>
   `${item.procedureCode} ${
     item.otherDescription ?? getProcedure(item.procedureCode)?.description ?? ""
-  }`.trim() +
-  ` (${item.exposureGroup}${item.jobRole ? ` · ${item.jobRole}` : ""})`;
+  }`.trim() + ` (${item.exposureGroup}${item.jobRole ? ` · ${item.jobRole}` : ""})`;
 
 /**
  * Bloqueio da aprovação (questionário do médico, P2): todo exame mantido ou acrescentado precisa
@@ -406,7 +424,9 @@ const groupLabel = (item: ExamPlanByTypeItem) =>
   `${item.exposureGroup}${item.jobRole ? ` · ${item.jobRole}` : ""}`;
 
 const procedureText = (item: ExamPlanByTypeItem) =>
-  item.otherDescription ?? getProcedure(item.procedureCode)?.description ?? item.procedureCode;
+  item.otherDescription ??
+  getProcedure(item.procedureCode)?.description ??
+  item.procedureCode;
 
 function typePeriodicity(type: ExamType, months: number | null | undefined): string {
   if (type === "admissional") return "Na admissão";
