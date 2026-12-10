@@ -20,6 +20,7 @@ import { clinicalExamPeriodicityText } from "../../src/shared/domains/medicine/e
 import type {
   NominalScheduleEmployee,
   NominalScheduleExam,
+  NominalScheduleProcedure,
 } from "../../src/shared/domains/medicine/nominal-schedule";
 import {
   composePcmso,
@@ -353,9 +354,9 @@ const sectors: [
       ],
     ],
     [
+      // Sem ECG nem glicemia por padrão (Resolução SCMA 01/2004 revogada; posição da ANAMT):
+      // complementar só com indicação pelos riscos do PGR.
       ["0281", "Admissional e anual"],
-      ["0530", "Admissional e anual"],
-      ["0658", "Admissional e anual"],
       ["0536", "Admissional e a cada 24 meses"],
     ],
   ],
@@ -468,6 +469,25 @@ const multiExams: Record<string, NominalScheduleExam[]> = Object.fromEntries(
   ]),
 );
 
+/**
+ * Complementares realizados: em geral no mesmo dia do último exame clínico; a audiometria de
+ * Adriana é de 2024 (o exame clínico de 2026 não a renova, então ela aparece atrasada).
+ */
+const multiProcedures: Record<string, NominalScheduleProcedure[]> = Object.fromEntries(
+  WORKERS.map(([name, sector, , , last], i) => [
+    `e-m${i + 1}`,
+    last
+      ? sectors[sector][3].map(([code]) => ({
+          procedureCode: code,
+          otherDescription: code === "9999" ? "Ácido hipúrico urinário (EXEMPLO)" : null,
+          performedAt:
+            code === "0281" && name.startsWith("Adriana") ? "2024-02-10" : last,
+          companyId: MULTI_COMPANY,
+        }))
+      : [],
+  ]),
+);
+
 const multi: PcmsoCompositionInput = {
   cycleStart: "2026-11-01",
   company: {
@@ -551,6 +571,7 @@ const multi: PcmsoCompositionInput = {
     today: "2026-12-01",
     employees: multiEmployees,
     examsByEmployee: multiExams,
+    proceduresByEmployee: multiProcedures,
   },
   examiners: [
     ...examiners,
