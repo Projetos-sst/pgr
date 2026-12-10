@@ -35,7 +35,17 @@ const newTables = [
   "absence_clinical_access_events",
   "employee_chronic_conditions",
   "employee_chronic_condition_events",
+  "medical_exam_plan_critical_activities",
+  "health_exam_specific_aptitudes",
 ];
+/**
+ * Tabelas novas com DELETE por desenho, restrito pela RLS (NOB-110): retirar atividade crítica do
+ * RASCUNHO do plano (coordenadora) e retirar aptidão específica do exame (só o examinador).
+ */
+const deletableTables = new Set([
+  "medical_exam_plan_critical_activities",
+  "health_exam_specific_aptitudes",
+]);
 
 (enabled ? describe : describe.skip)(
   "PGR integration official Drizzle migration chain",
@@ -93,7 +103,7 @@ const newTables = [
         expect(privileges).toEqual({
           readable: true,
           insertable: true,
-          deletable: false,
+          deletable: deletableTables.has(table),
         });
         const [{ count }] =
           await db`select count(*)::int as count from pg_policies where schemaname='public' and tablename=${table}`;

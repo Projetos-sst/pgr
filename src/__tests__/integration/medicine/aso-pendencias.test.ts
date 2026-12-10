@@ -264,7 +264,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect(await blocking(exam.id)).toEqual([]);
     const doc = await generateDocument(staff, exam.id);
     const content = (await getDocument(staff, doc.id)).content as AsoContent;
-    expect(content.schemaVersion).toBe(4);
+    expect(content.schemaVersion).toBe(5);
     expect(content.examiner.rqe).toBe("777");
     expect(content.company.logo).toBeNull();
     expect(content.procedures.clinical.modality).toBe("in_person");

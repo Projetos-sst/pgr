@@ -19,7 +19,9 @@ export function GET(req: NextRequest, context: Context) {
 // Registro multipart: `file` (PDF assinado) + origin, previewDocumentId?, signatureMethod,
 // verificationReference, signerName, signerRegistration, signerUf, conclusion, signedOn,
 // replacesId?, replaceReason?; fluxo B (clínica externa) também docWorkerName, docWorkerCpf,
-// docCompanyCnpj, docExamType, docExamDate (como impressos no documento; conferência de 6 campos).
+// docCompanyCnpj, docExamType, docExamDate (como impressos no documento; conferência de 6 campos)
+// e, opcionais, as aptidões específicas impressas: docAptitude_height_work, docAptitude_confined_space,
+// docAptitude_ionizing_radiation = fit|unfit (NR-7 7.5.19.2; exigidas quando o plano as declara).
 export function POST(req: NextRequest, context: Context) {
   return restHandler(
     req,
