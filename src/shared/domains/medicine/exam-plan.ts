@@ -109,11 +109,20 @@ const scheduleFields = {
   clinicId: clinicIdSchema.optional(),
 };
 
+/** Só item mantido ou acrescentado exige os meses: retirar um exame nunca os pede. */
 function refinePeriodicMonths(
-  value: { examTypes?: ExamType[]; periodicityMonths?: number | null },
+  value: {
+    decision?: "kept" | "removed";
+    examTypes?: ExamType[];
+    periodicityMonths?: number | null;
+  },
   ctx: z.RefinementCtx,
 ) {
-  if (value.examTypes?.includes("periodic") && value.periodicityMonths === null)
+  if (
+    value.decision !== "removed" &&
+    value.examTypes?.includes("periodic") &&
+    value.periodicityMonths === null
+  )
     ctx.addIssue({
       code: "custom",
       path: ["periodicityMonths"],

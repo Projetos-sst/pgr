@@ -344,6 +344,41 @@ describe("campos do cronograma nos schemas do item", () => {
     ).not.toHaveProperty("examTypes");
   });
 
+  it("retirar um exame nunca exige os meses, mesmo com o periódico marcado", () => {
+    const base = {
+      periodicity: "Anual",
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: "",
+    };
+    expect(
+      itemDecisionSchema.safeParse({ ...base, decision: "removed", justification: WHY })
+        .success,
+    ).toBe(true);
+    const paths = (r: { error?: { issues: { path: PropertyKey[] }[] } }) =>
+      (r.error?.issues ?? []).map((i) => i.path.join("."));
+    expect(paths(itemDecisionSchema.safeParse({ ...base, decision: "kept" }))).toEqual([
+      "periodicityMonths",
+    ]);
+    // Acrescentado conta como mantido: exige.
+    expect(
+      paths(
+        addItemSchema.safeParse({
+          ...base,
+          exposureGroup: "Produção",
+          code: "1057",
+          justification: WHY,
+        }),
+      ),
+    ).toEqual(["periodicityMonths"]);
+    expect(
+      itemScheduleProblem({
+        decision: "removed",
+        examTypes: ["periodic"],
+        periodicityMonths: null,
+      }),
+    ).toBeNull();
+  });
+
   it("meses só com periódico: tipos de evento nunca carregam meses; tipos nulos não mudam", () => {
     expect(effectivePeriodicityMonths(["admissional", "periodic"], 6)).toBe(6);
     expect(effectivePeriodicityMonths(["admissional", "dismissal"], 6)).toBeNull();

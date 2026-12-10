@@ -221,6 +221,28 @@ const byId = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(n).toBe(1);
   });
 
+  it("backstop da FK: item invisível à pré-conferência (módulo desligado) ainda barra a exclusão → IN_USE", async () => {
+    const clinic = await create({ name: "Clínica Oculta" });
+    const [plan] = await admin`insert into medical_exam_plans
+        (org_id, company_id, version, status, based_on, rules_version, catalog_version, prepared_by)
+      values ('org_a', ${I.companyA}, 1, 'draft', '{}'::jsonb, 'r', 'c', 'owner') returning id`;
+    await admin`insert into medical_exam_plan_items
+        (org_id, company_id, plan_id, exposure_group, procedure_code, origin, rule_id, periodicity,
+         exam_types, clinic_id, created_by, updated_by)
+      values ('org_a', ${I.companyA}, ${plan.id}, 'GES A', '0281', 'suggested', 'r1', 'Anual',
+        '{admissional}', ${clinic.id}, 'owner', 'owner')`;
+    // Com o módulo de Medicina desligado, a RLS esconde o item da conferência prévia.
+    await admin`update company_modules set enabled=false where company_id=${I.companyA} and module='medicine'`;
+    const deps = await getClinicDependentsAction(clinic.id);
+    expect(deps.ok && deps.data).toEqual({ examPlanItems: 0, examPlans: 0 });
+    const removed = await deleteClinicAction(clinic.id);
+    expect(!removed.ok && removed.error.code).toBe("IN_USE");
+    expect((await DELETE(req(owner, "DELETE"), byId(clinic.id))).status).toBe(409);
+    const [{ n }] =
+      await admin`select count(*)::int as n from clinics where id=${clinic.id}`;
+    expect(n).toBe(1);
+  });
+
   it("app_runtime: item do plano não referencia clínica de outro escritório (FK composta + RLS)", async () => {
     const [own] =
       await admin`insert into clinics (org_id, name) values ('org_a', 'Clínica Própria') returning id`;

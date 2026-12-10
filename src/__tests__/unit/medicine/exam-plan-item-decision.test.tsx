@@ -227,6 +227,36 @@ describe("tipos de exame, meses e clínica do item (questionário do médico, P2
     expect(decide.mock.calls[0][2]).toMatchObject({ clinicId: OLD });
   });
 
+  it("retirar item com periódico sem meses: sem aviso de meses e o envio não exige o intervalo", async () => {
+    (getExamPlanAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        items: [
+          {
+            ...PLAN.items[0],
+            decision: "removed" as const,
+            justification: "Retirado por motivo fictício.",
+            examTypes: ["admissional", "periodic"],
+            periodicityMonths: null,
+            clinicId: null,
+            clinicName: null,
+          },
+        ],
+      },
+    });
+    const item = await itemOf("0281");
+    expect(item).not.toHaveTextContent("Informe o intervalo do periódico");
+    expect(field(item, "periodicityMonths")).not.toBeRequired();
+    fireEvent.click(within(item).getByRole("button", { name: "Registrar decisão" }));
+    await waitFor(() => expect(decide).toHaveBeenCalledTimes(1));
+    expect(decide.mock.calls[0][2]).toMatchObject({
+      decision: "removed",
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: "",
+    });
+  });
+
   it("item sem tipos avisa que a aprovação depende deles", async () => {
     const item = await itemOf("1057");
     expect(item).toHaveTextContent("Tipos: a definir");

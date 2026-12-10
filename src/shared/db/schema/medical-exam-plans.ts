@@ -246,7 +246,7 @@ export const medicalExamPlanItems = pgTable(
       ),
       check(
         "ck_exam_plan_items_periodic_months",
-        sql`${t.examTypes} is null or not ('periodic' = any(${t.examTypes})) or ${t.periodicityMonths} is not null`,
+        sql`${t.examTypes} is null or ${t.decision} = 'removed' or not ('periodic' = any(${t.examTypes})) or ${t.periodicityMonths} is not null`,
       ),
       check("ck_exam_plan_items_code", sql`${t.procedureCode} ~ '^[0-9]{4}$'`),
       check(

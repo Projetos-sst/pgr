@@ -14602,7 +14602,7 @@
         },
         "ck_exam_plan_items_periodic_months": {
           "name": "ck_exam_plan_items_periodic_months",
-          "value": "\"medical_exam_plan_items\".\"exam_types\" is null or not ('periodic' = any(\"medical_exam_plan_items\".\"exam_types\")) or \"medical_exam_plan_items\".\"periodicity_months\" is not null"
+          "value": "\"medical_exam_plan_items\".\"exam_types\" is null or \"medical_exam_plan_items\".\"decision\" = 'removed' or not ('periodic' = any(\"medical_exam_plan_items\".\"exam_types\")) or \"medical_exam_plan_items\".\"periodicity_months\" is not null"
         },
         "ck_exam_plan_items_code": {
           "name": "ck_exam_plan_items_code",

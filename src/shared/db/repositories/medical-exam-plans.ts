@@ -26,6 +26,7 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { clinics } from "../schema/clinics";
 import { companies } from "../schema/companies";
+import { ges } from "../schema/ges";
 import {
   medicalExamPlanEvents as events,
   medicalExamPlanItems as items,
@@ -109,19 +110,54 @@ async function assertClinicUsable(
 
 /** Periódico entre os tipos exige o intervalo em meses (estado resultante do item). */
 function assertPeriodicMonths(state: {
+  decision: "kept" | "removed";
   examTypes: readonly ExamType[] | null;
   periodicityMonths: number | null;
 }) {
-  if (
-    itemScheduleProblem({
-      decision: "kept",
-      examTypes: state.examTypes,
-      periodicityMonths: state.periodicityMonths,
-    }) === "missing_months"
-  )
+  // Item retirado nunca exige meses (itemScheduleProblem ignora o que não é mantido).
+  if (itemScheduleProblem(state) === "missing_months")
     throw new ValidationError(ITEM_PERIODIC_MONTHS_MESSAGE, {
       periodicityMonths: ITEM_PERIODIC_MONTHS_MESSAGE,
     });
+}
+
+/**
+ * GES de origem do grupo de exposição do item acrescentado (PGR interno), para o cronograma casar
+ * pelo id: primeiro o GES já gravado nos itens do mesmo grupo no plano (um só); senão o GES da
+ * empresa com esse nome (um só). Grupo de PGR externo ou ambíguo → `null` (casa pelo nome).
+ */
+async function exposureGroupGesId(
+  tx: TenantTransaction,
+  orgId: string,
+  plan: MedicalExamPlan,
+  exposureGroup: string,
+): Promise<string | null> {
+  const name = exposureGroup.trim().toLowerCase();
+  const fromPlan = await tx
+    .selectDistinct({ gesId: items.gesId })
+    .from(items)
+    .where(
+      and(
+        eq(items.orgId, orgId),
+        eq(items.planId, plan.id),
+        sql`lower(btrim(${items.exposureGroup})) = ${name}`,
+        sql`${items.gesId} is not null`,
+      ),
+    );
+  if (fromPlan.length === 1) return fromPlan[0].gesId;
+  if (fromPlan.length > 1) return null;
+  const fromCompany = await tx
+    .select({ id: ges.id })
+    .from(ges)
+    .where(
+      and(
+        eq(ges.orgId, orgId),
+        eq(ges.companyId, plan.companyId),
+        sql`lower(btrim(${ges.name})) = ${name}`,
+      ),
+    )
+    .limit(2);
+  return fromCompany.length === 1 ? fromCompany[0].id : null;
 }
 
 async function logEvent(
@@ -359,7 +395,7 @@ export async function decideExamPlanItem(
         ),
         clinicId: input.clinicId === undefined ? current.clinicId : input.clinicId,
       };
-      assertPeriodicMonths(next);
+      assertPeriodicMonths({ decision: input.decision, ...next });
       if (next.clinicId !== current.clinicId)
         await assertClinicUsable(tx, ctx.tenantId, next.clinicId);
       const [updated] = await tx
@@ -423,7 +459,9 @@ export async function addExamPlanItem(
           const plan = await planTx(tx, ctx.tenantId, planId);
           assertDraft(plan);
           await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          // Acrescentado conta como mantido.
           assertPeriodicMonths({
+            decision: "kept",
             examTypes: input.examTypes ?? null,
             periodicityMonths: input.periodicityMonths ?? null,
           });
@@ -448,6 +486,12 @@ export async function addExamPlanItem(
                 input.periodicityMonths ?? null,
               ),
               clinicId: input.clinicId ?? null,
+              gesId: await exposureGroupGesId(
+                tx,
+                ctx.tenantId,
+                plan,
+                input.exposureGroup,
+              ),
               createdBy: ctx.userId,
               updatedBy: ctx.userId,
             })

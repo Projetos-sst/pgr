@@ -682,6 +682,30 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       periodicity: "Bienal",
       justification: WHY,
     });
+    // "Produção" não é GES do PGR interno: sem id (o cronograma casa pelo nome).
+    expect(added.gesId).toBeNull();
+    // Grupo que é GES interno da empresa: o item acrescentado leva o id do GES.
+    const internal = await addItem(doctor, plan.id, {
+      exposureGroup: "GES A",
+      code: "1057",
+      periodicity: "Bienal",
+      justification: WHY,
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: 24,
+    });
+    expect(internal.gesId).toBe(I.gesA);
+    // Retirar nunca exige os meses, mesmo com o periódico marcado (app e CHECK do banco).
+    const removed = await decideExamPlanItemAction(plan.id, internal.id, {
+      decision: "removed",
+      periodicity: "Bienal",
+      justification: WHY,
+      examTypes: ["admissional", "periodic"],
+      periodicityMonths: "",
+    });
+    expect(removed.ok && removed.data).toMatchObject({
+      decision: "removed",
+      periodicityMonths: null,
+    });
     const blocked = await approveExamPlanAction(plan.id, {});
     expect(!blocked.ok && blocked.error).toMatchObject({
       code: "VALIDATION",
