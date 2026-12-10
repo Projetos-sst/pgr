@@ -19,9 +19,11 @@ import { generateToken } from "@/shared/domains/signatures/token";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import {
+  asoSignedDocuments,
   employees,
   esocialBatches,
   esocialEvents,
+  healthExams,
   risks,
   type EsocialBatch,
   type EsocialEvent,
@@ -32,6 +34,29 @@ import { auditedTenantWrite } from "./audited-write";
 
 const WRITE_EVENT = "esocial.write_rejected";
 const countExpr = sql<number>`count(*)::int`;
+
+/**
+ * Funcionário do evento. O S-2220 gerado do ASO assinado (NOB-140) referencia o documento
+ * assinado, não o funcionário: o nome vem do exame do documento. Os demais tipos de funcionário
+ * referenciam o funcionário direto. Joins many-to-one (não multiplicam a linha); sem acesso a
+ * Medicina na empresa, a RLS esconde o documento e o nome fica vazio.
+ */
+const signedAsoOfEvent = and(
+  eq(esocialEvents.eventType, "S-2220"),
+  eq(asoSignedDocuments.id, esocialEvents.referenceId),
+  eq(asoSignedDocuments.orgId, esocialEvents.orgId),
+);
+const examOfSignedAso = and(
+  eq(healthExams.id, asoSignedDocuments.healthExamId),
+  eq(healthExams.orgId, asoSignedDocuments.orgId),
+);
+const employeeOfEvent = and(
+  eq(
+    employees.id,
+    sql`coalesce(${healthExams.employeeId}, ${esocialEvents.referenceId})`,
+  ),
+  eq(employees.orgId, esocialEvents.orgId),
+);
 
 // ── Eventos ─────────────────────────────────────────────────────────────────
 
@@ -72,13 +97,9 @@ export async function listEvents(
         protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
-      .leftJoin(
-        employees,
-        and(
-          eq(employees.id, esocialEvents.referenceId),
-          eq(employees.orgId, esocialEvents.orgId),
-        ),
-      )
+      .leftJoin(asoSignedDocuments, signedAsoOfEvent)
+      .leftJoin(healthExams, examOfSignedAso)
+      .leftJoin(employees, employeeOfEvent)
       .leftJoin(
         esocialBatches,
         and(
@@ -159,13 +180,9 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         employeeName: employees.fullName,
       })
       .from(esocialEvents)
-      .leftJoin(
-        employees,
-        and(
-          eq(employees.id, esocialEvents.referenceId),
-          eq(employees.orgId, esocialEvents.orgId),
-        ),
-      )
+      .leftJoin(asoSignedDocuments, signedAsoOfEvent)
+      .leftJoin(healthExams, examOfSignedAso)
+      .leftJoin(employees, employeeOfEvent)
       .where(scope)
       .orderBy(desc(esocialEvents.createdAt))
       .limit(6);

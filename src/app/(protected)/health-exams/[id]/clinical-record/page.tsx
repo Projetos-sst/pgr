@@ -12,9 +12,11 @@ import {
   listWorkRestrictionsAction,
   readClinicalRecordAction,
 } from "@/shared/server/actions/medicine/clinical-record";
+import { listChronicConditionsAction } from "@/shared/server/actions/medicine/chronic-conditions";
 
 import { PageHeader } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
+import { ChronicConditionsSection } from "./chronic-conditions-section";
 import { ClinicalNoteForm, WorkRestrictionForm } from "./clinical-record-controls";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +58,8 @@ export default async function ClinicalRecordPage({
   const restrictions = await listWorkRestrictionsAction(id);
   const restrictionRows = restrictions.ok ? restrictions.data : [];
   const current = restrictionRows[0];
+  // NOB-143: condições crônicas do trabalhador na empresa do exame (mesmo acesso clínico).
+  const chronic = await listChronicConditionsAction(id);
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-6 px-6 py-8">
@@ -113,6 +117,16 @@ export default async function ClinicalRecordPage({
           <WorkRestrictionForm examId={id} hasCurrent={current?.kind === "restriction"} />
         ) : null}
       </section>
+      {chronic.ok ? (
+        <ChronicConditionsSection examId={id} items={chronic.data.conditions} />
+      ) : (
+        <section className="glass-card rounded-xl p-5 text-sm">
+          <h2 className="text-text text-base font-semibold">Condições crônicas</h2>
+          <p role="alert" className="mt-2">
+            {chronic.error.message}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

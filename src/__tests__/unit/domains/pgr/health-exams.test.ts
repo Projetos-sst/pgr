@@ -18,6 +18,7 @@ describe("healthExamInputSchema", () => {
     examType: "periodic",
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it("aceita entrada mínima válida (doctor/validUntil opcionais)", () => {
@@ -65,12 +66,37 @@ function issuesOf(input: unknown): Record<string, string> {
   return out;
 }
 
+describe("healthExamInputSchema — modalidade do exame clínico (NOB-110)", () => {
+  const base = {
+    employeeId: EMP,
+    examType: "periodic",
+    performedAt: "2026-01-14",
+    aptitude: "fit",
+  };
+
+  it.each(["in_person", "remote"])("aceita %s", (clinicalExamModality) => {
+    expect(
+      healthExamInputSchema.parse({ ...base, clinicalExamModality }).clinicalExamModality,
+    ).toBe(clinicalExamModality);
+  });
+
+  it.each([undefined, "", "hibrido"])("recusa %p com mensagem em pt-BR", (value) => {
+    const r = healthExamInputSchema.safeParse({ ...base, clinicalExamModality: value });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]).toMatchObject({
+      path: ["clinicalExamModality"],
+      message: "Informe se o exame clínico foi presencial ou remoto.",
+    });
+  });
+});
+
 describe("healthExamInputSchema — vencimento × realização (Lote 02A)", () => {
   const base = {
     employeeId: EMP,
     examType: "periodic",
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it("vencimento posterior à realização → aceito", () => {
@@ -133,6 +159,7 @@ describe("healthExamInputSchema — tipo de exame (Lote 02A)", () => {
     employeeId: EMP,
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it.each([
@@ -163,6 +190,7 @@ describe("healthExamInputSchema — limites dos campos administrativos (Lote 02A
     examType: "periodic",
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it("limite planejado: certificatePath 500", () => {

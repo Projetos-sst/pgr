@@ -1,6 +1,6 @@
 /**
- * Conferência do PCMSO (NOB-148): o que bloqueia, o que só avisa e as etapas que o sistema
- * ainda não tem (nunca simuladas). Dados fictícios.
+ * Conferência do PCMSO (NOB-148): o que bloqueia e o que só avisa. Desde a NOB-108 não há
+ * etapa inexistente (as campanhas de saúde têm cadastro). Dados fictícios.
  */
 import {
   buildExamProposal,
@@ -12,7 +12,6 @@ import {
 } from "@/shared/domains/medicine/pcmso-readiness";
 
 const COMPANY = "c1111111-1111-4111-8111-111111111111";
-const NOT_AVAILABLE = ["clinics", "health_campaigns"];
 
 function source(overrides: Partial<ProposalSource> = {}): ProposalSource {
   return {
@@ -143,13 +142,67 @@ describe("checkPcmsoReadiness", () => {
     expect(codes(otherSource, "warning")).toEqual([]);
   });
 
-  it("com todos os dados existentes, só restam as etapas inexistentes, e nunca está pronto", () => {
+  it("plano aprovado sem tipos/meses ou sem clínica: avisos do cronograma, sem bloquear", () => {
+    const result = checkPcmsoReadiness(
+      input({ examPlanSchedule: { missingTypes: 2, withoutClinic: 3 } }),
+    );
+    expect(codes(result, "blocking")).toEqual([]);
+    expect(codes(result, "warning")).toEqual([
+      "exam_plan_types_missing",
+      "exam_plan_clinics_missing",
+    ]);
+    expect(
+      result.items.find((i) => i.code === "exam_plan_types_missing")?.message,
+    ).toMatch(/2 exame\(s\).*"a definir"/);
+    expect(
+      codes(
+        checkPcmsoReadiness(
+          input({ examPlanSchedule: { missingTypes: 0, withoutClinic: 0 } }),
+        ),
+        "warning",
+      ),
+    ).toEqual([]);
+  });
+
+  it("com todos os dados existentes, não há etapa inexistente e a conferência fica pronta (NOB-108)", () => {
     const result = checkPcmsoReadiness(input());
     expect(codes(result, "blocking")).toEqual([]);
     expect(codes(result, "warning")).toEqual([]);
-    expect(codes(result, "not_available")).toEqual(NOT_AVAILABLE);
-    expect(result.ready).toBe(false);
-    expect(result.counts).toEqual({ blocking: 0, warning: 0, not_available: 2 });
+    expect(codes(result, "not_available")).toEqual([]);
+    expect(result.ready).toBe(true);
+    expect(result.counts).toEqual({ blocking: 0, warning: 0, not_available: 0 });
+  });
+
+  it("campanhas de saúde (NOB-108): sem campanha no ciclo só avisa, com link; com campanha, nada", () => {
+    const cycle = { cycleStart: "2026-11-01", cycleEnd: "2027-10-31" };
+    const none = checkPcmsoReadiness(
+      input({ healthCampaigns: { ...cycle, planned: 0 } }),
+    );
+    expect(codes(none, "warning")).toEqual(["health_campaigns"]);
+    expect(codes(none, "blocking")).toEqual([]);
+    expect(none.ready).toBe(true);
+    const item = none.items.find((i) => i.code === "health_campaigns")!;
+    expect(item.message).toContain("01/11/2026 a 31/10/2027");
+    expect(item.message).toMatch(/sugestão/);
+    expect(item.href).toBe(`/companies/${COMPANY}/health-campaigns`);
+    expect(
+      codes(
+        checkPcmsoReadiness(input({ healthCampaigns: { ...cycle, planned: 2 } })),
+        "warning",
+      ),
+    ).toEqual([]);
+  });
+
+  it("texto de Ações de saúde anterior às campanhas (NOB-108): aviso que não bloqueia, com link", () => {
+    const result = checkPcmsoReadiness(input({ healthActionsTextOutdated: true }));
+    expect(codes(result, "warning")).toEqual(["health_actions_text_outdated"]);
+    expect(result.ready).toBe(true);
+    const item = result.items.find((i) => i.code === "health_actions_text_outdated")!;
+    expect(item.message).toMatch(
+      /O texto do bloco Ações de saúde foi editado antes da seção de campanhas — revise/,
+    );
+    expect(item.href).toBe(`/companies/${COMPANY}/pcmso-text`);
+    expect(codes(checkPcmsoReadiness(input()), "warning")).toEqual([]);
   });
 
   it("relatório analítico (NOB-154): sem relatório arquivado avisa, com link; com relatório, nada", () => {
@@ -305,6 +358,93 @@ describe("checkPcmsoReadiness", () => {
     expect(
       codes(checkPcmsoReadiness(input({ activePhysicians: 0 })), "blocking"),
     ).toEqual(["examiners"]);
+  });
+
+  it("texto-base no padrão e relatório não finalizado só avisam (NOB-109)", () => {
+    const r = checkPcmsoReadiness(
+      input({
+        analyticalReportCited: null,
+        textBlocksOnDefault: [
+          {
+            key: "methodology",
+            title: "Metodologia e base de riscos do PGR",
+            reason: "not_reviewed",
+          },
+          {
+            key: "first_aid",
+            title: "Primeiros socorros e encaminhamentos",
+            reason: "not_reviewed",
+          },
+        ],
+      }),
+    );
+    expect(codes(r, "blocking")).toEqual([]);
+    expect(codes(r, "warning")).toEqual([
+      "analytical_report_not_finalized",
+      "pcmso_text_defaults",
+    ]);
+    const texts = r.items.find((i) => i.code === "pcmso_text_defaults")!;
+    expect(texts.message).toMatch(/2 texto\(s\).*Metodologia.*Primeiros socorros/);
+    expect(texts.message).not.toMatch(/adoção/);
+    expect(texts.href).toBe(`/companies/${COMPANY}/pcmso-text`);
+    expect(texts.reference).not.toMatch(/7\.4\.1/);
+    // Ausentes (não conferidos), revisados ou relatório finalizado: sem aviso.
+    const clean = checkPcmsoReadiness(
+      input({ analyticalReportCited: { version: 1 }, textBlocksOnDefault: [] }),
+    );
+    expect(codes(clean, "warning")).toEqual([]);
+    expect(codes(checkPcmsoReadiness(input()), "warning")).toEqual([]);
+    // Sem relatório algum, o aviso é o de sempre (não o de finalização).
+    expect(
+      codes(
+        checkPcmsoReadiness(
+          input({ analyticalReport: null, analyticalReportCited: null }),
+        ),
+        "warning",
+      ),
+    ).toEqual(["analytical_report"]);
+  });
+
+  it("relatório mais novo não finalizado, com um mais antigo citado, só avisa (NOB-109)", () => {
+    const report = { version: 3, periodStart: "2026-01-01", periodEnd: "2026-12-31" };
+    const r = checkPcmsoReadiness(
+      input({ analyticalReport: report, analyticalReportCited: { version: 2 } }),
+    );
+    expect(codes(r, "blocking")).toEqual([]);
+    expect(codes(r, "warning")).toEqual(["analytical_report_newer_not_finalized"]);
+    expect(
+      r.items.find((i) => i.code === "analytical_report_newer_not_finalized"),
+    ).toMatchObject({
+      message: expect.stringMatching(/versão 3.*citando a versão 2/),
+      href: `/companies/${COMPANY}/analytical-report`,
+    });
+    // O último arquivado é o citado: sem aviso.
+    expect(
+      codes(
+        checkPcmsoReadiness(
+          input({ analyticalReport: report, analyticalReportCited: { version: 3 } }),
+        ),
+        "warning",
+      ),
+    ).toEqual([]);
+  });
+
+  it("modelo atualizado desde a adoção volta a avisar (NOB-109)", () => {
+    const r = checkPcmsoReadiness(
+      input({
+        textBlocksOnDefault: [
+          {
+            key: "first_aid",
+            title: "Primeiros socorros e encaminhamentos",
+            reason: "template_updated",
+          },
+        ],
+      }),
+    );
+    expect(codes(r, "warning")).toEqual(["pcmso_text_defaults"]);
+    const texts = r.items.find((i) => i.code === "pcmso_text_defaults")!;
+    expect(texts.message).toMatch(/modelo atualizado desde a adoção.*Primeiros socorros/);
+    expect(texts.message).not.toMatch(/sem revisão do médico/);
   });
 
   it("todo item traz referência", () => {

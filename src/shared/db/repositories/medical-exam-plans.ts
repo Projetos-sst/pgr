@@ -8,23 +8,41 @@ import {
   ADDED_ITEM_JUSTIFICATION_MESSAGE,
   EXAM_PLAN_BASIS_MESSAGES,
   EXAM_PLAN_ITEM_DUPLICATE_MESSAGE,
+  effectivePeriodicityMonths,
+  ITEM_PERIODIC_MONTHS_MESSAGE,
+  itemScheduleProblem,
+  planApprovalGapMessage,
   planBasisStatus,
   type AddItemValues,
   type ApprovePlanValues,
   type DraftItem,
   type ItemDecisionValues,
 } from "@/shared/domains/medicine/exam-plan";
+import type { ExamType } from "@/shared/domains/pgr/health-exams";
+import {
+  CRITICAL_ACTIVITY_DUPLICATE_MESSAGE,
+  criticalActivityKey,
+  pendingPreviousCriticalActivitiesMessage,
+  previousCriticalActivitiesStatus,
+  type CriticalActivityValues,
+  type CriticalActivityWithdrawalValues,
+  type PreviousCriticalActivityState,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
+import { clinics } from "../schema/clinics";
 import { companies } from "../schema/companies";
+import { ges } from "../schema/ges";
 import {
+  medicalExamPlanCriticalActivities as criticalActivities,
   medicalExamPlanEvents as events,
   medicalExamPlanItems as items,
   medicalExamPlans as plans,
   type MedicalExamPlan,
+  type MedicalExamPlanCriticalActivity,
   type MedicalExamPlanEvent,
   type MedicalExamPlanItem,
 } from "../schema/medical-exam-plans";
@@ -34,10 +52,94 @@ import { liveMedicalRiskBasisTx } from "./medical-risk-basis";
 import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
 
+export type ExamPlanItemDetail = MedicalExamPlanItem & { clinicName: string | null };
+
 export type ExamPlanDetail = MedicalExamPlan & {
-  items: MedicalExamPlanItem[];
+  items: ExamPlanItemDetail[];
   events: MedicalExamPlanEvent[];
+  /** Atividades críticas declaradas pela coordenadora (NR-7 7.5.3); vazio em plano anterior à 0104. */
+  criticalActivities: MedicalExamPlanCriticalActivity[];
+  /**
+   * Rascunho: atividades críticas da versão aprovada anterior e o destino de cada uma no rascunho
+   * (`carried`, `withdrawn` com motivo ou `pending`, que bloqueia a aprovação). Vazio fora do rascunho.
+   */
+  previousCriticalActivities: (Pick<
+    MedicalExamPlanCriticalActivity,
+    "exposureGroup" | "jobRole" | "activityCode" | "gesId"
+  > & { state: PreviousCriticalActivityState; reason: string | null })[];
 };
+
+/** Plano aprovado em vigor da empresa (o que a aprovação do rascunho vai substituir). */
+async function approvedPlanIdTx(tx: TenantTransaction, orgId: string, companyId: string) {
+  const [approved] = await tx
+    .select({ id: plans.id, version: plans.version })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, orgId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .orderBy(desc(plans.version))
+    .limit(1);
+  return approved ?? null;
+}
+
+async function planActivitiesTx(tx: TenantTransaction, orgId: string, planId: string) {
+  return tx
+    .select()
+    .from(criticalActivities)
+    .where(
+      and(eq(criticalActivities.orgId, orgId), eq(criticalActivities.planId, planId)),
+    )
+    .orderBy(
+      asc(criticalActivities.exposureGroup),
+      asc(criticalActivities.jobRole),
+      asc(criticalActivities.activityCode),
+    );
+}
+
+type Withdrawal = {
+  exposureGroup: string;
+  jobRole: string;
+  activityCode: string;
+  reason: string;
+};
+
+/** Retiradas registradas no rascunho (eventos `critical_activity_withdrawn`). */
+function withdrawalsOf(planEvents: readonly MedicalExamPlanEvent[]): Withdrawal[] {
+  return planEvents
+    .filter((e) => e.event === "critical_activity_withdrawn")
+    .map((e) => e.details as Withdrawal);
+}
+
+/**
+ * Destino, no rascunho, de cada atividade crítica da versão aprovada em vigor (NOB-110): a exigência
+ * não pode sumir em silêncio na versão seguinte.
+ */
+async function previousActivitiesStateTx(
+  tx: TenantTransaction,
+  orgId: string,
+  plan: MedicalExamPlan,
+  draftActivities: readonly MedicalExamPlanCriticalActivity[],
+  planEvents: readonly MedicalExamPlanEvent[],
+) {
+  if (plan.status !== "draft") return [];
+  const approved = await approvedPlanIdTx(tx, orgId, plan.companyId);
+  if (!approved) return [];
+  const previous = await planActivitiesTx(tx, orgId, approved.id);
+  return previousCriticalActivitiesStatus(
+    previous.map((a) => ({
+      exposureGroup: a.exposureGroup,
+      jobRole: a.jobRole,
+      activityCode: a.activityCode,
+      gesId: a.gesId,
+    })),
+    draftActivities,
+    withdrawalsOf(planEvents),
+  );
+}
 
 async function actorTx<T>(ctx: TenantContext, fn: (tx: TenantTransaction) => Promise<T>) {
   return withOrg(ctx.tenantId, async (tx) => {
@@ -74,6 +176,83 @@ function assertDraft(plan: MedicalExamPlan) {
     );
 }
 
+/**
+ * Clínica indicada no item: tem de existir no escritório e estar ativa (a FK composta é o
+ * backstop do tenant). `undefined` = não muda; `null` = a definir.
+ */
+async function assertClinicUsable(
+  tx: TenantTransaction,
+  orgId: string,
+  clinicId: string | null | undefined,
+) {
+  if (!clinicId) return;
+  const [clinic] = await tx
+    .select({ status: clinics.status })
+    .from(clinics)
+    .where(and(eq(clinics.orgId, orgId), eq(clinics.id, clinicId)))
+    .limit(1);
+  if (!clinic)
+    throw new ValidationError("Clínica não encontrada neste escritório.", {
+      clinicId: "Clínica não encontrada neste escritório.",
+    });
+  if (clinic.status !== "active")
+    throw new ValidationError("Clínica inativa: escolha uma clínica ativa.", {
+      clinicId: "Clínica inativa: escolha uma clínica ativa.",
+    });
+}
+
+/** Periódico entre os tipos exige o intervalo em meses (estado resultante do item). */
+function assertPeriodicMonths(state: {
+  decision: "kept" | "removed";
+  examTypes: readonly ExamType[] | null;
+  periodicityMonths: number | null;
+}) {
+  // Item retirado nunca exige meses (itemScheduleProblem ignora o que não é mantido).
+  if (itemScheduleProblem(state) === "missing_months")
+    throw new ValidationError(ITEM_PERIODIC_MONTHS_MESSAGE, {
+      periodicityMonths: ITEM_PERIODIC_MONTHS_MESSAGE,
+    });
+}
+
+/**
+ * GES de origem do grupo de exposição do item acrescentado (PGR interno), para o cronograma casar
+ * pelo id: primeiro o GES já gravado nos itens do mesmo grupo no plano (um só); senão o GES da
+ * empresa com esse nome (um só). Grupo de PGR externo ou ambíguo → `null` (casa pelo nome).
+ */
+async function exposureGroupGesId(
+  tx: TenantTransaction,
+  orgId: string,
+  plan: MedicalExamPlan,
+  exposureGroup: string,
+): Promise<string | null> {
+  const name = exposureGroup.trim().toLowerCase();
+  const fromPlan = await tx
+    .selectDistinct({ gesId: items.gesId })
+    .from(items)
+    .where(
+      and(
+        eq(items.orgId, orgId),
+        eq(items.planId, plan.id),
+        sql`lower(btrim(${items.exposureGroup})) = ${name}`,
+        sql`${items.gesId} is not null`,
+      ),
+    );
+  if (fromPlan.length === 1) return fromPlan[0].gesId;
+  if (fromPlan.length > 1) return null;
+  const fromCompany = await tx
+    .select({ id: ges.id })
+    .from(ges)
+    .where(
+      and(
+        eq(ges.orgId, orgId),
+        eq(ges.companyId, plan.companyId),
+        sql`lower(btrim(${ges.name})) = ${name}`,
+      ),
+    )
+    .limit(2);
+  return fromCompany.length === 1 ? fromCompany[0].id : null;
+}
+
 async function logEvent(
   tx: TenantTransaction,
   ctx: TenantContext,
@@ -89,6 +268,67 @@ async function logEvent(
     event,
     details,
   });
+}
+
+/**
+ * Itens do plano aprovado (versão mais recente aprovada) da empresa, dentro da transação de quem
+ * chama; `null` sem plano aprovado. Para releituras com o exame travado (ASO externo, NOB-163).
+ */
+export async function approvedPlanItemsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+): Promise<MedicalExamPlanItem[] | null> {
+  const [approved] = await tx
+    .select({ id: plans.id })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, orgId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .orderBy(desc(plans.version))
+    .limit(1);
+  if (!approved) return null;
+  return tx
+    .select()
+    .from(items)
+    .where(and(eq(items.orgId, orgId), eq(items.planId, approved.id)));
+}
+
+/**
+ * Atividades críticas do plano aprovado (versão mais recente aprovada) da empresa, na transação de
+ * quem chama; `null` sem plano aprovado. Para releituras com o exame travado (ASO externo).
+ */
+export async function approvedPlanCriticalActivitiesTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+): Promise<MedicalExamPlanCriticalActivity[] | null> {
+  const [approved] = await tx
+    .select({ id: plans.id })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, orgId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .orderBy(desc(plans.version))
+    .limit(1);
+  if (!approved) return null;
+  return tx
+    .select()
+    .from(criticalActivities)
+    .where(
+      and(
+        eq(criticalActivities.orgId, orgId),
+        eq(criticalActivities.planId, approved.id),
+      ),
+    );
 }
 
 export async function listExamPlans(
@@ -111,19 +351,55 @@ export async function getExamPlan(
 ): Promise<ExamPlanDetail> {
   return actorTx(ctx, async (tx) => {
     const plan = await planTx(tx, ctx.tenantId, planId);
-    const [planItems, planEvents] = await Promise.all([
+    const [planItems, planEvents, planActivities] = await Promise.all([
       tx
-        .select()
+        .select({ item: items, clinicName: clinics.name })
         .from(items)
+        .leftJoin(
+          clinics,
+          and(eq(clinics.orgId, items.orgId), eq(clinics.id, items.clinicId)),
+        )
         .where(and(eq(items.orgId, ctx.tenantId), eq(items.planId, planId)))
-        .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode)),
+        .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode))
+        .then((rows) =>
+          rows.map(({ item, clinicName }) => ({
+            ...item,
+            clinicName: clinicName ?? null,
+          })),
+        ),
       tx
         .select()
         .from(events)
         .where(and(eq(events.orgId, ctx.tenantId), eq(events.planId, planId)))
         .orderBy(desc(events.createdAt), desc(events.id)),
+      tx
+        .select()
+        .from(criticalActivities)
+        .where(
+          and(
+            eq(criticalActivities.orgId, ctx.tenantId),
+            eq(criticalActivities.planId, planId),
+          ),
+        )
+        .orderBy(
+          asc(criticalActivities.exposureGroup),
+          asc(criticalActivities.jobRole),
+          asc(criticalActivities.activityCode),
+        ),
     ]);
-    return { ...plan, items: planItems, events: planEvents };
+    return {
+      ...plan,
+      items: planItems,
+      events: planEvents,
+      criticalActivities: planActivities,
+      previousCriticalActivities: await previousActivitiesStateTx(
+        tx,
+        ctx.tenantId,
+        plan,
+        planActivities,
+        planEvents,
+      ),
+    };
   });
 }
 
@@ -214,6 +490,9 @@ export async function createExamPlanDraft(
             origin: "suggested" as const,
             ruleId: item.ruleId,
             periodicity: item.periodicity,
+            examTypes: item.examTypes,
+            periodicityMonths: item.periodicityMonths,
+            gesId: item.gesId,
             createdBy: ctx.userId,
             updatedBy: ctx.userId,
           })),
@@ -256,12 +535,30 @@ export async function decideExamPlanItem(
       // tela dizer o motivo em vez de "Valor fora do permitido." (NOB-112).
       if (current.origin === "added" && !input.justification)
         throw new ValidationError(ADDED_ITEM_JUSTIFICATION_MESSAGE);
+      // Campos do cronograma: ausente = mantém o gravado.
+      const examTypes = input.examTypes ?? current.examTypes;
+      const next = {
+        examTypes,
+        periodicityMonths: effectivePeriodicityMonths(
+          examTypes,
+          input.periodicityMonths === undefined
+            ? current.periodicityMonths
+            : input.periodicityMonths,
+        ),
+        clinicId: input.clinicId === undefined ? current.clinicId : input.clinicId,
+      };
+      assertPeriodicMonths({ decision: input.decision, ...next });
+      if (next.clinicId !== current.clinicId)
+        await assertClinicUsable(tx, ctx.tenantId, next.clinicId);
       const [updated] = await tx
         .update(items)
         .set({
           decision: input.decision,
           periodicity: input.periodicity,
           justification: input.justification ?? null,
+          examTypes: next.examTypes,
+          periodicityMonths: next.periodicityMonths,
+          clinicId: next.clinicId,
           updatedBy: ctx.userId,
           updatedAt: new Date(),
         })
@@ -271,8 +568,14 @@ export async function decideExamPlanItem(
       await logEvent(tx, ctx, plan, "item_decided", {
         itemId,
         procedureCode: current.procedureCode,
-        from: { decision: current.decision, periodicity: current.periodicity },
-        to: { decision: input.decision, periodicity: input.periodicity },
+        from: {
+          decision: current.decision,
+          periodicity: current.periodicity,
+          examTypes: current.examTypes,
+          periodicityMonths: current.periodicityMonths,
+          clinicId: current.clinicId,
+        },
+        to: { decision: input.decision, periodicity: input.periodicity, ...next },
         justification: input.justification ?? null,
       });
       return updated;
@@ -281,18 +584,21 @@ export async function decideExamPlanItem(
 }
 
 const DUPLICATE_PROCEDURE_INDEX = "uq_exam_plan_items_procedure";
+const DUPLICATE_CRITICAL_ACTIVITY_INDEX = "uq_exam_plan_critical_activities";
 
-function isDuplicateProcedureViolation(error: unknown): boolean {
+function isUniqueViolation(error: unknown, constraint: string): boolean {
   let current: unknown = error;
   for (let depth = 0; depth <= 5 && current; depth += 1) {
     if (typeof current !== "object") return false;
     const pg = current as { code?: unknown; constraint_name?: unknown; cause?: unknown };
-    if (pg.code === "23505" && pg.constraint_name === DUPLICATE_PROCEDURE_INDEX)
-      return true;
+    if (pg.code === "23505" && pg.constraint_name === constraint) return true;
     current = pg.cause;
   }
   return false;
 }
+
+const isDuplicateProcedureViolation = (error: unknown) =>
+  isUniqueViolation(error, DUPLICATE_PROCEDURE_INDEX);
 
 export async function addExamPlanItem(
   ctx: TenantContext,
@@ -308,6 +614,13 @@ export async function addExamPlanItem(
           const plan = await planTx(tx, ctx.tenantId, planId);
           assertDraft(plan);
           await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          // Acrescentado conta como mantido.
+          assertPeriodicMonths({
+            decision: "kept",
+            examTypes: input.examTypes ?? null,
+            periodicityMonths: input.periodicityMonths ?? null,
+          });
+          await assertClinicUsable(tx, ctx.tenantId, input.clinicId);
           const [created] = await tx
             .insert(items)
             .values({
@@ -322,6 +635,18 @@ export async function addExamPlanItem(
               origin: "added",
               periodicity: input.periodicity,
               justification: input.justification,
+              examTypes: input.examTypes ?? [],
+              periodicityMonths: effectivePeriodicityMonths(
+                input.examTypes ?? [],
+                input.periodicityMonths ?? null,
+              ),
+              clinicId: input.clinicId ?? null,
+              gesId: await exposureGroupGesId(
+                tx,
+                ctx.tenantId,
+                plan,
+                input.exposureGroup,
+              ),
               createdBy: ctx.userId,
               updatedBy: ctx.userId,
             })
@@ -365,6 +690,31 @@ export async function approveExamPlan(
       const live = await liveMedicalRiskBasisTx(tx, ctx.tenantId, plan.companyId);
       const basis = planBasisStatus(plan.basedOn, live);
       if (basis !== "current") throw new ValidationError(EXAM_PLAN_BASIS_MESSAGES[basis]);
+      // Questionário do médico (P2): cada exame mantido precisa dos tipos e, se periódico, dos meses.
+      const planItems = await tx
+        .select()
+        .from(items)
+        .where(and(eq(items.orgId, ctx.tenantId), eq(items.planId, planId)))
+        .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode));
+      const gap = planApprovalGapMessage(planItems);
+      if (gap) throw new ValidationError(gap);
+      // NOB-110: atividade crítica da versão em vigor precisa seguir no rascunho ou ser retirada
+      // pela coordenadora, com motivo; senão a exigência da aptidão sumiria em silêncio.
+      const planEvents = await tx
+        .select()
+        .from(events)
+        .where(and(eq(events.orgId, ctx.tenantId), eq(events.planId, planId)));
+      const carried = await previousActivitiesStateTx(
+        tx,
+        ctx.tenantId,
+        plan,
+        await planActivitiesTx(tx, ctx.tenantId, planId),
+        planEvents,
+      );
+      const pendingCarry = pendingPreviousCriticalActivitiesMessage(
+        carried.filter((a) => a.state === "pending"),
+      );
+      if (pendingCarry) throw new ValidationError(pendingCarry);
       const superseded = await tx
         .update(plans)
         .set({ status: "superseded", updatedAt: new Date() })
@@ -401,5 +751,224 @@ export async function approveExamPlan(
       });
       return approved;
     }),
+  );
+}
+
+// ── Atividades críticas do plano (NOB-110; NR-7 7.5.3 e 7.5.19.2) ────────────
+
+/**
+ * A coordenadora declara uma atividade crítica (catálogo fechado) para o grupo/função, só no
+ * rascunho. Mesma autoridade dos exames acrescentados; a RLS repete a regra. Duplicada → DUPLICATE.
+ */
+export async function addExamPlanCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  input: CriticalActivityValues,
+): Promise<MedicalExamPlanCriticalActivity> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    async () => {
+      try {
+        return await actorTx(ctx, async (tx) => {
+          const plan = await planTx(tx, ctx.tenantId, planId);
+          assertDraft(plan);
+          await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          const [created] = await tx
+            .insert(criticalActivities)
+            .values({
+              orgId: ctx.tenantId,
+              companyId: plan.companyId,
+              planId,
+              exposureGroup: input.exposureGroup,
+              jobRole: input.jobRole,
+              // GES do PGR interno, quando o grupo é inequívoco: o ASO casa pelo id.
+              gesId: await exposureGroupGesId(
+                tx,
+                ctx.tenantId,
+                plan,
+                input.exposureGroup,
+              ),
+              activityCode: input.activityCode,
+              createdBy: ctx.userId,
+            })
+            .returning();
+          await logEvent(tx, ctx, plan, "critical_activity_added", {
+            criticalActivityId: created.id,
+            activityCode: input.activityCode,
+            exposureGroup: input.exposureGroup,
+            jobRole: input.jobRole,
+          });
+          return created;
+        });
+      } catch (error) {
+        if (isUniqueViolation(error, DUPLICATE_CRITICAL_ACTIVITY_INDEX))
+          throw new DuplicateError(CRITICAL_ACTIVITY_DUPLICATE_MESSAGE);
+        throw error;
+      }
+    },
+  );
+}
+
+/** A coordenadora retira a atividade crítica do rascunho (aprovado não muda). */
+export async function removeExamPlanCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  activityId: string,
+): Promise<MedicalExamPlanCriticalActivity> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const plan = await planTx(tx, ctx.tenantId, planId);
+        const [current] = await tx
+          .select()
+          .from(criticalActivities)
+          .where(
+            and(
+              eq(criticalActivities.orgId, ctx.tenantId),
+              eq(criticalActivities.planId, planId),
+              eq(criticalActivities.id, activityId),
+            ),
+          )
+          .limit(1);
+        if (!current) throw new NotFoundError();
+        assertDraft(plan);
+        await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        const [removed] = await tx
+          .delete(criticalActivities)
+          .where(
+            and(
+              eq(criticalActivities.orgId, ctx.tenantId),
+              eq(criticalActivities.id, activityId),
+            ),
+          )
+          .returning();
+        if (!removed) throw new ForbiddenError();
+        await logEvent(tx, ctx, plan, "critical_activity_removed", {
+          criticalActivityId: removed.id,
+          activityCode: removed.activityCode,
+          exposureGroup: removed.exposureGroup,
+          jobRole: removed.jobRole,
+        });
+        return removed;
+      }),
+  );
+}
+
+/**
+ * "Copiar atividades críticas da versão anterior" (NOB-110): a coordenadora traz para o rascunho as
+ * atividades da versão aprovada em vigor que ainda não estão nele (com o GES de origem). Só em
+ * rascunho, só a coordenadora (a RLS repete a regra).
+ */
+export async function copyPreviousCriticalActivities(
+  ctx: TenantContext,
+  planId: string,
+): Promise<{ companyId: string; copied: MedicalExamPlanCriticalActivity[] }> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const plan = await planTx(tx, ctx.tenantId, planId);
+        assertDraft(plan);
+        await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        const approved = await approvedPlanIdTx(tx, ctx.tenantId, plan.companyId);
+        const previous = approved
+          ? await planActivitiesTx(tx, ctx.tenantId, approved.id)
+          : [];
+        if (!previous.length)
+          throw new ValidationError(
+            "Não há atividade crítica na versão aprovada anterior para copiar.",
+          );
+        const present = new Set(
+          (await planActivitiesTx(tx, ctx.tenantId, planId)).map(criticalActivityKey),
+        );
+        const missing = previous.filter((a) => !present.has(criticalActivityKey(a)));
+        if (!missing.length) return { companyId: plan.companyId, copied: [] };
+        const copied = await tx
+          .insert(criticalActivities)
+          .values(
+            missing.map((a) => ({
+              orgId: ctx.tenantId,
+              companyId: plan.companyId,
+              planId,
+              exposureGroup: a.exposureGroup,
+              jobRole: a.jobRole,
+              gesId: a.gesId,
+              activityCode: a.activityCode,
+              createdBy: ctx.userId,
+            })),
+          )
+          .returning();
+        await logEvent(tx, ctx, plan, "critical_activities_copied", {
+          fromPlanId: approved!.id,
+          fromVersion: approved!.version,
+          activities: copied.map((a) => ({
+            criticalActivityId: a.id,
+            activityCode: a.activityCode,
+            exposureGroup: a.exposureGroup,
+            jobRole: a.jobRole,
+          })),
+        });
+        return { companyId: plan.companyId, copied };
+      }),
+  );
+}
+
+/**
+ * A coordenadora retira, com motivo, uma atividade crítica da versão aprovada em vigor que não
+ * segue no rascunho (NOB-110). Fica no histórico do plano (`critical_activity_withdrawn`) e libera
+ * a aprovação dessa atividade. Atividade ainda no rascunho: retire-a do rascunho antes.
+ */
+export async function withdrawPreviousCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  input: CriticalActivityWithdrawalValues,
+): Promise<Withdrawal & { companyId: string }> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const plan = await planTx(tx, ctx.tenantId, planId);
+        assertDraft(plan);
+        await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        const planEvents = await tx
+          .select()
+          .from(events)
+          .where(and(eq(events.orgId, ctx.tenantId), eq(events.planId, planId)));
+        const state = await previousActivitiesStateTx(
+          tx,
+          ctx.tenantId,
+          plan,
+          await planActivitiesTx(tx, ctx.tenantId, planId),
+          planEvents,
+        );
+        const target = state.find(
+          (a) => criticalActivityKey(a) === criticalActivityKey(input),
+        );
+        if (!target)
+          throw new ValidationError(
+            "Esta atividade crítica não está na versão aprovada em vigor.",
+          );
+        if (target.state === "carried")
+          throw new ValidationError(
+            "Esta atividade crítica está no rascunho. Retire-a do rascunho antes de registrar a retirada da versão anterior.",
+          );
+        if (target.state === "withdrawn")
+          throw new DuplicateError(
+            "A retirada desta atividade crítica já foi registrada.",
+          );
+        const withdrawal: Withdrawal = {
+          exposureGroup: target.exposureGroup,
+          jobRole: target.jobRole,
+          activityCode: target.activityCode,
+          reason: input.reason,
+        };
+        await logEvent(tx, ctx, plan, "critical_activity_withdrawn", withdrawal);
+        return { ...withdrawal, companyId: plan.companyId };
+      }),
   );
 }

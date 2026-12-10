@@ -147,6 +147,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
     });
 
   /** Executa SQL como `app_runtime`, no tenant e com o ator informados (sem a aplicação). */
@@ -503,6 +504,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-10-21",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
       notes: "EXEMPLO-PRONTUARIO no cadastro",
     });
     expect(rejected).toMatchObject({
@@ -524,6 +526,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
       notes: "EXEMPLO-PRONTUARIO pelo REST",
     };
     expect((await UPDATE_EXAM(req(owner, "PUT", body), p)).status).toBe(422);

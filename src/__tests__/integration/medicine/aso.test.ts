@@ -177,6 +177,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
       ...overrides,
     } as Parameters<typeof createHealthExam>[1]);
     if (clinicalNote)
@@ -353,13 +354,22 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     await validateRisks();
     await approvedPlan();
     const exam = await newExam();
-    await confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" });
     const before = await getAsoReadiness(staff, exam.id);
     expect(before.items.map((i) => i.code)).toEqual(
       expect.arrayContaining(["planned_not_done_0281", "signature_unavailable"]),
     );
     expect(before.checklist.find((c) => c.item === "a")?.status).toBe("ok");
+    // NOB-110: o complementar previsto não realizado deixa o ASO pendente (antes era só aviso)
+    // e impede a confirmação do examinador até ser registrado.
+    expect(await codes(exam.id)).toContain("planned_not_done_0281");
+    await expect(
+      confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/pendente/),
+    });
     await addProcedure(staff, exam.id, { code: "0281", performedAt: "2026-10-18" });
+    await confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" });
     const created = await generateDocument(staff, exam.id);
     expect(created).toMatchObject({
       version: 1,
@@ -371,7 +381,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     const doc = await getDocument(staff, created.id);
     const content = doc.content as AsoContent;
     expect(content.notice).toMatch(/PRÉVIA/);
-    expect(content.company).toEqual({ razaoSocial: "A Ltda", cnpj: "11222333000181" });
+    expect(content.company).toEqual({
+      razaoSocial: "A Ltda",
+      cnpj: "11222333000181",
+      logo: null,
+    });
     expect(content.employee).toEqual({
       fullName: "Func A",
       cpf: "12345678901",
@@ -574,7 +588,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     // Exame anterior ao controle: sem empresa, mesmo com o funcionário ainda na empresa A.
     const legacy = await legacyExam();
     expect(legacy).toMatchObject({ company_id: null, company_origin: null });
-    expect(await codes(legacy.id)).toEqual(["exam_company_unverified"]);
+    // Exame anterior à 0097 também não tem modalidade do exame clínico: nada é presumido.
+    expect(await codes(legacy.id)).toEqual([
+      "exam_company_unverified",
+      "clinical_exam_modality_missing",
+    ]);
     await expect(
       addProcedure(staff, legacy.id, { code: "0281", performedAt: "2026-03-08" }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
@@ -612,6 +630,8 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       company_origin_confirmed_by: "owner",
       company_origin_note: "Prontuário da clínica fictícia indica a empresa A.",
     });
+    expect(await codes(legacy.id)).toEqual(["clinical_exam_modality_missing"]);
+    await admin`update health_exams set clinical_exam_modality='in_person' where id=${legacy.id}`;
     expect(await codes(legacy.id)).toEqual([]);
     await expect(
       confirmCompanyOrigin(owner, legacy.id, {

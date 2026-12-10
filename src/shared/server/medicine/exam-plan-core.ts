@@ -13,6 +13,12 @@ import {
   proposalUsableRiskIds,
 } from "@/shared/domains/medicine/exam-plan";
 import { PROCEDURE_CATALOG_SOURCE } from "@/shared/domains/medicine/procedure-catalog";
+import type { ExamProposal } from "@/shared/domains/medicine/exam-proposal";
+import {
+  CRITICAL_ACTIVITY_HINT_PATTERN,
+  criticalActivityInputSchema,
+  criticalActivityWithdrawalSchema,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 
 import { getExamProposal } from "./exam-proposal-core";
@@ -22,6 +28,35 @@ const planUuid = (id: string) => requiredUuid("Plano inválido.").parse(id);
 
 export function listPlans(ctx: TenantContext, companyId: string) {
   return repo.listExamPlans(ctx, companyUuid(companyId));
+}
+
+/**
+ * Indício NÃO bloqueante (NOB-110): grupos/funções com risco do PGR cujo texto menciona altura ou
+ * espaço confinado. Só sugere "verifique se há atividade crítica"; nunca cria nem exige nada.
+ */
+function criticalActivityHints(proposal: ExamProposal) {
+  const out = new Map<
+    string,
+    { exposureGroup: string; jobRole: string | null; risks: string[] }
+  >();
+  for (const group of proposal.groups) {
+    const risks = [
+      ...group.suggestions.flatMap((s) => s.triggeredBy),
+      ...group.withoutRule,
+    ]
+      .map((r) => r.description)
+      .filter((d) => CRITICAL_ACTIVITY_HINT_PATTERN.test(d));
+    if (!risks.length) continue;
+    const key = `${group.exposureGroup}\u0000${group.jobRole ?? ""}`;
+    const entry = out.get(key) ?? {
+      exposureGroup: group.exposureGroup,
+      jobRole: group.jobRole,
+      risks: [],
+    };
+    entry.risks = [...new Set([...entry.risks, ...risks])];
+    out.set(key, entry);
+  }
+  return [...out.values()];
 }
 
 /**
@@ -39,7 +74,12 @@ export async function getPlan(ctx: TenantContext, planId: string) {
     sources: proposal.basis,
     riskIds: proposalUsableRiskIds(proposal),
   });
-  return { ...plan, canDecide, basis };
+  return {
+    ...plan,
+    canDecide,
+    basis,
+    criticalActivityHints: criticalActivityHints(proposal),
+  };
 }
 
 /** Rascunho a partir da proposta atual (riscos validados de fonte vigente, NOB-147). */
@@ -77,5 +117,48 @@ export function approve(ctx: TenantContext, planId: string, input: unknown) {
     ctx,
     planUuid(planId),
     approvePlanSchema.parse(input ?? {}),
+  );
+}
+
+/** Atividade crítica do plano (NR-7 7.5.3): só a coordenadora, só em rascunho. */
+export function addCriticalActivity(ctx: TenantContext, planId: string, input: unknown) {
+  return repo.addExamPlanCriticalActivity(
+    ctx,
+    planUuid(planId),
+    criticalActivityInputSchema.parse(input),
+  );
+}
+
+export function removeCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  activityId: string,
+) {
+  return repo.removeExamPlanCriticalActivity(
+    ctx,
+    planUuid(planId),
+    requiredUuid("Atividade crítica inválida.").parse(activityId),
+  );
+}
+
+export async function listCriticalActivities(ctx: TenantContext, planId: string) {
+  return (await repo.getExamPlan(ctx, planUuid(planId))).criticalActivities;
+}
+
+/** Copia para o rascunho as atividades críticas da versão aprovada em vigor (NOB-110). */
+export function copyPreviousCriticalActivities(ctx: TenantContext, planId: string) {
+  return repo.copyPreviousCriticalActivities(ctx, planUuid(planId));
+}
+
+/** Retirada, com motivo, de atividade crítica da versão anterior que não segue (NOB-110). */
+export function withdrawPreviousCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  input: unknown,
+) {
+  return repo.withdrawPreviousCriticalActivity(
+    ctx,
+    planUuid(planId),
+    criticalActivityWithdrawalSchema.parse(input),
   );
 }

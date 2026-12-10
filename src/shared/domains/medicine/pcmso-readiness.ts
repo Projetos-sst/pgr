@@ -6,6 +6,7 @@ import type { ExamProposal } from "./exam-proposal";
  * - `blocking`: falta dado que já existe no sistema (corrigível pelo escritório);
  * - `warning`: o PCMSO pode seguir, mas o responsável precisa saber;
  * - `not_available`: a etapa ainda não existe no PGR-e — nunca é simulada e impede a geração.
+ *   (Desde a NOB-108 nenhuma etapa está nessa situação: as campanhas de saúde têm cadastro.)
  * Referências conferidas na NR-7 (Portaria MTP nº 567/2022) e no Word do Dr. Alcides (MED-08).
  */
 export type PcmsoReadinessSeverity = "blocking" | "warning" | "not_available";
@@ -61,9 +62,43 @@ export type PcmsoReadinessInput = {
    * `null` sem plano aprovado.
    */
   interpretationCriteriaMissing: { procedureCode: string; description: string }[] | null;
+  /**
+   * Cronograma por tipo no plano aprovado (questionário do médico, P2): exames mantidos sem tipos
+   * ou periódico sem meses (plano anterior ao cronograma) e sem clínica. Ausente/`null` = sem plano
+   * aprovado ou não conferido.
+   */
+  examPlanSchedule?: { missingTypes: number; withoutClinic: number } | null;
   /** Último relatório analítico arquivado (NR-7 7.6.2; NOB-154); `null` se não houver. */
   analyticalReport: { version: number; periodStart: string; periodEnd: string } | null;
+  /**
+   * Relatório analítico que o PCMSO cita: o último FINALIZADO e com efeito (NOB-109); `null` se
+   * nenhum. Ausente = não conferido. Se for mais antigo que o último arquivado, avisa que há
+   * relatório mais novo ainda não finalizado.
+   */
+  analyticalReportCited?: { version: number } | null;
+  /**
+   * Blocos editáveis do texto-base que pedem revisão do coordenador (NOB-109): ainda no padrão
+   * sem revisão, ou padrão adotado com o modelo atualizado depois. Ausente = não conferido.
+   */
+  textBlocksOnDefault?: {
+    key: string;
+    title: string;
+    reason: "not_reviewed" | "template_updated";
+  }[];
+  /**
+   * Campanhas de saúde da empresa que cruzam o ciclo de planejamento conferido (NOB-108), sem as
+   * canceladas. Ausente/`null` = não conferido.
+   */
+  healthCampaigns?: { cycleStart: string; cycleEnd: string; planned: number } | null;
+  /**
+   * O texto vigente do bloco "Ações de saúde" foi gravado antes da seção de campanhas (modelo
+   * anterior a `pcmso-texto-2026.12-3`) e ainda fala em "pendente" (NOB-108). Aviso, não bloqueia.
+   */
+  healthActionsTextOutdated?: boolean;
 };
+
+const brDate = (iso: string) =>
+  `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 export type PcmsoReadiness = {
   ready: boolean;
@@ -277,20 +312,33 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "NR-7 7.5.4 c",
       `/companies/${input.companyId}/interpretation-criteria`,
     );
-  add(
-    "clinics",
-    "not_available",
-    "Clínicas que executam os exames complementares: cadastro de clínicas ainda não existe.",
-    "MED-08; MED-04",
-    null,
-  );
-  add(
-    "health_campaigns",
-    "not_available",
-    "Ações e campanhas de saúde do programa: ainda sem registro no sistema.",
-    "MED-08",
-    null,
-  );
+  const schedule = input.examPlanSchedule;
+  if (schedule?.missingTypes)
+    add(
+      "exam_plan_types_missing",
+      "warning",
+      `${schedule.missingTypes} exame(s) do plano aprovado sem tipos de exame ou sem intervalo do periódico em meses (plano anterior ao cronograma por tipo). No cronograma nominal aparecem como "a definir". Prepare nova versão do plano para o médico coordenador definir.`,
+      "NR-7 7.5.6; 7.5.8",
+      planHref,
+    );
+  if (schedule?.withoutClinic)
+    add(
+      "exam_plan_clinics_missing",
+      "warning",
+      `${schedule.withoutClinic} exame(s) do plano aprovado sem clínica ou local de execução definido: no cronograma aparecem como "a definir".`,
+      "MED-08; MED-04",
+      planHref,
+    );
+  // Campanhas de saúde (NOB-108; P5): sugestão, nunca bloqueio. Ausente = não conferido.
+  const campaigns = input.healthCampaigns;
+  if (campaigns && campaigns.planned === 0)
+    add(
+      "health_campaigns",
+      "warning",
+      `Nenhuma campanha ou ação de saúde planejada para o ciclo de ${brDate(campaigns.cycleStart)} a ${brDate(campaigns.cycleEnd)}. O calendário do Ministério da Saúde é só sugestão: a empresa define as suas campanhas (tema, período, público-alvo e responsável). Não impede a prévia.`,
+      "MED-08; NR-7 (ações de saúde do programa)",
+      `/companies/${input.companyId}/health-campaigns`,
+    );
   if (!input.analyticalReport)
     add(
       "analytical_report",
@@ -298,6 +346,54 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "Nenhum relatório analítico elaborado pelo médico coordenador ainda. No primeiro ciclo isso é esperado; depois, o relatório é anual a partir do último.",
       "NR-7 7.5.4 e; 7.6.2",
       `/companies/${input.companyId}/analytical-report`,
+    );
+  else if (input.analyticalReportCited === null)
+    add(
+      "analytical_report_not_finalized",
+      "warning",
+      `O relatório analítico versão ${input.analyticalReport.version} ainda não foi finalizado pelo médico responsável. O PCMSO cita só relatório finalizado; sem nenhum, a citação fica pendente.`,
+      "NR-7 7.5.4 e; 7.6.2",
+      `/companies/${input.companyId}/analytical-report`,
+    );
+  else if (
+    input.analyticalReportCited &&
+    input.analyticalReportCited.version !== input.analyticalReport.version
+  )
+    add(
+      "analytical_report_newer_not_finalized",
+      "warning",
+      `Há relatório analítico mais novo (versão ${input.analyticalReport.version}) ainda não finalizado pelo médico responsável. O PCMSO segue citando a versão ${input.analyticalReportCited.version}, a última finalizada.`,
+      "NR-7 7.5.4 e; 7.6.2",
+      `/companies/${input.companyId}/analytical-report`,
+    );
+  if (input.textBlocksOnDefault?.length) {
+    const titles = (reason: "not_reviewed" | "template_updated") =>
+      input.textBlocksOnDefault!.filter((b) => b.reason === reason).map((b) => b.title);
+    const notReviewed = titles("not_reviewed");
+    const updated = titles("template_updated");
+    const parts = [
+      notReviewed.length
+        ? `${notReviewed.length} texto(s) do PCMSO ainda no padrão do modelo, sem revisão do médico responsável: ${notReviewed.join("; ")}.`
+        : null,
+      updated.length
+        ? `${updated.length} texto(s) com modelo atualizado desde a adoção (o documento mantém o texto adotado até nova revisão): ${updated.join("; ")}.`
+        : null,
+    ].filter(Boolean);
+    add(
+      "pcmso_text_defaults",
+      "warning",
+      `${parts.join(" ")} Não impede a prévia.`,
+      "Texto-base do PCMSO (NOB-109)",
+      `/companies/${input.companyId}/pcmso-text`,
+    );
+  }
+  if (input.healthActionsTextOutdated)
+    add(
+      "health_actions_text_outdated",
+      "warning",
+      "O texto do bloco Ações de saúde foi editado antes da seção de campanhas — revise. O PCMSO traz as campanhas da empresa em seção própria; o texto do médico não é alterado pelo sistema. Não impede a prévia.",
+      "Texto-base do PCMSO (NOB-109); NOB-108",
+      `/companies/${input.companyId}/pcmso-text`,
     );
 
   const counts = { blocking: 0, warning: 0, not_available: 0 };

@@ -33,6 +33,7 @@ export const dynamic = "force-dynamic";
 const STATUS = {
   available: "Disponível",
   insufficient: "Informação insuficiente",
+  partial: "Parcial: só resultados com interpretação registrada",
   not_required: "Não exigida (7.6.6)",
   registered_only: "Só CAT registradas no sistema",
   compared: "Comparado",
@@ -67,7 +68,11 @@ function Preview({
   version: number;
   hash: string;
 }) {
-  const { a, b, c, d, e, f } = content.items;
+  const { a, b, d, e, f } = content.items;
+  // Relatório v1 arquivado: alínea c "insufficient", só com a nota (NOB-154).
+  const c = content.items.c as
+    | AnalyticalReportContent["items"]["c"]
+    | { status: "insufficient"; note: string; reference: string };
   return (
     <article className="glass-card flex flex-col gap-4 rounded-xl p-5 text-sm">
       <p role="note" className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
@@ -110,7 +115,46 @@ function Preview({
         </ul>
       </Item>
       <Item title="c) Resultados anormais" status={c.status}>
-        <p className="text-text-subtle">{c.note}</p>
+        {c.status === "partial" ? (
+          <>
+            <table className="text-text-subtle w-full text-left text-xs">
+              <thead>
+                <tr>
+                  <th className="py-1 pr-2 font-semibold">Exame</th>
+                  <th className="py-1 pr-2 font-semibold">Realizados</th>
+                  <th className="py-1 pr-2 font-semibold">Alterados</th>
+                  <th className="py-1 pr-2 font-semibold">Normais</th>
+                  <th className="py-1 pr-2 font-semibold">Sem interpretação</th>
+                  <th className="py-1 font-semibold">Resultado pendente</th>
+                </tr>
+              </thead>
+              <tbody>
+                {c.byProcedure.map((p) => (
+                  <tr key={`${p.procedureCode}-${p.description}`}>
+                    <td className="py-1 pr-2">
+                      {p.procedureCode} {p.description}
+                    </td>
+                    <td className="py-1 pr-2">{p.performed}</td>
+                    <td className="py-1 pr-2">{p.altered}</td>
+                    <td className="py-1 pr-2">{p.normal}</td>
+                    <td className="py-1 pr-2">{p.withoutInterpretation}</td>
+                    <td className="py-1">{p.resultPending}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="text-text-subtle">
+              Total: {c.altered} alterados, {c.normal} normais, {c.withoutInterpretation}{" "}
+              sem interpretação, {c.resultPending} com resultado pendente.
+            </p>
+            <p className="text-text-subtle">{c.note}</p>
+            {c.suppression ? <p className="text-text-subtle">{c.suppression}</p> : null}
+            <p className="text-text-subtle text-xs">{c.criteria}</p>
+          </>
+        ) : (
+          // v1 ("insufficient") e simplificado ("not_required"): só a nota arquivada.
+          <p className="text-text-subtle">{c.note}</p>
+        )}
       </Item>
       <Item title="d) Doenças relacionadas ao trabalho" status={d.status}>
         <p className="text-text-subtle">{d.note}</p>
