@@ -330,6 +330,11 @@
       "type": "string"
     },
     {
+      "key": "procedureReuseId",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "analyticalReportId",
       "value": "",
       "type": "string"
@@ -6390,7 +6395,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"resultStatus\": \"available\"\n}"
+              "raw": "{\n  \"resultStatus\": \"available\",\n  \"resultInterpretation\": \"altered\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedures/{{examProcedureId}}",
@@ -6404,7 +6409,7 @@
                 "{{examProcedureId}}"
               ]
             },
-            "description": "NOB-110: altera só a situação do resultado (available | pending). Resultado pendente de complementar previsto bloqueia o ASO. 200; 422 valor inválido; 404 outro tenant."
+            "description": "NOB-110/NOB-163: altera a situação do resultado (available | pending) e/ou a interpretação (normal | altered | null = não informado). Interpretação só com resultado disponível; marcar pendente a limpa. Dado clínico: nunca no ASO nem para o perfil cliente. Resultado pendente de complementar previsto bloqueia o ASO; alterado é a pendência clínica do ASO externo. 200; 422 valor inválido ou interpretação com resultado pendente; 404 outro tenant."
           }
         },
         {
@@ -6734,7 +6739,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"code\": \"0281\",\n  \"reasonCategory\": \"not_required_on_occasion\",\n  \"justification\": \"Exame não exigido nesta ocasião, avaliado pelo médico (exemplo fictício).\"\n}"
+              "raw": "{\n  \"code\": \"0281\",\n  \"reasonCategory\": \"normative_exception\",\n  \"normativeRef\": \"nr7_anexo2_4_1_1_audiometria\",\n  \"justification\": \"Audiometria realizada há menos de 120 dias do desligamento (exemplo fictício).\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers",
@@ -6747,7 +6752,7 @@
                 "procedure-waivers"
               ]
             },
-            "description": "NOB-110: dispensa fundamentada de complementar previsto no plano aprovado. Só o médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada (identidade verificada); owner, equipe e psicólogo → 403 (também RLS). Justificativa ≥ 15 caracteres; não entra no ASO. 201."
+            "description": "NOB-110 (revisão clínica, 0101): dispensa de complementar previsto só por exceção da NR-7 (reasonCategory normative_exception + normativeRef da lista fechada: nr7_7_5_15_quadro1 | nr7_anexo2_4_1_1_audiometria). Só o médico responsável pelo PCMSO em vigor, pela conta vinculada (identidade verificada); examinador (NR-7 7.5.4 d), owner, equipe e psicólogo → 403 (também RLS). Referência que não vale para o tipo de exame/procedimento, categoria not_required_on_occasion ou resultado pendente → 422 (também gatilho). Justificativa ≥ 15 caracteres; não entra no ASO. 201."
           }
         },
         {
@@ -6789,7 +6794,125 @@
                 "revoke"
               ]
             },
-            "description": "NOB-110: revoga a dispensa com novo registro (só inclusão); a pendência volta a bloquear. Mesma regra de autoria. 201; já revogada → 422."
+            "description": "NOB-110: revoga a dispensa com novo registro (só inclusão); a pendência volta a bloquear. Revoga o médico examinador do exame ou o coordenador do PCMSO em vigor. 201; já revogada → 422."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/procedure-reuses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-reuses",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-reuses"
+              ]
+            },
+            "description": "NOB-110: histórico de aceites e revogações de aproveitamento de complementar anterior no admissional (autor, revokedById). 200; 404 outro tenant."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-reuses",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceProcedureId\": \"{{examProcedureId}}\",\n  \"justification\": \"Audiometria recente na mesma empresa, mesma exposição (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-reuses",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-reuses"
+              ]
+            },
+            "description": "NOB-110 (revisão clínica, 0101): aceite explícito do aproveitamento — nunca automático. Só o médico responsável pelo PCMSO em vigor, pela conta vinculada; examinador, owner, equipe e psicólogo → 403 (também RLS). Origem: linha de health_exam_procedures de outro exame do mesmo trabalhador, na mesma empresa (MED-07, decisão do produto), mesmo procedimento, resultado disponível, nos 90 dias anteriores ao admissional (NR-7 7.5.17); fora disso → 422. Um aceite vigente por procedimento. 201."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-reuses/{reuseId}/revoke",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Exposição mudou: refazer o exame (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-reuses/{{procedureReuseId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-reuses",
+                "{{procedureReuseId}}",
+                "revoke"
+              ]
+            },
+            "description": "NOB-110: revoga o aceite com novo registro (só inclusão); a pendência volta a bloquear. Só o médico responsável pelo PCMSO em vigor. 201; já revogado → 422."
           }
         },
         {
