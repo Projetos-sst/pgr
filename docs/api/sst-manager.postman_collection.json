@@ -8259,7 +8259,7 @@
                 "s2220"
               ]
             },
-            "description": "NOB-140: S-2220 atual do ASO assinado (o mais recente, em qualquer situação) com o XML revalidado no XSD vigente hoje: { eventId, status, xml, schemaVersion, problems, createdAt, updatedAt }; null sem evento. 200; documento de outro exame ou outro tenant 404; cliente 403."
+            "description": "NOB-140: S-2220 atual do ASO assinado (o mais recente, em qualquer situação), como gravado, sem revalidar no XSD (o XSD roda só na geração): { eventId, status, xml, createdAt, updatedAt }; null sem evento. 200; documento de outro exame ou outro tenant 404; cliente 403."
           }
         },
         {
@@ -8301,7 +8301,7 @@
                 "s2220"
               ]
             },
-            "description": "NOB-140: gera o S-2220 do ASO assinado vigente, valida no XSD (pacote com a maior data de produção ≤ data de geração; só a ausência de ds:Signature é tolerada) e grava o rascunho, idempotente por ASO (gerar de novo substitui o XML do mesmo evento). Corpo opcional: audiometryOrders (ordem inicial/sequencial de cada audiometria 0281, que o sistema não guarda; sem audiometria, envie {}). 200 { xml, schemaVersion, problems: [], eventId, status: \"draft\" }; XSD recusou: 200 com problems e eventId null (nada gravado). 422 com a lista em error.fields: ASO substituído, desatualizado ou não efetivo (fluxo B pendente), CNPJ/CPF inválido, matrícula ausente, CRM/UF inválido, código genérico sem descrição, audiometria sem ordem, evento já fora de rascunho. Cliente 403; outro tenant 404."
+            "description": "NOB-140: gera o S-2220 do ASO assinado vigente, valida no XSD (pacote com a maior data de produção ≤ data de geração; só a ausência de ds:Signature é tolerada) e grava o rascunho, idempotente por ASO (gerar de novo substitui o XML do mesmo evento). Corpo opcional: audiometryOrders (ordem inicial/sequencial de cada audiometria 0281, que o sistema não guarda; sem audiometria, envie {}). 200 { xml, schemaVersion, problems: [], eventId, status: \"draft\" }; XSD recusou: 200 com problems, eventId null e status null (nada gravado nem apagado). 422 com a lista em error.fields: ASO substituído, desatualizado ou não efetivo (fluxo B pendente), CNPJ/CPF inválido, matrícula ausente, CRM/UF inválido, código genérico sem descrição, audiometria sem ordem, admissional depois de outro S-2220 do funcionário, dtAso anterior à admissão, evento já fora de rascunho, S-2220 fora de rascunho de ASO substituído (retificação fora do escopo). Conferência refeita na transação travada pelo exame. Cliente 403; outro tenant ou documento de outro exame 404."
           }
         }
       ]
