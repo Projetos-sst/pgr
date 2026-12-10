@@ -18,6 +18,7 @@ import {
   externalAsoDivergences,
   externalAsoModalityProblem,
   externalAsoOutdated,
+  externalAsoRefusalMessage,
   externalAsoWarnings,
   externalConferenceInputSchema,
   externalReleaseInputSchema,
@@ -103,12 +104,35 @@ export async function registerSignedAso(
     input.origin === "examiner" ? await currentAsoComposition(ctx, id) : null;
   const currentPreviewSha256 = composition?.contentSha256 ?? null;
   // Fluxo B (NOB-163, P4): falha antecipada, antes do upload, para exame clínico remoto ou sem
-  // modalidade. O repositório refaz tudo (modalidade, aptidão e complementares previstos) com o
-  // exame travado; é essa releitura que vai para o instantâneo.
+  // modalidade e para complementar previsto não registrado ou com resultado pendente (P3). O
+  // repositório refaz tudo (modalidade, campos, conclusão e complementares) com o exame travado; é
+  // essa releitura que vai para o instantâneo.
   const external =
     input.origin === "external_clinic" ? await externalAsoPrerequisites(ctx, id) : null;
   const modalityProblem = external ? externalAsoModalityProblem(external.modality) : null;
   if (modalityProblem) throw new ValidationError(modalityProblem);
+  if (external?.pendingComplementary.length) {
+    const pending = registrationDivergences(
+      externalAsoDivergences(
+        {
+          workerName: input.docWorkerName!,
+          workerCpf: input.docWorkerCpf!,
+          companyCnpj: input.docCompanyCnpj!,
+          examType: input.docExamType!,
+          examDate: input.docExamDate!,
+          signerName: input.signerName,
+          signerRegistration: input.signerRegistration,
+          signerUf: input.signerUf,
+          conclusion: input.conclusion,
+        },
+        {
+          ...(await repo.loadExternalExamFacts(ctx, id)),
+          pendingComplementary: external.pendingComplementary,
+        },
+      ),
+    );
+    if (pending.length) throw new ValidationError(externalAsoRefusalMessage(pending));
+  }
 
   await putSignedAsoObject(storagePath, bytes);
   try {

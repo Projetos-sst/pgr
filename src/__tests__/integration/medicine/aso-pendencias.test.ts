@@ -1,7 +1,9 @@
 /**
  * NOB-110 contra Postgres efêmero: ASO pendente por complementar previsto no plano aprovado
- * (questionário 2026, P3), resultado pendente, aproveitamento do admissional na mesma empresa
- * (NR-7 7.5.17), dispensa fundamentada só por médico (servidor + RLS), revogação, exame clínico
+ * (questionário 2026, P3) por tipo de exame e periodicidade (em dia no periódico), resultado
+ * pendente e interpretação normal/alterado, aproveitamento do admissional só com aceite do médico
+ * responsável pelo PCMSO (NR-7 7.5.17; mesma empresa, MED-07), dispensa só por exceção da NR-7 do
+ * coordenador (servidor + RLS + gatilho), dispensa legada sem efeito, revogação, exame clínico
  * remoto/sem modalidade e o PDF da prévia arquivada (Gotenberg simulado). Dados fictícios.
  */
 import { createHash } from "node:crypto";
@@ -56,21 +58,32 @@ import {
   generateDocument,
   getAsoReadiness,
   getDocument,
+  listProcedureReuses,
   listProcedureWaivers,
+  recordProcedureReuse,
   recordProcedureWaiver,
+  revokeProcedureReuse,
   revokeProcedureWaiver,
 } from "@/shared/server/medicine/aso-core";
 import {
   listSignedAsos,
   registerSignedAso,
 } from "@/shared/server/medicine/aso-signed-core";
-import { recordProcedureWaiverAction } from "@/shared/server/actions/medicine/aso";
+import {
+  recordProcedureReuseAction,
+  recordProcedureWaiverAction,
+} from "@/shared/server/actions/medicine/aso";
 import { PUT as SET_RESULT_STATUS } from "@/app/api/v1/health-exams/[id]/procedures/[procedureId]/route";
 import {
   GET as LIST_WAIVERS,
   POST as RECORD_WAIVER,
 } from "@/app/api/v1/health-exams/[id]/procedure-waivers/route";
 import { POST as REVOKE_WAIVER } from "@/app/api/v1/health-exams/[id]/procedure-waivers/[waiverId]/revoke/route";
+import {
+  GET as LIST_REUSES,
+  POST as RECORD_REUSE,
+} from "@/app/api/v1/health-exams/[id]/procedure-reuses/route";
+import { POST as REVOKE_REUSE } from "@/app/api/v1/health-exams/[id]/procedure-reuses/[reuseId]/revoke/route";
 import { GET as PREVIEW_PDF } from "@/app/api/v1/health-exams/[id]/aso-documents/[docId]/pdf/route";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -98,8 +111,9 @@ const COORDINATOR = "aaaaaaaa-0000-4000-8000-000000000141";
 const EXAMINER = "aaaaaaaa-0000-4000-8000-000000000142";
 const PSYCHOLOGIST = "aaaaaaaa-0000-4000-8000-000000000143";
 const COMPANY_C = "cccccccc-0000-4000-8000-000000000144";
-const WAIVER_TEXT =
-  "Exame não exigido nesta ocasião (NR-7 7.5.15), avaliado pelo médico.";
+const WAIVER_TEXT = "Audiometria de agosto aceita no demissional (NR-7 Anexo II, 4.1.1).";
+const REUSE_TEXT = "Audiometria recente na mesma empresa, mesma exposição.";
+const ANEXO_II = "nr7_anexo2_4_1_1_audiometria";
 
 const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
   new NextRequest("http://localhost/api/v1/health-exams", {
@@ -188,11 +202,31 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       .filter((i) => i.severity === "blocking")
       .map((i) => i.code);
 
-  const waive = (ctx: TenantContext, examId: string) =>
+  const waive = (ctx: TenantContext, examId: string, normativeRef = ANEXO_II) =>
     recordProcedureWaiver(ctx, examId, {
       code: "0281",
-      reasonCategory: "not_required_on_occasion",
+      reasonCategory: "normative_exception",
+      normativeRef,
       justification: WAIVER_TEXT,
+    });
+
+  /** Exame anterior do funcionário A com audiometria (resultado disponível) na data dada. */
+  const priorAudiometry = async (performedAt: string) => {
+    const prior = await newExam({ examType: "periodic", performedAt });
+    const proc = await addProcedure(staff, prior.id, { code: "0281", performedAt });
+    return { exam: prior, proc };
+  };
+
+  /** Demissional com audiometria anterior em 120 dias: a exceção do Anexo II 4.1.1 vale. */
+  const dismissalWithPrior = async () => {
+    await priorAudiometry("2026-08-25");
+    return newExam({ examType: "dismissal" });
+  };
+
+  const asRuntime = <T>(actor: string, fn: (tx: postgres.TransactionSql) => Promise<T>) =>
+    runtime.begin(async (tx) => {
+      await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', ${actor}, true)`;
+      return fn(tx);
     });
 
   it("complementar previsto não realizado bloqueia a prévia e a confirmação do examinador; realizado libera", async () => {
@@ -206,7 +240,9 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     ]);
     expect(
       readiness.items.find((i) => i.code === "planned_not_done_0281")?.message,
-    ).toMatch(/Audiometria tonal ocupacional.*Exames realizados.*dispensa fundamentada/);
+    ).toMatch(
+      /Audiometria tonal ocupacional.*Exames realizados.*exceção prevista na NR-7, registrada pelo médico responsável pelo PCMSO/,
+    );
     await expect(generateDocument(staff, exam.id)).rejects.toMatchObject({
       code: "VALIDATION",
       message: expect.stringMatching(/0281 Audiometria/),
@@ -262,6 +298,56 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect(ok.status).toBe(200);
     expect((await ok.json()).resultStatus).toBe("available");
     expect(await blocking(exam.id)).toEqual([]);
+    // Interpretação (dado clínico): só com resultado disponível; pendente a limpa.
+    const altered = await SET_RESULT_STATUS(
+      req(staff, "PUT", { resultInterpretation: "altered" }),
+      params,
+    );
+    expect(altered.status).toBe(200);
+    expect(await altered.json()).toMatchObject({
+      resultStatus: "available",
+      resultInterpretation: "altered",
+    });
+    expect(
+      (
+        await SET_RESULT_STATUS(
+          req(staff, "PUT", { resultStatus: "pending", resultInterpretation: "normal" }),
+          params,
+        )
+      ).status,
+    ).toBe(422);
+    expect(
+      (
+        await SET_RESULT_STATUS(
+          req(staff, "PUT", { resultInterpretation: "talvez" }),
+          params,
+        )
+      ).status,
+    ).toBe(422);
+    const backToPending = await SET_RESULT_STATUS(
+      req(staff, "PUT", { resultStatus: "pending" }),
+      params,
+    );
+    expect(await backToPending.json()).toMatchObject({
+      resultStatus: "pending",
+      resultInterpretation: null,
+    });
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update health_exam_procedures set result_interpretation='altered' where id=${proc.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    // Interpretação não vai para o conteúdo do ASO.
+    await SET_RESULT_STATUS(
+      req(staff, "PUT", { resultStatus: "available", resultInterpretation: "altered" }),
+      params,
+    );
+    const preview = await generateDocument(staff, exam.id);
+    expect(JSON.stringify((await getDocument(staff, preview.id)).content)).not.toMatch(
+      /altered|alterad|interpreta/i,
+    );
     // Só a situação do resultado é editável pelo app_runtime (grant por coluna).
     await expect(
       runtime.begin(async (tx) => {
@@ -271,11 +357,87 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     ).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("admissional aproveita complementar da mesma empresa nos 90 dias anteriores; de outra empresa, não (MED-07)", async () => {
-    // Exame anterior na empresa A, 56 dias antes do admissional.
-    const prior = await newExam({ examType: "periodic", performedAt: "2026-08-25" });
-    await addProcedure(staff, prior.id, { code: "0281", performedAt: "2026-08-25" });
+  it("exigência por tipo de exame: item não exigido em outro tipo não bloqueia; item legado sem tipos é exigido com aviso", async () => {
+    const back = await newExam({ examType: "return_to_work" });
+    expect((await getAsoReadiness(staff, back.id)).planned).toEqual([]);
+    expect(await blocking(back.id)).not.toContain("planned_not_done_0281");
+    const change = await newExam({ examType: "change_of_function" });
+    expect(await blocking(change.id)).not.toContain("planned_not_done_0281");
+    await generateDocument(staff, back.id);
+
+    // Plano anterior ao cronograma (tipos nulos): exigido em todo exame, com aviso ao coordenador.
+    await admin`update medical_exam_plan_items set exam_types=null, periodicity_months=null where org_id='org_a'`;
+    const readiness = await getAsoReadiness(staff, back.id);
+    expect(readiness.items.map((i) => i.code)).toEqual(
+      expect.arrayContaining(["planned_not_done_0281", "plan_item_types_undefined_0281"]),
+    );
+  });
+
+  it("periódico em dia: resultado disponível anterior na mesma empresa dentro da periodicidade do plano", async () => {
+    await priorAudiometry("2026-08-25");
+    const periodic = await newExam({ examType: "periodic" });
+    expect(await blocking(periodic.id)).toEqual([]);
+    const readiness = await getAsoReadiness(staff, periodic.id);
+    expect(readiness.planned).toEqual([
+      expect.objectContaining({
+        state: "up_to_date",
+        performedAt: "2026-08-25",
+        periodicity: { months: 12, nextDueOn: "2027-08-25" },
+      }),
+    ]);
+    expect(
+      readiness.items.find((i) => i.code === "planned_up_to_date_0281")?.message,
+    ).toMatch(/em dia \(realizado em 25\/08\/2026\)/);
+    // O mesmo complementar não atende o admissional sem aceite (não é automático).
     const admission = await newExam({ examType: "admissional" });
+    expect(await blocking(admission.id)).toEqual(["planned_not_done_0281"]);
+  });
+
+  it("aproveitamento no admissional não é automático: só o coordenador em vigor aceita (NR-7 7.5.17)", async () => {
+    const { proc } = await priorAudiometry("2026-08-25");
+    const admission = await newExam({ examType: "admissional" });
+    const readiness = await getAsoReadiness(staff, admission.id);
+    expect(await blocking(admission.id)).toEqual(["planned_not_done_0281"]);
+    expect(readiness.planned).toEqual([
+      expect.objectContaining({
+        state: "missing",
+        reuseCandidates: [expect.objectContaining({ sourceProcedureId: proc.id })],
+      }),
+    ]);
+    expect(
+      readiness.items.find((i) => i.code === "planned_not_done_0281")?.message,
+    ).toMatch(/disponível para aproveitamento — requer aceite do médico responsável/);
+    const input = { sourceProcedureId: proc.id, justification: REUSE_TEXT };
+
+    // Examinador, owner, equipe e psicólogo não aceitam (servidor e RLS).
+    for (const ctx of [examiner, owner, staff, psy])
+      await expect(recordProcedureReuse(ctx, admission.id, input)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+    const denied = await recordProcedureReuseAction(admission.id, input);
+    expect(!denied.ok && denied.error.code).toBe("FORBIDDEN");
+    const forge = (actor: string, medico: string, source = proc.id) =>
+      asRuntime(
+        actor,
+        (tx) =>
+          tx`insert into aso_procedure_reuses (org_id, company_id, health_exam_id, action, source_procedure_id, procedure_code, justification, author_medico_id, recorded_by)
+          values ('org_a', ${I.companyA}, ${admission.id}, 'accepted', ${source}, '0281', ${REUSE_TEXT}, ${medico}, ${actor})`,
+      );
+    await expect(forge("examiner", EXAMINER)).rejects.toMatchObject({ code: "42501" });
+    await expect(forge("staff", COORDINATOR)).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      recordProcedureReuse(doctor, admission.id, { ...input, justification: "curta" }),
+    ).rejects.toMatchObject({ name: "ZodError" });
+
+    // Coordenador em vigor aceita: atende ao previsto e entra no item d com a data de origem.
+    const accepted = await recordProcedureReuse(doctor, admission.id, input);
+    expect(accepted).toMatchObject({
+      action: "accepted",
+      sourceProcedureId: proc.id,
+      procedureCode: "0281",
+      authorMedicoId: COORDINATOR,
+      recordedBy: "doctor",
+    });
     expect(await blocking(admission.id)).toEqual([]);
     const doc = await generateDocument(staff, admission.id);
     const content = (await getDocument(staff, doc.id)).content as AsoContent;
@@ -286,159 +448,363 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         origin: "previous_exam",
       }),
     ]);
-    // Periódico não tem janela: o mesmo complementar anterior não vale.
-    const periodic = await newExam({ examType: "periodic" });
-    expect(await blocking(periodic.id)).toEqual(["planned_not_done_0281"]);
+    expect(JSON.stringify(content)).not.toContain(REUSE_TEXT);
+    await expect(recordProcedureReuse(doctor, admission.id, input)).rejects.toMatchObject(
+      {
+        code: "VALIDATION",
+      },
+    );
+    // Gatilho: um só aceite vigente por procedimento (mesmo forjado pelo coordenador).
+    await expect(forge("doctor", COORDINATOR)).rejects.toMatchObject({ code: "23505" });
+
+    // Só inclusão: sem UPDATE/DELETE.
+    for (const stmt of ["update", "delete"] as const)
+      await expect(
+        asRuntime("doctor", (tx) =>
+          stmt === "update"
+            ? tx`update aso_procedure_reuses set justification='Outro texto bem longo aqui' where id=${accepted.id}`
+            : tx`delete from aso_procedure_reuses where id=${accepted.id}`,
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+
+    // Revogação: só o coordenador; volta a bloquear; não revoga duas vezes.
+    await expect(
+      revokeProcedureReuse(examiner, admission.id, accepted.id, {
+        justification: REUSE_TEXT,
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const revoked = await revokeProcedureReuse(doctor, admission.id, accepted.id, {
+      justification: "Exposição mudou: refazer a audiometria.",
+    });
+    expect(revoked).toMatchObject({ action: "revoked", revokesId: accepted.id });
+    expect(await blocking(admission.id)).toEqual(["planned_not_done_0281"]);
+    await expect(
+      revokeProcedureReuse(doctor, admission.id, accepted.id, {
+        justification: REUSE_TEXT,
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    expect(
+      (await listProcedureReuses(staff, admission.id)).map((r) => [
+        r.action,
+        r.revokedById,
+      ]),
+    ).toEqual([
+      ["accepted", revoked.id],
+      ["revoked", null],
+    ]);
+
+    // Aproveitamento é ato clínico: exame e funcionário não são excluídos.
+    await expect(deleteHealthExam("org_a", admission.id)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/aproveitamento/),
+    });
+  });
+
+  it("aproveitamento recusado fora dos 90 dias (NR-7 7.5.17), de outra empresa (MED-07) ou fora do admissional", async () => {
+    const { proc: old } = await priorAudiometry("2026-07-21");
+    const admission = await newExam({ examType: "admissional" });
+    expect(
+      (await getAsoReadiness(staff, admission.id)).planned?.[0].reuseCandidates,
+    ).toEqual([]);
+    await expect(
+      recordProcedureReuse(doctor, admission.id, {
+        sourceProcedureId: old.id,
+        justification: REUSE_TEXT,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(
+        /fora dos 90 dias anteriores ao exame \(NR-7 7\.5\.17\)/,
+      ),
+    });
+    // A RLS confere a janela também (mesmo forjado pelo coordenador).
+    await expect(
+      asRuntime(
+        "doctor",
+        (tx) =>
+          tx`insert into aso_procedure_reuses (org_id, company_id, health_exam_id, action, source_procedure_id, procedure_code, justification, author_medico_id, recorded_by)
+          values ('org_a', ${I.companyA}, ${admission.id}, 'accepted', ${old.id}, '0281', ${REUSE_TEXT}, ${COORDINATOR}, 'doctor')`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
 
     // Complementar feito na empresa C não migra para o admissional na empresa A.
-    await admin`delete from health_exam_procedures where health_exam_id=${prior.id}`;
     await admin`update employees set company_id=${COMPANY_C} where id=${I.employeeA}`;
     const atC = await newExam({ examType: "periodic", performedAt: "2026-09-01" });
     expect(atC.companyId).toBe(COMPANY_C);
-    await addProcedure(staff, atC.id, { code: "0281", performedAt: "2026-09-01" });
+    const procC = await addProcedure(staff, atC.id, {
+      code: "0281",
+      performedAt: "2026-09-01",
+    });
     await admin`update employees set company_id=${I.companyA} where id=${I.employeeA}`;
-    const admissionA = await newExam({ examType: "admissional" });
-    expect(admissionA.companyId).toBe(I.companyA);
-    expect(await blocking(admissionA.id)).toEqual(["planned_not_done_0281"]);
+    await expect(
+      recordProcedureReuse(doctor, admission.id, {
+        sourceProcedureId: procC.id,
+        justification: REUSE_TEXT,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/MED-07 \(decisão do produto\)/),
+    });
+
+    // Periódico não tem aproveitamento.
+    const { proc: recent } = await priorAudiometry("2026-09-10");
+    const periodic = await newExam({ examType: "periodic", performedAt: "2026-10-25" });
+    await expect(
+      recordProcedureReuse(doctor, periodic.id, {
+        sourceProcedureId: recent.id,
+        justification: REUSE_TEXT,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/só existe no admissional/),
+    });
+    expect(await admin`select id from aso_procedure_reuses`).toHaveLength(0);
   });
 
-  it("dispensa: examinador e coordenador médicos registram; owner, equipe e psicólogo não; revogada volta a bloquear", async () => {
-    const exam = await newExam({ aptitude: "fit_with_restrictions" });
-    // Owner e equipe sem vínculo médico: FORBIDDEN no servidor e 42501 na RLS.
-    for (const ctx of [owner, staff])
+  it("REST dos aproveitamentos: coordenador registra (201) e revoga (201); equipe 403; cliente 403; outro tenant 404", async () => {
+    const { proc } = await priorAudiometry("2026-08-25");
+    const admission = await newExam({ examType: "admissional" });
+    const params = { params: Promise.resolve({ id: admission.id }) };
+    const body = { sourceProcedureId: proc.id, justification: REUSE_TEXT };
+    expect((await RECORD_REUSE(req(staff, "POST", body), params)).status).toBe(403);
+    expect((await RECORD_REUSE(req(examiner, "POST", body), params)).status).toBe(403);
+    expect(
+      (await RECORD_REUSE(req({ ...owner, role: "client" }, "POST", body), params))
+        .status,
+    ).toBe(403);
+    expect((await RECORD_REUSE(req(ownerB, "POST", body), params)).status).toBe(404);
+    expect(
+      (
+        await RECORD_REUSE(
+          req(doctor, "POST", { ...body, sourceProcedureId: "x" }),
+          params,
+        )
+      ).status,
+    ).toBe(422);
+    const created = await RECORD_REUSE(req(doctor, "POST", body), params);
+    expect(created.status).toBe(201);
+    const { id: reuseId } = await created.json();
+    const list = await LIST_REUSES(req(staff), params);
+    expect(list.status).toBe(200);
+    expect(await list.json()).toEqual([
+      expect.objectContaining({ id: reuseId, authorName: "Dra. Coordenadora Fictícia" }),
+    ]);
+    expect((await LIST_REUSES(req(ownerB), params)).status).toBe(404);
+    const revoke = await REVOKE_REUSE(
+      req(doctor, "POST", { justification: "Revogação fictícia por motivo técnico." }),
+      { params: Promise.resolve({ id: admission.id, reuseId }) },
+    );
+    expect(revoke.status).toBe(201);
+  });
+
+  it("dispensa só do coordenador em vigor, por exceção da NR-7 da lista fechada; examinador, owner, equipe e psicólogo não", async () => {
+    const exam = await dismissalWithPrior();
+    expect(await blocking(exam.id)).toEqual(["planned_not_done_0281"]);
+    // Examinador (NR-7 7.5.4 d), owner, equipe e psicólogo: FORBIDDEN no servidor.
+    for (const ctx of [examiner, owner, staff, psy])
       await expect(waive(ctx, exam.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
     const denied = await recordProcedureWaiverAction(exam.id, {
       code: "0281",
-      reasonCategory: "not_required_on_occasion",
+      reasonCategory: "normative_exception",
+      normativeRef: ANEXO_II,
       justification: WAIVER_TEXT,
     });
     expect(!denied.ok && denied.error.code).toBe("FORBIDDEN");
-    const forge = (actor: string, medico: string, basis = "examiner") =>
-      runtime.begin(async (tx) => {
-        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', ${actor}, true)`;
-        return tx`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, reason_category, justification, author_medico_id, author_basis, recorded_by)
-          values ('org_a', ${I.companyA}, ${exam.id}, 'waived', '0281', 'not_required_on_occasion', ${WAIVER_TEXT}, ${medico}, ${basis}, ${actor})`;
-      });
-    await expect(forge("owner", EXAMINER)).rejects.toMatchObject({ code: "42501" });
+    const forge = (
+      actor: string,
+      medico: string,
+      basis: string,
+      category = "normative_exception",
+      ref: string | null = ANEXO_II,
+      examId = exam.id,
+    ) =>
+      asRuntime(
+        actor,
+        (tx) =>
+          tx`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, reason_category, normative_ref, justification, author_medico_id, author_basis, recorded_by)
+          values ('org_a', ${I.companyA}, ${examId}, 'waived', '0281', ${category}, ${ref}, ${WAIVER_TEXT}, ${medico}, ${basis}, ${actor})`,
+      );
+    // O examinador do exame não insere dispensa: como examinador, o gatilho recusa; declarando-se
+    // coordenador, a RLS recusa (não é o coordenador em vigor).
+    await expect(forge("examiner", EXAMINER, "examiner")).rejects.toMatchObject({
+      code: "23514",
+    });
+    await expect(forge("examiner", EXAMINER, "coordinator")).rejects.toMatchObject({
+      code: "42501",
+    });
     await expect(forge("staff", COORDINATOR, "coordinator")).rejects.toMatchObject({
       code: "42501",
     });
-    // Justificativa curta e procedimento fora do plano.
+    // Gatilho: categoria encerrada, sem referência ou exceção que não se aplica.
     await expect(
-      recordProcedureWaiver(examiner, exam.id, {
-        code: "0281",
-        reasonCategory: "normative_exception",
-        justification: "curta",
-      }),
-    ).rejects.toMatchObject({ name: "ZodError" });
+      forge("doctor", COORDINATOR, "coordinator", "not_required_on_occasion", null),
+    ).rejects.toMatchObject({ code: "23514" });
     await expect(
-      recordProcedureWaiver(examiner, exam.id, {
+      forge("doctor", COORDINATOR, "coordinator", "normative_exception", null),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      forge(
+        "doctor",
+        COORDINATOR,
+        "coordinator",
+        "normative_exception",
+        "nr7_7_5_15_quadro1",
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+
+    // Entrada: categoria encerrada, referência fora da lista, justificativa curta.
+    for (const patch of [
+      { reasonCategory: "not_required_on_occasion" },
+      { normativeRef: "nr7_inventada" },
+      { justification: "curta" },
+    ])
+      await expect(
+        recordProcedureWaiver(doctor, exam.id, {
+          code: "0281",
+          reasonCategory: "normative_exception",
+          normativeRef: ANEXO_II,
+          justification: WAIVER_TEXT,
+          ...patch,
+        }),
+      ).rejects.toMatchObject({ name: "ZodError" });
+    // A referência precisa valer para o exame e o procedimento.
+    await expect(waive(doctor, exam.id, "nr7_7_5_15_quadro1")).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/não dispensa o procedimento 0281/),
+    });
+    await expect(
+      recordProcedureWaiver(doctor, exam.id, {
         code: "0283",
         reasonCategory: "normative_exception",
+        normativeRef: ANEXO_II,
         justification: WAIVER_TEXT,
       }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
+    // Periódico antes da audiometria anterior: sem "em dia", a exceção não se aplica ao tipo.
+    const periodic = await newExam({ performedAt: "2026-08-20" });
+    await expect(waive(doctor, periodic.id)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/não se aplica ao exame Periódico/),
+    });
 
-    // Examinador médico dispensa: libera a pendência e a confirmação.
-    const waiver = await waive(examiner, exam.id);
+    // Coordenador com exceção válida: libera a pendência.
+    const waiver = await waive(doctor, exam.id);
     expect(waiver).toMatchObject({
       action: "waived",
-      authorMedicoId: EXAMINER,
-      authorBasis: "examiner",
-      recordedBy: "examiner",
+      reasonCategory: "normative_exception",
+      normativeRef: ANEXO_II,
+      authorMedicoId: COORDINATOR,
+      authorBasis: "coordinator",
+      recordedBy: "doctor",
     });
-    expect(await blocking(exam.id)).toEqual(["aptitude_confirmation_required"]);
-    await expect(waive(examiner, exam.id)).rejects.toMatchObject({ code: "VALIDATION" });
-    // Revogação forjada por SQL apontando a dispensa com outro procedimento: o gatilho recusa.
-    await expect(
-      runtime.begin(async (tx) => {
-        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'examiner', true)`;
-        return tx`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, justification, revokes_id, author_medico_id, author_basis, recorded_by)
-          values ('org_a', ${I.companyA}, ${exam.id}, 'revoked', '0283', ${WAIVER_TEXT}, ${waiver.id}, ${EXAMINER}, 'examiner', 'examiner')`;
-      }),
-    ).rejects.toMatchObject({ code: "23514" });
-    await confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" });
     expect(await blocking(exam.id)).toEqual([]);
+    await expect(waive(doctor, exam.id)).rejects.toMatchObject({ code: "VALIDATION" });
     const doc = await generateDocument(staff, exam.id);
     const content = (await getDocument(staff, doc.id)).content as AsoContent;
-    // A justificativa não vai para o ASO; o aviso registra quem dispensou e o motivo.
     expect(JSON.stringify(content)).not.toContain(WAIVER_TEXT);
     expect(content.warnings.map((w) => w.code)).toContain("planned_waived_0281");
 
     // Só inclusão: sem UPDATE/DELETE para o app_runtime.
     for (const stmt of ["update", "delete"] as const)
       await expect(
-        runtime.begin(async (tx) => {
-          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'examiner', true)`;
-          return stmt === "update"
+        asRuntime("doctor", (tx) =>
+          stmt === "update"
             ? tx`update aso_procedure_waivers set justification='Outro texto bem longo aqui' where id=${waiver.id}`
-            : tx`delete from aso_procedure_waivers where id=${waiver.id}`;
-        }),
+            : tx`delete from aso_procedure_waivers where id=${waiver.id}`,
+        ),
       ).rejects.toMatchObject({ code: "42501" });
 
-    // Revogação: equipe não revoga; examinador revoga e volta a bloquear; não revoga duas vezes.
+    // Revogação (regra mantida): equipe não; coordenador revoga e volta a bloquear.
     await expect(
       revokeProcedureWaiver(staff, exam.id, waiver.id, { justification: WAIVER_TEXT }),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    const revoked = await revokeProcedureWaiver(examiner, exam.id, waiver.id, {
+    const revoked = await revokeProcedureWaiver(doctor, exam.id, waiver.id, {
       justification: "Audiometria passa a ser exigida nesta ocasião.",
     });
     expect(revoked).toMatchObject({ action: "revoked", revokesId: waiver.id });
     expect(await blocking(exam.id)).toEqual(["planned_not_done_0281"]);
     await expect(
-      revokeProcedureWaiver(examiner, exam.id, waiver.id, { justification: WAIVER_TEXT }),
+      revokeProcedureWaiver(doctor, exam.id, waiver.id, { justification: WAIVER_TEXT }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
-    const history = await listProcedureWaivers(staff, exam.id);
-    expect(history.map((w) => [w.action, w.revokedById])).toEqual([
+    expect(
+      (await listProcedureWaivers(staff, exam.id)).map((w) => [w.action, w.revokedById]),
+    ).toEqual([
       ["waived", revoked.id],
       ["revoked", null],
     ]);
 
-    // Coordenador em vigor (médico) também dispensa, com a base registrada.
-    const byCoordinator = await waive(doctor, exam.id);
-    expect(byCoordinator).toMatchObject({
-      authorMedicoId: COORDINATOR,
-      authorBasis: "coordinator",
+    // Dispensa é ato clínico: exame e funcionário não são excluídos.
+    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/dispensa médica/),
     });
-    expect(await blocking(exam.id)).toEqual([]);
-
-    // Psicólogo (mesmo como examinador cadastrado por SQL) não dispensa.
-    const other = await newExam();
-    await admin`update health_exams set doctor_id=${PSYCHOLOGIST} where id=${other.id}`;
-    await expect(waive(psy, other.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(
-      runtime.begin(async (tx) => {
-        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'psy', true)`;
-        return tx`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, reason_category, justification, author_medico_id, author_basis, recorded_by)
-          values ('org_a', ${I.companyA}, ${other.id}, 'waived', '0281', 'not_required_on_occasion', ${WAIVER_TEXT}, ${PSYCHOLOGIST}, 'examiner', 'psy')`;
-      }),
-    ).rejects.toMatchObject({ code: "42501" });
+    await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/dispensa médica/),
+    });
   });
 
-  it("REST das dispensas: médico registra (201), equipe 403, cliente 403, outro tenant 404", async () => {
-    const exam = await newExam();
+  it("resultado pendente nunca é dispensado (servidor e gatilho)", async () => {
+    const exam = await dismissalWithPrior();
+    await addProcedure(staff, exam.id, {
+      code: "0281",
+      performedAt: "2026-10-18",
+      resultStatus: "pending",
+    });
+    expect(await blocking(exam.id)).toEqual(["planned_result_pending_0281"]);
+    await expect(waive(doctor, exam.id)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/resultado pendente/),
+    });
+    await expect(
+      asRuntime(
+        "doctor",
+        (tx) =>
+          tx`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, reason_category, normative_ref, justification, author_medico_id, author_basis, recorded_by)
+          values ('org_a', ${I.companyA}, ${exam.id}, 'waived', '0281', 'normative_exception', ${ANEXO_II}, ${WAIVER_TEXT}, ${COORDINATOR}, 'coordinator', 'doctor')`,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    expect(await admin`select id from aso_procedure_waivers`).toHaveLength(0);
+  });
+
+  it("REST das dispensas: coordenador registra (201); examinador e equipe 403; cliente 403; outro tenant 404", async () => {
+    const exam = await dismissalWithPrior();
     const params = { params: Promise.resolve({ id: exam.id }) };
     const body = {
       code: "0281",
       reasonCategory: "normative_exception",
+      normativeRef: ANEXO_II,
       justification: WAIVER_TEXT,
     };
     expect((await RECORD_WAIVER(req(staff, "POST", body), params)).status).toBe(403);
+    expect((await RECORD_WAIVER(req(examiner, "POST", body), params)).status).toBe(403);
     expect(
       (await RECORD_WAIVER(req({ ...owner, role: "client" }, "POST", body), params))
         .status,
     ).toBe(403);
     expect((await RECORD_WAIVER(req(ownerB, "POST", body), params)).status).toBe(404);
-    const created = await RECORD_WAIVER(req(examiner, "POST", body), params);
+    expect(
+      (
+        await RECORD_WAIVER(
+          req(doctor, "POST", { ...body, reasonCategory: "not_required_on_occasion" }),
+          params,
+        )
+      ).status,
+    ).toBe(422);
+    const created = await RECORD_WAIVER(req(doctor, "POST", body), params);
     expect(created.status).toBe(201);
     const { id: waiverId } = await created.json();
     const list = await LIST_WAIVERS(req(staff), params);
     expect(list.status).toBe(200);
     expect(await list.json()).toEqual([
-      expect.objectContaining({ id: waiverId, authorName: "Dr. Examinador Fictício" }),
+      expect.objectContaining({
+        id: waiverId,
+        normativeRef: ANEXO_II,
+        authorName: "Dra. Coordenadora Fictícia",
+      }),
     ]);
     const revoke = await REVOKE_WAIVER(
-      req(examiner, "POST", { justification: "Revogação fictícia por motivo técnico." }),
+      req(doctor, "POST", { justification: "Revogação fictícia por motivo técnico." }),
       { params: Promise.resolve({ id: exam.id, waiverId }) },
     );
     expect(revoke.status).toBe(201);
@@ -686,51 +1052,34 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     ).toBeNull();
   });
 
-  it("dispensa é ato clínico: exame e funcionário com dispensa não são excluídos (IN_USE)", async () => {
-    const exam = await newExam();
-    await waive(examiner, exam.id);
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
-      code: "IN_USE",
-      message: expect.stringMatching(/dispensa médica/),
-    });
-    await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
-      code: "IN_USE",
-      message: expect.stringMatching(/dispensa médica/),
-    });
-    expect(await admin`select id from health_exams where id=${exam.id}`).toHaveLength(1);
-    expect(await admin`select id from aso_procedure_waivers`).toHaveLength(1);
-  });
-
-  it("dispensa do examinador vale só enquanto ele for o examinador; a do coordenador continua", async () => {
-    const OTHER_EXAMINER = "aaaaaaaa-0000-4000-8000-000000000145";
-    await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, affiliation, status)
-      values (${OTHER_EXAMINER}, 'org_a', 'Dra. Outra Examinadora Fictícia', '61004', 'physician', 'MA', 'external', 'active')`;
-    const exam = await newExam();
-    await waive(examiner, exam.id);
-    expect(await blocking(exam.id)).toEqual([]);
-    // Examinador trocado: a dispensa dele deixa de contar e o histórico mostra por quê.
-    await admin`update health_exams set doctor_id=${OTHER_EXAMINER} where id=${exam.id}`;
+  it("dispensa anterior à revisão clínica (examinador ou “não exigido nesta ocasião”) fica no histórico, sem efeito", async () => {
+    const exam = await dismissalWithPrior();
+    await admin.unsafe(
+      "alter table public.aso_procedure_waivers disable trigger aso_procedure_waivers_normative_guard",
+    );
+    try {
+      await admin`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, reason_category, justification, author_medico_id, author_basis, recorded_by)
+        values ('org_a', ${I.companyA}, ${exam.id}, 'waived', '0281', 'not_required_on_occasion', ${WAIVER_TEXT}, ${EXAMINER}, 'examiner', 'examiner'),
+               ('org_a', ${I.companyA}, ${exam.id}, 'waived', '0281', 'normative_exception', ${WAIVER_TEXT}, ${COORDINATOR}, 'coordinator', 'doctor')`;
+    } finally {
+      await admin.unsafe(
+        "alter table public.aso_procedure_waivers enable trigger aso_procedure_waivers_normative_guard",
+      );
+    }
     expect(await blocking(exam.id)).toEqual(["planned_not_done_0281"]);
-    expect(await listProcedureWaivers(staff, exam.id)).toEqual([
-      expect.objectContaining({
-        authorBasis: "examiner",
-        supersededByExaminerChange: true,
-      }),
-    ]);
-    // Voltou o examinador: volta a valer.
-    await admin`update health_exams set doctor_id=${EXAMINER} where id=${exam.id}`;
+    expect(
+      (await listProcedureWaivers(staff, exam.id)).map((w) => [
+        w.reasonCategory,
+        w.normativeRef,
+      ]),
+    ).toEqual(
+      expect.arrayContaining([
+        ["not_required_on_occasion", null],
+        ["normative_exception", null],
+      ]),
+    );
+    // Não impede a dispensa normativa do coordenador.
+    await waive(doctor, exam.id);
     expect(await blocking(exam.id)).toEqual([]);
-
-    // Dispensa do coordenador em vigor continua valendo com outro examinador.
-    const second = await newExam();
-    await admin`update health_exams set doctor_id=${OTHER_EXAMINER} where id=${second.id}`;
-    const byCoordinator = await waive(doctor, second.id);
-    expect(byCoordinator).toMatchObject({ authorBasis: "coordinator" });
-    expect(await blocking(second.id)).toEqual([]);
-    await admin`update health_exams set doctor_id=${EXAMINER} where id=${second.id}`;
-    expect(await blocking(second.id)).toEqual([]);
-    expect(await listProcedureWaivers(staff, second.id)).toEqual([
-      expect.objectContaining({ supersededByExaminerChange: false }),
-    ]);
   });
 });

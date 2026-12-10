@@ -2,14 +2,18 @@
  * ASO de clínica externa: conferência de 6 campos e liberação clínica pelo coordenador do PCMSO
  * (NOB-163, questionário P4) contra Postgres efêmero. O storage é simulado; banco, RLS e gatilhos
  * são reais:
- * - qualquer um dos 6 campos divergente (trabalhador, CPF, CNPJ, tipo, data, examinador) recusa o
- *   registro, com a lista e o CPF mascarado; tudo conferindo, o ASO é efetivo;
- * - conclusão × aptidão do exame é pendência clínica: registrado, mas não efetivo nem entregue;
+ * - qualquer um dos 6 campos divergente (trabalhador, CPF, CNPJ, tipo, data, CONCLUSÃO, examinador)
+ *   recusa o registro, com a lista e o CPF mascarado; tudo conferindo, o ASO é efetivo;
+ * - complementar previsto não registrado ou com resultado pendente recusa o registro (P3);
+ * - resultado ALTERADO é a única pendência clínica: registrado, mas não efetivo nem entregue;
  * - só o coordenador do PCMSO em vigor (médico, vinculado e verificado) libera; owner, equipe,
  *   psicólogo e outros médicos (inclusive o examinador) não; a liberação não altera o documento;
- * - sem autoliberação: o coordenador examinador do exame (ou com o CRM/UF do signatário) não libera;
+ * - a liberação confere de novo, com o exame travado: presencial, sem complementar previsto
+ *   pendente e com o resultado alterado ainda existente;
+ * - coordenador signatário (examinador do exame ou mesmo CRM/UF): efetivo sem liberação
+ *   ("avaliado pelo próprio examinador"), sem linha de liberação;
  * - ASO não efetivo não é entregue nem tem pedido de via física registrado;
- * - a pendência de complementar gravada vem da releitura com o exame travado;
+ * - complementares (previstos e alterados) gravados vêm da releitura com o exame travado;
  * - revogação volta a pendente; legado sem os 6 campos segue valendo, com aviso;
  * - SQL direto (gatilho e policies), REST, outro tenant 404 e perfil cliente 403. Dados fictícios.
  */
@@ -47,7 +51,7 @@ import {
   revokeExternalRelease,
 } from "@/shared/server/medicine/aso-signed-core";
 import { registerDelivery } from "@/shared/server/medicine/aso-delivery-core";
-import { addProcedure, recordProcedureWaiver } from "@/shared/server/medicine/aso-core";
+import { addProcedure } from "@/shared/server/medicine/aso-core";
 import {
   approve,
   createDraft,
@@ -204,11 +208,19 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
           await admin`select count(*)::int as n from aso_signed_documents where health_exam_id=${examId}`
         )[0].n,
       );
-    /** Exame "apto com restrição" com ASO externo "apto": pendência clínica. */
-    const pendingAso = async () => {
-      const e = await exam({ aptitude: "fit_with_restrictions" });
+    /** Complementar com resultado alterado no exame: a pendência clínica do ASO externo. */
+    const altered = (examId: string) =>
+      addProcedure(staff, examId, {
+        code: "0281",
+        performedAt: "2026-10-19",
+        resultInterpretation: "altered",
+      });
+    /** Exame com audiometria alterada e ASO externo conferindo: pendência clínica. */
+    const pendingAso = async (overrides: Record<string, unknown> = {}) => {
+      const e = await exam(overrides);
+      const procedure = await altered(e.id);
       const signed = await registerSignedAso(staff, e.id, doc(), pdf());
-      return { exam: e, signed };
+      return { exam: e, signed, procedure };
     };
     const current = async (examId: string) =>
       (await listSignedAsos(staff, examId)).find((d) => d.replacedById === null)!;
@@ -234,6 +246,10 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
           /Data do exame: no exame "2026-10-20"; no documento "2026-10-19"/,
         ],
         [{ signerRegistration: "88002" }, /Médico examinador \(CRM\/UF\)/],
+        [
+          { conclusion: "unfit" },
+          /Conclusão: no exame "Apto \(registro do exame\)"; no documento "Inapto"/,
+        ],
       ];
       for (const [patch, message] of cases) {
         const error = await registerSignedAso(staff, e.id, doc(patch), pdf()).catch(
@@ -248,6 +264,15 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
           /12345678901|98765432100/,
         );
       }
+      // Exame "apto com restrição": o ASO precisa de apto ou inapto, recusa mesmo com "apto".
+      const restricted = await exam({ aptitude: "fit_with_restrictions" });
+      await expect(
+        registerSignedAso(staff, restricted.id, doc(), pdf()),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/apto com restrição/),
+      });
+      expect(await count(restricted.id)).toBe(0);
       // Exame sem examinador registrado: também recusa.
       const noDoctor = await exam({ doctorId: null });
       await expect(
@@ -295,25 +320,32 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       });
     });
 
-    it("pendência clínica: registrado, não efetivo, não pode ser disponibilizado (app e SQL direto)", async () => {
+    it("resultado alterado → pendência clínica: registrado, não efetivo, não pode ser disponibilizado (app e SQL direto)", async () => {
       const { exam: e, signed } = await pendingAso();
       expect(signed).toMatchObject({
         externalStatus: "pending_clinical_release",
         effective: false,
         clinicalPendencies: [
           expect.objectContaining({
-            field: "conclusion",
+            field: "alteredResult",
             kind: "clinical",
-            found: "Apto",
+            expected: "0281 Audiometria tonal ocupacional",
+            found: "resultado alterado",
           }),
         ],
       });
-      // Conclusão diferente da aptidão registrada também é pendência (não recusa).
-      const unfit = await exam();
-      expect(
-        await registerSignedAso(staff, unfit.id, doc({ conclusion: "unfit" }), pdf()),
-      ).toMatchObject({ externalStatus: "pending_clinical_release", effective: false });
       expect(await current(e.id)).toMatchObject({ outdated: false });
+      // Interpretação "normal" ou não informada: sem pendência.
+      const normal = await exam();
+      await addProcedure(staff, normal.id, {
+        code: "0281",
+        performedAt: "2026-10-19",
+        resultInterpretation: "normal",
+      });
+      expect(await registerSignedAso(staff, normal.id, doc(), pdf("n"))).toMatchObject({
+        externalStatus: "conferred",
+        effective: true,
+      });
       await expect(registerDelivery(staff, e.id, delivery, null)).rejects.toMatchObject({
         code: "VALIDATION",
         message: expect.stringMatching(/não é efetivo/),
@@ -399,6 +431,35 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       ).rejects.toMatchObject({ code: "VALIDATION" });
     });
 
+    it("a liberação confere de novo o estado do exame: sem alterado, remoto ou com complementar pendente, recusa", async () => {
+      // O resultado deixou de ser alterado depois do registro: nada a liberar.
+      const first = await pendingAso();
+      await admin`update health_exam_procedures set result_interpretation='normal' where id=${first.procedure.id}`;
+      await expect(
+        recordExternalRelease(coordinator, first.exam.id, first.signed.id, justification),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/não há mais complementar com resultado alterado/),
+      });
+      // Exame passou a remoto: recusa (não liberável).
+      const second = await pendingAso();
+      await admin`update health_exams set clinical_exam_modality='remote' where id=${second.exam.id}`;
+      await expect(
+        recordExternalRelease(
+          coordinator,
+          second.exam.id,
+          second.signed.id,
+          justification,
+        ),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/telemedicina/),
+      });
+      expect(
+        Number((await admin`select count(*)::int as n from aso_external_releases`)[0].n),
+      ).toBe(0);
+    });
+
     it("owner, equipe, psicólogo e outros médicos (inclusive o examinador) não liberam (app e SQL direto)", async () => {
       const { exam: e, signed } = await pendingAso();
       for (const ctx of [owner, staff, psychologist, otherDoctor, externalDoctor])
@@ -426,7 +487,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       });
     });
 
-    it("sem autoliberação: coordenador examinador do exame, ou com o CRM/UF do signatário, não libera (app e SQL direto)", async () => {
+    it("coordenador signatário (examinador do exame ou mesmo CRM/UF): efetivo sem liberação; nunca autoliberação (app e SQL direto)", async () => {
       const forge = (examId: string, signedId: string) =>
         runtime.begin(async (tx) => {
           await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
@@ -439,10 +500,16 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         signerRegistration: "70001",
         signerUf: "MA",
       });
-      // (a) A coordenadora é a examinadora do exame (mesmo medico_id).
-      const own = await exam({
-        doctorId: COORDINATOR,
-        aptitude: "fit_with_restrictions",
+      // (a) A coordenadora é a examinadora do exame (mesmo medico_id): o resultado alterado já foi
+      // avaliado por ela. Efetivo sem liberação, sem linha de liberação.
+      const own = await exam({ doctorId: COORDINATOR });
+      await altered(own.id);
+      await expect(
+        previewExternalConference(staff, own.id, coordinatorDoc),
+      ).resolves.toMatchObject({
+        canRegister: true,
+        clinicalReleaseRequired: false,
+        clinicalSelfReviewed: true,
       });
       const ownSigned = await registerSignedAso(
         staff,
@@ -450,7 +517,22 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         coordinatorDoc,
         pdf("own"),
       );
-      expect(ownSigned).toMatchObject({ externalStatus: "pending_clinical_release" });
+      expect(ownSigned).toMatchObject({
+        externalStatus: "self_reviewed",
+        effective: true,
+        clinicalPendencies: [],
+      });
+      const [ownRow] =
+        await admin`select clinical_release_required, clinical_self_reviewed from aso_signed_documents where id=${ownSigned.id}`;
+      expect(ownRow).toEqual({
+        clinical_release_required: false,
+        clinical_self_reviewed: true,
+      });
+      await expect(
+        registerDelivery(staff, own.id, delivery, null),
+      ).resolves.toMatchObject({
+        kind: "made_available",
+      });
       expect(await canReleaseExternalAso(coordinator, own.id)).toBe(false);
       await expect(
         recordExternalRelease(coordinator, own.id, ownSigned.id, justification),
@@ -475,16 +557,18 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
           "alter table public.medicos enable trigger medicos_registration_guard",
         );
       }
-      const viaSigner = await exam({
-        doctorId: DUPLICATE_REGISTRY,
-        aptitude: "fit_with_restrictions",
-      });
+      const viaSigner = await exam({ doctorId: DUPLICATE_REGISTRY });
+      await altered(viaSigner.id);
       const signerSigned = await registerSignedAso(
         staff,
         viaSigner.id,
         coordinatorDoc,
         pdf("signer"),
       );
+      expect(signerSigned).toMatchObject({
+        externalStatus: "self_reviewed",
+        effective: true,
+      });
       await expect(
         recordExternalRelease(coordinator, viaSigner.id, signerSigned.id, justification),
       ).rejects.toMatchObject({
@@ -566,29 +650,53 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       });
     });
 
-    it("SQL direto: ASO externo sem os 6 campos, divergente ou sem a pendência clínica é recusado pelo gatilho", async () => {
-      const e = await exam({ aptitude: "fit_with_restrictions" });
-      const insert = (o: { cpf?: string | null; required?: boolean } = {}) =>
+    it("SQL direto: ASO externo sem os 6 campos, divergente, com conclusão diferente ou sem a pendência do alterado é recusado pelo gatilho", async () => {
+      const e = await exam();
+      await altered(e.id);
+      const insert = (
+        o: {
+          cpf?: string | null;
+          required?: boolean;
+          selfReviewed?: boolean;
+          conclusion?: string;
+          examId?: string;
+        } = {},
+      ) =>
         runtime.begin(async (tx) => {
           await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
           await tx`insert into aso_signed_documents (id, org_id, company_id, health_exam_id, origin, signature_method,
             verification_reference, signer_name, signer_registration, signer_uf, conclusion, signed_on, storage_path,
             file_sha256, size_bytes, registered_by, doc_worker_name, doc_worker_cpf, doc_company_cnpj, doc_exam_type,
-            doc_exam_date, clinical_release_required, clinical_pendencies)
-          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${e.id}, 'external_clinic', 'handwritten', 'Forjado fictício',
-            'Dra. Clínica Externa Fictícia', '88001', 'PI', 'fit', '2026-10-21', ${"org_a/x/" + Math.random()},
+            doc_exam_date, clinical_release_required, clinical_pendencies, clinical_self_reviewed)
+          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${o.examId ?? e.id}, 'external_clinic', 'handwritten', 'Forjado fictício',
+            'Dra. Clínica Externa Fictícia', '88001', 'PI', ${o.conclusion ?? "fit"}, '2026-10-21', ${"org_a/x/" + Math.random()},
             ${"d".repeat(64)}, 10, 'staff', ${o.cpf === null ? null : "Func A"}, ${o.cpf === undefined ? "12345678901" : o.cpf},
             ${o.cpf === null ? null : "11222333000181"}, ${o.cpf === null ? null : "admissional"},
             ${o.cpf === null ? null : "2026-10-20"}, ${o.required ?? false},
-            ${o.required ? tx.json([{ field: "conclusion" }]) : null})`;
+            ${o.required ? tx.json([{ field: "alteredResult" }]) : null}, ${o.selfReviewed ?? false})`;
         });
       await expect(insert({ cpf: null })).rejects.toMatchObject({ code: "23514" });
       await expect(insert({ cpf: "98765432100", required: true })).rejects.toMatchObject({
         code: "23514",
       });
+      // Conclusão diferente da aptidão: recusa (mesmo com a pendência marcada).
+      await expect(insert({ conclusion: "unfit", required: true })).rejects.toMatchObject(
+        {
+          code: "23514",
+        },
+      );
+      // Resultado alterado sem a pendência, ou "avaliado pelo próprio" sem ser o coordenador.
       await expect(insert({ required: false })).rejects.toMatchObject({ code: "23514" });
+      await expect(insert({ selfReviewed: true })).rejects.toMatchObject({
+        code: "23514",
+      });
       await expect(insert({ required: true })).resolves.toBeUndefined();
       expect(await count(e.id)).toBe(1);
+      // Exame "apto com restrição": recusa sempre.
+      const restricted = await exam({ aptitude: "fit_with_restrictions" });
+      await expect(insert({ examId: restricted.id })).rejects.toMatchObject({
+        code: "23514",
+      });
     });
 
     it("legado do fluxo B (sem os 6 campos) segue valendo, com aviso de registro anterior à conferência", async () => {
@@ -632,7 +740,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         canRegister: false,
         divergences: expect.arrayContaining([
           expect.objectContaining({ field: "examDate", kind: "registration" }),
-          expect.objectContaining({ field: "conclusion", kind: "clinical" }),
+          expect.objectContaining({ field: "alteredResult", kind: "clinical" }),
         ]),
         exam: { workerCpfMasked: "***.***.***-01" },
       });
@@ -640,6 +748,16 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       await expect(previewExternalConference(staff, e.id, doc())).resolves.toMatchObject({
         canRegister: true,
         clinicalReleaseRequired: true,
+        clinicalSelfReviewed: false,
+      });
+      // Conclusão diferente: a conferência prévia já aponta a recusa.
+      await expect(
+        previewExternalConference(staff, e.id, doc({ conclusion: "unfit" })),
+      ).resolves.toMatchObject({
+        canRegister: false,
+        divergences: expect.arrayContaining([
+          expect.objectContaining({ field: "conclusion", kind: "registration" }),
+        ]),
       });
 
       const releaseParams = {
@@ -696,72 +814,49 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       const periodicDoc = (overrides: Record<string, string> = {}) =>
         doc({ docExamType: "periodic", ...overrides });
 
-      it("complementar previsto não registrado ou com resultado pendente é pendência clínica, congelada e liberável; dispensa atende", async () => {
+      it("complementar previsto não registrado ou com resultado pendente BLOQUEIA o registro (422); realizado confere", async () => {
         await approvedPlan();
-        // Não registrado: aceito como pendente (a clínica pode ter feito), não recusado.
+        // Não registrado: recusado; o ASO fica pendente até o exame ser realizado (P3).
         const missing = await periodic();
-        const signed = await registerSignedAso(
-          staff,
-          missing.id,
-          periodicDoc(),
-          pdf("m"),
-        );
-        expect(signed).toMatchObject({
-          externalStatus: "pending_clinical_release",
-          effective: false,
-          clinicalPendencies: [
-            expect.objectContaining({
-              field: "complementary",
-              kind: "clinical",
-              found: "não registrado neste exame",
-            }),
-          ],
-        });
-        const [row] =
-          await admin`select clinical_release_required, clinical_pendencies from aso_signed_documents where id=${signed.id}`;
-        expect(row.clinical_release_required).toBe(true);
-        expect(row.clinical_pendencies).toEqual([
-          expect.objectContaining({ field: "complementary", kind: "clinical" }),
-        ]);
         await expect(
-          registerDelivery(staff, missing.id, delivery, null),
+          registerSignedAso(staff, missing.id, periodicDoc(), pdf("m")),
         ).rejects.toMatchObject({
           code: "VALIDATION",
+          message: expect.stringMatching(/0281 Audiometria.*não registrado neste exame/),
         });
-        await recordExternalRelease(coordinator, missing.id, signed.id, justification);
-        expect(await current(missing.id)).toMatchObject({ effective: true });
-        // Registrar o resultado depois não desatualiza o documento (só muda a pendência resolvida).
-        await addProcedure(staff, missing.id, {
-          code: "0281",
-          performedAt: "2026-10-19",
+        await expect(
+          previewExternalConference(staff, missing.id, periodicDoc()),
+        ).resolves.toMatchObject({
+          canRegister: false,
+          divergences: [
+            expect.objectContaining({ field: "complementary", kind: "registration" }),
+          ],
         });
-        expect(await current(missing.id)).toMatchObject({ outdated: false });
+        expect(await count(missing.id)).toBe(0);
+        await expect(
+          registerDelivery(staff, missing.id, delivery, null),
+        ).rejects.toMatchObject({ code: "VALIDATION" });
 
-        // Registrado com resultado pendente: também pendência clínica.
+        // Registrado com resultado pendente: também recusado.
         const resultPending = await periodic();
         await addProcedure(staff, resultPending.id, {
           code: "0281",
           performedAt: "2026-10-19",
           resultStatus: "pending",
         });
-        expect(
-          await registerSignedAso(staff, resultPending.id, periodicDoc(), pdf("r")),
-        ).toMatchObject({
-          externalStatus: "pending_clinical_release",
-          clinicalPendencies: [
-            expect.objectContaining({ found: "registrado com resultado pendente" }),
-          ],
+        await expect(
+          registerSignedAso(staff, resultPending.id, periodicDoc(), pdf("r")),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+          message: expect.stringMatching(/registrado com resultado pendente/),
         });
+        expect(await count(resultPending.id)).toBe(0);
 
-        // Dispensa fundamentada vigente atende: sem pendência.
-        const waived = await periodic();
-        await recordProcedureWaiver(coordinator, waived.id, {
-          code: "0281",
-          reasonCategory: "not_required_on_occasion",
-          justification: "Exposição abaixo do nível de ação nesta ocasião (fictício).",
-        });
+        // Realizado com resultado disponível: conferido.
+        const done = await periodic();
+        await addProcedure(staff, done.id, { code: "0281", performedAt: "2026-10-19" });
         expect(
-          await registerSignedAso(staff, waived.id, periodicDoc(), pdf("w")),
+          await registerSignedAso(staff, done.id, periodicDoc(), pdf("d")),
         ).toMatchObject({
           externalStatus: "conferred",
           effective: true,
@@ -769,25 +864,62 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         });
       });
 
-      it("pendência de complementar gravada vem da releitura com o exame travado, não da leitura antes do upload", async () => {
+      it("alterado → pendente → liberado; a liberação recusa se um complementar previsto voltar a ficar pendente", async () => {
         await approvedPlan();
-        // Antes do upload: audiometria não registrada (a leitura prévia vê pendência). Durante o
+        const e = await periodic();
+        const proc = await addProcedure(staff, e.id, {
+          code: "0281",
+          performedAt: "2026-10-19",
+          resultInterpretation: "altered",
+        });
+        const signed = await registerSignedAso(staff, e.id, periodicDoc(), pdf("x"));
+        expect(signed).toMatchObject({
+          externalStatus: "pending_clinical_release",
+          effective: false,
+        });
+        await expect(registerDelivery(staff, e.id, delivery, null)).rejects.toMatchObject(
+          {
+            code: "VALIDATION",
+          },
+        );
+        // O resultado voltou a pendente: não há liberação até o exame ser concluído.
+        await admin`update health_exam_procedures set result_status='pending', result_interpretation=null where id=${proc.id}`;
+        await expect(
+          recordExternalRelease(coordinator, e.id, signed.id, justification),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+          message: expect.stringMatching(
+            /complementar previsto 0281.*resultado pendente/,
+          ),
+        });
+        await admin`update health_exam_procedures set result_status='available', result_interpretation='altered' where id=${proc.id}`;
+        await recordExternalRelease(coordinator, e.id, signed.id, justification);
+        expect(await current(e.id)).toMatchObject({
+          externalStatus: "clinically_released",
+          effective: true,
+        });
+        await expect(
+          registerDelivery(staff, e.id, delivery, null),
+        ).resolves.toMatchObject({
+          kind: "made_available",
+        });
+      });
+
+      it("complementares gravados vêm da releitura com o exame travado, não da leitura antes do upload", async () => {
+        await approvedPlan();
+        // Antes do upload: audiometria não registrada (a leitura prévia recusaria). Durante o
         // upload, o resultado é registrado; a releitura travada já não vê pendência.
         const resolved = await periodic();
-        (putSignedAsoObject as jest.Mock).mockImplementationOnce(async () => {
-          await addProcedure(staff, resolved.id, {
-            code: "0281",
-            performedAt: "2026-10-19",
-          });
-        });
-        expect(
-          await registerSignedAso(staff, resolved.id, periodicDoc(), pdf("a")),
-        ).toMatchObject({
-          externalStatus: "conferred",
-          effective: true,
-          clinicalPendencies: [],
-        });
-        // O inverso: sem pendência antes do upload; durante, o resultado volta a pendente.
+        await expect(
+          previewExternalConference(staff, resolved.id, periodicDoc()),
+        ).resolves.toMatchObject({ canRegister: false });
+        // A leitura antes do upload recusa: nada a registrar.
+        await expect(
+          registerSignedAso(staff, resolved.id, periodicDoc(), pdf("a0")),
+        ).rejects.toMatchObject({ code: "VALIDATION" });
+        expect(putSignedAsoObject).not.toHaveBeenCalled();
+
+        // Sem pendência antes do upload; durante, o resultado volta a pendente: recusado.
         const reopened = await periodic();
         await addProcedure(staff, reopened.id, {
           code: "0281",
@@ -796,18 +928,33 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         (putSignedAsoObject as jest.Mock).mockImplementationOnce(async () => {
           await admin`update health_exam_procedures set result_status='pending' where health_exam_id=${reopened.id}`;
         });
+        await expect(
+          registerSignedAso(staff, reopened.id, periodicDoc(), pdf("b")),
+        ).rejects.toMatchObject({
+          code: "VALIDATION",
+          message: expect.stringMatching(/registrado com resultado pendente/),
+        });
+        expect(await count(reopened.id)).toBe(0);
+
+        // Normal antes do upload; durante, passa a alterado: registrado como pendência clínica.
+        const flipped = await periodic();
+        await addProcedure(staff, flipped.id, {
+          code: "0281",
+          performedAt: "2026-10-19",
+          resultInterpretation: "normal",
+        });
+        (putSignedAsoObject as jest.Mock).mockImplementationOnce(async () => {
+          await admin`update health_exam_procedures set result_interpretation='altered' where health_exam_id=${flipped.id}`;
+        });
         const signed = await registerSignedAso(
           staff,
-          reopened.id,
+          flipped.id,
           periodicDoc(),
-          pdf("b"),
+          pdf("c"),
         );
         expect(signed).toMatchObject({
           externalStatus: "pending_clinical_release",
-          effective: false,
-          clinicalPendencies: [
-            expect.objectContaining({ found: "registrado com resultado pendente" }),
-          ],
+          clinicalPendencies: [expect.objectContaining({ field: "alteredResult" })],
         });
         const [row] =
           await admin`select clinical_release_required from aso_signed_documents where id=${signed.id}`;
