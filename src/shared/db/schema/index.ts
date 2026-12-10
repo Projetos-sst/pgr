@@ -429,3 +429,10 @@ export {
   type CompanyHealthCampaignEvent,
   type HealthCampaignEventType,
 } from "./health-campaigns";
+export {
+  employeeChronicConditions,
+  employeeChronicConditionEvents,
+  type EmployeeChronicCondition,
+  type EmployeeChronicConditionEvent,
+  type ChronicConditionEventKind,
+} from "./chronic-conditions";

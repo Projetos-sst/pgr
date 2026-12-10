@@ -186,8 +186,15 @@ export const clinicalRecordAccessEvents = pgTable(
     healthExamId: uuid("health_exam_id").notNull(),
     medicoId: uuid("medico_id").notNull(),
     basis: text("basis").$type<"examiner" | "coordinator">().notNull(),
+    // NOB-143: leitura e registro das condições crônicas, pelo prontuário do exame.
     action: text("action")
-      .$type<"read" | "note_added" | "restriction_recorded">()
+      .$type<
+        | "read"
+        | "note_added"
+        | "restriction_recorded"
+        | "chronic_read"
+        | "chronic_recorded"
+      >()
       .notNull(),
     actorUserId: text("actor_user_id").notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
@@ -204,7 +211,7 @@ export const clinicalRecordAccessEvents = pgTable(
     ),
     check(
       "ck_clinical_record_access_events_action",
-      sql`${t.action} in ('read','note_added','restriction_recorded')`,
+      sql`${t.action} in ('read','note_added','restriction_recorded','chronic_read','chronic_recorded')`,
     ),
     pgPolicy("clinical_record_access_events_isolation", {
       for: "all",

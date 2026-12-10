@@ -9,6 +9,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -16,6 +17,7 @@ import { appRuntimeRole } from "../roles";
 import { companies } from "./companies";
 import { coordinatorAssignmentInForceToday } from "./coordinator-in-force";
 import { employees } from "./employees";
+import { healthExams } from "./health-exams";
 import { companyModuleScope } from "./module-policy";
 import { orgs } from "./orgs";
 import { actorCompanyScope } from "./access-scope-policy";
@@ -32,6 +34,9 @@ const actor = sql`current_setting('app.current_actor', true)`;
  * - `returned_on`: primeiro dia de volta ao trabalho, só quando o retorno é confirmado;
  * - `work_relation`: a relação com o trabalho só é registrada se informada; o sistema não decide
  *   nexo. Para "outro motivo", fica "não determinada".
+ * - `return_exam_id` (NOB-139): exame de retorno ao trabalho vinculado ao retorno confirmado. Só o
+ *   vínculo (mesmo funcionário, tipo retorno, data na janela do retorno; trigger de guarda), nunca
+ *   o conteúdo do exame. Apagar o exame desfaz o vínculo (`SET NULL` só da coluna, na migração).
  * Sem DELETE: registro errado é cancelado com motivo, e cada mudança fica nos eventos.
  */
 export const employeeAbsences = pgTable(
@@ -53,6 +58,7 @@ export const employeeAbsences = pgTable(
     returnedOn: date("returned_on"),
     returnRecordedBy: text("return_recorded_by"),
     returnRecordedAt: timestamp("return_recorded_at", { withTimezone: true }),
+    returnExamId: uuid("return_exam_id"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledBy: text("cancelled_by"),
     cancelReason: text("cancel_reason"),
@@ -75,6 +81,21 @@ export const employeeAbsences = pgTable(
       foreignColumns: [employees.id],
     }).onDelete("cascade"),
     unique("uq_employee_absences_identity").on(t.id, t.orgId, t.companyId),
+    // Mesmo tenant do afastamento. A migração troca o "set null" pela forma com coluna
+    // (`ON DELETE SET NULL (return_exam_id)`): zerar o org violaria o NOT NULL.
+    foreignKey({
+      name: "fk_employee_absences_return_exam",
+      columns: [t.returnExamId, t.orgId],
+      foreignColumns: [healthExams.id, healthExams.orgId],
+    }).onDelete("set null"),
+    // Um exame de retorno fecha um afastamento só.
+    uniqueIndex("uq_employee_absences_return_exam")
+      .on(t.orgId, t.returnExamId)
+      .where(sql`${t.returnExamId} is not null`),
+    check(
+      "ck_employee_absences_return_exam",
+      sql`${t.returnExamId} is null or (${t.returnedOn} is not null and ${t.cancelledAt} is null)`,
+    ),
     index("idx_employee_absences_employee").on(t.orgId, t.employeeId, t.startsOn),
     check(
       "ck_employee_absences_cause",
@@ -116,12 +137,13 @@ export const employeeAbsences = pgTable(
       to: appRuntimeRole,
       withCheck: sql`${t.createdBy} = ${actor} and ${t.lastChangedBy} = ${actor} and ${t.returnedOn} is null and ${t.cancelledAt} is null`,
     }),
-    // Só afastamento aberto (sem retorno confirmado e não cancelado) muda; o autor é o ator.
+    // Só afastamento não cancelado muda; o autor é o ator. Com retorno confirmado, só o vínculo do
+    // exame de retorno muda (trigger `employee_absences_closed_guard`, NOB-139).
     pgPolicy("employee_absences_update", {
       as: "restrictive",
       for: "update",
       to: appRuntimeRole,
-      using: sql`${t.returnedOn} is null and ${t.cancelledAt} is null`,
+      using: sql`${t.cancelledAt} is null`,
       withCheck: sql`${t.lastChangedBy} = ${actor}`,
     }),
   ],
@@ -138,10 +160,19 @@ export const employeeAbsenceEvents = pgTable(
     companyId: uuid("company_id").notNull(),
     absenceId: uuid("absence_id").notNull(),
     kind: text("kind")
-      .$type<"created" | "end_updated" | "returned" | "cancelled">()
+      .$type<
+        | "created"
+        | "end_updated"
+        | "returned"
+        | "cancelled"
+        | "return_exam_linked"
+        | "return_exam_unlinked"
+      >()
       .notNull(),
     endsOn: date("ends_on"),
     returnedOn: date("returned_on"),
+    // Proveniência do vínculo (NOB-139): sem FK, para o histórico sobreviver à exclusão do exame.
+    returnExamId: uuid("return_exam_id"),
     actorUserId: text("actor_user_id").notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -158,7 +189,7 @@ export const employeeAbsenceEvents = pgTable(
     index("idx_employee_absence_events_absence").on(t.orgId, t.absenceId, t.occurredAt),
     check(
       "ck_employee_absence_events_kind",
-      sql`${t.kind} in ('created','end_updated','returned','cancelled')`,
+      sql`${t.kind} in ('created','end_updated','returned','cancelled','return_exam_linked','return_exam_unlinked')`,
     ),
     pgPolicy("employee_absence_events_isolation", {
       for: "all",
