@@ -8225,6 +8225,88 @@
       ]
     },
     {
+      "name": "eSocial — S-2220 a partir do ASO assinado (NOB-140)",
+      "description": "Gera o XML do S-2220 (evtMonit, leiaute S-1.3 até a NT 08/2026) do ASO assinado vigente, valida no XSD oficial vendorizado e grava o evento como rascunho (draft) em esocial_events, com reference_id = id do ASO assinado. NÃO assina, NÃO usa certificado e NÃO transmite ao eSocial. Equipe do escritório; cliente 403; outro tenant 404. Variáveis: healthExamId, signedAsoId.",
+      "item": [
+        {
+          "name": "GET /health-exams/{id}/signed-asos/{signedId}/s2220",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/s2220",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "s2220"
+              ]
+            },
+            "description": "NOB-140: S-2220 atual do ASO assinado (o mais recente, em qualquer situação) com o XML revalidado no XSD vigente hoje: { eventId, status, xml, schemaVersion, problems, createdAt, updatedAt }; null sem evento. 200; documento de outro exame ou outro tenant 404; cliente 403."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/{signedId}/s2220 (gera, sem transmissão)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"audiometryOrders\": [\n    { \"procedureId\": \"{{examProcedureId}}\", \"order\": \"initial\" }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/s2220",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "s2220"
+              ]
+            },
+            "description": "NOB-140: gera o S-2220 do ASO assinado vigente, valida no XSD (pacote com a maior data de produção ≤ data de geração; só a ausência de ds:Signature é tolerada) e grava o rascunho, idempotente por ASO (gerar de novo substitui o XML do mesmo evento). Corpo opcional: audiometryOrders (ordem inicial/sequencial de cada audiometria 0281, que o sistema não guarda; sem audiometria, envie {}). 200 { xml, schemaVersion, problems: [], eventId, status: \"draft\" }; XSD recusou: 200 com problems e eventId null (nada gravado). 422 com a lista em error.fields: ASO substituído, desatualizado ou não efetivo (fluxo B pendente), CNPJ/CPF inválido, matrícula ausente, CRM/UF inválido, código genérico sem descrição, audiometria sem ordem, evento já fora de rascunho. Cliente 403; outro tenant 404."
+          }
+        }
+      ]
+    },
+    {
       "name": "Entrega do ASO ao trabalhador (NOB-165)",
       "item": [
         {
