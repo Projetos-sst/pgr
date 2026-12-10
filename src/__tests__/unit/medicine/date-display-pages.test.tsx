@@ -54,6 +54,10 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
 jest.mock("@/shared/server/actions/pgr/health-exams", () => ({
   getHealthExamAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/esocial/s2220", () => ({
+  getS2220ForSignedAsoAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  generateS2220FromSignedAsoAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/medicine/aso", () => ({
   getAsoReadinessAction: jest.fn(),
   listExamProceduresAction: jest.fn(),

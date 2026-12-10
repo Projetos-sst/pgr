@@ -27,6 +27,10 @@ import {
   listExamProceduresAction,
   listSignedAsosAction,
 } from "@/shared/server/actions/medicine/aso";
+import {
+  generateS2220FromSignedAsoAction,
+  getS2220ForSignedAsoAction,
+} from "@/shared/server/actions/esocial/s2220";
 
 jest.mock("next/navigation", () => ({
   notFound: jest.fn(() => {
@@ -39,6 +43,10 @@ jest.mock("@/shared/auth/page-guards", () => ({
 }));
 jest.mock("@/shared/server/actions/pgr/health-exams", () => ({
   getHealthExamAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/esocial/s2220", () => ({
+  getS2220ForSignedAsoAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  generateS2220FromSignedAsoAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/medicine/aso", () => ({
   getAsoReadinessAction: jest.fn(),
@@ -286,6 +294,78 @@ describe("AsoPage", () => {
     expect(
       screen.getByRole("button", { name: "Registrar substituição" }),
     ).toBeInTheDocument();
+  });
+  it("S-2220 (NOB-140): ASO vigente oferece gerar sem transmissão, pede a ordem da audiometria e mostra o evento atual", async () => {
+    (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { items: [], checklist: asoChecklist([]) },
+    });
+    (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (listExamProceduresAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: "p0281",
+          procedureCode: "0281",
+          otherDescription: null,
+          performedAt: "2026-10-18",
+          resultStatus: "available",
+          resultInterpretation: null,
+        },
+      ],
+    });
+    (listSignedAsosAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: [
+        {
+          id: "s1",
+          origin: "external_clinic",
+          previewDocumentId: null,
+          signatureMethod: "handwritten",
+          verificationReference: "Original na pasta 1",
+          signerName: "Dra. Clínica Fictícia",
+          signerRegistration: "88001",
+          signerUf: "PI",
+          conclusion: "fit",
+          signedOn: "2026-10-21",
+          fileSha256: "c".repeat(64),
+          sizeBytes: 10,
+          replacesId: null,
+          replaceReason: null,
+          registeredBy: "staff",
+          registeredAt: "2026-10-22T10:00:00.000Z",
+          replacedById: null,
+        },
+      ],
+    });
+    (getS2220ForSignedAsoAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        eventId: "ev1",
+        status: "draft",
+        xml: "<eSocial/>",
+        schemaVersion: "S-1.3 (v_S_01_03_00), XSD de produção em 2026-12-01",
+        problems: [],
+        createdAt: "2026-12-10T10:00:00.000Z",
+        updatedAt: "2026-12-10T10:00:00.000Z",
+      },
+    });
+    (generateS2220FromSignedAsoAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { xml: "<eSocial/>", schemaVersion: "S-1.3", problems: [], eventId: "ev1" },
+    });
+    await renderPage();
+    expect(getS2220ForSignedAsoAction).toHaveBeenCalledWith(EXAM, "s1");
+    expect(screen.getByText(/Evento atual: Rascunho/)).toBeInTheDocument();
+    const order = screen.getByLabelText(/Audiometria de 18\/10\/2026: ordem do exame/);
+    fireEvent.change(order, { target: { value: "initial" } });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Gerar S-2220 (sem transmissão)" }),
+    );
+    await screen.findByText(/Rascunho gravado e válido/);
+    expect(generateS2220FromSignedAsoAction).toHaveBeenCalledWith(EXAM, "s1", {
+      audiometryOrders: [{ procedureId: "p0281", order: "initial" }],
+    });
   });
   it("ASO assinado vigente divergente do exame (MED-11): aviso de substituição; sem divergência, sem aviso", async () => {
     (getAsoReadinessAction as jest.Mock).mockResolvedValue({

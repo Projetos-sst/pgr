@@ -67,6 +67,9 @@ import {
   canRecordSpecificAptitudesAction,
 } from "@/shared/server/actions/medicine/aso";
 
+import { getS2220ForSignedAsoAction } from "@/shared/server/actions/esocial/s2220";
+import { AUDIOMETRY_PROCEDURE_CODE } from "@/shared/domains/esocial/s2220";
+
 import { PageHeader } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import {
@@ -95,6 +98,7 @@ import {
   RevokeExternalReleaseForm,
   SignedAsoForm,
 } from "./signed-aso-controls";
+import { S2220Panel } from "./s2220-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -349,6 +353,30 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
   const conclusionRows = conclusions.ok ? conclusions.data : [];
   const signedRows = signedDocs.ok ? signedDocs.data : [];
   const currentSigned = currentSignedAso(signedRows);
+  // S-2220 (NOB-140): só do ASO assinado vigente; o servidor confere a elegibilidade de novo.
+  const s2220 = currentSigned
+    ? await getS2220ForSignedAsoAction(id, currentSigned.id)
+    : null;
+  // Audiometrias do exame e aproveitadas: a ordem (inicial/sequencial) é informada na geração.
+  const s2220Audiometries = [
+    ...procedureRows
+      .filter((p) => p.procedureCode === AUDIOMETRY_PROCEDURE_CODE)
+      .map((p) => ({
+        procedureId: p.id,
+        label: `Audiometria de ${formatCivilDate(p.performedAt, "br")}`,
+      })),
+    ...reuseRows
+      .filter(
+        (r) =>
+          r.action === "accepted" &&
+          !r.revokedById &&
+          r.procedureCode === AUDIOMETRY_PROCEDURE_CODE,
+      )
+      .map((r) => ({
+        procedureId: r.sourceProcedureId,
+        label: "Audiometria aproveitada de exame anterior",
+      })),
+  ];
   const deliveryData = deliveries.ok ? deliveries.data : null;
   const aptitudeData = specificAptitudes?.ok ? specificAptitudes.data : null;
   const requiredActivities = readiness.data.requiredSpecificActivities ?? [];
@@ -824,6 +852,24 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             Nenhum ASO assinado registrado. Até lá, o exame não tem ASO oficial.
           </p>
         )}
+        {currentSigned ? (
+          <S2220Panel
+            examId={id}
+            signedId={currentSigned.id}
+            audiometries={s2220Audiometries}
+            current={
+              s2220?.ok && s2220.data
+                ? {
+                    eventId: s2220.data.eventId,
+                    status: s2220.data.status,
+                    schemaVersion: s2220.data.schemaVersion,
+                    problems: s2220.data.problems,
+                    updatedAt: s2220.data.updatedAt,
+                  }
+                : null
+            }
+          />
+        ) : null}
         {signedDocs.ok && docs.ok ? (
           <SignedAsoForm
             examId={id}
