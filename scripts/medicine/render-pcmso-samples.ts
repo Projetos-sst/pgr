@@ -8,8 +8,10 @@
  *
  * gotenbergUrl padrão: http://localhost:3001. As amostras não são versionadas.
  *
- * Saída: prévia simples, prévia multissetor (com plano por tipo de exame e cronograma nominal de
- * ~25 trabalhadores fictícios) e `cronograma-exemplo.pdf` (só o cronograma da multissetor).
+ * Saída: prévia simples, prévia multissetor (com plano por tipo de exame, cronograma nominal de
+ * ~25 trabalhadores fictícios e campanhas de saúde do ciclo), `cronograma-exemplo.pdf` (só o
+ * cronograma da multissetor) e `campanhas-exemplo.pdf` (plano anual de campanhas da empresa
+ * EXEMPLO multissetor, NOB-108).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -27,6 +29,19 @@ import {
   pcmsoContentHash,
   type PcmsoCompositionInput,
 } from "../../src/shared/domains/medicine/pcmso-composition";
+import {
+  campaignMonthLabel,
+  formatCampaignPeriod,
+  HEALTH_CAMPAIGN_NO_CLINICAL_DATA_NOTICE,
+  HEALTH_CAMPAIGN_STATUS_LABELS,
+  healthCampaignOriginLabel,
+  type HealthCampaignForCycle,
+} from "../../src/shared/domains/medicine/health-campaigns";
+import {
+  getHealthCampaignCatalogEntry,
+  HEALTH_CAMPAIGN_CATALOG_VERSION,
+  healthCampaignSourceLabel,
+} from "../../src/shared/domains/medicine/health-campaign-catalog";
 import {
   buildPcmsoPdfFooterHtml,
   buildPcmsoPdfHtml,
@@ -96,13 +111,94 @@ const examiners = [
   { name: "Dra. EXEMPLO Coordenadora Fictícia", registration: "CRM 70001/MA" },
   { name: "Dr. EXEMPLO Examinador Fictício", registration: "CRM 70002/MA" },
 ];
-const pending = [
+// Campanhas de saúde têm cadastro desde a NOB-108: nenhuma seção pendente nas amostras.
+const pending: PcmsoCompositionInput["pendingSections"] = [];
+
+/**
+ * Plano anual fictício de campanhas da empresa EXEMPLO multissetor (NOB-108): algumas do catálogo
+ * de sugestões (Ministério da Saúde e leis federais), uma ocupacional própria, uma realizada e uma
+ * cancelada (que não entra no PCMSO). Ciclo da prévia: 01/11/2026 a 31/10/2027.
+ */
+const campaignPlan: (HealthCampaignForCycle & {
+  performedOn?: string;
+  executionRecord?: string;
+  participantsCount?: number;
+})[] = [
   {
-    code: "health_campaigns",
-    severity: "not_available" as const,
-    message: "Ações e campanhas de saúde do programa: ainda sem registro no sistema.",
-    reference: "MED-08",
-    href: null,
+    catalogCode: "MS-NOVEMBRO-AZUL",
+    theme: "Novembro Azul — saúde do homem (EXEMPLO)",
+    periodStart: "2026-11-01",
+    periodEnd: "2026-11-30",
+    targetAudience: "Trabalhadores homens de todos os setores",
+    responsibleName: "Enfermeira do trabalho EXEMPLO",
+    status: "done",
+    performedOn: "2026-11-18",
+    executionRecord:
+      "Palestra de 30 minutos nos três turnos e distribuição de material informativo (EXEMPLO).",
+    participantsCount: 96,
+  },
+  {
+    catalogCode: "MS-DIA-MUNDIAL-AUDICAO",
+    theme: "Dia Mundial da Audição — conservação auditiva (EXEMPLO)",
+    periodStart: "2027-03-03",
+    periodEnd: "2027-03-10",
+    targetAudience: "Expostos a ruído: Caldeiraria, Corte e Solda",
+    responsibleName: "Técnico de segurança EXEMPLO",
+    status: "planned",
+  },
+  {
+    catalogCode: "MS-INFLUENZA-2026",
+    theme: "Vacinação contra influenza (EXEMPLO)",
+    periodStart: "2027-04-05",
+    periodEnd: "2027-05-29",
+    targetAudience: "Todos os trabalhadores; prioridade aos grupos indicados pelo SUS",
+    responsibleName: "Enfermeira do trabalho EXEMPLO",
+    status: "planned",
+  },
+  {
+    catalogCode: "MS-28-ABRIL-VITIMAS-TRABALHO",
+    theme: "28 de Abril — memória das vítimas de acidentes do trabalho (EXEMPLO)",
+    periodStart: "2027-04-26",
+    periodEnd: "2027-04-30",
+    targetAudience: "Todos os trabalhadores e lideranças",
+    responsibleName: "SESMT EXEMPLO",
+    status: "planned",
+  },
+  {
+    catalogCode: null,
+    theme: "Ginástica laboral e pausas ativas (EXEMPLO)",
+    periodStart: "2027-06-01",
+    periodEnd: "2027-06-30",
+    targetAudience: "Montagem e Expedição",
+    responsibleName: "Fisioterapeuta EXEMPLO (contratada)",
+    status: "in_progress",
+  },
+  {
+    catalogCode: "MS-SETEMBRO-AMARELO",
+    theme: "Setembro Amarelo — prevenção do suicídio e saúde mental (EXEMPLO)",
+    periodStart: "2027-09-01",
+    periodEnd: "2027-09-30",
+    targetAudience: "Todos os trabalhadores",
+    responsibleName: "Psicóloga EXEMPLO (contratada)",
+    status: "planned",
+  },
+  {
+    catalogCode: "MS-OUTUBRO-ROSA",
+    theme: "Outubro Rosa — câncer de mama e colo do útero (EXEMPLO)",
+    periodStart: "2027-10-01",
+    periodEnd: "2027-10-31",
+    targetAudience: "Trabalhadoras de todos os setores",
+    responsibleName: "Enfermeira do trabalho EXEMPLO",
+    status: "planned",
+  },
+  {
+    catalogCode: "MS-JULHO-AMARELO",
+    theme: "Julho Amarelo — hepatites virais (EXEMPLO)",
+    periodStart: "2027-07-01",
+    periodEnd: "2027-07-31",
+    targetAudience: "Todos os trabalhadores",
+    responsibleName: "Enfermeira do trabalho EXEMPLO",
+    status: "cancelled",
   },
 ];
 
@@ -635,6 +731,7 @@ const multi: PcmsoCompositionInput = {
       authoredAt: "2026-10-29T13:05:00.000Z",
     },
   ],
+  healthCampaigns: campaignPlan,
   analyticalReport: {
     id: "00000000-0000-4000-8000-0000000000a1",
     version: 2,
@@ -664,6 +761,97 @@ const samples = [
   },
 ];
 
+const escapeHtml = (value: string) =>
+  value.replace(
+    /[&<>"']/g,
+    (ch) =>
+      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!,
+  );
+
+/**
+ * Plano anual de campanhas da empresa EXEMPLO (amostra avulsa; o app mostra o mesmo na tela
+ * `/companies/{id}/health-campaigns`). Por mês, com origem, fonte do catálogo e realização.
+ */
+function campaignsPlanHtml(): string {
+  const company = multi.company;
+  const rows = [...campaignPlan].sort((a, b) =>
+    a.periodStart.localeCompare(b.periodStart),
+  );
+  const months = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const key = campaignMonthLabel(row.periodStart);
+    months.set(key, [...(months.get(key) ?? []), row]);
+  }
+  const body = [...months.entries()]
+    .map(
+      ([month, list]) =>
+        `<tr class="month"><td colspan="6">${month}</td></tr>${list
+          .map((c) => {
+            const entry = c.catalogCode
+              ? getHealthCampaignCatalogEntry(c.catalogCode)
+              : null;
+            return `<tr class="${c.status}"><td><strong>${escapeHtml(c.theme)}</strong><br><span class="muted">${escapeHtml(
+              entry
+                ? healthCampaignSourceLabel(entry)
+                : healthCampaignOriginLabel(c.catalogCode),
+            )}</span></td><td class="nw">${formatCampaignPeriod(c.periodStart, c.periodEnd)}</td><td>${escapeHtml(
+              c.targetAudience,
+            )}</td><td>${escapeHtml(c.responsibleName)}</td><td class="nw">${
+              HEALTH_CAMPAIGN_STATUS_LABELS[c.status]
+            }</td><td>${
+              c.status === "done" && c.performedOn && c.executionRecord
+                ? `${formatCampaignPeriod(c.performedOn, c.performedOn)}: ${escapeHtml(c.executionRecord)}${
+                    c.participantsCount != null
+                      ? ` (${c.participantsCount} participantes)`
+                      : ""
+                  }`
+                : "—"
+            }</td></tr>`;
+          })
+          .join("")}`,
+    )
+    .join("");
+  return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Plano anual de campanhas de saúde — EXEMPLO</title>
+<style>
+body { font-family: Arial, Helvetica, sans-serif; font-size: 10px; color: #1e293b; margin: 0; }
+h1 { font-size: 16px; margin: 0 0 4px; }
+p { margin: 2px 0; }
+.banner { border: 1px solid #b42828; color: #b42828; font-weight: 700; padding: 4px 6px; margin-bottom: 8px; }
+.muted { color: #64748b; font-size: 8.5px; }
+table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+th, td { border: 1px solid #cbd5e1; padding: 4px; vertical-align: top; text-align: left; }
+th { background: #eef2ff; }
+tr.month td { background: #f1f5f9; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; font-size: 9px; }
+tr.cancelled td { color: #94a3b8; text-decoration: line-through; }
+.nw { white-space: nowrap; }
+</style></head><body>
+<div class="banner">EXEMPLO — dados fictícios para conferência do leiaute</div>
+<h1>Plano anual de campanhas de saúde</h1>
+<p><strong>${escapeHtml(company.razaoSocial)}</strong> · ciclo do PCMSO 01/11/2026 a 31/10/2027</p>
+<p class="muted">O calendário do Ministério da Saúde e as leis federais de campanhas são sugestão (catálogo ${HEALTH_CAMPAIGN_CATALOG_VERSION}); nenhuma campanha é obrigação da NR-7. Cada campanha tem tema, período, público-alvo, responsável e registro da realização. ${escapeHtml(
+    HEALTH_CAMPAIGN_NO_CLINICAL_DATA_NOTICE,
+  )}</p>
+<table><thead><tr><th style="width:28%">Tema e origem</th><th>Período</th><th style="width:18%">Público-alvo</th><th style="width:14%">Responsável</th><th>Situação</th><th style="width:22%">Realização</th></tr></thead>
+<tbody>${body}</tbody></table>
+<p class="muted">Campanha cancelada fica no plano e no histórico, mas não entra no PCMSO.</p>
+</body></html>`;
+}
+
+async function convert(gotenberg: string, html: string, footer: string | null) {
+  const form = new FormData();
+  form.append("files", new Blob([html], { type: "text/html" }), "index.html");
+  if (footer)
+    form.append("files", new Blob([footer], { type: "text/html" }), "footer.html");
+  for (const [key, value] of Object.entries(PCMSO_PDF_PAGE)) form.append(key, value);
+  const response = await fetch(`${gotenberg}/forms/chromium/convert/html`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) throw new Error(`Gotenberg ${response.status}`);
+  return Buffer.from(await response.arrayBuffer());
+}
+
 async function main() {
   const [outDir, gotenberg = "http://localhost:3001"] = process.argv.slice(2);
   if (!outDir) throw new Error("Informe a pasta de saída.");
@@ -679,24 +867,19 @@ async function main() {
       scheduleOnly: "scheduleOnly" in sample ? sample.scheduleOnly : false,
     };
     const html = buildPcmsoPdfHtml(content, options);
-    const form = new FormData();
-    form.append("files", new Blob([html], { type: "text/html" }), "index.html");
-    form.append(
-      "files",
-      new Blob([buildPcmsoPdfFooterHtml(content, options)], { type: "text/html" }),
-      "footer.html",
-    );
-    for (const [key, value] of Object.entries(PCMSO_PDF_PAGE)) form.append(key, value);
-    const response = await fetch(`${gotenberg}/forms/chromium/convert/html`, {
-      method: "POST",
-      body: form,
-    });
-    if (!response.ok) throw new Error(`Gotenberg ${response.status} em ${sample.file}`);
     const target = resolve(dir, sample.file);
-    writeFileSync(target, Buffer.from(await response.arrayBuffer()));
+    writeFileSync(
+      target,
+      await convert(gotenberg, html, buildPcmsoPdfFooterHtml(content, options)),
+    );
     writeFileSync(target.replace(/\.pdf$/, ".html"), html);
     console.log(target);
   }
+  const plan = campaignsPlanHtml();
+  const target = resolve(dir, "campanhas-exemplo.pdf");
+  writeFileSync(target, await convert(gotenberg, plan, null));
+  writeFileSync(target.replace(/\.pdf$/, ".html"), plan);
+  console.log(target);
 }
 
 main().catch((error: unknown) => {
