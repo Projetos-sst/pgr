@@ -148,12 +148,28 @@ async function companyGesTx(tx: TenantTransaction, orgId: string, companyId: str
     .orderBy(asc(ges.name));
 }
 
-/** Programa da empresa (ou `null`), com os GES da empresa para o formulário. Escritório lê. */
+/**
+ * Programa da empresa (ou `null`), se a conta pode configurá-lo e os GES da empresa para o
+ * formulário. Escritório lê.
+ */
 export async function getFatigueProgram(ctx: TenantContext, companyId: string) {
   return actorTx(ctx, async (tx) => {
     await companyTx(tx, ctx.tenantId, companyId);
     const program = await programTx(tx, ctx.tenantId, companyId);
-    return { program, ges: await companyGesTx(tx, ctx.tenantId, companyId) };
+    // A conta age como coordenador agora? (só decide o que a tela oferece; o servidor e a RLS
+    // conferem de novo em cada gravação.)
+    const canConfigure = await assertActorIsCompanyCoordinator(tx, ctx, companyId).then(
+      () => true,
+      (error: unknown) => {
+        if (error instanceof ForbiddenError) return false;
+        throw error;
+      },
+    );
+    return {
+      program,
+      canConfigure,
+      ges: await companyGesTx(tx, ctx.tenantId, companyId),
+    };
   });
 }
 

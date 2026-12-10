@@ -219,7 +219,12 @@ const questionsInput = {
       await expect(saveProgram(ctx, I.companyA, programInput)).rejects.toMatchObject({
         code: "FORBIDDEN",
       });
-    expect((await getProgram(staff, I.companyA)).program).toBeNull();
+    expect(await getProgram(staff, I.companyA)).toMatchObject({
+      program: null,
+      canConfigure: false,
+    });
+    expect((await getProgram(coordinator, I.companyA)).canConfigure).toBe(true);
+    expect((await getProgram(examiner, I.companyA)).canConfigure).toBe(false);
     // Sem programa, não há questionário.
     await expect(
       createDraft(coordinator, I.companyA, questionsInput),
