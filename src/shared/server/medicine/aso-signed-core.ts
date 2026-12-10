@@ -260,9 +260,10 @@ export async function externalConferenceExam(ctx: TenantContext, examId: string)
 
 /**
  * Conferência prévia (sem gravar) do ASO externo: devolve as divergências dos 6 campos (inclusive
- * a conclusão), os complementares previstos pendentes (bloqueio) e a pendência clínica (resultado
- * alterado), para a equipe corrigir antes de enviar. O registro confere de novo (e decide, com o
- * exame travado, se o signatário é o coordenador em vigor — caso em que não há liberação).
+ * a conclusão), os complementares previstos pendentes (bloqueio) e a pendência clínica
+ * (complementar alterado ou sem interpretação), para a equipe corrigir antes de enviar. O registro
+ * confere de novo com o exame travado. A pendência clínica vale também quando o signatário é o
+ * coordenador em vigor: a avaliação dele é registrada depois, pela conta dele.
  */
 export async function previewExternalConference(
   ctx: TenantContext,
@@ -296,21 +297,12 @@ export async function previewExternalConference(
   // Modalidade remota ou ausente: recusa não liberável (independe do documento).
   const modalityProblem = externalAsoModalityProblem(prerequisites.modality);
   const canRegister = registration.length === 0 && !modalityProblem;
-  // Signatário = coordenador em vigor: resultado alterado avaliado por ele, sem liberação.
-  const selfReviewed =
-    canRegister &&
-    clinical.length > 0 &&
-    (await repo.externalSignerIsCoordinator(ctx, id, {
-      registration: doc.signerRegistration,
-      uf: doc.signerUf,
-    }));
   return {
     divergences,
     warnings: externalAsoWarnings(docFacts, facts),
     modalityProblem,
     canRegister,
-    clinicalReleaseRequired: canRegister && clinical.length > 0 && !selfReviewed,
-    clinicalSelfReviewed: selfReviewed,
+    clinicalReleaseRequired: canRegister && clinical.length > 0,
     exam: examFactsView(facts),
   };
 }

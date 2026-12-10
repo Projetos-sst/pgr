@@ -16,6 +16,7 @@ import {
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
   canActAsPcmsoCoordinatorAction,
+  canInterpretProcedureResultsAction,
   canReleaseExternalAsoAction,
   getAsoDocumentAction,
   getAsoReadinessAction,
@@ -63,7 +64,10 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   canActAsPcmsoCoordinatorAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
   setExamProcedureResultStatusAction: jest.fn(),
   getExternalConferenceExamAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
-  canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
+  canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  canInterpretProcedureResultsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: false }),
   previewExternalConferenceAction: jest.fn(),
   recordExternalReleaseAction: jest.fn(),
   revokeExternalReleaseAction: jest.fn(),
@@ -812,11 +816,13 @@ describe("AsoPage", () => {
       await renderPage();
       expect(
         screen.getByText(
-          /Pendência clínica \(resultado alterado\): o ASO da clínica externa não é efetivo/,
+          /Pendência clínica \(resultado alterado ou sem interpretação\): o ASO da clínica externa não é efetivo/,
         ),
       ).toBeInTheDocument();
       expect(
-        screen.getByText(/Complementar com resultado alterado: 0281 Audiometria/),
+        screen.getByText(
+          /Complementar a revisar pelo coordenador do PCMSO: 0281 Audiometria tonal ocupacional \(resultado alterado\)/,
+        ),
       ).toBeInTheDocument();
       expect(screen.getByText(/CPF \*\*\*\.\*\*\*\.\*\*\*-01/)).toBeInTheDocument();
       expect(
@@ -833,7 +839,7 @@ describe("AsoPage", () => {
       withSigned(external);
       (canReleaseExternalAsoAction as jest.Mock).mockResolvedValueOnce({
         ok: true,
-        data: true,
+        data: "coordinator_release",
       });
       await renderPage();
       expect(
@@ -853,6 +859,7 @@ describe("AsoPage", () => {
         effective: true,
         activeRelease: {
           id: "r1",
+          kind: "coordinator_release",
           releasedByMedicoId: "m1",
           releasedByName: "Dra. Coordenadora Fictícia",
           justification: "Restrição compatível com a função.",
@@ -867,23 +874,94 @@ describe("AsoPage", () => {
       expect(screen.getByText("O que registrar")).toBeInTheDocument();
     });
 
-    it("signatário coordenador com resultado alterado: efetivo sem liberação, com a observação", async () => {
+    it("signatário coordenador: nada automático — ele registra a avaliação pela conta dele", async () => {
+      withSigned(external);
+      (canReleaseExternalAsoAction as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        data: "examiner_attestation",
+      });
+      await renderPage();
+      // Continua pendente até o ato do próprio examinador-coordenador.
+      expect(
+        screen.getByText(/não é efetivo e não pode ser disponibilizado/),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", {
+          name: "Avaliação dos resultados pelo próprio médico examinador (coordenador do PCMSO)",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Liberar pendência clínica" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("avaliação do próprio examinador registrada: efetivo, sem mudar a conclusão nem a autoria", async () => {
       withSigned({
         ...external,
-        clinicalPendencies: [],
-        externalStatus: "self_reviewed",
+        externalStatus: "examiner_attested",
         effective: true,
+        activeRelease: {
+          id: "r1",
+          kind: "examiner_attestation",
+          releasedByMedicoId: "m1",
+          releasedByName: "Dra. Clínica Fictícia",
+          justification: "Audiometria avaliada, compatível com a função.",
+          recordedAt: "2026-10-23T10:00:00.000Z",
+        },
       });
       await renderPage();
       expect(
         screen.getByText(
-          /Resultado alterado avaliado pelo próprio examinador \(coordenador/,
+          /Avaliação dos resultados pelo próprio médico examinador \(coordenador do PCMSO\) — Dra\. Clínica Fictícia, CRM 88001\/PI\. A conclusão e a autoria do documento não mudam\./,
         ),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
       expect(
-        screen.queryByRole("button", { name: "Liberar pendência clínica" }),
+        screen.getByText(/Registrada por Dra\. Clínica Fictícia/),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
+    });
+
+    it("interpretação mudou depois do registro: pendente de revisão clínica, sem entrega", async () => {
+      withSigned({
+        ...external,
+        clinicalPendencies: [],
+        externalStatus: "pending_clinical_review",
+        effective: false,
+      });
+      await renderPage();
+      expect(screen.getByText(/Pendente de revisão clínica/)).toBeInTheDocument();
+      expect(screen.queryByText("O que registrar")).not.toBeInTheDocument();
+    });
+
+    it("interpretação do resultado: só para o examinador ou o coordenador em vigor", async () => {
+      (listExamProceduresAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: [
+          {
+            id: "p1",
+            procedureCode: "0281",
+            otherDescription: null,
+            performedAt: "2026-10-18",
+            resultStatus: "available",
+            resultInterpretation: null,
+          },
+        ],
+      });
+      await renderPage();
+      expect(
+        screen.queryByRole("button", { name: "Marcar alterado" }),
       ).not.toBeInTheDocument();
+      expect(
+        screen.queryByLabelText(
+          /Interpretação do resultado \(só com resultado disponível/,
+        ),
+      ).not.toBeInTheDocument();
+      (canInterpretProcedureResultsAction as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        data: true,
+      });
+      await renderPage();
+      expect(screen.getByRole("button", { name: "Marcar alterado" })).toBeInTheDocument();
     });
 
     it("legado sem os 6 campos: aviso de registro anterior à conferência", async () => {

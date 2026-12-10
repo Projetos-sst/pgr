@@ -423,6 +423,11 @@ export function canActAsPcmsoCoordinator(ctx: TenantContext, examId: string) {
   return repo.isCoordinatorInForce(ctx, examUuid(examId));
 }
 
+/** A conta da sessão registra a interpretação dos resultados (examinador ou coordenador)? Só a UI. */
+export function canInterpretProcedureResults(ctx: TenantContext, examId: string) {
+  return repo.canInterpretResults(ctx, examUuid(examId));
+}
+
 export function listProcedureReuses(ctx: TenantContext, examId: string) {
   return repo.listProcedureReuses(ctx, examUuid(examId));
 }

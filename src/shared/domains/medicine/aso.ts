@@ -92,6 +92,14 @@ export const RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE =
   "A interpretação (normal ou alterado) só é registrada com o resultado disponível.";
 
 /**
+ * A interpretação do resultado é dado clínico (NOB-163, revisão 0101): só o médico examinador do
+ * exame ou o médico responsável pelo PCMSO em vigor, pela conta vinculada e com identidade
+ * verificada, a registra. Owner, equipe e psicólogo não (servidor e gatilho do banco).
+ */
+export const RESULT_INTERPRETATION_FORBIDDEN_MESSAGE =
+  "Só o médico examinador do exame ou o médico responsável pelo PCMSO em vigor, pela conta vinculada e com identidade verificada, registra a interpretação do resultado (normal ou alterado).";
+
+/**
  * Atualiza a situação do resultado e/ou a interpretação (normal/alterado) do complementar
  * registrado; nunca o resultado clínico em si. Pelo menos um dos dois.
  */
@@ -378,8 +386,15 @@ export const ASO_WAIVER_WITHOUT_EFFECT_LABEL =
  * Exceções da NR-7 que dispensam um complementar previsto (lista FECHADA; conferida em
  * docs/planning/medicina-ocupacional/finalizacao-medicina-2026-12/04-MATRIZ-NORMATIVA.md). Só o
  * médico responsável pelo PCMSO em vigor registra, citando uma destas referências; o servidor e o
- * banco conferem o tipo de exame e o procedimento. Nova exceção exige nova entrada aqui e no
- * gatilho do banco (migration).
+ * banco conferem o tipo de exame, o procedimento e a janela da audiometria anterior. Nova exceção
+ * exige nova entrada aqui e no gatilho do banco (migration).
+ *
+ * NR-7 7.5.15 (exames do Quadro 1 dispensados no admissional, retorno, mudança de riscos e
+ * demissional) NÃO está na lista: falta um mapeamento curado e verificado Quadro 1 → Tabela 27, e
+ * sem ele a exceção seria uma dispensa aberta (a 04-MATRIZ §73 também registra que o Quadro 2 não
+ * tem essa dispensa). PENDENTE: entra quando o mapeamento for curado. Na prática, a 7.5.15 já é
+ * coberta pelos tipos de exame do plano: o coordenador não marca "admissional" (etc.) num item do
+ * Quadro 1, e o item deixa de ser exigido nessas ocasiões.
  */
 export type NormativeException = {
   id: string;
@@ -402,19 +417,6 @@ export type NormativeException = {
 };
 
 export const NORMATIVE_EXCEPTIONS: readonly NormativeException[] = [
-  {
-    id: "nr7_7_5_15_quadro1",
-    item: "NR-7 7.5.15",
-    description:
-      "Exame do Quadro 1 do Anexo I (indicador biológico de exposição excessiva) não é obrigatório no admissional, no retorno ao trabalho, na mudança de riscos ocupacionais e no demissional.",
-    examTypes: ["admissional", "return_to_work", "change_of_function", "dismissal"],
-    procedures: null,
-    // Audiometria (Anexo II), radiografia de tórax e espirometria (Anexo III) têm exigência
-    // própria nessas ocasiões; o exame clínico (0295) nunca é complementar dispensável.
-    excludedProcedures: ["0281", "1057", "1078", "0295"],
-    guidance:
-      "O catálogo da Tabela 27 não identifica os indicadores do Quadro 1: cite na justificativa o indicador do Quadro 1 do Anexo I a que o exame corresponde.",
-  },
   {
     id: "nr7_anexo2_4_1_1_audiometria",
     item: "NR-7 Anexo II, 4.1.1",
@@ -729,30 +731,41 @@ export function pendingPlannedComplementary(
 }
 
 /**
- * Complementares deste exame (e os aproveitados com aceite) com resultado ALTERADO: a única
- * pendência clínica liberável do ASO de clínica externa (NOB-163, P4). Dado clínico: só para a
+ * Complementares deste exame (e os aproveitados com aceite) com resultado disponível cuja
+ * interpretação é ALTERADA ou NÃO INFORMADA: a única pendência clínica liberável do ASO de clínica
+ * externa (NOB-163, P4). Conservador: só a interpretação "normal", registrada por médico (examinador
+ * do exame ou coordenador em vigor — servidor e gatilho), dispensa a revisão do coordenador. Mesma
+ * regra da função `aso_exam_needs_clinical_review` do banco (0101). Dado clínico: só para a
  * conferência interna, nunca para o ASO, o PDF ou o perfil cliente.
  */
 export function alteredComplementary(
   facts: Pick<AsoFacts, "procedures" | "priorProcedures" | "reuses">,
-): { procedureCode: string; label: string }[] {
+): { procedureCode: string; label: string; reason: "altered" | "not_informed" }[] {
   const reusedIds = new Set((facts.reuses ?? []).map((r) => r.sourceProcedureId));
   const rows = [
     ...facts.procedures,
     ...(facts.priorProcedures ?? []).filter((p) => p.id && reusedIds.has(p.id)),
-  ].filter((p) => p.resultInterpretation === "altered");
-  const seen = new Set<string>();
-  return rows
-    .filter((p) => {
-      const key = procedureKey(p.procedureCode, p.otherDescription);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .map((p) => ({
-      procedureCode: p.procedureCode,
-      label: procedureLabel(p.procedureCode, p.otherDescription),
-    }));
+  ].filter(
+    (p) =>
+      (p.resultStatus ?? "available") === "available" &&
+      p.resultInterpretation !== "normal",
+  );
+  const byKey = new Map<
+    string,
+    { procedureCode: string; label: string; reason: "altered" | "not_informed" }
+  >();
+  for (const p of rows) {
+    const key = procedureKey(p.procedureCode, p.otherDescription);
+    const reason = p.resultInterpretation === "altered" ? "altered" : "not_informed";
+    const seen = byKey.get(key);
+    if (!seen || (seen.reason === "not_informed" && reason === "altered"))
+      byKey.set(key, {
+        procedureCode: p.procedureCode,
+        label: procedureLabel(p.procedureCode, p.otherDescription),
+        reason,
+      });
+  }
+  return [...byKey.values()];
 }
 
 type MergedPlanned = {
@@ -790,6 +803,10 @@ function mergePlanned(planned: readonly PlannedProcedure[], examType: ExamType) 
         entry.periodicMonths === null ? months : Math.min(entry.periodicMonths, months);
     byKey.set(key, entry);
   }
+  // Item legado sem tipos cobre o mesmo procedimento: continua "sempre exigido" — os meses de um
+  // item tipado não o tornam "em dia" (conservador até o coordenador definir os tipos).
+  for (const entry of byKey.values())
+    if (entry.typesUndefined) entry.periodicMonths = null;
   return [...byKey.values()];
 }
 

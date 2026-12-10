@@ -37,7 +37,7 @@ import {
   EXTERNAL_ASO_LEGACY_MESSAGE,
   EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
   EXTERNAL_ASO_PENDING_MESSAGE,
-  EXTERNAL_ASO_SELF_REVIEWED_NOTE,
+  EXTERNAL_ASO_REVIEW_PENDING_MESSAGE,
   externalReleaseWording,
   formatCnpj,
 } from "@/shared/domains/medicine/aso-external-conference";
@@ -55,6 +55,7 @@ import {
   listSignedAsosAction,
   canActAsPcmsoCoordinatorAction,
   canReleaseExternalAsoAction,
+  canInterpretProcedureResultsAction,
   getExternalConferenceExamAction,
 } from "@/shared/server/actions/medicine/aso";
 
@@ -260,6 +261,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     releaseEligibility,
     reuses,
     coordinatorEligibility,
+    interpretEligibility,
   ] = await Promise.all([
     getAsoReadinessAction(id),
     listExamProceduresAction(id),
@@ -272,9 +274,13 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     canReleaseExternalAsoAction(id),
     listProcedureReusesAction(id),
     canActAsPcmsoCoordinatorAction(id),
+    canInterpretProcedureResultsAction(id),
   ]);
   // Só orienta a tela: o servidor e a RLS conferem o coordenador em vigor de novo.
-  const viewerIsCoordinator = releaseEligibility?.ok ? releaseEligibility.data : false;
+  const viewerReleaseKind = releaseEligibility?.ok ? releaseEligibility.data : null;
+  const viewerIsCoordinator = viewerReleaseKind !== null;
+  // Interpretação do resultado: só o examinador do exame ou o coordenador em vigor (servidor e banco).
+  const viewerCanInterpret = interpretEligibility?.ok ? interpretEligibility.data : false;
   const viewerIsPcmsoCoordinator = coordinatorEligibility?.ok
     ? coordinatorEligibility.data
     : false;
@@ -586,7 +592,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 procedureId={p.id}
                 current={p.resultStatus}
               />
-              {p.resultStatus === "available" ? (
+              {viewerCanInterpret && p.resultStatus === "available" ? (
                 <ProcedureInterpretationButtons
                   examId={id}
                   procedureId={p.id}
@@ -597,7 +603,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             </li>
           ))}
         </ul>
-        <ProcedureForm examId={id} />
+        <ProcedureForm examId={id} canInterpret={viewerCanInterpret} />
       </section>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         {blocking.length ? (
@@ -675,9 +681,9 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                     ))}
                   </span>
                 ) : null}
-                {doc.externalStatus === "self_reviewed" ? (
-                  <span className="rounded-lg bg-emerald-50 p-2 text-emerald-900">
-                    {EXTERNAL_ASO_SELF_REVIEWED_NOTE}
+                {doc.externalStatus === "pending_clinical_review" ? (
+                  <span className="rounded-lg bg-amber-50 p-2 font-semibold text-amber-900">
+                    {EXTERNAL_ASO_REVIEW_PENDING_MESSAGE}
                   </span>
                 ) : null}
                 {doc.externalStatus === "pending_clinical_release" ? (
@@ -687,19 +693,24 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 ) : null}
                 {doc.activeRelease ? (
                   <span className="rounded-lg bg-emerald-50 p-2 text-emerald-900">
-                    {externalReleaseWording(doc)} Liberado por{" "}
+                    {externalReleaseWording(doc, doc.activeRelease.kind)}{" "}
+                    {doc.activeRelease.kind === "examiner_attestation"
+                      ? "Registrada por"
+                      : "Liberado por"}{" "}
                     {doc.activeRelease.releasedByName ?? "coordenador do PCMSO"} em{" "}
                     {formatInstantDate(doc.activeRelease.recordedAt)}:{" "}
                     {doc.activeRelease.justification}
                   </span>
                 ) : null}
-                {viewerIsCoordinator &&
+                {viewerReleaseKind &&
                 doc.id === currentSigned?.id &&
-                doc.externalStatus === "pending_clinical_release" ? (
+                (doc.externalStatus === "pending_clinical_release" ||
+                  doc.externalStatus === "pending_clinical_review") ? (
                   <ExternalReleaseForm
                     examId={id}
                     signedId={doc.id}
-                    wording={externalReleaseWording(doc)}
+                    kind={viewerReleaseKind}
+                    wording={externalReleaseWording(doc, viewerReleaseKind)}
                   />
                 ) : null}
                 {viewerIsCoordinator && doc.activeRelease ? (

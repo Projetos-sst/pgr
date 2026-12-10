@@ -50,7 +50,7 @@ export const EXTERNAL_ASO_FIELD_LABELS: Record<ExternalAsoField, string> = {
   examiner: "Médico examinador (CRM/UF)",
   conclusion: "Conclusão",
   complementary: "Exame complementar previsto",
-  alteredResult: "Complementar com resultado alterado",
+  alteredResult: "Complementar a revisar pelo coordenador do PCMSO",
 };
 
 /**
@@ -104,10 +104,19 @@ export type ExternalAsoExamFacts = {
     state: "missing" | "result_pending";
   }[];
   /**
-   * Complementares do exame (e aproveitados com aceite) com resultado ALTERADO: a única pendência
-   * clínica liberável (P4). Dado clínico, só para a equipe. Ausente = não apurado.
+   * Complementares do exame (e aproveitados com aceite) com resultado disponível e interpretação
+   * ALTERADA ou NÃO INFORMADA: a única pendência clínica liberável (P4). Só a interpretação "normal"
+   * registrada por médico dispensa a revisão (conservador). Dado clínico, só para a equipe.
+   * Ausente = não apurado.
    */
-  alteredComplementary?: { procedureCode: string; label: string }[];
+  alteredComplementary?: ClinicalReviewComplementary[];
+};
+
+/** Complementar que exige revisão do coordenador: alterado ou sem interpretação informada. */
+export type ClinicalReviewComplementary = {
+  procedureCode: string;
+  label: string;
+  reason?: "altered" | "not_informed";
 };
 
 /** Dados do exame para comparar lado a lado com o documento (CPF mascarado). */
@@ -244,7 +253,10 @@ export function externalAsoDivergences(
       field: "alteredResult",
       kind: "clinical",
       expected: `${p.procedureCode} ${p.label}`,
-      found: "resultado alterado",
+      found:
+        p.reason === "not_informed"
+          ? "interpretação do resultado não informada"
+          : "resultado alterado",
     });
   return out;
 }
@@ -306,7 +318,7 @@ export const clinicalDivergences = (list: readonly ExternalAsoDivergence[]) =>
 /** Uma linha por divergência: campo, como está no exame e como consta no documento. */
 export function describeDivergence(d: ExternalAsoDivergence): string {
   if (d.field === "alteredResult")
-    return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected}. Requer a análise do médico responsável pelo PCMSO em vigor.`;
+    return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} (${d.found}). Requer a análise do médico responsável pelo PCMSO em vigor.`;
   if (d.field === "complementary")
     return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} — ${d.found}.${d.note ? ` ${d.note}` : ""}`;
   const base = `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
@@ -340,42 +352,57 @@ export function externalAsoRefusalMessage(
 /**
  * - `not_applicable`: fluxo A (examinador, a partir da prévia);
  * - `legacy`: fluxo B registrado antes da conferência de 6 campos (sem os dados do documento);
- * - `conferred`: os 6 campos conferem e não há resultado alterado;
- * - `self_reviewed`: há resultado alterado, mas o signatário é o coordenador do PCMSO em vigor —
- *   o próprio examinador avaliou os resultados; efetivo sem liberação (não é autoliberação);
- * - `pending_clinical_release`: resultado alterado sem liberação vigente — o ASO não é efetivo;
- * - `clinically_released`: liberado pelo coordenador do PCMSO em vigor (liberação não revogada).
+ * - `conferred`: os 6 campos conferem e nenhum complementar exige revisão;
+ * - `pending_clinical_release`: registrado com complementar a revisar (alterado ou sem
+ *   interpretação) e sem liberação vigente — o ASO não é efetivo;
+ * - `pending_clinical_review`: registrado sem pendência, mas HOJE há complementar a revisar
+ *   (interpretação mudou depois do registro) e não há liberação vigente — derivado na leitura, o
+ *   documento não muda; o ASO deixa de ser efetivo;
+ * - `clinically_released`: liberado pelo coordenador do PCMSO em vigor;
+ * - `examiner_attested`: o próprio médico examinador, que é o coordenador do PCMSO em vigor,
+ *   registrou pela conta dele a avaliação dos resultados (ato vinculado ao ator, nunca automático).
  */
 export type ExternalConferenceStatus =
   | "not_applicable"
   | "legacy"
   | "conferred"
-  | "self_reviewed"
   | "pending_clinical_release"
-  | "clinically_released";
+  | "pending_clinical_review"
+  | "clinically_released"
+  | "examiner_attested";
+
+export type ExternalReleaseKind = "coordinator_release" | "examiner_attestation";
 
 export function externalConferenceStatus(
   row: {
     origin: "examiner" | "external_clinic";
     docWorkerName: string | null;
     clinicalReleaseRequired: boolean;
-    clinicalSelfReviewed?: boolean;
   },
-  hasActiveRelease: boolean,
+  activeRelease: { kind?: ExternalReleaseKind | null } | boolean | null,
+  /** Complementar a revisar no estado ATUAL do exame (derivado na leitura). */
+  reviewNeededNow = false,
 ): ExternalConferenceStatus {
   if (row.origin !== "external_clinic") return "not_applicable";
   if (row.docWorkerName === null) return "legacy";
-  if (row.clinicalSelfReviewed) return "self_reviewed";
-  if (!row.clinicalReleaseRequired) return "conferred";
-  return hasActiveRelease ? "clinically_released" : "pending_clinical_release";
+  if (activeRelease)
+    return typeof activeRelease === "object" &&
+      activeRelease.kind === "examiner_attestation"
+      ? "examiner_attested"
+      : "clinically_released";
+  if (row.clinicalReleaseRequired) return "pending_clinical_release";
+  return reviewNeededNow ? "pending_clinical_review" : "conferred";
 }
 
 /** ASO efetivo: vale como ASO oficial (pode ser disponibilizado ao trabalhador). */
 export const externalConferenceEffective = (status: ExternalConferenceStatus) =>
-  status !== "pending_clinical_release";
+  status !== "pending_clinical_release" && status !== "pending_clinical_review";
 
-export const EXTERNAL_ASO_SELF_REVIEWED_NOTE =
-  "Resultado alterado avaliado pelo próprio examinador (coordenador do PCMSO em vigor): o ASO é efetivo sem liberação; não há autoliberação registrada.";
+export const EXTERNAL_ASO_ATTESTATION_LABEL =
+  "Avaliação dos resultados pelo próprio médico examinador (coordenador do PCMSO)";
+
+export const EXTERNAL_ASO_REVIEW_PENDING_MESSAGE =
+  "Pendente de revisão clínica: depois do registro, um complementar do exame passou a ter resultado alterado ou sem interpretação. O ASO da clínica externa deixa de ser efetivo até a análise e a liberação pelo coordenador do PCMSO em vigor; o documento assinado não muda.";
 
 /** Liberação vigente: a última `released` que nenhuma `revoked` aponta. */
 export function activeExternalRelease<
@@ -390,7 +417,7 @@ export const EXTERNAL_ASO_LEGACY_MESSAGE =
   "ASO de clínica externa registrado antes da conferência de 6 campos (trabalhador, CPF, CNPJ, tipo, data e examinador): confira o documento com o exame.";
 
 export const EXTERNAL_ASO_PENDING_MESSAGE =
-  "Pendência clínica (resultado alterado): o ASO da clínica externa não é efetivo até a análise e a liberação pelo coordenador do PCMSO em vigor. Enquanto isso, não pode ser disponibilizado ao trabalhador.";
+  "Pendência clínica (resultado alterado ou sem interpretação): o ASO da clínica externa não é efetivo até a análise e a liberação pelo coordenador do PCMSO em vigor. Enquanto isso, não pode ser disponibilizado ao trabalhador.";
 
 export const EXTERNAL_RELEASE_STALE_MESSAGE =
   "A pendência clínica não pode ser liberada no estado atual do exame";
@@ -402,14 +429,19 @@ export const EXTERNAL_RELEASE_FORBIDDEN_MESSAGE =
   "Só o médico coordenador do PCMSO com designação em vigor hoje na empresa do exame, pela conta vinculada e com identidade verificada, libera a pendência clínica do ASO externo. Papel no escritório, psicólogo ou outro médico (inclusive o examinador) não liberam.";
 
 export const EXTERNAL_RELEASE_SELF_MESSAGE =
-  "O coordenador do PCMSO não libera a pendência clínica de um ASO em que ele mesmo é o médico examinador (no exame ou como signatário do documento): ninguém revisa a própria conclusão.";
+  "O coordenador do PCMSO é o médico examinador deste exame, mas não é o signatário do documento: não libera a pendência clínica (ninguém revisa a própria conclusão) nem registra a avaliação do próprio examinador (só o signatário registra).";
 
 /** Texto da liberação: deixa explícito que a conclusão continua sendo do examinador. */
-export function externalReleaseWording(signer: {
-  signerName: string;
-  signerRegistration: string;
-  signerUf: string;
-}): string {
+export function externalReleaseWording(
+  signer: {
+    signerName: string;
+    signerRegistration: string;
+    signerUf: string;
+  },
+  kind: ExternalReleaseKind = "coordinator_release",
+): string {
+  if (kind === "examiner_attestation")
+    return `${EXTERNAL_ASO_ATTESTATION_LABEL} — ${signer.signerName}, CRM ${signer.signerRegistration}/${signer.signerUf}. A conclusão e a autoria do documento não mudam.`;
   return `Liberação clínica pelo coordenador do PCMSO — a conclusão continua sendo do médico examinador ${signer.signerName}, CRM ${signer.signerRegistration}/${signer.signerUf}.`;
 }
 

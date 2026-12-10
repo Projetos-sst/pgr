@@ -1,6 +1,18 @@
 import "server-only";
 
-import { and, asc, desc, eq, isNull, max, ne, notExists, or, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  max,
+  ne,
+  notExists,
+  or,
+  sql,
+} from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -11,6 +23,7 @@ import {
   plannedComplementaryStatus,
   plannedProceduresForEmployee,
   reuseCandidateProblem,
+  RESULT_INTERPRETATION_FORBIDDEN_MESSAGE,
   RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE,
   type AsoActiveReuse,
   type AsoActiveWaiver,
@@ -41,9 +54,12 @@ import {
   EXTERNAL_RELEASE_SELF_MESSAGE,
   EXTERNAL_RELEASE_STALE_MESSAGE,
   maskCpf,
+  describeDivergence,
   registrationDivergences,
   type ExternalAsoDivergence,
+  type ExternalAsoDocFacts,
   type ExternalAsoExamFacts,
+  type ExternalReleaseKind,
 } from "@/shared/domains/medicine/aso-external-conference";
 import {
   compareProfessionalRegistration,
@@ -412,7 +428,64 @@ export async function listExamProcedures(
   });
 }
 
-/** Registra um exame complementar realizado; a empresa vem do exame, nunca do cliente. */
+/**
+ * A conta da sessão registra a interpretação do resultado neste exame? Só médico (CRM) com acesso
+ * clínico efetivo (identidade verificada) que é o examinador do exame ou o coordenador do PCMSO em
+ * vigor hoje na empresa do exame. Mesma regra do gatilho `health_exam_procedures_interpretation_guard`.
+ */
+async function isResultInterpreterTx(
+  tx: TenantTransaction,
+  orgId: string,
+  exam: { doctorId: string | null; companyId: string | null },
+): Promise<boolean> {
+  const allowed = await actorClinicalMedicoIdsTx(tx, orgId);
+  if (!allowed.length) return false;
+  const assignment = exam.companyId
+    ? await assignmentInForceTodayTx(tx, orgId, exam.companyId)
+    : null;
+  const candidates = allowed.filter(
+    (id) => id === exam.doctorId || id === assignment?.medicoId,
+  );
+  if (!candidates.length) return false;
+  const physicians = await tx
+    .select({ id: medicos.id })
+    .from(medicos)
+    .where(
+      and(
+        eq(medicos.orgId, orgId),
+        inArray(medicos.id, candidates),
+        eq(medicos.profession, "physician"),
+      ),
+    )
+    .limit(1);
+  return physicians.length > 0;
+}
+
+async function assertResultInterpreterTx(
+  tx: TenantTransaction,
+  orgId: string,
+  exam: { doctorId: string | null; companyId: string | null },
+) {
+  if (!(await isResultInterpreterTx(tx, orgId, exam)))
+    throw new ForbiddenError(RESULT_INTERPRETATION_FORBIDDEN_MESSAGE);
+}
+
+/** A conta da sessão pode registrar a interpretação dos resultados deste exame? (só para a UI) */
+export async function canInterpretResults(
+  ctx: TenantContext,
+  examId: string,
+): Promise<boolean> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    return isResultInterpreterTx(tx, ctx.tenantId, exam);
+  });
+}
+
+/**
+ * Registra um exame complementar realizado; a empresa vem do exame, nunca do cliente. A
+ * interpretação (normal/alterado), quando informada, só por ator clínico (examinador do exame ou
+ * coordenador do PCMSO em vigor); a equipe registra o complementar sem interpretação.
+ */
 export async function addExamProcedure(
   ctx: TenantContext,
   examId: string,
@@ -421,6 +494,8 @@ export async function addExamProcedure(
   return auditedTenantWrite(ctx.tenantId, "medicine.exam_procedures.write_rejected", () =>
     actorTx(ctx, async (tx) => {
       const exam = await findExam(tx, ctx.tenantId, examId);
+      if (input.resultStatus === "available" && input.resultInterpretation)
+        await assertResultInterpreterTx(tx, ctx.tenantId, exam);
       const [row] = await tx
         .insert(procedures)
         .values({
@@ -446,7 +521,9 @@ export async function addExamProcedure(
 /**
  * Atualiza a situação do resultado e/ou a interpretação (normal/alterado) do complementar. São as
  * únicas colunas com UPDATE para o `app_runtime`; o resultado clínico nunca é gravado aqui.
- * Resultado pendente não tem interpretação: marcar pendente limpa a interpretação.
+ * Resultado pendente não tem interpretação: marcar pendente limpa a interpretação (a equipe pode).
+ * Registrar ou mudar a interpretação é só do examinador do exame ou do coordenador em vigor
+ * (servidor e gatilho do banco).
  */
 export async function setExamProcedureResult(
   ctx: TenantContext,
@@ -481,6 +558,11 @@ export async function setExamProcedureResult(
             : current.resultInterpretation;
       if (resultStatus === "pending" && update.resultInterpretation)
         throw new ValidationError(RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE);
+      if (
+        resultInterpretation !== current.resultInterpretation &&
+        !(resultInterpretation === null && resultStatus === "pending")
+      )
+        await assertResultInterpreterTx(tx, ctx.tenantId, exam);
       const [row] = await tx
         .update(procedures)
         .set({ resultStatus, resultInterpretation })
@@ -1205,11 +1287,18 @@ function toSignedItem(
   row: AsoSignedDocument,
   all: AsoSignedDocument[],
   releaseRows: ReleaseRow[] = [],
+  /** Há HOJE complementar a revisar no exame (derivado na leitura; o documento não muda). */
+  reviewNeededNow = false,
 ): AsoSignedItem {
   const active = activeExternalRelease(
     releaseRows.filter((r) => r.signedAsoId === row.id),
   );
-  const externalStatus = externalConferenceStatus(row, active !== null);
+  const replacedById = all.find((other) => other.replacesId === row.id)?.id ?? null;
+  const externalStatus = externalConferenceStatus(
+    row,
+    active,
+    reviewNeededNow && replacedById === null,
+  );
   return {
     id: row.id,
     origin: row.origin,
@@ -1227,7 +1316,7 @@ function toSignedItem(
     replaceReason: row.replaceReason,
     registeredBy: row.registeredBy,
     registeredAt: row.registeredAt.toISOString(),
-    replacedById: all.find((other) => other.replacesId === row.id)?.id ?? null,
+    replacedById,
     docFacts:
       row.docWorkerName !== null
         ? {
@@ -1244,6 +1333,7 @@ function toSignedItem(
     activeRelease: active
       ? {
           id: active.id,
+          kind: active.kind,
           releasedByMedicoId: active.releasedByMedicoId,
           releasedByName: active.authorName,
           justification: active.justification,
@@ -1281,10 +1371,32 @@ async function releasesOfExamTx(
   }));
 }
 
+/**
+ * O exame tem HOJE complementar a revisar pelo coordenador (alterado ou sem interpretação, no exame
+ * ou aproveitado com aceite)? Lê a mesma função do banco que a policy de entrega e a de liberação
+ * usam (`aso_exam_needs_clinical_review`, 0101): uma única regra para app e banco.
+ */
+async function examNeedsClinicalReviewTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<boolean> {
+  const rows = (await tx.execute(
+    sql`select public.aso_exam_needs_clinical_review(${orgId}, ${examId}::uuid) as needs`,
+  )) as unknown as { needs: boolean }[];
+  return rows[0]?.needs === true;
+}
+
 async function signedItemsOfExamTx(tx: TenantTransaction, orgId: string, examId: string) {
   const rows = await signedOfExamTx(tx, orgId, examId);
   const releaseRows = await releasesOfExamTx(tx, orgId, examId);
-  return { rows, items: rows.map((row) => toSignedItem(row, rows, releaseRows)) };
+  const reviewNeededNow = rows.some((r) => r.origin === "external_clinic")
+    ? await examNeedsClinicalReviewTx(tx, orgId, examId)
+    : false;
+  return {
+    rows,
+    items: rows.map((row) => toSignedItem(row, rows, releaseRows, reviewNeededNow)),
+  };
 }
 
 /**
@@ -1412,49 +1524,6 @@ async function complementaryStateTx(
   return { pending, altered };
 }
 
-/**
- * O signatário do ASO externo é o coordenador do PCMSO em vigor hoje na empresa (mesmo médico do
- * exame, ou mesmo CRM/UF)? Nesse caso o resultado alterado já foi avaliado por ele: o ASO é
- * efetivo sem liberação (não é autoliberação). Mesma regra do gatilho da 0101.
- */
-async function coordinatorIsSignerTx(
-  tx: TenantTransaction,
-  orgId: string,
-  companyId: string,
-  exam: { doctorId: string | null },
-  signer: { registration: string; uf: string },
-): Promise<boolean> {
-  const assignment = await assignmentInForceTodayTx(tx, orgId, companyId);
-  if (!assignment) return false;
-  if (exam.doctorId && assignment.medicoId === exam.doctorId) return true;
-  const [coordinator] = await tx
-    .select({ crm: medicos.crm, uf: medicos.registrationUf })
-    .from(medicos)
-    .where(and(eq(medicos.orgId, orgId), eq(medicos.id, assignment.medicoId)))
-    .limit(1);
-  const number = (value: string | null) => (value ?? "").replace(/[-./\s]/g, "");
-  const uf = (value: string | null) => (value ?? "").trim().toUpperCase();
-  return (
-    !!coordinator &&
-    number(coordinator.crm) !== "" &&
-    number(coordinator.crm) === number(signer.registration) &&
-    uf(coordinator.uf) === uf(signer.uf)
-  );
-}
-
-/** O signatário informado é o coordenador do PCMSO em vigor (conferência prévia do fluxo B)? */
-export async function externalSignerIsCoordinator(
-  ctx: TenantContext,
-  examId: string,
-  signer: { registration: string; uf: string },
-): Promise<boolean> {
-  return actorTx(ctx, async (tx) => {
-    const exam = await findExam(tx, ctx.tenantId, examId);
-    if (!exam.companyId) return false;
-    return coordinatorIsSignerTx(tx, ctx.tenantId, exam.companyId, exam, signer);
-  });
-}
-
 export type SignedAsoFile = {
   id: string;
   storagePath: string;
@@ -1491,9 +1560,10 @@ export async function insertSignedAso(
       let signer = { registration: input.signerRegistration, uf: input.signerUf };
       // Fluxo B (NOB-163, P4): conferência de 6 campos (inclusive a conclusão) e dos complementares
       // previstos com o exame travado. Divergência ou complementar previsto pendente recusa o
-      // registro; resultado alterado é a única pendência clínica (liberável pelo coordenador).
+      // registro; complementar alterado ou sem interpretação é a única pendência clínica. Mesmo
+      // com o signatário sendo o coordenador em vigor, fica pendente: a avaliação do próprio
+      // examinador é um ato da conta dele (`examiner_attestation`), nunca automático.
       let clinical: ExternalAsoDivergence[] = [];
-      let selfReviewed = false;
       if (input.origin === "external_clinic") {
         // Exame clínico remoto: recusado, não liberável; sem modalidade: informar antes.
         const modalityProblem = externalAsoModalityProblem(exam.clinicalExamModality);
@@ -1525,14 +1595,6 @@ export async function insertSignedAso(
         if (registrationDivergences(divergences).length)
           throw new ValidationError(externalAsoRefusalMessage(divergences));
         clinical = clinicalDivergences(divergences);
-        // Signatário é o coordenador em vigor: ele mesmo avaliou os resultados alterados.
-        if (
-          clinical.length &&
-          (await coordinatorIsSignerTx(tx, ctx.tenantId, companyId, exam, signer))
-        ) {
-          clinical = [];
-          selfReviewed = true;
-        }
       }
       if (input.origin === "examiner") {
         if (!exam.doctorId)
@@ -1650,7 +1712,6 @@ export async function insertSignedAso(
             docExamDate: input.docExamDate,
             clinicalReleaseRequired: clinical.length > 0,
             clinicalPendencies: clinical.length ? clinical : null,
-            clinicalSelfReviewed: selfReviewed,
           })
           .returning();
         return toSignedItem(row, [...existing, row]);
@@ -1682,17 +1743,19 @@ const externalReleaseAuthorTx = (
 ) => coordinatorInForceAuthorTx(tx, ctx, companyId, EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
 
 /**
- * Autoliberação (NOB-163): o coordenador não libera a conclusão de um exame em que ele é o
- * examinador (por `medico_id`), nem um ASO externo assinado com o CRM/UF dele — ninguém revisa a
- * própria conclusão. A policy de inclusão repete as duas regras.
+ * Tipo do ato do coordenador em vigor sobre o ASO externo (NOB-163, revisão 0101):
+ * - signatário do documento (mesmo CRM/UF) → `examiner_attestation`: a avaliação dos resultados
+ *   pelo próprio médico examinador, registrada pela conta dele (nunca automática);
+ * - examinador do exame (por `medico_id`) sem ser o signatário → recusa (ninguém revisa a própria
+ *   conclusão, e só o signatário atesta);
+ * - outro médico → `coordinator_release`.
+ * A policy de inclusão repete as regras.
  */
-function assertNotSelfRelease(
+function externalReleaseKindFor(
   author: { medicoId: string; crm: string | null; registrationUf: string | null },
   exam: { doctorId: string | null },
   signer: { signerRegistration: string; signerUf: string } | null,
-) {
-  if (exam.doctorId === author.medicoId)
-    throw new ForbiddenError(EXTERNAL_RELEASE_SELF_MESSAGE);
+): ExternalReleaseKind {
   // Mesma normalização da policy (separadores fora; UF aparada, em maiúsculas).
   const number = (value: string | null) => (value ?? "").replace(/[-./\s]/g, "");
   const uf = (value: string | null) => (value ?? "").trim().toUpperCase();
@@ -1702,7 +1765,10 @@ function assertNotSelfRelease(
     number(author.crm) === number(signer.signerRegistration) &&
     uf(author.registrationUf) === uf(signer.signerUf)
   )
+    return "examiner_attestation";
+  if (exam.doctorId === author.medicoId)
     throw new ForbiddenError(EXTERNAL_RELEASE_SELF_MESSAGE);
+  return "coordinator_release";
 }
 
 /**
@@ -1726,20 +1792,25 @@ export async function isCoordinatorInForce(
   });
 }
 
-/** A conta da sessão pode liberar pendência clínica de ASO externo neste exame? (só para a UI) */
+/**
+ * O que a conta da sessão pode registrar sobre a pendência clínica do ASO externo vigente deste
+ * exame (só para a UI): `coordinator_release`, `examiner_attestation` (é o signatário) ou `null`.
+ */
 export async function canReleaseExternalAso(
   ctx: TenantContext,
   examId: string,
-): Promise<boolean> {
+): Promise<ExternalReleaseKind | null> {
   return actorTx(ctx, async (tx) => {
     const exam = await findExam(tx, ctx.tenantId, examId);
-    if (!exam.companyId) return false;
+    if (!exam.companyId) return null;
     try {
       const author = await externalReleaseAuthorTx(tx, ctx, exam.companyId);
-      assertNotSelfRelease(author, exam, null);
-      return true;
+      const current = signedCurrentRows(
+        await signedOfExamTx(tx, ctx.tenantId, exam.id),
+      ).find((row) => row.origin === "external_clinic");
+      return externalReleaseKindFor(author, exam, current ?? null);
     } catch (error) {
-      if (error instanceof ForbiddenError) return false;
+      if (error instanceof ForbiddenError) return null;
       throw error;
     }
   });
@@ -1803,8 +1874,11 @@ function releaseRejected(error: unknown): never {
 }
 
 /**
- * Liberação clínica do ASO externo com pendência (conclusão × aptidão do exame). Só inclusão; o
- * documento assinado NÃO é alterado (signatário, conclusão e autoria continuam do examinador).
+ * Liberação clínica do ASO externo com pendência (complementar alterado ou sem interpretação,
+ * registrada ou derivada depois do registro) — ou, quando o coordenador em vigor é o signatário, a
+ * avaliação dos resultados pelo próprio examinador. Só inclusão; o documento assinado NÃO é alterado
+ * (signatário, conclusão e autoria continuam do examinador). Com o exame travado, confere de novo
+ * os 6 campos do documento contra o exame atual (inclusive a conclusão): divergência recusa.
  */
 export async function insertExternalRelease(
   ctx: TenantContext,
@@ -1821,10 +1895,10 @@ export async function insertExternalRelease(
         const companyId = originCompany(exam);
         const author = await externalReleaseAuthorTx(tx, ctx, companyId);
         const target = await signedOfExamByIdTx(tx, ctx.tenantId, exam.id, signedId);
-        assertNotSelfRelease(author, exam, target);
-        if (target.origin !== "external_clinic" || !target.clinicalReleaseRequired)
+        const kind = externalReleaseKindFor(author, exam, target);
+        if (target.origin !== "external_clinic" || target.docWorkerName === null)
           throw new ValidationError(
-            "Este ASO não tem pendência clínica a liberar: só ASO de clínica externa conferido com resultado alterado é liberado pelo coordenador.",
+            "Este ASO não tem pendência clínica a liberar: só ASO de clínica externa conferido (6 campos) com complementar a revisar é liberado pelo coordenador.",
           );
         const { rows, items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
         if (rows.some((r) => r.replacesId === target.id))
@@ -1835,13 +1909,38 @@ export async function insertExternalRelease(
           throw new ValidationError(
             "Já há liberação clínica vigente para este ASO. Revogue-a antes de registrar outra.",
           );
-        // Releitura com o exame travado (P3/P4): exame clínico presencial, nenhum complementar
-        // previsto faltando ou com resultado pendente, e o resultado alterado ainda existe. Fora
-        // disso não há o que liberar (a pendência mudou: corrija o exame ou substitua o ASO).
+        // Releitura com o exame travado (P3/P4): exame clínico presencial, os 6 campos do documento
+        // ainda conferem com o exame (inclusive a conclusão × aptidão: linha legada ou exame editado
+        // depois do registro), nenhum complementar previsto faltando ou com resultado pendente, e
+        // ainda há complementar a revisar. Fora disso não há o que liberar: corrija o exame ou
+        // substitua o ASO.
         const modalityProblem = externalAsoModalityProblem(exam.clinicalExamModality);
         if (modalityProblem)
           throw new ValidationError(
             `${EXTERNAL_RELEASE_STALE_MESSAGE}: ${modalityProblem}`,
+          );
+        const drift = registrationDivergences(
+          externalAsoDivergences(
+            {
+              workerName: target.docWorkerName,
+              workerCpf: target.docWorkerCpf ?? "",
+              companyCnpj: target.docCompanyCnpj ?? "",
+              // Texto do documento (o gatilho já conferiu no registro); comparado como está.
+              examType: (target.docExamType ?? "") as ExternalAsoDocFacts["examType"],
+              examDate: target.docExamDate ?? "",
+              signerName: target.signerName,
+              signerRegistration: target.signerRegistration,
+              signerUf: target.signerUf,
+              conclusion: target.conclusion,
+            },
+            await externalExamFactsTx(tx, ctx.tenantId, exam),
+          ),
+        );
+        if (drift.length)
+          throw new ValidationError(
+            `${EXTERNAL_RELEASE_STALE_MESSAGE}: o documento não confere com o exame atual. ${drift
+              .map(describeDivergence)
+              .join(" ")} Corrija o exame ou substitua o ASO.`,
           );
         const state = await complementaryStateTx(tx, ctx, exam, companyId);
         if (state.pending.length)
@@ -1857,7 +1956,7 @@ export async function insertExternalRelease(
           );
         if (!state.altered.length)
           throw new ValidationError(
-            `${EXTERNAL_RELEASE_STALE_MESSAGE}: não há mais complementar com resultado alterado neste exame. Pendência registrada antes da revisão clínica (por exemplo, conclusão diferente da aptidão) não é liberável: corrija o exame e substitua o ASO.`,
+            `${EXTERNAL_RELEASE_STALE_MESSAGE}: não há complementar com resultado alterado ou sem interpretação neste exame. Pendência registrada antes da revisão clínica (por exemplo, conclusão diferente da aptidão) não é liberável: corrija o exame e substitua o ASO.`,
           );
         try {
           const [row] = await tx
@@ -1868,6 +1967,7 @@ export async function insertExternalRelease(
               healthExamId: exam.id,
               signedAsoId: target.id,
               action: "released",
+              kind,
               justification,
               releasedByMedicoId: author.medicoId,
               recordedBy: ctx.userId,
@@ -1921,6 +2021,7 @@ export async function revokeExternalRelease(
               healthExamId: exam.id,
               signedAsoId: target.id,
               action: "revoked",
+              kind: release.kind,
               justification,
               revokesId: release.id,
               releasedByMedicoId: author.medicoId,

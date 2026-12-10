@@ -433,15 +433,13 @@ export const asoSignedDocuments = pgTable(
     docExamType: text("doc_exam_type"),
     docExamDate: date("doc_exam_date"),
     // Pendência clínica apurada no registro — desde a 0101, só complementar com resultado
-    // ALTERADO (antes: conclusão × aptidão do exame, hoje bloqueio de cadastro): o ASO só é efetivo
-    // depois da liberação clínica pelo coordenador do PCMSO (`aso_external_releases`).
+    // ALTERADO ou SEM INTERPRETAÇÃO (antes: conclusão × aptidão do exame, hoje bloqueio de
+    // cadastro): o ASO só é efetivo depois da liberação clínica pelo coordenador do PCMSO ou da
+    // avaliação registrada pelo próprio examinador-coordenador (`aso_external_releases`).
     clinicalReleaseRequired: boolean("clinical_release_required")
       .notNull()
       .default(false),
     clinicalPendencies: jsonb("clinical_pendencies"),
-    // 0101: resultado alterado avaliado pelo próprio examinador, que é o coordenador do PCMSO em
-    // vigor (signatário). Efetivo sem liberação e sem linha em `aso_external_releases`.
-    clinicalSelfReviewed: boolean("clinical_self_reviewed").notNull().default(false),
   },
   (t) => [
     foreignKey({
@@ -517,11 +515,6 @@ export const asoSignedDocuments = pgTable(
       sql`${t.clinicalReleaseRequired} = (${t.clinicalPendencies} is not null)
         and (not ${t.clinicalReleaseRequired} or (${t.docWorkerName} is not null
           and jsonb_typeof(${t.clinicalPendencies}) = 'array' and jsonb_array_length(${t.clinicalPendencies}) > 0))`,
-    ),
-    // Avaliado pelo próprio examinador-coordenador: só em ASO externo conferido e sem liberação.
-    check(
-      "ck_aso_signed_self_reviewed",
-      sql`not ${t.clinicalSelfReviewed} or (${t.origin} = 'external_clinic' and ${t.docWorkerName} is not null and not ${t.clinicalReleaseRequired})`,
     ),
     pgPolicy("aso_signed_documents_isolation", {
       for: "all",
@@ -731,7 +724,8 @@ export const asoDeliveries = pgTable(
     }),
     // Equipe do escritório, como ator; trabalhador do exame; documento assinado do exame com o
     // mesmo hash; entrega e pedido só para o documento vigente (não substituído); entrega só de
-    // ASO efetivo (pendência clínica do ASO externo liberada pelo coordenador, NOB-163 P4).
+    // ASO efetivo (pendência clínica do ASO externo liberada, NOB-163 P4; desde a 0101 também a
+    // revisão clínica derivada: complementar alterado ou sem interpretação depois do registro).
     pgPolicy("aso_deliveries_insert", {
       as: "restrictive",
       for: "insert",
@@ -747,10 +741,13 @@ export const asoDeliveries = pgTable(
           where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedDocumentId}))
         and (${t.kind} not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e
           where e.id = ${t.signedDocumentId} and e.org_id = ${t.orgId}
-            and (not e.clinical_release_required or exists (select 1 from public.aso_external_releases rl
+            and (exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'
                 and not exists (select 1 from public.aso_external_releases rv
-                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id)))))`,
+                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id))
+              or (not e.clinical_release_required
+                and (e.origin <> 'external_clinic' or e.doc_worker_name is null
+                  or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))))`,
     }),
   ],
 ).enableRLS();
@@ -758,16 +755,25 @@ export const asoDeliveries = pgTable(
 export type AsoDelivery = InferSelectModel<typeof asoDeliveries>;
 
 export type AsoExternalReleaseAction = "released" | "revoked";
+/**
+ * 0101: `coordinator_release` = liberação clínica pelo coordenador (outro médico, não o
+ * examinador); `examiner_attestation` = avaliação dos resultados registrada pelo PRÓPRIO médico
+ * examinador signatário, que é o coordenador do PCMSO em vigor (pela conta dele). Nenhuma muda a
+ * conclusão nem a autoria do documento.
+ */
+export type AsoExternalReleaseKind = "coordinator_release" | "examiner_attestation";
 
 /**
  * Liberação clínica do ASO de clínica externa pelo coordenador do PCMSO (NOB-163, questionário P4).
- * Só para ASO externo conferido com pendência clínica (conclusão do documento × aptidão do exame).
- * A liberação torna o ASO efetivo, mas NUNCA altera o documento assinado: signatário, conclusão e
- * autoria continuam sendo do médico examinador. Só o médico (CRM) com acesso clínico efetivo e
+ * Só para ASO externo conferido com pendência clínica (desde a 0101: complementar alterado ou sem
+ * interpretação). Torna o ASO efetivo, mas NUNCA altera o documento assinado: signatário, conclusão
+ * e autoria continuam sendo do médico examinador. Só o médico (CRM) com acesso clínico efetivo e
  * identidade verificada que é o coordenador do PCMSO em vigor hoje na empresa do exame registra;
  * owner, equipe, psicólogo e outros médicos (inclusive o examinador) não. Só inclusão: a revogação é
  * uma nova linha que aponta a liberação. Sem autoliberação: o coordenador que é o examinador do
- * exame (por `medico_id`) ou cujo CRM/UF é o do signatário do ASO externo não libera.
+ * exame (por `medico_id`) ou o signatário não registra `coordinator_release`; quando ele É o
+ * signatário (CRM/UF), registra `examiner_attestation` (avaliação dos resultados pelo próprio
+ * examinador), ato da conta dele — nunca automático.
  */
 export const asoExternalReleases = pgTable(
   "aso_external_releases",
@@ -780,6 +786,10 @@ export const asoExternalReleases = pgTable(
     healthExamId: uuid("health_exam_id").notNull(),
     signedAsoId: uuid("signed_aso_id").notNull(),
     action: text("action").$type<AsoExternalReleaseAction>().notNull(),
+    kind: text("kind")
+      .$type<AsoExternalReleaseKind>()
+      .notNull()
+      .default("coordinator_release"),
     justification: text("justification").notNull(),
     revokesId: uuid("revokes_id"),
     // Proveniência: sem FK, para a autoria sobreviver a mudanças no cadastro do médico.
@@ -818,6 +828,10 @@ export const asoExternalReleases = pgTable(
     index("idx_aso_external_releases_signed").on(t.orgId, t.signedAsoId, t.recordedAt),
     check("ck_aso_external_releases_action", sql`${t.action} in ('released','revoked')`),
     check(
+      "ck_aso_external_releases_kind",
+      sql`${t.kind} in ('coordinator_release','examiner_attestation')`,
+    ),
+    check(
       "ck_aso_external_releases_revokes",
       sql`(${t.action} = 'released') = (${t.revokesId} is null)
         and (${t.revokesId} is null or ${t.revokesId} <> ${t.id})`,
@@ -841,8 +855,13 @@ export const asoExternalReleases = pgTable(
     }),
     // Só médico (CRM) com acesso clínico efetivo (identidade verificada, NOB-158) que é o
     // coordenador do PCMSO em vigor hoje na empresa do exame; o ASO é externo, conferido, com
-    // pendência clínica; liberação só do ASO vigente (não substituído). A revogação aponta uma
-    // liberação do mesmo ASO (FK composta + gatilho da 0098: a policy não consulta a própria tabela).
+    // pendência clínica (registrada ou derivada: complementar alterado ou sem interpretação, 0101);
+    // liberação só do ASO vigente (não substituído). Por tipo (0101):
+    // - `coordinator_release`: o coordenador NÃO é o examinador do exame nem o signatário (CRM/UF);
+    // - `examiner_attestation`: o coordenador É o signatário do documento (CRM/UF).
+    // O coordenador que é o examinador do exame mas não o signatário não registra nenhuma das duas.
+    // A revogação aponta uma liberação do mesmo ASO (FK composta + gatilho da 0098: a policy não
+    // consulta a própria tabela).
     pgPolicy("aso_external_releases_insert", {
       as: "restrictive",
       for: "insert",
@@ -855,16 +874,27 @@ export const asoExternalReleases = pgTable(
             and ${coordinatorAssignmentInForceToday("a")})
         and exists (select 1 from public.aso_signed_documents s
           where s.id = ${t.signedAsoId} and s.org_id = ${t.orgId} and s.health_exam_id = ${t.healthExamId}
-            and s.company_id = ${t.companyId} and s.origin = 'external_clinic' and s.clinical_release_required)
+            and s.company_id = ${t.companyId} and s.origin = 'external_clinic' and s.doc_worker_name is not null
+            and (${t.action} = 'revoked' or s.clinical_release_required
+              or public.aso_exam_needs_clinical_review(s.org_id, s.health_exam_id)))
         and (${t.action} = 'revoked' or not exists (select 1 from public.aso_signed_documents r
           where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedAsoId}))
-        and (${t.action} = 'revoked' or (not exists (select 1 from public.health_exams h
-          where h.id = ${t.healthExamId} and h.org_id = ${t.orgId} and h.doctor_id = ${t.releasedByMedicoId})
-          and not exists (select 1 from public.aso_signed_documents sd
-            join public.medicos cm on cm.id = ${t.releasedByMedicoId} and cm.org_id = sd.org_id
-            where sd.id = ${t.signedAsoId} and sd.org_id = ${t.orgId}
-              and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')
-              and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf)))))`,
+        and (${t.action} = 'revoked'
+          or (${t.kind} = 'coordinator_release'
+            and not exists (select 1 from public.health_exams h
+              where h.id = ${t.healthExamId} and h.org_id = ${t.orgId} and h.doctor_id = ${t.releasedByMedicoId})
+            and not exists (select 1 from public.aso_signed_documents sd
+              join public.medicos cm on cm.id = ${t.releasedByMedicoId} and cm.org_id = sd.org_id
+              where sd.id = ${t.signedAsoId} and sd.org_id = ${t.orgId}
+                and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')
+                and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf))))
+          or (${t.kind} = 'examiner_attestation'
+            and exists (select 1 from public.aso_signed_documents sd
+              join public.medicos cm on cm.id = ${t.releasedByMedicoId} and cm.org_id = sd.org_id
+              where sd.id = ${t.signedAsoId} and sd.org_id = ${t.orgId}
+                and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') <> ''
+                and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')
+                and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf)))))`,
     }),
   ],
 ).enableRLS();

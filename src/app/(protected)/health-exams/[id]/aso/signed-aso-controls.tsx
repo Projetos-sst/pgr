@@ -4,8 +4,10 @@ import { useState, type FormEvent } from "react";
 
 import {
   describeDivergence,
+  EXTERNAL_ASO_ATTESTATION_LABEL,
   type ExternalAsoDivergence,
   type ExternalConferenceExamView,
+  type ExternalReleaseKind,
 } from "@/shared/domains/medicine/aso-external-conference";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
@@ -75,8 +77,6 @@ type ConferenceResult = {
   modalityProblem?: string | null;
   canRegister: boolean;
   clinicalReleaseRequired: boolean;
-  /** Resultado alterado, mas o signatário é o coordenador em vigor: efetivo sem liberação. */
-  clinicalSelfReviewed?: boolean;
 };
 
 /** Campos da conferência prévia, lidos do formulário (o que a equipe digitou do documento). */
@@ -149,9 +149,10 @@ function ConferencePanel({ result }: { result: ConferenceResult }) {
       {clinical.length ? (
         <div className="rounded-lg bg-amber-50 p-3 text-amber-900">
           <p className="font-semibold">
-            {result.clinicalSelfReviewed
-              ? "Resultado alterado avaliado pelo próprio examinador (coordenador do PCMSO em vigor): o registro é aceito e o ASO é efetivo sem liberação."
-              : "Pendência clínica (resultado alterado): o registro é aceito, mas o ASO só vale depois da análise e da liberação pelo coordenador do PCMSO em vigor."}
+            Pendência clínica (complementar alterado ou sem interpretação): o registro é
+            aceito, mas o ASO só vale depois da análise e da liberação pelo coordenador do
+            PCMSO em vigor — ou, se o coordenador for o próprio examinador signatário, da
+            avaliação registrada por ele, pela conta dele.
           </p>
           <ul className="list-disc pl-5">
             {clinical.map((d) => (
@@ -503,17 +504,22 @@ export function DownloadSignedAsoButton({ id }: { id: string }) {
 
 /**
  * Liberação clínica do ASO externo (NOB-163, P4): só renderizada para o coordenador do PCMSO em
- * vigor (o servidor confere de novo). A conclusão continua sendo do médico examinador.
+ * vigor (o servidor confere de novo). A conclusão continua sendo do médico examinador. Quando o
+ * coordenador é o próprio examinador signatário (`examiner_attestation`), registra a avaliação dos
+ * resultados por ele — nunca muda a conclusão nem a autoria.
  */
 export function ExternalReleaseForm({
   examId,
   signedId,
   wording,
+  kind = "coordinator_release",
 }: {
   examId: string;
   signedId: string;
   wording: string;
+  kind?: ExternalReleaseKind;
 }) {
+  const attestation = kind === "examiner_attestation";
   const { pending, feedback, run } = useActionFeedback();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -532,13 +538,20 @@ export function ExternalReleaseForm({
       <FormError message={feedback.formError} details={feedback.details} />
       <p className="text-text-subtle text-xs">{wording}</p>
       <TextAreaField
-        label="Justificativa da liberação clínica (mínimo de 15 caracteres)"
+        label={
+          attestation
+            ? "Avaliação dos resultados (mínimo de 15 caracteres)"
+            : "Justificativa da liberação clínica (mínimo de 15 caracteres)"
+        }
         name="justification"
         required
         rows={2}
         error={feedback.fields.justification}
       />
-      <SubmitButton pending={pending} label="Liberar pendência clínica" />
+      <SubmitButton
+        pending={pending}
+        label={attestation ? EXTERNAL_ASO_ATTESTATION_LABEL : "Liberar pendência clínica"}
+      />
     </form>
   );
 }

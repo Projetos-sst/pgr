@@ -204,6 +204,23 @@ describe("exigência por tipo de exame (NR-7 7.5.4; plano C2)", () => {
     expect(plannedComplementaryStatus(f)?.[0].typesUndefined).toBe(true);
   });
 
+  it("item legado sem tipos + item tipado do mesmo procedimento: continua sempre exigido", () => {
+    // O item tipado tem periódico de 12 meses e a audiometria anterior está dentro do intervalo,
+    // mas o item legado (sem tipos) cobre o mesmo procedimento: não vira "em dia".
+    const f = facts({
+      priorProcedures: [prior({ performedAt: "2026-08-25" })],
+      plannedProcedures: [
+        audiometryItem(),
+        { procedureCode: "0281", otherDescription: null },
+      ],
+    });
+    expect(blocking(f)).toEqual(["planned_not_done_0281"]);
+    expect(plannedComplementaryStatus(f)?.[0]).toMatchObject({
+      state: "missing",
+      typesUndefined: true,
+    });
+  });
+
   it("dois itens do mesmo procedimento (grupo e função): basta um exigir", () => {
     const f = facts({
       exam: { ...facts().exam, examType: "change_of_function" },
@@ -412,21 +429,15 @@ describe("dispensa só por exceção da NR-7, do médico responsável pelo PCMSO
       ...over,
     });
 
-  it("lista fechada: id, item da NR-7, descrição, tipos de exame e procedimentos", () => {
+  it("lista fechada: só a audiometria do Anexo II no demissional (7.5.15 pendente de mapeamento)", () => {
+    // NR-7 7.5.15 (Quadro 1) fica de fora até existir o mapeamento curado Quadro 1 → Tabela 27:
+    // sem ele, seria uma dispensa aberta de qualquer procedimento.
     expect(NORMATIVE_EXCEPTIONS.map((e) => [e.id, e.item])).toEqual([
-      ["nr7_7_5_15_quadro1", "NR-7 7.5.15"],
       ["nr7_anexo2_4_1_1_audiometria", "NR-7 Anexo II, 4.1.1"],
     ]);
-    const quadro1 = NORMATIVE_EXCEPTIONS[0];
-    expect(quadro1.examTypes).toEqual(
-      expect.arrayContaining([
-        "admissional",
-        "return_to_work",
-        "change_of_function",
-        "dismissal",
-      ]),
-    );
-    expect(quadro1.examTypes).not.toContain("periodic");
+    const [anexo] = NORMATIVE_EXCEPTIONS;
+    expect(anexo.examTypes).toEqual(["dismissal"]);
+    expect(anexo.procedures).toEqual(["0281"]);
   });
 
   it("coordenador com exceção válida: dispensa com efeito e aviso citando a norma", () => {
@@ -481,13 +492,11 @@ describe("dispensa só por exceção da NR-7, do médico responsável pelo PCMSO
         procedureCode: "1448",
       }),
     ).toMatch(/não se aplica ao procedimento 1448/);
-    // 7.5.15 não dispensa audiometria (indicador de exposição).
-    expect(normativeExceptionProblem("nr7_7_5_15_quadro1", ctx)).toMatch(
-      /não dispensa o procedimento 0281/,
-    );
+    // 7.5.15 (Quadro 1) saiu da lista fechada: qualquer uso é recusado.
+    expect(normativeExceptionProblem("nr7_7_5_15_quadro1", ctx)).toMatch(/lista fechada/);
     expect(
       normativeExceptionProblem("nr7_7_5_15_quadro1", { ...ctx, procedureCode: "1448" }),
-    ).toBeNull();
+    ).toMatch(/lista fechada/);
     // 120 dias antes do desligamento (2026-10-15): 2026-06-17 é o limite.
     expect(
       normativeExceptionProblem("nr7_anexo2_4_1_1_audiometria", {
@@ -586,6 +595,45 @@ describe("interpretação do resultado (normal/alterado; NOB-163, P4)", () => {
       alteredComplementary({ ...f, reuses: [] }).map((p) => p.procedureCode),
     ).toEqual(["1448"]);
     expect(JSON.stringify(composeAso(f))).not.toMatch(/altered|alterad|interpreta/i);
+  });
+
+  it("sem interpretação (nula) com resultado disponível exige revisão; só “normal” dispensa", () => {
+    const row = (over: Record<string, unknown>) => ({
+      procedureCode: "1448",
+      otherDescription: null,
+      performedAt: "2026-10-18",
+      ...over,
+    });
+    expect(
+      alteredComplementary(
+        admissional({ procedures: [row({ resultInterpretation: null })] }),
+      ),
+    ).toEqual([
+      expect.objectContaining({ procedureCode: "1448", reason: "not_informed" }),
+    ]);
+    expect(alteredComplementary(admissional({ procedures: [row({})] }))).toHaveLength(1);
+    expect(
+      alteredComplementary(
+        admissional({ procedures: [row({ resultInterpretation: "normal" })] }),
+      ),
+    ).toEqual([]);
+    // Resultado pendente não entra aqui (é bloqueio de complementar previsto, não revisão).
+    expect(
+      alteredComplementary(
+        admissional({ procedures: [row({ resultStatus: "pending" })] }),
+      ),
+    ).toEqual([]);
+    // Aproveitado com aceite e sem interpretação também exige revisão.
+    expect(
+      alteredComplementary(
+        admissional({
+          priorProcedures: [prior({ resultInterpretation: null })],
+          reuses: [reuse()],
+        }),
+      ),
+    ).toEqual([
+      expect.objectContaining({ procedureCode: "0281", reason: "not_informed" }),
+    ]);
   });
 });
 

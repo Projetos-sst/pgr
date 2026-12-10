@@ -68,7 +68,17 @@ const INTERPRETATION_OPTIONS = [
  * disponível (NOB-110) e, com resultado disponível, a interpretação normal/alterado (dado clínico,
  * fora do ASO). Sem o resultado clínico em si.
  */
-export function ProcedureForm({ examId }: { examId: string }) {
+/**
+ * `canInterpret`: a conta é o examinador do exame ou o coordenador do PCMSO em vigor (só orienta a
+ * tela; servidor e banco conferem). A equipe registra o complementar sem interpretação.
+ */
+export function ProcedureForm({
+  examId,
+  canInterpret = false,
+}: {
+  examId: string;
+  canInterpret?: boolean;
+}) {
   const { pending, feedback, run } = useSubmit();
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -81,7 +91,9 @@ export function ProcedureForm({ examId }: { examId: string }) {
           otherDescription: (fd.get("otherDescription") as string) || undefined,
           performedAt: fd.get("performedAt"),
           resultStatus: fd.get("resultStatus") || "available",
-          resultInterpretation: fd.get("resultInterpretation") || null,
+          ...(canInterpret
+            ? { resultInterpretation: fd.get("resultInterpretation") || null }
+            : {}),
         }),
       {
         slots: [
@@ -126,13 +138,15 @@ export function ProcedureForm({ examId }: { examId: string }) {
         options={RESULT_STATUS_OPTIONS}
         error={feedback.fields.resultStatus}
       />
-      <SelectField
-        label="Interpretação do resultado (só com resultado disponível; dado clínico, fora do ASO)"
-        name="resultInterpretation"
-        defaultValue=""
-        options={INTERPRETATION_OPTIONS}
-        error={feedback.fields.resultInterpretation}
-      />
+      {canInterpret ? (
+        <SelectField
+          label="Interpretação do resultado (só com resultado disponível; dado clínico, fora do ASO)"
+          name="resultInterpretation"
+          defaultValue=""
+          options={INTERPRETATION_OPTIONS}
+          error={feedback.fields.resultInterpretation}
+        />
+      ) : null}
       <SubmitButton pending={pending} label="Registrar exame realizado" />
     </form>
   );

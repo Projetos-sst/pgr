@@ -176,14 +176,36 @@ describe("situação e efetividade do ASO externo", () => {
     expect(
       externalConferenceStatus({ ...external, clinicalReleaseRequired: true }, true),
     ).toBe("clinically_released");
-    // Coordenador signatário: resultado alterado avaliado por ele, efetivo sem liberação.
+    // Nunca automático: o examinador-coordenador signatário registra a avaliação pela conta dele.
     expect(
       externalConferenceStatus(
-        { ...external, clinicalReleaseRequired: false, clinicalSelfReviewed: true },
-        false,
+        { ...external, clinicalReleaseRequired: true },
+        { kind: "examiner_attestation" },
       ),
-    ).toBe("self_reviewed");
-    expect(externalConferenceEffective("self_reviewed")).toBe(true);
+    ).toBe("examiner_attested");
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: true },
+        { kind: "coordinator_release" },
+      ),
+    ).toBe("clinically_released");
+    // Complementar a revisar depois do registro, sem liberação: derivado na leitura.
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: false },
+        null,
+        true,
+      ),
+    ).toBe("pending_clinical_review");
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: false },
+        { kind: "coordinator_release" },
+        true,
+      ),
+    ).toBe("clinically_released");
+    expect(externalConferenceEffective("examiner_attested")).toBe(true);
+    expect(externalConferenceEffective("pending_clinical_review")).toBe(false);
     expect(externalConferenceEffective("pending_clinical_release")).toBe(false);
     expect(externalConferenceEffective("legacy")).toBe(true);
     expect(externalConferenceEffective("clinically_released")).toBe(true);
@@ -279,10 +301,13 @@ describe("follow-up P4: complementares, modalidade e nome do examinador", () => 
     expect(message).toMatch(/o ASO fica pendente até o exame ser realizado/);
   });
 
-  it("resultado alterado é a única pendência clínica (liberável pelo coordenador)", () => {
+  it("complementar alterado ou sem interpretação é a única pendência clínica (liberável)", () => {
     const list = externalAsoDivergences(doc, {
       ...exam,
-      alteredComplementary: [{ procedureCode: "0281", label: "Audiometria" }],
+      alteredComplementary: [
+        { procedureCode: "0281", label: "Audiometria", reason: "altered" },
+        { procedureCode: "1057", label: "Espirometria", reason: "not_informed" },
+      ],
     });
     expect(registrationDivergences(list)).toEqual([]);
     expect(clinicalDivergences(list)).toEqual([
@@ -290,12 +315,20 @@ describe("follow-up P4: complementares, modalidade e nome do examinador", () => 
         field: "alteredResult",
         kind: "clinical",
         expected: "0281 Audiometria",
+        found: "resultado alterado",
+      }),
+      expect.objectContaining({
+        field: "alteredResult",
+        kind: "clinical",
+        expected: "1057 Espirometria",
+        found: "interpretação do resultado não informada",
       }),
     ]);
     expect(describeDivergence(list[0])).toMatch(/médico responsável pelo PCMSO em vigor/);
   });
 
-  it("complementar resolvido ou alterado depois não desatualiza o ASO externo", () => {
+  it("interpretação alterada depois do registro: o documento não desatualiza, mas o ASO deixa de ser efetivo", () => {
+    // O documento assinado continua conferindo (nada nele mudou)...
     expect(
       externalAsoOutdated(doc, [], {
         ...exam,
@@ -303,6 +336,14 @@ describe("follow-up P4: complementares, modalidade e nome do examinador", () => 
         alteredComplementary: [{ procedureCode: "0281", label: "Audiometria" }],
       }),
     ).toBe(false);
+    // ...mas a revisão clínica é derivada na leitura: sem liberação, não é efetivo.
+    const status = externalConferenceStatus(
+      { origin: "external_clinic", docWorkerName: "X", clinicalReleaseRequired: false },
+      null,
+      true,
+    );
+    expect(status).toBe("pending_clinical_review");
+    expect(externalConferenceEffective(status)).toBe(false);
   });
 
   it("modalidade: remoto recusa sem liberação; sem modalidade pede o preenchimento; presencial ok", () => {

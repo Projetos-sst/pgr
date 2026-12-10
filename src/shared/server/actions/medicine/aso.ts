@@ -5,6 +5,7 @@ import { officeAction } from "@/shared/server/office-action";
 import {
   addProcedure,
   canActAsPcmsoCoordinator,
+  canInterpretProcedureResults,
   confirmCompanyOrigin,
   confirmExaminerConclusion,
   listExaminerConclusions,
@@ -185,6 +186,12 @@ export async function revokeProcedureWaiverAction(
 export async function canActAsPcmsoCoordinatorAction(examId: string) {
   return officeAction("medicine.aso_coordinator.eligibility", (ctx) =>
     canActAsPcmsoCoordinator(ctx, examId),
+  );
+}
+
+export async function canInterpretProcedureResultsAction(examId: string) {
+  return officeAction("medicine.aso_interpretation.eligibility", (ctx) =>
+    canInterpretProcedureResults(ctx, examId),
   );
 }
 

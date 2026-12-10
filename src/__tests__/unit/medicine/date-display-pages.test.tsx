@@ -80,7 +80,10 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   canActAsPcmsoCoordinatorAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
   setExamProcedureResultStatusAction: jest.fn(),
   getExternalConferenceExamAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
-  canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
+  canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  canInterpretProcedureResultsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: false }),
   previewExternalConferenceAction: jest.fn(),
   recordExternalReleaseAction: jest.fn(),
   revokeExternalReleaseAction: jest.fn(),

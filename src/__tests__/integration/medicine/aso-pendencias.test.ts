@@ -298,9 +298,26 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect(ok.status).toBe(200);
     expect((await ok.json()).resultStatus).toBe("available");
     expect(await blocking(exam.id)).toEqual([]);
-    // Interpretação (dado clínico): só com resultado disponível; pendente a limpa.
+    // Interpretação (dado clínico): só o examinador do exame ou o coordenador em vigor, como
+    // médico com identidade verificada. Owner, equipe e psicólogo: 403.
+    for (const who of [staff, owner, psy])
+      expect(
+        (
+          await SET_RESULT_STATUS(
+            req(who, "PUT", { resultInterpretation: "altered" }),
+            params,
+          )
+        ).status,
+      ).toBe(403);
+    await expect(
+      addProcedure(staff, exam.id, {
+        code: "1448",
+        performedAt: "2026-10-18",
+        resultInterpretation: "normal",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
     const altered = await SET_RESULT_STATUS(
-      req(staff, "PUT", { resultInterpretation: "altered" }),
+      req(examiner, "PUT", { resultInterpretation: "altered" }),
       params,
     );
     expect(altered.status).toBe(200);
@@ -308,10 +325,22 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       resultStatus: "available",
       resultInterpretation: "altered",
     });
+    // Coordenador em vigor também registra.
     expect(
       (
         await SET_RESULT_STATUS(
-          req(staff, "PUT", { resultStatus: "pending", resultInterpretation: "normal" }),
+          req(doctor, "PUT", { resultInterpretation: "normal" }),
+          params,
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await SET_RESULT_STATUS(
+          req(examiner, "PUT", {
+            resultStatus: "pending",
+            resultInterpretation: "normal",
+          }),
           params,
         )
       ).status,
@@ -324,6 +353,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         )
       ).status,
     ).toBe(422);
+    // A equipe pode marcar o resultado como pendente (limpa a interpretação).
     const backToPending = await SET_RESULT_STATUS(
       req(staff, "PUT", { resultStatus: "pending" }),
       params,
@@ -332,16 +362,35 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       resultStatus: "pending",
       resultInterpretation: null,
     });
+    // Banco: gatilho barra quem não é ator clínico (42501); o CHECK barra interpretação com
+    // resultado pendente mesmo para o examinador (23514).
     await expect(
       asRuntime(
         "staff",
         (tx) =>
           tx`update health_exam_procedures set result_interpretation='altered' where id=${proc.id}`,
       ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asRuntime(
+        "psy",
+        (tx) =>
+          tx`update health_exam_procedures set result_status='available', result_interpretation='normal' where id=${proc.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asRuntime(
+        "examiner",
+        (tx) =>
+          tx`update health_exam_procedures set result_interpretation='altered' where id=${proc.id}`,
+      ),
     ).rejects.toMatchObject({ code: "23514" });
     // Interpretação não vai para o conteúdo do ASO.
     await SET_RESULT_STATUS(
-      req(staff, "PUT", { resultStatus: "available", resultInterpretation: "altered" }),
+      req(examiner, "PUT", {
+        resultStatus: "available",
+        resultInterpretation: "altered",
+      }),
       params,
     );
     const preview = await generateDocument(staff, exam.id);
@@ -642,6 +691,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     await expect(
       forge("doctor", COORDINATOR, "coordinator", "normative_exception", null),
     ).rejects.toMatchObject({ code: "23514" });
+    // NR-7 7.5.15 (Quadro 1) saiu da lista fechada (mapeamento Quadro 1 → Tabela 27 pendente).
     await expect(
       forge(
         "doctor",
@@ -651,6 +701,21 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         "nr7_7_5_15_quadro1",
       ),
     ).rejects.toMatchObject({ code: "23514" });
+    // Gatilho confere também a janela do Anexo II 4.1.1: sem audiometria anterior disponível em
+    // 120 dias (mesma empresa), recusa mesmo com a referência e o tipo certos.
+    const noPrior = await newExam({ examType: "dismissal", performedAt: "2026-10-21" });
+    await admin`update health_exam_procedures set result_status='pending' where org_id='org_a' and procedure_code='0281' and health_exam_id <> ${noPrior.id}`;
+    await expect(
+      forge(
+        "doctor",
+        COORDINATOR,
+        "coordinator",
+        "normative_exception",
+        ANEXO_II,
+        noPrior.id,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    await admin`update health_exam_procedures set result_status='available' where org_id='org_a' and procedure_code='0281' and health_exam_id <> ${noPrior.id}`;
 
     // Entrada: categoria encerrada, referência fora da lista, justificativa curta.
     for (const patch of [
@@ -667,11 +732,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
           ...patch,
         }),
       ).rejects.toMatchObject({ name: "ZodError" });
-    // A referência precisa valer para o exame e o procedimento.
+    // 7.5.15 (Quadro 1) fora da lista fechada: recusada na entrada.
     await expect(waive(doctor, exam.id, "nr7_7_5_15_quadro1")).rejects.toMatchObject({
-      code: "VALIDATION",
-      message: expect.stringMatching(/não dispensa o procedimento 0281/),
+      name: "ZodError",
     });
+    // A referência precisa valer para o exame e o procedimento.
     await expect(
       recordProcedureWaiver(doctor, exam.id, {
         code: "0283",

@@ -1,5 +1,5 @@
 {
-  "id": "7b7c8ea9-6997-42a8-98a0-e65ea3e95667",
+  "id": "8d09589b-dd83-42ba-88a5-af789eeab6f9",
   "prevId": "b5f074e7-79f0-47a4-b2f2-8147ffe06d77",
   "version": "7",
   "dialect": "postgresql",
@@ -1169,7 +1169,7 @@
           "to": [
             "app_runtime"
           ],
-          "withCheck": "\"aso_deliveries\".\"recorded_by\" = current_setting('app.current_actor', true)\n        and exists (select 1 from public.org_memberships om where om.org_id = \"aso_deliveries\".\"org_id\"\n          and om.user_id = current_setting('app.current_actor', true) and om.role in ('owner','collaborator','org:admin','org:member'))\n        and exists (select 1 from public.health_exams h where h.id = \"aso_deliveries\".\"health_exam_id\" and h.org_id = \"aso_deliveries\".\"org_id\"\n          and h.company_id = \"aso_deliveries\".\"company_id\" and h.employee_id = \"aso_deliveries\".\"employee_id\")\n        and exists (select 1 from public.aso_signed_documents s where s.id = \"aso_deliveries\".\"signed_document_id\" and s.org_id = \"aso_deliveries\".\"org_id\"\n          and s.health_exam_id = \"aso_deliveries\".\"health_exam_id\" and s.file_sha256 = \"aso_deliveries\".\"document_sha256\")\n        and (\"aso_deliveries\".\"kind\" = 'voided' or not exists (select 1 from public.aso_signed_documents r\n          where r.org_id = \"aso_deliveries\".\"org_id\" and r.replaces_id = \"aso_deliveries\".\"signed_document_id\"))\n        and (\"aso_deliveries\".\"kind\" not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e\n          where e.id = \"aso_deliveries\".\"signed_document_id\" and e.org_id = \"aso_deliveries\".\"org_id\"\n            and (not e.clinical_release_required or exists (select 1 from public.aso_external_releases rl\n              where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'\n                and not exists (select 1 from public.aso_external_releases rv\n                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id)))))"
+          "withCheck": "\"aso_deliveries\".\"recorded_by\" = current_setting('app.current_actor', true)\n        and exists (select 1 from public.org_memberships om where om.org_id = \"aso_deliveries\".\"org_id\"\n          and om.user_id = current_setting('app.current_actor', true) and om.role in ('owner','collaborator','org:admin','org:member'))\n        and exists (select 1 from public.health_exams h where h.id = \"aso_deliveries\".\"health_exam_id\" and h.org_id = \"aso_deliveries\".\"org_id\"\n          and h.company_id = \"aso_deliveries\".\"company_id\" and h.employee_id = \"aso_deliveries\".\"employee_id\")\n        and exists (select 1 from public.aso_signed_documents s where s.id = \"aso_deliveries\".\"signed_document_id\" and s.org_id = \"aso_deliveries\".\"org_id\"\n          and s.health_exam_id = \"aso_deliveries\".\"health_exam_id\" and s.file_sha256 = \"aso_deliveries\".\"document_sha256\")\n        and (\"aso_deliveries\".\"kind\" = 'voided' or not exists (select 1 from public.aso_signed_documents r\n          where r.org_id = \"aso_deliveries\".\"org_id\" and r.replaces_id = \"aso_deliveries\".\"signed_document_id\"))\n        and (\"aso_deliveries\".\"kind\" not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e\n          where e.id = \"aso_deliveries\".\"signed_document_id\" and e.org_id = \"aso_deliveries\".\"org_id\"\n            and (exists (select 1 from public.aso_external_releases rl\n              where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'\n                and not exists (select 1 from public.aso_external_releases rv\n                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id))\n              or (not e.clinical_release_required\n                and (e.origin <> 'external_clinic' or e.doc_worker_name is null\n                  or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))))"
         }
       },
       "checkConstraints": {
@@ -1626,6 +1626,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'coordinator_release'"
+        },
         "justification": {
           "name": "justification",
           "type": "text",
@@ -1840,13 +1847,17 @@
           "to": [
             "app_runtime"
           ],
-          "withCheck": "\"aso_external_releases\".\"recorded_by\" = current_setting('app.current_actor', true)\n        and exists (select 1 from public.medicos m where m.id = \"aso_external_releases\".\"released_by_medico_id\" and m.org_id = \"aso_external_releases\".\"org_id\" and m.profession = 'physician')\n        and \"aso_external_releases\".\"released_by_medico_id\" in (select public.actor_clinical_medico_ids(\"aso_external_releases\".\"org_id\"))\n        and exists (select 1 from public.pcmso_coordinator_assignments a\n          where a.org_id = \"aso_external_releases\".\"org_id\" and a.company_id = \"aso_external_releases\".\"company_id\" and a.medico_id = \"aso_external_releases\".\"released_by_medico_id\"\n            and a.starts_on <= (now() at time zone 'America/Sao_Paulo')::date and (a.ends_on is null or a.ends_on >= (now() at time zone 'America/Sao_Paulo')::date)\n      and not exists (select 1 from public.pcmso_coordinator_assignments concurrent\n        where concurrent.org_id = a.org_id and concurrent.company_id = a.company_id\n          and concurrent.id <> a.id and concurrent.starts_on <= (now() at time zone 'America/Sao_Paulo')::date\n          and (concurrent.ends_on is null or concurrent.ends_on >= (now() at time zone 'America/Sao_Paulo')::date)))\n        and exists (select 1 from public.aso_signed_documents s\n          where s.id = \"aso_external_releases\".\"signed_aso_id\" and s.org_id = \"aso_external_releases\".\"org_id\" and s.health_exam_id = \"aso_external_releases\".\"health_exam_id\"\n            and s.company_id = \"aso_external_releases\".\"company_id\" and s.origin = 'external_clinic' and s.clinical_release_required)\n        and (\"aso_external_releases\".\"action\" = 'revoked' or not exists (select 1 from public.aso_signed_documents r\n          where r.org_id = \"aso_external_releases\".\"org_id\" and r.replaces_id = \"aso_external_releases\".\"signed_aso_id\"))\n        and (\"aso_external_releases\".\"action\" = 'revoked' or (not exists (select 1 from public.health_exams h\n          where h.id = \"aso_external_releases\".\"health_exam_id\" and h.org_id = \"aso_external_releases\".\"org_id\" and h.doctor_id = \"aso_external_releases\".\"released_by_medico_id\")\n          and not exists (select 1 from public.aso_signed_documents sd\n            join public.medicos cm on cm.id = \"aso_external_releases\".\"released_by_medico_id\" and cm.org_id = sd.org_id\n            where sd.id = \"aso_external_releases\".\"signed_aso_id\" and sd.org_id = \"aso_external_releases\".\"org_id\"\n              and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')\n              and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf)))))"
+          "withCheck": "\"aso_external_releases\".\"recorded_by\" = current_setting('app.current_actor', true)\n        and exists (select 1 from public.medicos m where m.id = \"aso_external_releases\".\"released_by_medico_id\" and m.org_id = \"aso_external_releases\".\"org_id\" and m.profession = 'physician')\n        and \"aso_external_releases\".\"released_by_medico_id\" in (select public.actor_clinical_medico_ids(\"aso_external_releases\".\"org_id\"))\n        and exists (select 1 from public.pcmso_coordinator_assignments a\n          where a.org_id = \"aso_external_releases\".\"org_id\" and a.company_id = \"aso_external_releases\".\"company_id\" and a.medico_id = \"aso_external_releases\".\"released_by_medico_id\"\n            and a.starts_on <= (now() at time zone 'America/Sao_Paulo')::date and (a.ends_on is null or a.ends_on >= (now() at time zone 'America/Sao_Paulo')::date)\n      and not exists (select 1 from public.pcmso_coordinator_assignments concurrent\n        where concurrent.org_id = a.org_id and concurrent.company_id = a.company_id\n          and concurrent.id <> a.id and concurrent.starts_on <= (now() at time zone 'America/Sao_Paulo')::date\n          and (concurrent.ends_on is null or concurrent.ends_on >= (now() at time zone 'America/Sao_Paulo')::date)))\n        and exists (select 1 from public.aso_signed_documents s\n          where s.id = \"aso_external_releases\".\"signed_aso_id\" and s.org_id = \"aso_external_releases\".\"org_id\" and s.health_exam_id = \"aso_external_releases\".\"health_exam_id\"\n            and s.company_id = \"aso_external_releases\".\"company_id\" and s.origin = 'external_clinic' and s.doc_worker_name is not null\n            and (\"aso_external_releases\".\"action\" = 'revoked' or s.clinical_release_required\n              or public.aso_exam_needs_clinical_review(s.org_id, s.health_exam_id)))\n        and (\"aso_external_releases\".\"action\" = 'revoked' or not exists (select 1 from public.aso_signed_documents r\n          where r.org_id = \"aso_external_releases\".\"org_id\" and r.replaces_id = \"aso_external_releases\".\"signed_aso_id\"))\n        and (\"aso_external_releases\".\"action\" = 'revoked'\n          or (\"aso_external_releases\".\"kind\" = 'coordinator_release'\n            and not exists (select 1 from public.health_exams h\n              where h.id = \"aso_external_releases\".\"health_exam_id\" and h.org_id = \"aso_external_releases\".\"org_id\" and h.doctor_id = \"aso_external_releases\".\"released_by_medico_id\")\n            and not exists (select 1 from public.aso_signed_documents sd\n              join public.medicos cm on cm.id = \"aso_external_releases\".\"released_by_medico_id\" and cm.org_id = sd.org_id\n              where sd.id = \"aso_external_releases\".\"signed_aso_id\" and sd.org_id = \"aso_external_releases\".\"org_id\"\n                and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')\n                and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf))))\n          or (\"aso_external_releases\".\"kind\" = 'examiner_attestation'\n            and exists (select 1 from public.aso_signed_documents sd\n              join public.medicos cm on cm.id = \"aso_external_releases\".\"released_by_medico_id\" and cm.org_id = sd.org_id\n              where sd.id = \"aso_external_releases\".\"signed_aso_id\" and sd.org_id = \"aso_external_releases\".\"org_id\"\n                and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') <> ''\n                and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')\n                and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf)))))"
         }
       },
       "checkConstraints": {
         "ck_aso_external_releases_action": {
           "name": "ck_aso_external_releases_action",
           "value": "\"aso_external_releases\".\"action\" in ('released','revoked')"
+        },
+        "ck_aso_external_releases_kind": {
+          "name": "ck_aso_external_releases_kind",
+          "value": "\"aso_external_releases\".\"kind\" in ('coordinator_release','examiner_attestation')"
         },
         "ck_aso_external_releases_revokes": {
           "name": "ck_aso_external_releases_revokes",
@@ -2600,13 +2611,6 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
-        },
-        "clinical_self_reviewed": {
-          "name": "clinical_self_reviewed",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
         }
       },
       "indexes": {
@@ -2857,10 +2861,6 @@
         "ck_aso_signed_clinical_release": {
           "name": "ck_aso_signed_clinical_release",
           "value": "\"aso_signed_documents\".\"clinical_release_required\" = (\"aso_signed_documents\".\"clinical_pendencies\" is not null)\n        and (not \"aso_signed_documents\".\"clinical_release_required\" or (\"aso_signed_documents\".\"doc_worker_name\" is not null\n          and jsonb_typeof(\"aso_signed_documents\".\"clinical_pendencies\") = 'array' and jsonb_array_length(\"aso_signed_documents\".\"clinical_pendencies\") > 0))"
-        },
-        "ck_aso_signed_self_reviewed": {
-          "name": "ck_aso_signed_self_reviewed",
-          "value": "not \"aso_signed_documents\".\"clinical_self_reviewed\" or (\"aso_signed_documents\".\"origin\" = 'external_clinic' and \"aso_signed_documents\".\"doc_worker_name\" is not null and not \"aso_signed_documents\".\"clinical_release_required\")"
         }
       },
       "isRLSEnabled": true

@@ -8,6 +8,7 @@ import {
   externalDocFieldsSchema,
   type ExternalAsoDivergence,
   type ExternalConferenceStatus,
+  type ExternalReleaseKind,
 } from "./aso-external-conference";
 
 /**
@@ -225,11 +226,19 @@ export type AsoSignedItem = {
   clinicalPendencies: ExternalAsoDivergence[];
   /** Situação da conferência do ASO externo (ver `externalConferenceStatus`). */
   externalStatus: ExternalConferenceStatus;
-  /** Vale como ASO oficial (pode ser disponibilizado). Pendência clínica sem liberação: `false`. */
+  /**
+   * Vale como ASO oficial (pode ser disponibilizado). Pendência clínica sem liberação — registrada
+   * ou derivada na leitura (complementar a revisar depois do registro): `false`.
+   */
   effective: boolean;
-  /** Liberação clínica vigente do coordenador (não revogada), quando há. */
+  /**
+   * Liberação clínica vigente do coordenador (não revogada), quando há. `kind`:
+   * `coordinator_release` (outro médico) ou `examiner_attestation` (o próprio examinador
+   * signatário, coordenador em vigor, registrou a avaliação dos resultados).
+   */
   activeRelease: {
     id: string;
+    kind: ExternalReleaseKind;
     releasedByMedicoId: string;
     releasedByName: string | null;
     justification: string;
