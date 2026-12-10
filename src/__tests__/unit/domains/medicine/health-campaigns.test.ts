@@ -5,6 +5,7 @@
  * PCMSO apontando para a seção persistida. Dados fictícios.
  */
 import {
+  catalogPeriodForYear,
   getHealthCampaignCatalogEntry,
   HEALTH_CAMPAIGN_CATALOG,
   HEALTH_CAMPAIGN_CATALOG_REFERENCE_DATE,
@@ -15,6 +16,10 @@ import {
   suggestedPeriodForYear,
 } from "@/shared/domains/medicine/health-campaign-catalog";
 import {
+  canChangeHealthCampaignStatus,
+  HEALTH_CAMPAIGN_STATUSES,
+  healthCampaignStatusOptions,
+  isEligibleCampaignResponsible,
   campaignMonthLabel,
   campaignOverlapsCycle,
   campaignsInCycle,
@@ -26,7 +31,13 @@ import {
   healthCampaignSuggestionSchema,
   suggestionRows,
 } from "@/shared/domains/medicine/health-campaigns";
-import { getPcmsoTextBlock } from "@/shared/domains/medicine/pcmso-text-template";
+import {
+  getPcmsoTextBlock,
+  healthActionsTextPredatesCampaigns,
+  PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS,
+  withCurrentHealthActionsDefault,
+  type CurrentPcmsoTextBlock,
+} from "@/shared/domains/medicine/pcmso-text-template";
 
 const valid = {
   theme: "Ginástica laboral (fictícia)",
@@ -246,8 +257,17 @@ describe("sugestão a partir do catálogo", () => {
       responsibleName: "R",
       items: [{ code: "MS-INFLUENZA-2026" }],
     });
+    // Fora do ano de referência (2026), só o tema vem do catálogo: a empresa define o período.
     expect(fieldErrors(missing)["items.0.periodStart"]).toMatch(
-      /data variável — confirme o período para 2027/,
+      /tema do catálogo, período definido pela empresa — informe o período de 2027/,
+    );
+    const reference = healthCampaignSuggestionSchema.safeParse({
+      year: 2026,
+      responsibleName: "R",
+      items: [{ code: "MS-INFLUENZA-2026" }],
+    });
+    expect(fieldErrors(reference)["items.0.periodStart"]).toMatch(
+      /data variável — confirme o período para 2026/,
     );
     const otherYear = healthCampaignSuggestionSchema.safeParse({
       year: 2027,
@@ -336,5 +356,157 @@ describe("ciclo do PCMSO e rótulos", () => {
     expect(body).toMatch(/seção de campanhas de saúde deste documento/);
     expect(body).toMatch(/sugestão/);
     expect(body).not.toMatch(/ainda não está disponível/);
+  });
+});
+
+describe("revisão da Frente D (NOB-108)", () => {
+  it("transições: realizada é final; cancelada só volta a planejada", () => {
+    const allowed = Object.fromEntries(
+      HEALTH_CAMPAIGN_STATUSES.map((from) => [
+        from,
+        HEALTH_CAMPAIGN_STATUSES.filter(
+          (to) => to !== from && canChangeHealthCampaignStatus(from, to),
+        ),
+      ]),
+    );
+    expect(allowed).toEqual({
+      planned: ["in_progress", "done", "cancelled"],
+      in_progress: ["planned", "done", "cancelled"],
+      done: [],
+      cancelled: ["planned"],
+    });
+    for (const status of HEALTH_CAMPAIGN_STATUSES)
+      expect(canChangeHealthCampaignStatus(status, status)).toBe(true);
+    expect(healthCampaignStatusOptions("done")).toEqual(["done"]);
+    expect(healthCampaignStatusOptions("cancelled")).toEqual(["cancelled", "planned"]);
+  });
+
+  it("GET → PUT: opcionais aceitam null; catalogCode ausente mantém, null ou vazio desvincula", () => {
+    const fromGet = {
+      ...valid,
+      id: "c1",
+      catalogCode: null,
+      catalogVersion: null,
+      responsibleUserId: null,
+      status: "planned",
+      objective: null,
+      goal: null,
+      indicator: null,
+      notes: null,
+      performedOn: null,
+      executionRecord: null,
+      participantsCount: null,
+      evidencePath: null,
+    };
+    const parsed = healthCampaignInputSchema.parse(fromGet);
+    expect(parsed).toMatchObject({ ...valid, status: "planned", catalogCode: null });
+    expect(parsed.objective).toBeUndefined();
+    expect(parsed.performedOn).toBeUndefined();
+    expect(healthCampaignInputSchema.parse(valid).catalogCode).toBeUndefined();
+    expect(
+      healthCampaignInputSchema.parse({ ...valid, catalogCode: "" }).catalogCode,
+    ).toBe(null);
+    const done = healthCampaignInputSchema.parse({
+      ...fromGet,
+      status: "done",
+      performedOn: "2026-11-20",
+      executionRecord: "Palestra fictícia.",
+      participantsCount: 12,
+    });
+    expect(done).toMatchObject({ status: "done", participantsCount: 12 });
+    expect(
+      healthCampaignExecutionSchema.parse({
+        performedOn: "2026-11-20",
+        executionRecord: "Fictício.",
+        participantsCount: null,
+        evidencePath: null,
+      }),
+    ).toMatchObject({ performedOn: "2026-11-20" });
+  });
+
+  it("responsável: só equipe do escritório sem restrição ou restrita à mesma empresa", () => {
+    const company = "c1";
+    expect(
+      isEligibleCampaignResponsible({ role: "owner", scopedCompanyId: null }, company),
+    ).toBe(true);
+    expect(
+      isEligibleCampaignResponsible(
+        { role: "collaborator", scopedCompanyId: company },
+        company,
+      ),
+    ).toBe(true);
+    expect(
+      isEligibleCampaignResponsible(
+        { role: "collaborator", scopedCompanyId: "c2" },
+        company,
+      ),
+    ).toBe(false);
+    expect(
+      isEligibleCampaignResponsible({ role: "client", scopedCompanyId: null }, company),
+    ).toBe(false);
+  });
+
+  it("data variável só no ano de referência; em outro ano o período é da empresa", () => {
+    const flu = getHealthCampaignCatalogEntry("MS-INFLUENZA-2026")!;
+    expect(catalogPeriodForYear(flu, 2026)).toMatchObject({ needsPeriod: true });
+    expect(catalogPeriodForYear(flu, 2026).label).toMatch(/confirme o período/);
+    expect(catalogPeriodForYear(flu, 2027)).toEqual({
+      label: "tema do catálogo, período definido pela empresa",
+      needsPeriod: true,
+    });
+    expect(
+      catalogPeriodForYear(getHealthCampaignCatalogEntry("MS-OUTUBRO-ROSA")!, 2027),
+    ).toMatchObject({ needsPeriod: false });
+  });
+
+  it("texto de Ações de saúde anterior às campanhas: aviso; padrão antigo exato trocado, editado nunca", () => {
+    const row = (body: string, templateVersion: string, reverted = false) =>
+      ({
+        key: "health_actions",
+        version: 1,
+        body,
+        revertedToDefault: reverted,
+        adoptedDefaultSha256: null,
+        templateVersion,
+        authorName: "Dra. Fictícia",
+        authoredAt: "2026-12-01T12:00:00.000Z",
+      }) satisfies CurrentPcmsoTextBlock;
+    const old = PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS;
+    expect(old).toMatch(/pendente/);
+    expect(
+      healthActionsTextPredatesCampaigns([row(old, "pcmso-texto-2026.12-2", true)]),
+    ).toBe(true);
+    expect(
+      healthActionsTextPredatesCampaigns([
+        row("Texto próprio: campanhas pendentes de definição.", "pcmso-texto-2026.12-1"),
+      ]),
+    ).toBe(true);
+    // Gravado já no modelo com campanhas, ou sem "pendente": sem aviso.
+    expect(
+      healthActionsTextPredatesCampaigns([
+        row("Campanhas pendentes de aprovação.", "pcmso-texto-2026.12-3"),
+      ]),
+    ).toBe(false);
+    expect(
+      healthActionsTextPredatesCampaigns([
+        row("Texto próprio.", "pcmso-texto-2026.12-2"),
+      ]),
+    ).toBe(false);
+    expect(healthActionsTextPredatesCampaigns([])).toBe(false);
+
+    const current = getPcmsoTextBlock("health_actions")!.defaultBody;
+    const edited = `${old} Acréscimo do médico.`;
+    expect(
+      withCurrentHealthActionsDefault([
+        { key: "health_actions", body: old },
+        { key: "first_aid", body: old },
+      ]),
+    ).toEqual([
+      { key: "health_actions", body: current },
+      { key: "first_aid", body: old },
+    ]);
+    expect(
+      withCurrentHealthActionsDefault([{ key: "health_actions", body: edited }]),
+    ).toEqual([{ key: "health_actions", body: edited }]);
   });
 });

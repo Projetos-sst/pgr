@@ -5201,7 +5201,7 @@
     },
     {
       "name": "Campanhas de saúde (NOB-108)",
-      "description": "Plano anual de campanhas e ações de saúde da empresa. O calendário do Ministério da Saúde é só sugestão (GET /health-campaign-catalog). Cinco campos obrigatórios: tema, período, público-alvo, responsável e, ao realizar, o registro da realização. Sem dado clínico. DELETE só de campanha planejada.",
+      "description": "Plano anual de campanhas e ações de saúde da empresa. O calendário do Ministério da Saúde é só sugestão (GET /health-campaign-catalog). Cinco campos obrigatórios: tema, período, público-alvo, responsável e, ao realizar, o registro da realização. Sem dado clínico. PUT é substituição completa e aceita null nos opcionais (GET → PUT funciona); catalogCode ausente mantém o vínculo, null desvincula. Situação: planned → in_progress|done|cancelled; in_progress → done|cancelled|planned; cancelled → planned; done é final (registro só corrigido por PUT /execution). DELETE só de campanha planejada. Sugestões: 201 se criou alguma, 200 com created [] se todas já existiam.",
       "item": [
         {
           "name": "GET /health-campaign-catalog (sugestões versionadas)",
@@ -5288,7 +5288,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"catalogCode\": null,\n  \"status\": \"planned\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": \"\",\n  \"indicator\": \"\",\n  \"notes\": \"\"\n}"
+              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"responsibleUserId\": null,\n  \"catalogCode\": null,\n  \"status\": \"planned\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": null,\n  \"indicator\": null,\n  \"notes\": null\n}"
             }
           },
           "event": [
@@ -5335,7 +5335,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"year\": 2027,\n  \"responsibleName\": \"Enfermeira do trabalho fictícia\",\n  \"items\": [\n    {\n      \"code\": \"MS-OUTUBRO-ROSA\"\n    },\n    {\n      \"code\": \"MS-NOVEMBRO-AZUL\"\n    },\n    {\n      \"code\": \"MS-INFLUENZA-2026\",\n      \"periodStart\": \"2027-04-05\",\n      \"periodEnd\": \"2027-05-29\"\n    }\n  ]\n}"
+              "raw": "{\n  \"year\": 2026,\n  \"responsibleName\": \"Enfermeira do trabalho fictícia\",\n  \"items\": [\n    {\n      \"code\": \"MS-OUTUBRO-ROSA\"\n    },\n    {\n      \"code\": \"MS-NOVEMBRO-AZUL\"\n    },\n    {\n      \"code\": \"MS-INFLUENZA-2026\",\n      \"periodStart\": \"2026-04-06\",\n      \"periodEnd\": \"2026-05-30\"\n    }\n  ]\n}"
             }
           }
         },
@@ -5368,7 +5368,7 @@
           }
         },
         {
-          "name": "PUT /companies/{id}/health-campaigns/{campaignId}",
+          "name": "PUT /companies/{id}/health-campaigns/{campaignId} (substituição; sem catalogCode = mantém o vínculo)",
           "request": {
             "method": "PUT",
             "header": [
@@ -5399,7 +5399,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"catalogCode\": null,\n  \"status\": \"in_progress\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": \"\",\n  \"indicator\": \"\",\n  \"notes\": \"\"\n}"
+              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"responsibleUserId\": null,\n  \"status\": \"in_progress\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": null,\n  \"indicator\": null,\n  \"notes\": null,\n  \"performedOn\": null,\n  \"executionRecord\": null,\n  \"participantsCount\": null,\n  \"evidencePath\": null\n}"
             }
           }
         },
@@ -5436,7 +5436,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"performedOn\": \"2026-12-01\",\n  \"executionRecord\": \"Sessões de 15 minutos nos três turnos (fictício).\",\n  \"participantsCount\": 42,\n  \"evidencePath\": \"\"\n}"
+              "raw": "{\n  \"performedOn\": \"2026-12-01\",\n  \"executionRecord\": \"Sessões de 15 minutos nos três turnos (fictício).\",\n  \"participantsCount\": 42,\n  \"evidencePath\": null\n}"
             }
           }
         },

@@ -48,7 +48,16 @@ import {
   generateDocument,
   getDocument,
 } from "@/shared/server/medicine/pcmso-document-core";
-import { getPcmsoReadinessOn } from "@/shared/server/medicine/pcmso-readiness-core";
+import {
+  getPcmsoReadiness,
+  getPcmsoReadinessOn,
+} from "@/shared/server/medicine/pcmso-readiness-core";
+import { todayInSaoPaulo } from "@/shared/dates";
+import {
+  getPcmsoTextBlock,
+  PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS,
+  pcmsoTextSha256,
+} from "@/shared/domains/medicine/pcmso-text-template";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import {
   createHealthCampaignAction,
@@ -93,6 +102,7 @@ const ownerB: TenantContext = {
 };
 const MEDICO = "aaaaaaaa-0000-4000-8000-000000000a81";
 const UNKNOWN = "00000000-0000-4000-8000-0000000000ff";
+const COMPANY_C = "cccccccc-0000-4000-8000-000000000c08";
 
 const CAMPAIGN = {
   theme: "Ginástica laboral (fictícia)",
@@ -421,8 +431,9 @@ const campaignParams = (campaignId: string, id: string = I.companyA) => ({
       company(),
     );
     expect(variable.status).toBe(422);
+    // Influenza de 2026 fora do ano de referência: o tema vem do catálogo, o período é da empresa.
     expect((await variable.json()).error.fields["items.0.periodStart"]).toMatch(
-      /confirme o período/,
+      /tema do catálogo, período definido pela empresa/,
     );
     const confirmed = await suggestHealthCampaignsAction(I.companyA, {
       year: 2027,
@@ -438,6 +449,220 @@ const campaignParams = (campaignId: string, id: string = I.companyA) => ({
     const events =
       await admin`select count(*)::int as total from company_health_campaign_events where event_type='created'`;
     expect(events[0].total).toBe(5);
+    // Nada novo (todas já existiam no ano): 200 com created vazio.
+    const nothing = await SUGGEST(
+      req(staff, "POST", {
+        year: 2027,
+        responsibleName: "R",
+        items: [{ code: "MS-OUTUBRO-ROSA" }, { code: "MS-HIPERTENSAO" }],
+      }),
+      company(),
+    );
+    expect(nothing.status).toBe(200);
+    expect(await nothing.json()).toMatchObject({
+      created: [],
+      skipped: ["MS-OUTUBRO-ROSA", "MS-HIPERTENSAO"],
+    });
+  });
+
+  it("transições: realizada é final; cancelada não vira realizada direto (app 422 e trigger)", async () => {
+    const c = await createHealthCampaign(staff, I.companyA, CAMPAIGN);
+    const done = await EXECUTION(
+      req(staff, "PUT", {
+        performedOn: "2026-11-20",
+        executionRecord: "Palestra fictícia.",
+      }),
+      campaignParams(c.id),
+    );
+    expect(done.status).toBe(200);
+    const body = await done.json();
+    // REST PUT realizada → planejada: recusado.
+    const back = await UPDATE(
+      req(staff, "PUT", { ...body, status: "planned" }),
+      campaignParams(c.id),
+    );
+    expect(back.status).toBe(422);
+    expect((await back.json()).error.fields.status).toMatch(/final/);
+    // Realizada: o PUT não muda o registro; o mesmo registro (GET → PUT) passa.
+    const changed = await UPDATE(
+      req(staff, "PUT", { ...body, executionRecord: "Outro registro." }),
+      campaignParams(c.id),
+    );
+    expect(changed.status).toBe(422);
+    const same = await UPDATE(
+      req(staff, "PUT", { ...body, theme: "Tema corrigido (fictício)" }),
+      campaignParams(c.id),
+    );
+    expect(same.status).toBe(200);
+    // Correção pelo registro da realização: permitida, sem esvaziar.
+    const fix = await EXECUTION(
+      req(staff, "PUT", {
+        performedOn: "2026-11-21",
+        executionRecord: "Palestra fictícia corrigida.",
+        participantsCount: 10,
+      }),
+      campaignParams(c.id),
+    );
+    expect(await fix.json()).toMatchObject({
+      status: "done",
+      performedOn: "2026-11-21",
+      executionRecord: "Palestra fictícia corrigida.",
+    });
+    expect(
+      (
+        await EXECUTION(
+          req(staff, "PUT", { performedOn: "2026-11-21", executionRecord: "  " }),
+          campaignParams(c.id),
+        )
+      ).status,
+    ).toBe(422);
+    // Trigger: realizada → planejada fora do app.
+    expect(
+      await sqlState(
+        asActor(
+          "staff",
+          (tx) =>
+            tx`update company_health_campaigns set status='planned', updated_by='staff' where id=${c.id}`,
+        ),
+      ),
+    ).toBe("23514");
+
+    const x = await createHealthCampaign(staff, I.companyA, {
+      ...CAMPAIGN,
+      theme: "Cancelável",
+    });
+    const base = { ...CAMPAIGN, theme: "Cancelável" };
+    await updateHealthCampaign(staff, I.companyA, x.id, { ...base, status: "cancelled" });
+    const toDone = await UPDATE(
+      req(staff, "PUT", {
+        ...base,
+        status: "done",
+        performedOn: "2026-11-20",
+        executionRecord: "Fictício.",
+      }),
+      campaignParams(x.id),
+    );
+    expect(toDone.status).toBe(422);
+    expect((await toDone.json()).error.fields.status).toMatch(/planejada antes/);
+    expect(
+      await sqlState(
+        asActor(
+          "staff",
+          (tx) =>
+            tx`update company_health_campaigns set status='done', performed_on='2026-11-20', execution_record='Fictício.', updated_by='staff' where id=${x.id}`,
+        ),
+      ),
+    ).toBe("23514");
+    expect(
+      (
+        await UPDATE(
+          req(staff, "PUT", { ...base, status: "in_progress" }),
+          campaignParams(x.id),
+        )
+      ).status,
+    ).toBe(422);
+    const reopened = await UPDATE(
+      req(staff, "PUT", { ...base, status: "planned" }),
+      campaignParams(x.id),
+    );
+    expect((await reopened.json()).status).toBe("planned");
+    await updateHealthCampaign(staff, I.companyA, x.id, {
+      ...base,
+      status: "in_progress",
+    });
+    const backToPlanned = await updateHealthCampaign(staff, I.companyA, x.id, {
+      ...base,
+      status: "planned",
+    });
+    expect(backToPlanned.status).toBe("planned");
+  });
+
+  it("GET → PUT devolve a própria campanha; catalogCode ausente mantém, null desvincula", async () => {
+    const created = await CREATE(
+      req(staff, "POST", {
+        ...CAMPAIGN,
+        catalogCode: "MS-OUTUBRO-ROSA",
+        objective: "Obj.",
+      }),
+      company(),
+    );
+    const { id } = await created.json();
+    const got = await (await SHOW(req(staff), campaignParams(id))).json();
+    expect(got).toMatchObject({ goal: null, performedOn: null, participantsCount: null });
+    const put = await UPDATE(req(staff, "PUT", got), campaignParams(id));
+    expect(put.status).toBe(200);
+    expect(await put.json()).toMatchObject({
+      catalogCode: "MS-OUTUBRO-ROSA",
+      catalogVersion: HEALTH_CAMPAIGN_CATALOG_VERSION,
+      objective: "Obj.",
+      goal: null,
+    });
+    const withoutCode = { ...got };
+    delete withoutCode.catalogCode;
+    const kept = await UPDATE(req(staff, "PUT", withoutCode), campaignParams(id));
+    expect((await kept.json()).catalogCode).toBe("MS-OUTUBRO-ROSA");
+    const unlinked = await UPDATE(
+      req(staff, "PUT", { ...got, catalogCode: null }),
+      campaignParams(id),
+    );
+    expect(await unlinked.json()).toMatchObject({
+      catalogCode: null,
+      catalogVersion: null,
+    });
+  });
+
+  it("responsável: equipe com acesso à empresa; confere só quando muda; null limpa", async () => {
+    await admin`insert into companies (id, org_id, cnpj, razao_social) values (${COMPANY_C}, 'org_a', '33444555000166', 'C Fictícia Ltda')`;
+    await admin`insert into users (id,email) values ('client-user','c@example.test'),('scoped-c','sc@example.test'),('scoped-a','sa@example.test')`;
+    await admin`insert into org_memberships (org_id,user_id,role,scoped_company_id) values
+      ('org_a','client-user','client',null),
+      ('org_a','scoped-c','collaborator',${COMPANY_C}),
+      ('org_a','scoped-a','org:member',${I.companyA})`;
+    const create = (responsibleUserId: string) =>
+      CREATE(req(staff, "POST", { ...CAMPAIGN, responsibleUserId }), company());
+    for (const refused of ["client-user", "scoped-c", "owner-b", "nobody"]) {
+      const res = await create(refused);
+      expect(res.status).toBe(422);
+      expect((await res.json()).error.fields.responsibleUserId).toMatch(
+        /equipe do escritório/,
+      );
+    }
+    const ok = await create("scoped-a");
+    expect(ok.status).toBe(201);
+    const campaign = await ok.json();
+    expect(campaign.responsibleUserId).toBe("scoped-a");
+    // Perdeu o acesso à empresa depois: a edição sem trocar o responsável continua.
+    await admin`update org_memberships set scoped_company_id=${COMPANY_C} where user_id='scoped-a'`;
+    const unchanged = await UPDATE(
+      req(staff, "PUT", { ...campaign, theme: "Tema revisto (fictício)" }),
+      campaignParams(campaign.id),
+    );
+    expect(unchanged.status).toBe(200);
+    // Indicar de novo quem não tem acesso: recusado; limpar com null: aceito.
+    const cleared = await UPDATE(
+      req(staff, "PUT", { ...campaign, responsibleUserId: null }),
+      campaignParams(campaign.id),
+    );
+    expect((await cleared.json()).responsibleUserId).toBeNull();
+    const again = await UPDATE(
+      req(staff, "PUT", { ...campaign, responsibleUserId: "scoped-a" }),
+      campaignParams(campaign.id),
+    );
+    expect(again.status).toBe(422);
+  });
+
+  it("filtro de ano traz as campanhas que cruzam o ano", async () => {
+    await createHealthCampaign(staff, I.companyA, {
+      ...CAMPAIGN,
+      theme: "Virada de ano (fictícia)",
+      periodStart: "2026-12-15",
+      periodEnd: "2027-01-15",
+    });
+    const themes = async (year: number) =>
+      (await listHealthCampaigns(staff, I.companyA, { year })).rows.map((r) => r.theme);
+    expect(await themes(2026)).toEqual(["Virada de ano (fictícia)"]);
+    expect(await themes(2027)).toEqual(["Virada de ano (fictícia)"]);
+    expect(await themes(2028)).toEqual([]);
   });
 
   it("isolamento (404), perfil cliente (403), autoria forjada e histórico só inclusão", async () => {
@@ -575,6 +800,62 @@ const campaignParams = (campaignId: string, id: string = I.companyA) => ({
         cycleStart: "2026-11-01",
       });
       expect(after.items.map((i) => i.code)).not.toContain("health_campaigns");
+    });
+
+    it("conferência usa o ciclo da prévia vigente (o mesmo da geração), não 12 meses a partir de hoje", async () => {
+      await approvedPlan();
+      const today = todayInSaoPaulo();
+      const back = new Date(`${today}T12:00:00Z`);
+      back.setUTCDate(back.getUTCDate() - 150);
+      const cycleStart = back.toISOString().slice(0, 10);
+      const end = new Date(back);
+      end.setUTCDate(end.getUTCDate() + 5);
+      // Campanha dentro do ciclo da prévia, já passada: fora de "hoje + 12 meses".
+      await createHealthCampaign(staff, I.companyA, {
+        ...CAMPAIGN,
+        periodStart: cycleStart,
+        periodEnd: end.toISOString().slice(0, 10),
+      });
+      const withoutPreview = await getPcmsoReadiness(staff, I.companyA);
+      expect(withoutPreview.items.map((i) => i.code)).toContain("health_campaigns");
+      await generateDocument(staff, I.companyA, { cycleStart });
+      const withPreview = await getPcmsoReadiness(staff, I.companyA);
+      expect(withPreview.items.map((i) => i.code)).not.toContain("health_campaigns");
+    });
+
+    it("bloco Ações de saúde gravado antes das campanhas: aviso; padrão antigo exato vira o atual na prévia", async () => {
+      await approvedPlan();
+      await admin`insert into pcmso_text_blocks (org_id, company_id, block_key, version, body, reverted_to_default, adopted_default_sha256, template_version, authored_by_medico_id, authored_by_user)
+        values ('org_a', ${I.companyA}, 'health_actions', 1, ${PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS}, true,
+          ${pcmsoTextSha256(PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS)}, 'pcmso-texto-2026.12-2', ${MEDICO}, 'doctor')`;
+      const readiness = await getPcmsoReadiness(staff, I.companyA);
+      const warning = readiness.items.find(
+        (i) => i.code === "health_actions_text_outdated",
+      );
+      expect(warning).toMatchObject({
+        severity: "warning",
+        href: `/companies/${I.companyA}/pcmso-text`,
+      });
+      expect(warning!.message).toMatch(
+        /O texto do bloco Ações de saúde foi editado antes da seção de campanhas — revise/,
+      );
+      const doc = await generateDocument(staff, I.companyA, { cycleStart: "2026-11-01" });
+      const content = (await getDocument(staff, doc.id)).content as PcmsoContent;
+      const block = content.textTemplate.blocks.find((b) => b.key === "health_actions")!;
+      expect(block.body).toBe(getPcmsoTextBlock("health_actions")!.defaultBody);
+      expect(block.body).not.toMatch(/pendente/);
+
+      // Texto próprio do médico (diferente do padrão antigo) nunca é reescrito.
+      const edited = `${PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS} Observação da coordenadora.`;
+      await admin`insert into pcmso_text_blocks (org_id, company_id, block_key, version, body, template_version, authored_by_medico_id, authored_by_user)
+        values ('org_a', ${I.companyA}, 'health_actions', 2, ${edited}, 'pcmso-texto-2026.12-2', ${MEDICO}, 'doctor')`;
+      const second = await generateDocument(staff, I.companyA, {
+        cycleStart: "2026-11-01",
+      });
+      const kept = (
+        (await getDocument(staff, second.id)).content as PcmsoContent
+      ).textTemplate.blocks.find((b) => b.key === "health_actions")!;
+      expect(kept.body).toBe(edited);
     });
 
     it("prévia v6 traz só as campanhas persistidas da empresa no ciclo; PDF com a seção; v5 arquivada sem ela", async () => {

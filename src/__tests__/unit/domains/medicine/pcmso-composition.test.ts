@@ -10,8 +10,11 @@ import {
   type PcmsoCompositionInput,
 } from "@/shared/domains/medicine/pcmso-composition";
 import {
+  getPcmsoTextBlock,
+  PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS,
   PCMSO_TEXT_BLOCKS,
   PCMSO_TEXT_TEMPLATE_VERSION,
+  pcmsoTextSha256,
 } from "@/shared/domains/medicine/pcmso-text-template";
 
 function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoCompositionInput {
@@ -537,6 +540,33 @@ describe("campanhas de saúde da empresa (v6, NOB-108)", () => {
     });
     expect(content.healthCampaigns.items[1].origin).toBe("Campanha própria da empresa");
     expect(content.healthCampaigns.basis).toMatch(/sugestão/);
+  });
+
+  it("bloco Ações de saúde: padrão antigo exato vira o atual; texto do médico nunca é reescrito", () => {
+    const old = PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS;
+    const block = (body: string, reverted: boolean) => ({
+      key: "health_actions",
+      version: 2,
+      body,
+      revertedToDefault: reverted,
+      adoptedDefaultSha256: reverted ? pcmsoTextSha256(old) : null,
+      templateVersion: "pcmso-texto-2026.12-2",
+      authorName: "Dra. Fictícia",
+      authoredAt: "2026-11-20T12:00:00.000Z",
+    });
+    const bodyOf = (content: ReturnType<typeof composePcmso>) =>
+      content.textTemplate.blocks.find((b) => b.key === "health_actions")!.body;
+    const current = getPcmsoTextBlock("health_actions")!.defaultBody;
+    // Adotado no modelo -2 (padrão antigo exato) e "editado" com o mesmo texto exato.
+    for (const reverted of [true, false]) {
+      const body = bodyOf(composePcmso(input({ textBlocks: [block(old, reverted)] })));
+      expect(body).toBe(current);
+      expect(body).not.toMatch(/pendente/);
+    }
+    const edited = `${old} Observação própria da coordenadora.`;
+    expect(bodyOf(composePcmso(input({ textBlocks: [block(edited, false)] })))).toBe(
+      edited,
+    );
   });
 
   it("sem campanhas, a seção existe vazia — nunca o catálogo inteiro", () => {

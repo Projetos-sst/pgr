@@ -193,6 +193,18 @@ describe("checkPcmsoReadiness", () => {
     ).toEqual([]);
   });
 
+  it("texto de Ações de saúde anterior às campanhas (NOB-108): aviso que não bloqueia, com link", () => {
+    const result = checkPcmsoReadiness(input({ healthActionsTextOutdated: true }));
+    expect(codes(result, "warning")).toEqual(["health_actions_text_outdated"]);
+    expect(result.ready).toBe(true);
+    const item = result.items.find((i) => i.code === "health_actions_text_outdated")!;
+    expect(item.message).toMatch(
+      /O texto do bloco Ações de saúde foi editado antes da seção de campanhas — revise/,
+    );
+    expect(item.href).toBe(`/companies/${COMPANY}/pcmso-text`);
+    expect(codes(checkPcmsoReadiness(input()), "warning")).toEqual([]);
+  });
+
   it("relatório analítico (NOB-154): sem relatório arquivado avisa, com link; com relatório, nada", () => {
     const none = checkPcmsoReadiness(input({ analyticalReport: null }));
     expect(codes(none, "warning")).toEqual(["analytical_report"]);
