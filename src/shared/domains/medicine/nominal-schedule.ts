@@ -221,8 +221,9 @@ export function buildNominalSchedule(input: NominalScheduleInput): NominalSchedu
     }
     const matched = items
       .map((item, index) => ({ item, index, by: matchItem(item, employee) }))
-      .filter((m): m is { item: NominalSchedulePlanItem; index: number; by: "id" | "name" } =>
-        m.by !== null,
+      .filter(
+        (m): m is { item: NominalSchedulePlanItem; index: number; by: "id" | "name" } =>
+          m.by !== null,
       );
     if (!matched.length) {
       rows.push(
@@ -381,6 +382,49 @@ export function filterNominalSchedule(
       (!filters.ges || norm(row.gesName) === norm(filters.ges)) &&
       (!filters.type || row.examTypes.includes(filters.type as ExamType)),
   );
+}
+
+/** Ordenações da tela e do CSV. `month` é a ordem padrão do cronograma (situação e mês). */
+export const NOMINAL_SCHEDULE_SORTS = ["month", "worker", "ges", "type"] as const;
+export type NominalScheduleSort = (typeof NOMINAL_SCHEDULE_SORTS)[number];
+export const NOMINAL_SCHEDULE_SORT_LABELS: Record<NominalScheduleSort, string> = {
+  month: "Mês previsto",
+  worker: "Trabalhador",
+  ges: "Função + GES",
+  type: "Tipo de exame",
+};
+
+export const isNominalScheduleSort = (value: unknown): value is NominalScheduleSort =>
+  typeof value === "string" &&
+  (NOMINAL_SCHEDULE_SORTS as readonly string[]).includes(value);
+
+const byDue = (a: NominalScheduleRow, b: NominalScheduleRow) =>
+  (a.dueOn ?? "9999").localeCompare(b.dueOn ?? "9999");
+const typeIndex = (row: NominalScheduleRow) =>
+  row.examTypes.length ? EXAM_TYPES.indexOf(row.examTypes[0]) : EXAM_TYPES.length;
+
+/**
+ * Reordena as linhas (sem alterar o conteúdo). Estável: empates mantêm a ordem padrão do
+ * cronograma. Valor desconhecido = ordem padrão.
+ */
+export function sortNominalSchedule(
+  rows: readonly NominalScheduleRow[],
+  sort: string | null | undefined,
+): NominalScheduleRow[] {
+  const list = [...rows];
+  if (!isNominalScheduleSort(sort) || sort === "month") return list;
+  const compare: Record<
+    Exclude<NominalScheduleSort, "month">,
+    (a: NominalScheduleRow, b: NominalScheduleRow) => number
+  > = {
+    worker: (a, b) => a.worker.localeCompare(b.worker, "pt-BR") || byDue(a, b),
+    ges: (a, b) =>
+      a.functionAndGes.localeCompare(b.functionAndGes, "pt-BR") ||
+      a.worker.localeCompare(b.worker, "pt-BR") ||
+      byDue(a, b),
+    type: (a, b) => typeIndex(a) - typeIndex(b) || byDue(a, b),
+  };
+  return list.sort(compare[sort]);
 }
 
 export const NOMINAL_SCHEDULE_COLUMNS = [

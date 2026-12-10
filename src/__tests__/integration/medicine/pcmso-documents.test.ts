@@ -207,9 +207,10 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect(
       planned.map((r) => [r.exam.slice(0, 4), r.typeLabel, r.worker, r.monthLabel]),
     ).toEqual([
+      // Ordem padrão do cronograma: mês previsto, depois o código do exame.
       ["0281", "Admissional", "Func A", "03/2025"],
-      ["0281", "Periódico", "Func A", "03/2026"],
       ["0295", "Admissional", "Func A", "03/2025"],
+      ["0281", "Periódico", "Func A", "03/2026"],
       ["0295", "Periódico", "Func A", "03/2026"],
     ]);
     expect(planned[0].functionAndGes).toBe("Pedreiro · GES A");
@@ -243,6 +244,14 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       "0281",
       "0295",
     ]);
+    // Ordenação por tipo: as linhas com tipo seguem a ordem do enum (admissional primeiro).
+    const sorted = await (await get(staff, "?sort=type")).json();
+    const sortedTypes = sorted.rows
+      .filter((r: { kind: string }) => r.kind !== "warning")
+      .map((r: { examTypes: string[] }) => r.examTypes[0]);
+    expect(sortedTypes[0]).toBe("admissional");
+    const all = await (await get(staff)).json();
+    expect(sorted.rows).toHaveLength(all.rows.length);
     const csv = await get(staff, "?format=csv&month=2026-03");
     expect(csv.status).toBe(200);
     expect(csv.headers.get("content-type")).toMatch(/^text\/csv/);

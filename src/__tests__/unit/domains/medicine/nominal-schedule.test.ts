@@ -8,6 +8,7 @@ import {
   filterNominalSchedule,
   freezeNominalSchedule,
   nominalScheduleCsv,
+  sortNominalSchedule,
   type NominalScheduleEmployee,
   type NominalScheduleInput,
   type NominalSchedulePlanItem,
@@ -246,6 +247,49 @@ describe("filtros e CSV", () => {
     expect(filterNominalSchedule(schedule.rows, { month: "2027-05" })).toHaveLength(0);
     expect(filterNominalSchedule(schedule.rows, { ges: "produção" })).toHaveLength(3);
     expect(filterNominalSchedule(schedule.rows, { type: "dismissal" })).toHaveLength(1);
+  });
+
+  it("ordena por trabalhador, Função + GES e tipo; padrão/desconhecido mantém a ordem do mês", () => {
+    const multi = build({
+      planItems: [item()],
+      employees: [
+        employee({ id: "e1", name: "Bruno EXEMPLO", admissionDate: "2025-01-10" }),
+        employee({
+          id: "e2",
+          name: "Ana EXEMPLO",
+          jobRoleTitle: "Soldadora",
+          admissionDate: "2025-06-10",
+        }),
+      ],
+      lastExamsByEmployee: {
+        e1: [{ performedAt: "2026-02-01", companyId: COMPANY }],
+        e2: [{ performedAt: "2026-08-01", companyId: COMPANY }],
+      },
+    });
+    const byMonth = sortNominalSchedule(multi.rows, "month");
+    expect(byMonth.map((r) => r.key)).toEqual(multi.rows.map((r) => r.key));
+    expect(sortNominalSchedule(multi.rows, "inventado").map((r) => r.key)).toEqual(
+      multi.rows.map((r) => r.key),
+    );
+    const planned = (rows: typeof multi.rows) => rows.filter((r) => r.kind === "planned");
+    expect(planned(byMonth).map((r) => r.worker)).toEqual([
+      "Bruno EXEMPLO",
+      "Ana EXEMPLO",
+    ]);
+    expect(
+      planned(sortNominalSchedule(multi.rows, "worker")).map((r) => r.worker),
+    ).toEqual(["Ana EXEMPLO", "Bruno EXEMPLO"]);
+    expect(
+      planned(sortNominalSchedule(multi.rows, "ges")).map((r) => r.functionAndGes),
+    ).toEqual(["Operadora · Produção", "Soldadora · Produção"]);
+    const byType = sortNominalSchedule(schedule.rows, "type");
+    expect(byType.map((r) => r.examTypes[0])).toEqual([
+      "periodic",
+      "periodic",
+      "dismissal",
+    ]);
+    // Ordenar não altera as linhas.
+    expect(new Set(byType)).toEqual(new Set(schedule.rows));
   });
 
   it("CSV com BOM, ';' e as 7 colunas + situação", () => {

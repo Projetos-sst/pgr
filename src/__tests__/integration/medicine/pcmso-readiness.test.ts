@@ -95,11 +95,31 @@ const gate = (tenantId = "org_a") =>
       "analytical_report",
       "pcmso_text_defaults",
     ]);
-    expect(codes(result.data.items, "not_available")).toEqual([
-      "clinics",
-      "health_campaigns",
-    ]);
+    // Clínicas deixaram de ser etapa inexistente (cadastro de clínicas, questionário P2).
+    expect(codes(result.data.items, "not_available")).toEqual(["health_campaigns"]);
     expect(result.data.ready).toBe(false);
+  });
+
+  it("plano aprovado legado (sem tipos nem clínica): avisos, sem bloquear e sem preencher o item", async () => {
+    const sourceId = await completeData();
+    await approvedPlan(sourceId);
+    const [plan] =
+      await admin`select id from medical_exam_plans where company_id=${I.companyA} and status='approved'`;
+    const [item] = await admin`insert into medical_exam_plan_items
+        (org_id, company_id, plan_id, exposure_group, procedure_code, origin, rule_id, periodicity,
+         created_by, updated_by)
+      values ('org_a', ${I.companyA}, ${plan.id}, 'GES A', '0281', 'suggested', 'r1', 'Anual',
+        'registrador', 'registrador') returning id`;
+    const result = await getPcmsoReadinessAction(I.companyA);
+    if (!result.ok) throw new Error(result.error.code);
+    expect(codes(result.data.items, "blocking")).toEqual([]);
+    expect(codes(result.data.items, "warning")).toEqual(
+      expect.arrayContaining(["exam_plan_types_missing", "exam_plan_clinics_missing"]),
+    );
+    // A conferência não grava nada no item legado.
+    const [row] =
+      await admin`select exam_types, periodicity_months, clinic_id from medical_exam_plan_items where id=${item.id}`;
+    expect(row).toEqual({ exam_types: null, periodicity_months: null, clinic_id: null });
   });
 
   it("sem dados da empresa, coordenador, fonte e médico, bloqueia cada um", async () => {

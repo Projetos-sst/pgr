@@ -5121,7 +5121,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?month=&ges=&type=",
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?month=&ges=&type=&sort=",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
               "query": [
@@ -5135,6 +5135,10 @@
                 },
                 {
                   "key": "type",
+                  "value": ""
+                },
+                {
+                  "key": "sort",
                   "value": ""
                 }
               ]
@@ -5156,7 +5160,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?format=csv&month=&ges=&type=",
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?format=csv&month=&ges=&type=&sort=",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
               "query": [
@@ -5174,6 +5178,10 @@
                 },
                 {
                   "key": "type",
+                  "value": ""
+                },
+                {
+                  "key": "sort",
                   "value": ""
                 }
               ]

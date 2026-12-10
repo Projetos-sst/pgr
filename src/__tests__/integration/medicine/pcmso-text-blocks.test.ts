@@ -359,7 +359,8 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       cycleStart: "2026-11-01",
     });
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
-    expect(content.schemaVersion).toBe(4);
+    // Texto-base entrou na v4; a v5 (plano por tipo e cronograma, P2) mantém os blocos.
+    expect(content.schemaVersion).toBe(5);
     expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
     expect(
       content.textTemplate.blocks.find((b) => b.key === "methodology"),
@@ -376,10 +377,8 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       source: "fixed",
     });
     // Aviso não impede a prévia nem entra como seção pendente.
-    expect(content.pendingSections.map((s) => s.code)).toEqual([
-      "clinics",
-      "health_campaigns",
-    ]);
+    // Clínicas têm cadastro desde o questionário P2: não são mais seção pendente.
+    expect(content.pendingSections.map((s) => s.code)).toEqual(["health_campaigns"]);
   });
 
   it("REST: listar, histórico, incluir (201), papéis, isolamento e módulo", async () => {
