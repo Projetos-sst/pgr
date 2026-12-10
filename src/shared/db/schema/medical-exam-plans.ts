@@ -361,6 +361,11 @@ export const medicalExamPlanCriticalActivities = pgTable(
     exposureGroup: text("exposure_group").notNull(),
     /** Vazio = vale para o grupo todo (mesma convenção dos itens do plano). */
     jobRole: text("job_role").notNull().default(""),
+    /**
+     * GES do PGR interno (proveniência, sem FK, como `medical_exam_plan_items.ges_id`): o ASO casa
+     * o trabalhador pelo id quando há; senão, pelo nome do grupo (PGR externo).
+     */
+    gesId: uuid("ges_id"),
     activityCode: text("activity_code").notNull(),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),

@@ -33,7 +33,10 @@ jest.mock("@/shared/integrations/storage/documents-storage", () => {
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type { AsoContent } from "@/shared/domains/medicine/aso";
-import { createHealthExam } from "@/shared/db/repositories/health-exams";
+import {
+  createHealthExam,
+  deleteHealthExam,
+} from "@/shared/db/repositories/health-exams";
 import {
   putSignedAsoObject,
   removeDocumentObject,
@@ -42,10 +45,12 @@ import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-
 import {
   addCriticalActivity,
   approve,
+  copyPreviousCriticalActivities,
   createDraft,
   decideItem,
   getPlan,
   removeCriticalActivity,
+  withdrawPreviousCriticalActivity,
 } from "@/shared/server/medicine/exam-plan-core";
 import {
   addProcedure,
@@ -76,6 +81,8 @@ import {
   POST as ADD_ACTIVITY,
 } from "@/app/api/v1/exam-plans/[id]/critical-activities/route";
 import { DELETE as REMOVE_ACTIVITY } from "@/app/api/v1/exam-plans/[id]/critical-activities/[activityId]/route";
+import { POST as COPY_PREVIOUS } from "@/app/api/v1/exam-plans/[id]/critical-activities/copy-previous/route";
+import { POST as WITHDRAW_PREVIOUS } from "@/app/api/v1/exam-plans/[id]/critical-activities/withdrawals/route";
 import { POST as POST_SIGNED } from "@/app/api/v1/health-exams/[id]/signed-asos/route";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -635,5 +642,233 @@ const pdf = (text = "ASO assinado fictício") =>
     ).toEqual([
       { doc_specific_aptitudes: [{ activityCode: "height_work", result: "unfit" }] },
     ]);
+  });
+
+  it("nova versão do plano não perde a atividade crítica: aprovação recusada até copiar ou retirar com motivo", async () => {
+    await approvedPlan(["height_work"]);
+    // v2 sem a atividade: 422, a exigência não some em silêncio.
+    const v2 = await draftPlan();
+    expect((await getPlan(staff, v2.id)).previousCriticalActivities).toEqual([
+      expect.objectContaining({ activityCode: "height_work", state: "pending" }),
+    ]);
+    await expect(
+      approve(coordinator, v2.id, { note: "Aprovação fictícia." }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/Trabalho em altura \(GES A · todas as funções\)/),
+    });
+    // Copiar: só a coordenadora (REST 403 para a equipe), 201 com a atividade e o GES de origem.
+    expect((await COPY_PREVIOUS(jsonReq(staff, "POST"), params(v2.id))).status).toBe(403);
+    const copied = await COPY_PREVIOUS(jsonReq(coordinator, "POST"), params(v2.id));
+    expect(copied.status).toBe(201);
+    expect(await copied.json()).toMatchObject({
+      copied: [{ activityCode: "height_work", exposureGroup: "GES A", gesId: I.gesA }],
+    });
+    expect((await copyPreviousCriticalActivities(coordinator, v2.id)).copied).toEqual([]);
+    expect((await getPlan(staff, v2.id)).previousCriticalActivities).toEqual([
+      expect.objectContaining({ state: "carried" }),
+    ]);
+    await approve(coordinator, v2.id, { note: "Aprovação fictícia." });
+
+    // v3: retirada com motivo libera a aprovação e fica no histórico do plano.
+    const v3 = await draftPlan();
+    const withdrawal = {
+      exposureGroup: "GES A",
+      activityCode: "height_work",
+      reason: "Atividade em altura terceirizada desde 2026-11.",
+    };
+    await expect(
+      withdrawPreviousCriticalActivity(staff, v3.id, withdrawal),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    expect(
+      (
+        await WITHDRAW_PREVIOUS(
+          jsonReq(coordinator, "POST", { ...withdrawal, reason: "" }),
+          params(v3.id),
+        )
+      ).status,
+    ).toBe(422);
+    const withdrawn = await WITHDRAW_PREVIOUS(
+      jsonReq(coordinator, "POST", withdrawal),
+      params(v3.id),
+    );
+    expect(withdrawn.status).toBe(201);
+    await expect(
+      withdrawPreviousCriticalActivity(coordinator, v3.id, withdrawal),
+    ).rejects.toMatchObject({ code: "DUPLICATE" });
+    const detail = await getPlan(staff, v3.id);
+    expect(detail.previousCriticalActivities).toEqual([
+      expect.objectContaining({ state: "withdrawn", reason: withdrawal.reason }),
+    ]);
+    expect(
+      detail.events.find((e) => e.event === "critical_activity_withdrawn"),
+    ).toMatchObject({ actor: "coord", details: expect.objectContaining(withdrawal) });
+    await approve(coordinator, v3.id, { note: "Aprovação fictícia." });
+    expect((await getPlan(staff, v3.id)).criticalActivities).toEqual([]);
+  });
+
+  it("aptidão retirada depois do ASO assinado ou troca de examinador: assinado fica desatualizado", async () => {
+    await approvedPlan();
+    const signFor = async (examId: string) => {
+      await addProcedure(staff, examId, { code: "0281", performedAt: "2026-10-18" });
+      await putSpecificAptitudes(examiner, examId, {
+        aptitudes: [{ activityCode: "height_work", result: "fit" }],
+      });
+      const preview = await generateDocument(staff, examId);
+      return registerSignedAso(
+        examiner,
+        examId,
+        {
+          origin: "examiner",
+          previewDocumentId: preview.id,
+          signatureMethod: "icp_brasil",
+          verificationReference: "Verificador ITI, relatório fictício 020",
+          signerName: "Dr. Examinador Fictício",
+          signerRegistration: "71002",
+          signerUf: "MA",
+          conclusion: "fit",
+          signedOn: "2026-10-21",
+        },
+        pdf(),
+      );
+    };
+    const state = async (examId: string, id: string) =>
+      (await listSignedAsos(staff, examId)).find((d) => d.id === id)!;
+
+    // Retirada: a conferência passa a bloquear (aptidão exigida ausente), e ainda assim o
+    // assinado fica desatualizado (antes: "não comparável").
+    const exam = await newExam();
+    const signed = await signFor(exam.id);
+    expect(await state(exam.id, signed.id)).toMatchObject({ outdated: false });
+    await putSpecificAptitudes(examiner, exam.id, { aptitudes: [] });
+    expect(await blocking(exam.id)).toContain("specific_aptitude_missing_height_work");
+    expect(await state(exam.id, signed.id)).toMatchObject({
+      outdated: true,
+      outdatedComparable: true,
+    });
+
+    // Troca de examinador (A → B): as aptidões de A deixam de contar → desatualizado.
+    const exam2 = await newExam({ performedAt: "2026-10-19" });
+    const signed2 = await signFor(exam2.id);
+    await admin`update health_exams set doctor_id=${OTHER_DOCTOR} where id=${exam2.id}`;
+    expect(await state(exam2.id, signed2.id)).toMatchObject({
+      outdated: true,
+      outdatedComparable: true,
+    });
+    // Volta para A (A → B → A): a aptidão antiga continua sem valer até A registrar de novo.
+    await admin`update health_exams set doctor_id=${EXAMINER} where id=${exam2.id}`;
+    expect((await getSpecificAptitudes(staff, exam2.id)).aptitudes).toEqual([
+      expect.objectContaining({ activityCode: "height_work", byCurrentExaminer: false }),
+    ]);
+    expect(await blocking(exam2.id)).toContain("specific_aptitude_missing_height_work");
+    expect(await state(exam2.id, signed2.id)).toMatchObject({ outdated: true });
+    await putSpecificAptitudes(examiner, exam2.id, {
+      aptitudes: [{ activityCode: "height_work", result: "fit" }],
+    });
+    expect((await getSpecificAptitudes(staff, exam2.id)).aptitudes).toEqual([
+      expect.objectContaining({ byCurrentExaminer: true }),
+    ]);
+    expect(await blocking(exam2.id)).not.toContain(
+      "specific_aptitude_missing_height_work",
+    );
+
+    // Histórico só de inclusão: registro, mudança, retirada e trocas de examinador.
+    const events =
+      await admin`select kind, result_before, result_after, medico_before, medico_after, actor
+      from health_exam_specific_aptitude_events where health_exam_id in (${exam.id}, ${exam2.id})
+      order by occurred_at, id`;
+    expect(events.filter((e) => e.kind === "withdrawn")).toEqual([
+      expect.objectContaining({ result_before: "fit", actor: "examiner" }),
+    ]);
+    expect(events.filter((e) => e.kind === "examiner_changed")).toEqual([
+      expect.objectContaining({ medico_before: EXAMINER, medico_after: OTHER_DOCTOR }),
+      expect.objectContaining({ medico_before: OTHER_DOCTOR, medico_after: EXAMINER }),
+    ]);
+    expect(events.filter((e) => e.kind === "changed")).toEqual([
+      expect.objectContaining({
+        result_before: "fit",
+        result_after: "fit",
+        actor: "examiner",
+      }),
+    ]);
+    expect(events.filter((e) => e.kind === "recorded")).toHaveLength(2);
+    // O app_runtime só lê o histórico.
+    await expect(
+      asRuntime(
+        "examiner",
+        (tx) =>
+          tx`insert into health_exam_specific_aptitude_events (org_id, company_id, health_exam_id, kind)
+           values ('org_a', ${I.companyA}, ${exam.id}, 'recorded')`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asRuntime(
+        "examiner",
+        (tx) =>
+          tx`delete from health_exam_specific_aptitude_events where health_exam_id=${exam.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("autoria e hora da aptidão fixadas pelo banco; exame excluído leva as aptidões e o histórico", async () => {
+    await approvedPlan();
+    const exam = await newExam();
+    await asRuntime(
+      "examiner",
+      (tx) =>
+        tx`insert into health_exam_specific_aptitudes (org_id, company_id, health_exam_id, activity_code, result, recorded_by, recorded_by_medico_id, recorded_at)
+         values ('org_a', ${I.companyA}, ${exam.id}, 'height_work', 'fit', 'someone-else', ${EXAMINER}, '2000-01-01')`,
+    );
+    const [row] =
+      await admin`select recorded_by, recorded_at from health_exam_specific_aptitudes where health_exam_id=${exam.id}`;
+    expect(row.recorded_by).toBe("examiner");
+    expect(new Date(row.recorded_at).getFullYear()).toBeGreaterThan(2000);
+    await asRuntime(
+      "examiner",
+      (tx) =>
+        tx`update health_exam_specific_aptitudes set recorded_at='2000-01-01', recorded_by='someone-else' where health_exam_id=${exam.id}`,
+    );
+    const [after] =
+      await admin`select recorded_by, recorded_at from health_exam_specific_aptitudes where health_exam_id=${exam.id}`;
+    expect(after.recorded_by).toBe("examiner");
+    expect(new Date(after.recorded_at).getFullYear()).toBeGreaterThan(2000);
+
+    expect(await deleteHealthExam("org_a", exam.id)).toBe(true);
+    expect(
+      await admin`select id from health_exam_specific_aptitude_events where health_exam_id=${exam.id}`,
+    ).toHaveLength(0);
+  });
+
+  it("fluxo B: plano com atividade crítica e trabalhador sem GES → 422", async () => {
+    await approvedPlan();
+    await admin`update employees set ges_id=null where id=${I.employeeA}`;
+    const exam = await newExam({ doctorId: EXTERNAL_EXAMINER, examType: "admissional" });
+    await expect(
+      registerSignedAso(
+        staff,
+        exam.id,
+        {
+          origin: "external_clinic",
+          signatureMethod: "handwritten",
+          verificationReference: "Original físico na pasta fictícia 20",
+          signerName: "Dra. Clínica Externa Fictícia",
+          signerRegistration: "88001",
+          signerUf: "PI",
+          conclusion: "fit",
+          signedOn: "2026-10-21",
+          docWorkerName: "Func A",
+          docWorkerCpf: "123.456.789-01",
+          docCompanyCnpj: "11.222.333/0001-81",
+          docExamType: "admissional",
+          docExamDate: "2026-10-20",
+          docAptitude_height_work: "fit",
+        },
+        pdf(),
+      ),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/sem GES/),
+    });
+    expect(putSignedAsoObject).not.toHaveBeenCalled();
   });
 });

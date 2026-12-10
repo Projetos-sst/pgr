@@ -440,5 +440,7 @@ export {
 } from "./chronic-conditions";
 export {
   healthExamSpecificAptitudes,
+  healthExamSpecificAptitudeEvents,
   type HealthExamSpecificAptitude,
+  type HealthExamSpecificAptitudeEvent,
 } from "./health-exam-specific-aptitudes";

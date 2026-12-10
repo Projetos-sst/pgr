@@ -337,6 +337,31 @@ export type SignedAsoComparison = {
  * - Fluxo B (sem prévia): só a conclusão; diverge quando o exame tem apto/inapto efetivo diferente
  *   do documento. "Apto com restrição" sem confirmação do examinador não tem conclusão efetiva.
  */
+/** Aptidões específicas consignadas na prévia assinada (v5); prévia anterior: nenhuma. */
+function signedSpecificAptitudes(
+  content: unknown,
+): { activityCode: string; result: string }[] {
+  const lines = (content as { specificAptitudes?: unknown } | null)?.specificAptitudes;
+  return Array.isArray(lines)
+    ? lines.map((l: { activityCode?: string; result?: string }) => ({
+        activityCode: String(l.activityCode ?? ""),
+        result: String(l.result ?? ""),
+      }))
+    : [];
+}
+
+function sameSpecificAptitudes(
+  a: readonly { activityCode: string; result: string }[],
+  b: readonly { activityCode: string; result: string }[],
+): boolean {
+  const key = (list: readonly { activityCode: string; result: string }[]) =>
+    list
+      .map((x) => `${x.activityCode}=${x.result}`)
+      .sort()
+      .join(";");
+  return key(a) === key(b);
+}
+
 export function signedAsoOutdated(
   signed: Pick<AsoSignedItem, "origin" | "conclusion">,
   now: {
@@ -346,6 +371,11 @@ export function signedAsoOutdated(
     current: { sha256: string; content: unknown; schemaVersion: number } | null;
     /** Apto/inapto efetivo do exame hoje; `null` sem conclusão. */
     conclusion: "fit" | "unfit" | null;
+    /**
+     * Aptidões específicas que valem hoje (examinador atual), lidas independentemente da
+     * conferência (NOB-110). Ausente = não comparadas.
+     */
+    specificAptitudes?: readonly { activityCode: string; result: string }[];
   },
 ): SignedAsoComparison {
   if (signed.origin !== "examiner")
@@ -354,6 +384,16 @@ export function signedAsoOutdated(
       comparable: true,
     };
   if (!now.preview) return { outdated: true, comparable: true };
+  // NR-7 7.5.19.2: aptidão específica retirada, mudada ou de outro examinador desatualiza o ASO
+  // assinado mesmo com a conferência bloqueada (a troca de examinador costuma bloquear).
+  if (
+    now.specificAptitudes &&
+    !sameSpecificAptitudes(
+      signedSpecificAptitudes(now.preview.content),
+      now.specificAptitudes,
+    )
+  )
+    return { outdated: true, comparable: true };
   if (!now.current) return { outdated: false, comparable: false };
   const previewVersion =
     (now.preview.content as { schemaVersion?: number } | null)?.schemaVersion ?? 1;

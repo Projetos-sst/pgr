@@ -112,7 +112,10 @@ import {
   approvedPlanItemsTx,
 } from "./medical-exam-plans";
 import { currentSpecificAptitudesTx } from "./health-exam-specific-aptitudes";
-import { criticalActivitiesForEmployee } from "@/shared/domains/medicine/specific-aptitudes";
+import {
+  criticalActivitiesForEmployee,
+  criticalActivitiesUnresolved,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
@@ -1622,7 +1625,11 @@ async function complementaryStateTx(
   // NR-7 7.5.3/7.5.19.2: atividades críticas do plano aprovado para o GES/função do trabalhador.
   const requiredSpecificActivities =
     criticalActivitiesForEmployee(planActivities, data.employee) ?? [];
-  return { pending, altered, requiredSpecificActivities };
+  const specificActivitiesUnresolved = criticalActivitiesUnresolved(
+    planActivities,
+    data.employee,
+  );
+  return { pending, altered, requiredSpecificActivities, specificActivitiesUnresolved };
 }
 
 export type SignedAsoFile = {
@@ -1679,6 +1686,7 @@ export async function insertSignedAso(
           pendingComplementary: state.pending,
           alteredComplementary: state.altered,
           requiredSpecificActivities: state.requiredSpecificActivities,
+          specificActivitiesUnresolved: state.specificActivitiesUnresolved,
         };
         const divergences = externalAsoDivergences(
           {

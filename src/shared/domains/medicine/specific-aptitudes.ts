@@ -137,6 +137,30 @@ export const criticalActivityInputSchema = z
   .strict();
 export type CriticalActivityValues = z.output<typeof criticalActivityInputSchema>;
 
+/**
+ * Retirada, com motivo, de atividade crítica da versão aprovada anterior que não segue no novo
+ * rascunho (NOB-110): sem ela (ou sem copiar a atividade), a nova versão não é aprovada.
+ */
+export const criticalActivityWithdrawalSchema = z
+  .object({
+    exposureGroup: z
+      .string()
+      .trim()
+      .min(1, "Informe o grupo de exposição.")
+      .max(500, "Máximo de 500 caracteres."),
+    jobRole: z.string().trim().max(500, "Máximo de 500 caracteres.").default(""),
+    activityCode: activityCodeSchema,
+    reason: z
+      .string({ error: "Informe o motivo da retirada." })
+      .trim()
+      .min(10, "Descreva o motivo da retirada (mínimo de 10 caracteres).")
+      .max(1000, "Máximo de 1000 caracteres."),
+  })
+  .strict();
+export type CriticalActivityWithdrawalValues = z.output<
+  typeof criticalActivityWithdrawalSchema
+>;
+
 export const CRITICAL_ACTIVITY_DUPLICATE_MESSAGE =
   "Esta atividade crítica já está no plano para este grupo e esta função.";
 
@@ -157,21 +181,85 @@ export function criticalActivitiesForEmployee(
         exposureGroup: string | null;
         jobRole: string | null;
         activityCode: string;
+        gesId?: string | null;
       }[]
     | null,
-  employee: { gesName: string | null; jobRole: string | null },
+  employee: { gesId?: string | null; gesName: string | null; jobRole: string | null },
 ): SpecificActivityCode[] | null {
   if (planActivities === null) return null;
   const codes = new Set<SpecificActivityCode>();
-  for (const a of planActivities)
-    if (
-      isSpecificActivityCode(a.activityCode) &&
-      norm(employee.gesName) !== "" &&
-      norm(a.exposureGroup) === norm(employee.gesName) &&
-      (!norm(a.jobRole) || norm(a.jobRole) === norm(employee.jobRole))
-    )
-      codes.add(a.activityCode);
+  for (const a of planActivities) {
+    if (!isSpecificActivityCode(a.activityCode)) continue;
+    if (norm(a.jobRole) && norm(a.jobRole) !== norm(employee.jobRole)) continue;
+    // Pelo GES (id) quando a atividade tem a proveniência do PGR interno; senão pelo nome.
+    const sameGroup = a.gesId
+      ? !!employee.gesId && employee.gesId === a.gesId
+      : norm(employee.gesName) !== "" && norm(a.exposureGroup) === norm(employee.gesName);
+    if (sameGroup) codes.add(a.activityCode);
+  }
   return [...codes].sort((a, b) => catalogOrder(a) - catalogOrder(b));
+}
+
+/**
+ * O plano aprovado declara atividade crítica, mas o trabalhador não tem GES: não há como saber se a
+ * aptidão é exigida. O fluxo A já bloqueia o ASO sem GES; o fluxo B (clínica externa) recusa o
+ * registro com esta mensagem.
+ */
+export function criticalActivitiesUnresolved(
+  planActivities: readonly unknown[] | null,
+  employee: { gesId?: string | null },
+): boolean {
+  return !!planActivities?.length && !employee.gesId;
+}
+export const CRITICAL_ACTIVITY_WITHOUT_GES_MESSAGE =
+  "O plano aprovado do PCMSO declara atividade crítica (NR-7 7.5.3), e o trabalhador está sem GES cadastrado: não há como conferir se a aptidão específica é exigida. Cadastre o GES do trabalhador antes de registrar o ASO externo.";
+
+type CriticalActivityRef = {
+  exposureGroup: string;
+  jobRole: string | null;
+  activityCode: string;
+};
+
+/** Mesma atividade crítica entre versões: grupo e função (sem distinguir maiúsculas) e código. */
+export const criticalActivityKey = (a: CriticalActivityRef) =>
+  `${norm(a.exposureGroup)}|${norm(a.jobRole)}|${a.activityCode}`;
+
+export type PreviousCriticalActivityState = "carried" | "withdrawn" | "pending";
+
+/**
+ * Atividades críticas da versão aprovada anterior frente ao rascunho (NOB-110): `carried` (está no
+ * rascunho), `withdrawn` (retirada pela coordenadora, com motivo) ou `pending` — pendente bloqueia a
+ * aprovação. Sem isso, a exigência sumiria em silêncio na versão seguinte.
+ */
+export function previousCriticalActivitiesStatus<T extends CriticalActivityRef>(
+  previous: readonly T[],
+  draft: readonly CriticalActivityRef[],
+  withdrawals: readonly (CriticalActivityRef & { reason: string })[],
+): (T & { state: PreviousCriticalActivityState; reason: string | null })[] {
+  const inDraft = new Set(draft.map(criticalActivityKey));
+  const withdrawn = new Map(withdrawals.map((w) => [criticalActivityKey(w), w.reason]));
+  return previous.map((a) => {
+    const key = criticalActivityKey(a);
+    if (inDraft.has(key)) return { ...a, state: "carried" as const, reason: null };
+    const reason = withdrawn.get(key);
+    return reason !== undefined
+      ? { ...a, state: "withdrawn" as const, reason }
+      : { ...a, state: "pending" as const, reason: null };
+  });
+}
+
+/** Mensagem do 422 de aprovação com atividade crítica da versão anterior sem destino. */
+export function pendingPreviousCriticalActivitiesMessage(
+  pending: readonly CriticalActivityRef[],
+): string | null {
+  if (!pending.length) return null;
+  const list = pending
+    .map((a) => {
+      const activity = getSpecificActivity(a.activityCode);
+      return `${activity?.label ?? a.activityCode} (${a.exposureGroup}${a.jobRole ? ` · ${a.jobRole}` : " · todas as funções"})`;
+    })
+    .join("; ");
+  return `A versão aprovada anterior declara atividade crítica que não está neste rascunho: ${list}. Copie as atividades críticas da versão anterior ou retire cada uma com motivo antes de aprovar (NR-7 7.5.3).`;
 }
 
 /** Atividades exigidas pelo plano sem aptidão registrada (ordem do catálogo). */

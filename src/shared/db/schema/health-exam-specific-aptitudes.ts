@@ -26,7 +26,8 @@ const actor = sql`current_setting('app.current_actor', true)`;
  * apto/inapto (`aso_examiner_conclusions`). Owner, equipe e outros médicos não gravam (RLS + gatilho
  * `health_exam_specific_aptitudes_examiner_guard`, 42501). `notes` é observação sem diagnóstico e
  * nunca vai para o ASO. Uma linha por atividade e exame; mudar depois do ASO assinado o desatualiza
- * (o documento assinado não é reescrito).
+ * (o documento assinado não é reescrito). `recorded_by` e `recorded_at` são fixados pelo gatilho
+ * (conta da sessão e hora do banco); cada mudança fica em `health_exam_specific_aptitude_events`.
  */
 export const healthExamSpecificAptitudes = pgTable(
   "health_exam_specific_aptitudes",
@@ -116,4 +117,66 @@ export const healthExamSpecificAptitudes = pgTable(
 
 export type HealthExamSpecificAptitude = InferSelectModel<
   typeof healthExamSpecificAptitudes
+>;
+
+/**
+ * Histórico das aptidões específicas (NOB-110), só inclusão: cada registro, mudança e retirada
+ * (antes → depois, médico, conta e hora) e cada troca de examinador de um exame que já tinha
+ * aptidões (`examiner_changed`: as registradas antes dela deixam de contar, mesmo que o examinador
+ * volte a ser o anterior). Escrito só pelos gatilhos (SECURITY DEFINER); o app_runtime só lê.
+ */
+export const healthExamSpecificAptitudeEvents = pgTable(
+  "health_exam_specific_aptitude_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    healthExamId: uuid("health_exam_id").notNull(),
+    /** Nulo em `examiner_changed`. */
+    activityCode: text("activity_code"),
+    kind: text("kind")
+      .$type<"recorded" | "changed" | "withdrawn" | "examiner_changed">()
+      .notNull(),
+    resultBefore: text("result_before"),
+    resultAfter: text("result_after"),
+    notesBefore: text("notes_before"),
+    notesAfter: text("notes_after"),
+    medicoBefore: uuid("medico_before"),
+    medicoAfter: uuid("medico_after"),
+    actor: text("actor"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_health_exam_specific_aptitude_events_exam",
+      columns: [t.healthExamId, t.orgId, t.companyId],
+      foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
+    }).onDelete("cascade"),
+    index("idx_health_exam_specific_aptitude_events_exam").on(
+      t.orgId,
+      t.healthExamId,
+      t.occurredAt,
+    ),
+    check(
+      "ck_health_exam_specific_aptitude_events_kind",
+      sql`${t.kind} in ('recorded','changed','withdrawn','examiner_changed')`,
+    ),
+    pgPolicy("health_exam_specific_aptitude_events_isolation", {
+      for: "select",
+      to: appRuntimeRole,
+      using: tenantScope,
+    }),
+    pgPolicy("health_exam_specific_aptitude_events_module_access", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: companyModuleScope(t.orgId, t.companyId, "medicine"),
+    }),
+  ],
+).enableRLS();
+
+export type HealthExamSpecificAptitudeEvent = InferSelectModel<
+  typeof healthExamSpecificAptitudeEvents
 >;

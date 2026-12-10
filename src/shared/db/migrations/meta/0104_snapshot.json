@@ -1,5 +1,5 @@
 {
-  "id": "83042e3e-4c20-4237-87fc-259c226a85f4",
+  "id": "3087a74d-2b43-4e94-b84f-36693c771e64",
   "prevId": "5cf9ea4b-85e1-4911-a87a-220dc07e3f21",
   "version": "7",
   "dialect": "postgresql",
@@ -12568,6 +12568,188 @@
       },
       "isRLSEnabled": true
     },
+    "public.health_exam_specific_aptitude_events": {
+      "name": "health_exam_specific_aptitude_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "health_exam_id": {
+          "name": "health_exam_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "activity_code": {
+          "name": "activity_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "result_before": {
+          "name": "result_before",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "result_after": {
+          "name": "result_after",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes_before": {
+          "name": "notes_before",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "notes_after": {
+          "name": "notes_after",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "medico_before": {
+          "name": "medico_before",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "medico_after": {
+          "name": "medico_after",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor": {
+          "name": "actor",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "occurred_at": {
+          "name": "occurred_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "idx_health_exam_specific_aptitude_events_exam": {
+          "name": "idx_health_exam_specific_aptitude_events_exam",
+          "columns": [
+            {
+              "expression": "org_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "health_exam_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "occurred_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "health_exam_specific_aptitude_events_org_id_orgs_id_fk": {
+          "name": "health_exam_specific_aptitude_events_org_id_orgs_id_fk",
+          "tableFrom": "health_exam_specific_aptitude_events",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "fk_health_exam_specific_aptitude_events_exam": {
+          "name": "fk_health_exam_specific_aptitude_events_exam",
+          "tableFrom": "health_exam_specific_aptitude_events",
+          "tableTo": "health_exams",
+          "columnsFrom": [
+            "health_exam_id",
+            "org_id",
+            "company_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id",
+            "company_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "health_exam_specific_aptitude_events_isolation": {
+          "name": "health_exam_specific_aptitude_events_isolation",
+          "as": "PERMISSIVE",
+          "for": "SELECT",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "org_id = current_setting('app.current_org', true)"
+        },
+        "health_exam_specific_aptitude_events_module_access": {
+          "name": "health_exam_specific_aptitude_events_module_access",
+          "as": "RESTRICTIVE",
+          "for": "SELECT",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "exists (select 1 from public.company_modules cm where cm.org_id = \"health_exam_specific_aptitude_events\".\"org_id\" and cm.company_id = \"health_exam_specific_aptitude_events\".\"company_id\" and cm.module = 'medicine' and cm.enabled = true)"
+        }
+      },
+      "checkConstraints": {
+        "ck_health_exam_specific_aptitude_events_kind": {
+          "name": "ck_health_exam_specific_aptitude_events_kind",
+          "value": "\"health_exam_specific_aptitude_events\".\"kind\" in ('recorded','changed','withdrawn','examiner_changed')"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "public.health_exam_specific_aptitudes": {
       "name": "health_exam_specific_aptitudes",
       "schema": "",
@@ -15695,6 +15877,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "''"
+        },
+        "ges_id": {
+          "name": "ges_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         },
         "activity_code": {
           "name": "activity_code",

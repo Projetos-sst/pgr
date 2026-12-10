@@ -27,7 +27,10 @@ import {
   type AsoLogoReference,
 } from "@/shared/domains/medicine/aso";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
-import { criticalActivitiesForEmployee } from "@/shared/domains/medicine/specific-aptitudes";
+import {
+  criticalActivitiesForEmployee,
+  criticalActivitiesUnresolved,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 import { formatProfessionalRegistration } from "@/shared/domains/pgr/medicos";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
@@ -165,6 +168,10 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
       plan?.criticalActivities ?? null,
       data.employee,
     ),
+    specificActivitiesUnresolved: criticalActivitiesUnresolved(
+      plan?.criticalActivities ?? null,
+      data.employee,
+    ),
     specificAptitudes: data.specificAptitudes,
   };
 }
@@ -184,6 +191,11 @@ export async function getAsoReadiness(ctx: TenantContext, examId: string) {
 }
 
 export type AsoCurrentComposition = {
+  /**
+   * Aptidões específicas que valem hoje (examinador atual, depois da última troca), lidas sem
+   * depender da conferência: o ASO assinado é comparado com elas mesmo com bloqueio (NOB-110).
+   */
+  specificAptitudes: { activityCode: string; result: "fit" | "unfit" }[];
   /**
    * SHA-256 da prévia que o exame geraria agora, montada pela mesma regra de `generateDocument`;
    * `null` quando a conferência tem bloqueio (nenhuma prévia poderia ser gerada hoje).
@@ -223,6 +235,7 @@ export async function currentAsoComposition(
     contentSha256: content ? asoContentHash(content) : null,
     content,
     conclusion,
+    specificAptitudes: facts.specificAptitudes ?? [],
     prerequisiteProblem: asoClinicalPrerequisiteMessage(items),
   };
 }
@@ -245,6 +258,7 @@ export async function externalAsoPrerequisites(ctx: TenantContext, examId: strin
     ),
     alteredComplementary: alteredComplementary(facts),
     requiredSpecificActivities: facts.requiredSpecificActivities ?? [],
+    specificActivitiesUnresolved: facts.specificActivitiesUnresolved ?? false,
   };
 }
 

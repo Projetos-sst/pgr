@@ -403,6 +403,7 @@ describe("Plano de exames", () => {
         canDecide: true,
         criticalActivities: [],
         criticalActivityHints: [],
+        previousCriticalActivities: [],
       },
     });
 

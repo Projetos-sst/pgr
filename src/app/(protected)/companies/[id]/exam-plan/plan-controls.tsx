@@ -8,11 +8,13 @@ import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import { EXAM_TYPE_LABELS, type ExamType } from "@/shared/domains/pgr/health-exams";
 import {
   addExamPlanCriticalActivityAction,
+  copyPreviousCriticalActivitiesAction,
   addExamPlanItemAction,
   approveExamPlanAction,
   createExamPlanDraftAction,
   decideExamPlanItemAction,
   removeExamPlanCriticalActivityAction,
+  withdrawPreviousCriticalActivityAction,
 } from "@/shared/server/actions/medicine/exam-plans";
 
 import {
@@ -463,6 +465,67 @@ export function RemoveCriticalActivityButton({
       >
         Retirar
       </button>
+    </form>
+  );
+}
+
+/** "Copiar atividades críticas da versão anterior" (coordenadora, rascunho; NOB-110). */
+export function CopyPreviousCriticalActivitiesButton({ planId }: { planId: string }) {
+  const { pending, feedback, run } = useSubmit();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => copyPreviousCriticalActivitiesAction(planId));
+      }}
+      className="flex flex-col gap-1"
+    >
+      <FormError message={feedback.formError} details={feedback.details} />
+      <SubmitButton
+        pending={pending}
+        label="Copiar atividades críticas da versão anterior"
+      />
+    </form>
+  );
+}
+
+/**
+ * Retirada, com motivo, de atividade crítica da versão anterior que não segue no rascunho
+ * (NOB-110). Fica no histórico do plano.
+ */
+export function WithdrawPreviousCriticalActivityForm({
+  planId,
+  activity,
+}: {
+  planId: string;
+  activity: { exposureGroup: string; jobRole: string | null; activityCode: string };
+}) {
+  const { pending, feedback, run } = useSubmit();
+  const fields = feedback.fields;
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fd = new FormData(event.currentTarget);
+    run(
+      () =>
+        withdrawPreviousCriticalActivityAction(planId, {
+          exposureGroup: activity.exposureGroup,
+          jobRole: activity.jobRole ?? "",
+          activityCode: activity.activityCode,
+          reason: fd.get("reason") ?? "",
+        }),
+      { slots: ["reason"] },
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-2">
+      <FormError message={feedback.formError} details={feedback.details} />
+      <TextField
+        label="Motivo da retirada"
+        name="reason"
+        required
+        error={fields.reason}
+      />
+      <SubmitButton pending={pending} label="Retirar da nova versão" />
     </form>
   );
 }

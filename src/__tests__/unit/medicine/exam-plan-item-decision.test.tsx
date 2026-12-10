@@ -87,6 +87,7 @@ const PLAN = {
   events: [],
   criticalActivities: [],
   criticalActivityHints: [],
+  previousCriticalActivities: [],
 };
 
 const decide = decideExamPlanItemAction as jest.Mock;

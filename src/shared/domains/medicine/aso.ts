@@ -349,6 +349,8 @@ export type AsoFacts = {
    * do trabalhador; `null`/ausente sem plano aprovado. Exigem a aptidão registrada (7.5.19.2).
    */
   requiredSpecificActivities?: SpecificActivityCode[] | null;
+  /** Plano com atividade crítica e trabalhador sem GES (só o fluxo B usa; o A bloqueia sem GES). */
+  specificActivitiesUnresolved?: boolean;
   /**
    * Aptidões para atividades específicas registradas pelo médico examinador ATUAL do exame (pela
    * conta dele). Ausente = nenhuma. Nunca derivam a aptidão geral.

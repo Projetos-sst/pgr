@@ -17,6 +17,7 @@ import type { ExamProposal } from "@/shared/domains/medicine/exam-proposal";
 import {
   CRITICAL_ACTIVITY_HINT_PATTERN,
   criticalActivityInputSchema,
+  criticalActivityWithdrawalSchema,
 } from "@/shared/domains/medicine/specific-aptitudes";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 
@@ -142,4 +143,22 @@ export function removeCriticalActivity(
 
 export async function listCriticalActivities(ctx: TenantContext, planId: string) {
   return (await repo.getExamPlan(ctx, planUuid(planId))).criticalActivities;
+}
+
+/** Copia para o rascunho as atividades críticas da versão aprovada em vigor (NOB-110). */
+export function copyPreviousCriticalActivities(ctx: TenantContext, planId: string) {
+  return repo.copyPreviousCriticalActivities(ctx, planUuid(planId));
+}
+
+/** Retirada, com motivo, de atividade crítica da versão anterior que não segue (NOB-110). */
+export function withdrawPreviousCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  input: unknown,
+) {
+  return repo.withdrawPreviousCriticalActivity(
+    ctx,
+    planUuid(planId),
+    criticalActivityWithdrawalSchema.parse(input),
+  );
 }

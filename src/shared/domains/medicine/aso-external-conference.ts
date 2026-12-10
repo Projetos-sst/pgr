@@ -13,6 +13,7 @@ import {
 } from "@/shared/domains/pgr/medicos";
 
 import {
+  CRITICAL_ACTIVITY_WITHOUT_GES_MESSAGE,
   getSpecificActivity,
   SPECIFIC_ACTIVITIES,
   SPECIFIC_ACTIVITY_CODES,
@@ -145,6 +146,11 @@ export type ExternalAsoExamFacts = {
   requiredSpecificActivities?: readonly SpecificActivityCode[];
   /** Aptidões registradas no sistema pelo examinador atual do exame (pela conta dele). */
   recordedSpecificAptitudes?: readonly { activityCode: string; result: string }[];
+  /**
+   * O plano aprovado declara atividade crítica e o trabalhador está sem GES: não há como saber se a
+   * aptidão é exigida. BLOQUEIO de registro (o fluxo A já bloqueia o ASO sem GES).
+   */
+  specificActivitiesUnresolved?: boolean;
 };
 
 /** Complementar que exige revisão do coordenador: alterado ou sem interpretação informada. */
@@ -286,6 +292,13 @@ export function externalAsoDivergences(
   const stated = new Map(
     (doc.specificAptitudes ?? []).map((a) => [a.activityCode as string, a.result]),
   );
+  if (exam.specificActivitiesUnresolved)
+    registration(
+      "specificAptitude",
+      "GES do trabalhador cadastrado (o plano aprovado declara atividade crítica)",
+      "trabalhador sem GES",
+      CRITICAL_ACTIVITY_WITHOUT_GES_MESSAGE,
+    );
   for (const code of exam.requiredSpecificActivities ?? []) {
     const activity = getSpecificActivity(code);
     if (!activity || stated.has(code)) continue;
@@ -653,6 +666,7 @@ export function externalAsoOutdated(
     pendingComplementary: _p,
     alteredComplementary: _a,
     requiredSpecificActivities: _r,
+    specificActivitiesUnresolved: _u,
     ...fields
   } = examNow;
   return registrationDivergences(externalAsoDivergences(doc, fields)).length > 0;

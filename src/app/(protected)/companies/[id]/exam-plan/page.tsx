@@ -20,11 +20,13 @@ import {
 import { PageHeader } from "../../../_ui/list";
 import {
   AddCriticalActivityForm,
+  CopyPreviousCriticalActivitiesButton,
   AddItemForm,
   ApproveForm,
   CreateDraftButton,
   ItemDecisionForm,
   RemoveCriticalActivityButton,
+  WithdrawPreviousCriticalActivityForm,
 } from "./plan-controls";
 
 export const dynamic = "force-dynamic";
@@ -245,6 +247,53 @@ export default async function ExamPlanPage({
                   </p>
                 ))
               : null}
+            {plan.status === "draft" && plan.previousCriticalActivities.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <h4 className="text-text text-sm font-semibold">
+                  Atividades críticas da versão aprovada em vigor
+                </h4>
+                <p className="text-text-subtle text-xs">
+                  Cada uma precisa seguir nesta versão ou ser retirada com motivo; senão a
+                  aprovação é recusada.
+                </p>
+                <ul className="flex flex-col gap-2">
+                  {plan.previousCriticalActivities.map((activity) => {
+                    const catalog = getSpecificActivity(activity.activityCode);
+                    return (
+                      <li
+                        key={`${activity.exposureGroup}|${activity.jobRole ?? ""}|${activity.activityCode}`}
+                        className="rounded-lg border border-white/50 p-3 text-sm"
+                      >
+                        <p className="text-text font-semibold">
+                          {catalog?.label ?? activity.activityCode} ·{" "}
+                          {activity.exposureGroup}
+                          {activity.jobRole
+                            ? ` · ${activity.jobRole}`
+                            : " · todas as funções"}
+                        </p>
+                        <p className="text-text-subtle">
+                          {activity.state === "carried"
+                            ? "Segue nesta versão."
+                            : activity.state === "withdrawn"
+                              ? `Retirada: ${activity.reason ?? ""}`
+                              : "Pendente: copie ou retire com motivo."}
+                        </p>
+                        {editable && activity.state === "pending" ? (
+                          <WithdrawPreviousCriticalActivityForm
+                            planId={plan.id}
+                            activity={activity}
+                          />
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {editable &&
+                plan.previousCriticalActivities.some((a) => a.state === "pending") ? (
+                  <CopyPreviousCriticalActivitiesButton planId={plan.id} />
+                ) : null}
+              </div>
+            ) : null}
             {editable ? <AddCriticalActivityForm planId={plan.id} /> : null}
           </div>
           {editable ? (

@@ -37,6 +37,7 @@ const newTables = [
   "employee_chronic_condition_events",
   "medical_exam_plan_critical_activities",
   "health_exam_specific_aptitudes",
+  "health_exam_specific_aptitude_events",
 ];
 /**
  * Tabelas novas com DELETE por desenho, restrito pela RLS (NOB-110): retirar atividade crítica do
@@ -46,6 +47,8 @@ const deletableTables = new Set([
   "medical_exam_plan_critical_activities",
   "health_exam_specific_aptitudes",
 ]);
+/** Histórico só de inclusão gravado por gatilho (NOB-110): o app_runtime só lê. */
+const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
 
 (enabled ? describe : describe.skip)(
   "PGR integration official Drizzle migration chain",
@@ -102,7 +105,7 @@ const deletableTables = new Set([
           has_table_privilege('app_runtime',${`public.${table}`},'DELETE') as deletable`;
         expect(privileges).toEqual({
           readable: true,
-          insertable: true,
+          insertable: !readOnlyTables.has(table),
           deletable: deletableTables.has(table),
         });
         const [{ count }] =

@@ -59,8 +59,23 @@ async function examTx(
 }
 
 /**
- * Aptidões do exame registradas pelo examinador ATUAL (as que valem para o ASO), na transação de
- * quem chama. Trocado o examinador, as do anterior deixam de contar (o novo examinador avalia).
+ * A linha vale para o ASO: do examinador ATUAL e registrada depois da última troca de examinador
+ * (evento `examiner_changed` do histórico, gravado pelo gatilho
+ * `health_exams_specific_aptitudes_examiner_change`). Comparação no banco, na precisão dele.
+ */
+const countsForExam = (doctorId: string | null) =>
+  doctorId === null
+    ? sql<boolean>`false`
+    : sql<boolean>`(${aptitudes.recordedByMedicoId} = ${doctorId} and ${aptitudes.recordedAt} >= coalesce(
+        (select max(e.occurred_at) from public.health_exam_specific_aptitude_events e
+          where e.org_id = ${aptitudes.orgId} and e.health_exam_id = ${aptitudes.healthExamId}
+            and e.kind = 'examiner_changed'),
+        '-infinity'::timestamptz))`;
+
+/**
+ * Aptidões do exame que valem para o ASO, na transação de quem chama: registradas pelo examinador
+ * ATUAL depois da última troca de examinador. Trocado o examinador, as anteriores deixam de contar,
+ * inclusive se o examinador voltar a ser o anterior (A → B → A): o examinador avalia de novo.
  */
 export async function currentSpecificAptitudesTx(
   tx: TenantTransaction,
@@ -75,7 +90,7 @@ export async function currentSpecificAptitudesTx(
       and(
         eq(aptitudes.orgId, orgId),
         eq(aptitudes.healthExamId, exam.id),
-        eq(aptitudes.recordedByMedicoId, exam.doctorId),
+        countsForExam(exam.doctorId),
       ),
     )
     .orderBy(asc(aptitudes.activityCode));
@@ -87,7 +102,11 @@ async function listTx(
   exam: { id: string; doctorId: string | null },
 ): Promise<SpecificAptitudeItem[]> {
   const rows = await tx
-    .select({ row: aptitudes, recordedByName: medicos.name })
+    .select({
+      row: aptitudes,
+      recordedByName: medicos.name,
+      counts: countsForExam(exam.doctorId),
+    })
     .from(aptitudes)
     .leftJoin(
       medicos,
@@ -98,11 +117,11 @@ async function listTx(
     )
     .where(and(eq(aptitudes.orgId, orgId), eq(aptitudes.healthExamId, exam.id)))
     .orderBy(asc(aptitudes.activityCode));
-  return rows.map(({ row, recordedByName }) => ({
+  return rows.map(({ row, recordedByName, counts }) => ({
     ...row,
     recordedAt: row.recordedAt.toISOString(),
     recordedByName: recordedByName ?? null,
-    byCurrentExaminer: exam.doctorId !== null && row.recordedByMedicoId === exam.doctorId,
+    byCurrentExaminer: counts === true,
   }));
 }
 
@@ -156,7 +175,13 @@ export async function replaceSpecificAptitudes(
         const companyId = exam.companyId;
         const doctorId = exam.doctorId;
         const existing = await tx
-          .select()
+          .select({
+            id: aptitudes.id,
+            activityCode: aptitudes.activityCode,
+            result: aptitudes.result,
+            notes: aptitudes.notes,
+            counts: countsForExam(doctorId),
+          })
           .from(aptitudes)
           .where(
             and(eq(aptitudes.orgId, ctx.tenantId), eq(aptitudes.healthExamId, exam.id)),
@@ -173,18 +198,19 @@ export async function replaceSpecificAptitudes(
             current &&
             current.result === a.result &&
             (current.notes ?? null) === a.notes &&
-            current.recordedByMedicoId === doctorId
+            current.counts === true
           )
             continue;
           if (current)
             await tx
               .update(aptitudes)
+              // Autoria e hora: o gatilho fixa a conta da sessão e o relógio do banco.
               .set({
                 result: a.result,
                 notes: a.notes,
                 recordedBy: ctx.userId,
                 recordedByMedicoId: doctorId,
-                recordedAt: new Date(),
+                recordedAt: sql`now()`,
               })
               .where(
                 and(eq(aptitudes.orgId, ctx.tenantId), eq(aptitudes.id, current.id)),

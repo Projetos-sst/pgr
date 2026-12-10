@@ -30,7 +30,11 @@ import {
 import {
   asoSpecificAptitudeLines,
   criticalActivitiesForEmployee,
+  criticalActivitiesUnresolved,
   criticalActivityInputSchema,
+  criticalActivityWithdrawalSchema,
+  pendingPreviousCriticalActivitiesMessage,
+  previousCriticalActivitiesStatus,
   getSpecificActivity,
   missingSpecificAptitudeMessage,
   missingSpecificAptitudes,
@@ -167,6 +171,45 @@ describe("atividades críticas do plano por GES/função", () => {
     );
   });
 
+  it("atividade com GES de origem casa pelo id do GES, não pelo nome", () => {
+    const byId = [
+      {
+        exposureGroup: "Manutenção",
+        jobRole: "",
+        activityCode: "height_work",
+        gesId: "g-1",
+      },
+    ];
+    expect(
+      criticalActivitiesForEmployee(byId, {
+        gesId: "g-1",
+        gesName: "Renomeado",
+        jobRole: null,
+      }),
+    ).toEqual(["height_work"]);
+    expect(
+      criticalActivitiesForEmployee(byId, {
+        gesId: "g-2",
+        gesName: "Manutenção",
+        jobRole: null,
+      }),
+    ).toEqual([]);
+    expect(
+      criticalActivitiesForEmployee(byId, {
+        gesId: null,
+        gesName: "Manutenção",
+        jobRole: null,
+      }),
+    ).toEqual([]);
+  });
+
+  it("plano com atividade crítica e trabalhador sem GES: não resolvido", () => {
+    expect(criticalActivitiesUnresolved(plan, { gesId: null })).toBe(true);
+    expect(criticalActivitiesUnresolved(plan, { gesId: "g-1" })).toBe(false);
+    expect(criticalActivitiesUnresolved([], { gesId: null })).toBe(false);
+    expect(criticalActivitiesUnresolved(null, { gesId: null })).toBe(false);
+  });
+
   it("sem plano aprovado: null; plano legado sem atividades: nada é exigido", () => {
     expect(
       criticalActivitiesForEmployee(null, { gesName: "X", jobRole: null }),
@@ -250,6 +293,54 @@ describe("bloqueio da prévia e da conclusão (NR-7 7.5.19.2)", () => {
   });
 });
 
+describe("atividades críticas da versão anterior na nova versão do plano", () => {
+  const previous = [
+    { exposureGroup: "Manutenção", jobRole: "", activityCode: "height_work" },
+    { exposureGroup: "Pintura", jobRole: "Pintor", activityCode: "confined_space" },
+    { exposureGroup: "Raio-X", jobRole: "", activityCode: "ionizing_radiation" },
+  ];
+
+  it("segue no rascunho, retirada com motivo ou pendente (pendente bloqueia a aprovação)", () => {
+    const state = previousCriticalActivitiesStatus(
+      previous,
+      [{ exposureGroup: " manutenção", jobRole: "", activityCode: "height_work" }],
+      [
+        {
+          exposureGroup: "Pintura",
+          jobRole: "pintor",
+          activityCode: "confined_space",
+          reason: "Setor desativado em 2026.",
+        },
+      ],
+    );
+    expect(state.map((a) => [a.activityCode, a.state, a.reason])).toEqual([
+      ["height_work", "carried", null],
+      ["confined_space", "withdrawn", "Setor desativado em 2026."],
+      ["ionizing_radiation", "pending", null],
+    ]);
+    const message = pendingPreviousCriticalActivitiesMessage(
+      state.filter((a) => a.state === "pending"),
+    );
+    expect(message).toContain("Radiação");
+    expect(message).toContain("retire cada uma com motivo");
+    expect(pendingPreviousCriticalActivitiesMessage([])).toBeNull();
+  });
+
+  it("retirada exige motivo", () => {
+    const base = { exposureGroup: "Manutenção", activityCode: "height_work" };
+    expect(criticalActivityWithdrawalSchema.safeParse(base).success).toBe(false);
+    expect(
+      criticalActivityWithdrawalSchema.safeParse({ ...base, reason: "curto" }).success,
+    ).toBe(false);
+    expect(
+      criticalActivityWithdrawalSchema.parse({
+        ...base,
+        reason: "Atividade não é mais realizada.",
+      }),
+    ).toEqual({ ...base, jobRole: "", reason: "Atividade não é mais realizada." });
+  });
+});
+
 describe("ASO assinado desatualizado pelas aptidões específicas", () => {
   const signedA = { origin: "examiner" as const, conclusion: "fit" as const };
   const v5 = (aptitudes: AsoFacts["specificAptitudes"]) =>
@@ -267,6 +358,39 @@ describe("ASO assinado desatualizado pelas aptidões específicas", () => {
         conclusion: "fit",
       }),
     ).toEqual({ outdated: true, comparable: true });
+  });
+
+  it("aptidão retirada ou de outro examinador depois da assinatura desatualiza mesmo com a conferência bloqueada", () => {
+    const signed = v5([{ activityCode: "height_work", result: "fit" }]);
+    const preview = { sha256: sha(signed), content: signed };
+    // Conferência bloqueada (current null): antes ficava "não comparável".
+    expect(
+      signedAsoOutdated(signedA, {
+        preview,
+        current: null,
+        conclusion: "fit",
+        specificAptitudes: [],
+      }),
+    ).toEqual({ outdated: true, comparable: true });
+    // Mesmas aptidões e conferência bloqueada: continua não comparável (nada mudou nelas).
+    expect(
+      signedAsoOutdated(signedA, {
+        preview,
+        current: null,
+        conclusion: "fit",
+        specificAptitudes: [{ activityCode: "height_work", result: "fit" }],
+      }),
+    ).toEqual({ outdated: false, comparable: false });
+    // ASO assinado sem aptidão e aptidão registrada depois: desatualizado.
+    const without = v5([]);
+    expect(
+      signedAsoOutdated(signedA, {
+        preview: { sha256: sha(without), content: without },
+        current: null,
+        conclusion: "fit",
+        specificAptitudes: [{ activityCode: "height_work", result: "unfit" }],
+      }).outdated,
+    ).toBe(true);
   });
 
   it("prévia v4 (sem aptidões): aptidão registrada depois desatualiza; sem nenhuma, não", () => {
@@ -445,6 +569,23 @@ describe("fluxo B: aptidão específica no documento externo", () => {
         { ...exam, requiredSpecificActivities: ["height_work"] },
       ),
     ).toEqual([]);
+  });
+
+  it("plano com atividade crítica e trabalhador sem GES: bloqueia o registro", () => {
+    const list = externalAsoDivergences(doc, {
+      ...exam,
+      specificActivitiesUnresolved: true,
+    });
+    expect(registrationDivergences(list)).toEqual([
+      expect.objectContaining({
+        field: "specificAptitude",
+        found: "trabalhador sem GES",
+      }),
+    ]);
+    expect(externalAsoRefusalMessage(list)).toContain("sem GES");
+    expect(
+      externalAsoOutdated(doc, [], { ...exam, specificActivitiesUnresolved: true }),
+    ).toBe(false);
   });
 
   it("aptidão registrada pelo examinador diferente da impressa diverge; plano mudado depois não desatualiza", () => {

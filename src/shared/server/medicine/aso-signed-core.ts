@@ -118,6 +118,7 @@ export async function registerSignedAso(
   if (
     external?.pendingComplementary.length ||
     external?.requiredSpecificActivities.length ||
+    external?.specificActivitiesUnresolved ||
     (external && input.docSpecificAptitudes?.length)
   ) {
     const pending = registrationDivergences(
@@ -138,6 +139,7 @@ export async function registerSignedAso(
           ...(await repo.loadExternalExamFacts(ctx, id)),
           pendingComplementary: external.pendingComplementary,
           requiredSpecificActivities: external.requiredSpecificActivities,
+          specificActivitiesUnresolved: external.specificActivitiesUnresolved,
         },
       ),
     );
@@ -227,6 +229,7 @@ export async function listSignedAsos(ctx: TenantContext, examId: string) {
           }
         : null,
     conclusion: composition.conclusion,
+    specificAptitudes: composition.specificAptitudes,
   });
   return items.map((item) =>
     item.id === current.id ? { ...item, outdated, outdatedComparable: comparable } : item,
@@ -305,6 +308,7 @@ export async function previewExternalConference(
     pendingComplementary: prerequisites.pendingComplementary,
     alteredComplementary: prerequisites.alteredComplementary,
     requiredSpecificActivities: prerequisites.requiredSpecificActivities,
+    specificActivitiesUnresolved: prerequisites.specificActivitiesUnresolved,
   });
   const registration = registrationDivergences(divergences);
   const clinical = clinicalDivergences(divergences);

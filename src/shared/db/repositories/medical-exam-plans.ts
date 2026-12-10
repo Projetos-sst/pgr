@@ -21,7 +21,12 @@ import {
 import type { ExamType } from "@/shared/domains/pgr/health-exams";
 import {
   CRITICAL_ACTIVITY_DUPLICATE_MESSAGE,
+  criticalActivityKey,
+  pendingPreviousCriticalActivitiesMessage,
+  previousCriticalActivitiesStatus,
   type CriticalActivityValues,
+  type CriticalActivityWithdrawalValues,
+  type PreviousCriticalActivityState,
 } from "@/shared/domains/medicine/specific-aptitudes";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
@@ -54,7 +59,87 @@ export type ExamPlanDetail = MedicalExamPlan & {
   events: MedicalExamPlanEvent[];
   /** Atividades críticas declaradas pela coordenadora (NR-7 7.5.3); vazio em plano anterior à 0104. */
   criticalActivities: MedicalExamPlanCriticalActivity[];
+  /**
+   * Rascunho: atividades críticas da versão aprovada anterior e o destino de cada uma no rascunho
+   * (`carried`, `withdrawn` com motivo ou `pending`, que bloqueia a aprovação). Vazio fora do rascunho.
+   */
+  previousCriticalActivities: (Pick<
+    MedicalExamPlanCriticalActivity,
+    "exposureGroup" | "jobRole" | "activityCode" | "gesId"
+  > & { state: PreviousCriticalActivityState; reason: string | null })[];
 };
+
+/** Plano aprovado em vigor da empresa (o que a aprovação do rascunho vai substituir). */
+async function approvedPlanIdTx(tx: TenantTransaction, orgId: string, companyId: string) {
+  const [approved] = await tx
+    .select({ id: plans.id, version: plans.version })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, orgId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .orderBy(desc(plans.version))
+    .limit(1);
+  return approved ?? null;
+}
+
+async function planActivitiesTx(tx: TenantTransaction, orgId: string, planId: string) {
+  return tx
+    .select()
+    .from(criticalActivities)
+    .where(
+      and(eq(criticalActivities.orgId, orgId), eq(criticalActivities.planId, planId)),
+    )
+    .orderBy(
+      asc(criticalActivities.exposureGroup),
+      asc(criticalActivities.jobRole),
+      asc(criticalActivities.activityCode),
+    );
+}
+
+type Withdrawal = {
+  exposureGroup: string;
+  jobRole: string;
+  activityCode: string;
+  reason: string;
+};
+
+/** Retiradas registradas no rascunho (eventos `critical_activity_withdrawn`). */
+function withdrawalsOf(planEvents: readonly MedicalExamPlanEvent[]): Withdrawal[] {
+  return planEvents
+    .filter((e) => e.event === "critical_activity_withdrawn")
+    .map((e) => e.details as Withdrawal);
+}
+
+/**
+ * Destino, no rascunho, de cada atividade crítica da versão aprovada em vigor (NOB-110): a exigência
+ * não pode sumir em silêncio na versão seguinte.
+ */
+async function previousActivitiesStateTx(
+  tx: TenantTransaction,
+  orgId: string,
+  plan: MedicalExamPlan,
+  draftActivities: readonly MedicalExamPlanCriticalActivity[],
+  planEvents: readonly MedicalExamPlanEvent[],
+) {
+  if (plan.status !== "draft") return [];
+  const approved = await approvedPlanIdTx(tx, orgId, plan.companyId);
+  if (!approved) return [];
+  const previous = await planActivitiesTx(tx, orgId, approved.id);
+  return previousCriticalActivitiesStatus(
+    previous.map((a) => ({
+      exposureGroup: a.exposureGroup,
+      jobRole: a.jobRole,
+      activityCode: a.activityCode,
+      gesId: a.gesId,
+    })),
+    draftActivities,
+    withdrawalsOf(planEvents),
+  );
+}
 
 async function actorTx<T>(ctx: TenantContext, fn: (tx: TenantTransaction) => Promise<T>) {
   return withOrg(ctx.tenantId, async (tx) => {
@@ -307,6 +392,13 @@ export async function getExamPlan(
       items: planItems,
       events: planEvents,
       criticalActivities: planActivities,
+      previousCriticalActivities: await previousActivitiesStateTx(
+        tx,
+        ctx.tenantId,
+        plan,
+        planActivities,
+        planEvents,
+      ),
     };
   });
 }
@@ -606,6 +698,23 @@ export async function approveExamPlan(
         .orderBy(asc(items.exposureGroup), asc(items.jobRole), asc(items.procedureCode));
       const gap = planApprovalGapMessage(planItems);
       if (gap) throw new ValidationError(gap);
+      // NOB-110: atividade crítica da versão em vigor precisa seguir no rascunho ou ser retirada
+      // pela coordenadora, com motivo; senão a exigência da aptidão sumiria em silêncio.
+      const planEvents = await tx
+        .select()
+        .from(events)
+        .where(and(eq(events.orgId, ctx.tenantId), eq(events.planId, planId)));
+      const carried = await previousActivitiesStateTx(
+        tx,
+        ctx.tenantId,
+        plan,
+        await planActivitiesTx(tx, ctx.tenantId, planId),
+        planEvents,
+      );
+      const pendingCarry = pendingPreviousCriticalActivitiesMessage(
+        carried.filter((a) => a.state === "pending"),
+      );
+      if (pendingCarry) throw new ValidationError(pendingCarry);
       const superseded = await tx
         .update(plans)
         .set({ status: "superseded", updatedAt: new Date() })
@@ -673,6 +782,13 @@ export async function addExamPlanCriticalActivity(
               planId,
               exposureGroup: input.exposureGroup,
               jobRole: input.jobRole,
+              // GES do PGR interno, quando o grupo é inequívoco: o ASO casa pelo id.
+              gesId: await exposureGroupGesId(
+                tx,
+                ctx.tenantId,
+                plan,
+                input.exposureGroup,
+              ),
               activityCode: input.activityCode,
               createdBy: ctx.userId,
             })
@@ -737,6 +853,122 @@ export async function removeExamPlanCriticalActivity(
           jobRole: removed.jobRole,
         });
         return removed;
+      }),
+  );
+}
+
+/**
+ * "Copiar atividades críticas da versão anterior" (NOB-110): a coordenadora traz para o rascunho as
+ * atividades da versão aprovada em vigor que ainda não estão nele (com o GES de origem). Só em
+ * rascunho, só a coordenadora (a RLS repete a regra).
+ */
+export async function copyPreviousCriticalActivities(
+  ctx: TenantContext,
+  planId: string,
+): Promise<{ companyId: string; copied: MedicalExamPlanCriticalActivity[] }> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const plan = await planTx(tx, ctx.tenantId, planId);
+        assertDraft(plan);
+        await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        const approved = await approvedPlanIdTx(tx, ctx.tenantId, plan.companyId);
+        const previous = approved
+          ? await planActivitiesTx(tx, ctx.tenantId, approved.id)
+          : [];
+        if (!previous.length)
+          throw new ValidationError(
+            "Não há atividade crítica na versão aprovada anterior para copiar.",
+          );
+        const present = new Set(
+          (await planActivitiesTx(tx, ctx.tenantId, planId)).map(criticalActivityKey),
+        );
+        const missing = previous.filter((a) => !present.has(criticalActivityKey(a)));
+        if (!missing.length) return { companyId: plan.companyId, copied: [] };
+        const copied = await tx
+          .insert(criticalActivities)
+          .values(
+            missing.map((a) => ({
+              orgId: ctx.tenantId,
+              companyId: plan.companyId,
+              planId,
+              exposureGroup: a.exposureGroup,
+              jobRole: a.jobRole,
+              gesId: a.gesId,
+              activityCode: a.activityCode,
+              createdBy: ctx.userId,
+            })),
+          )
+          .returning();
+        await logEvent(tx, ctx, plan, "critical_activities_copied", {
+          fromPlanId: approved!.id,
+          fromVersion: approved!.version,
+          activities: copied.map((a) => ({
+            criticalActivityId: a.id,
+            activityCode: a.activityCode,
+            exposureGroup: a.exposureGroup,
+            jobRole: a.jobRole,
+          })),
+        });
+        return { companyId: plan.companyId, copied };
+      }),
+  );
+}
+
+/**
+ * A coordenadora retira, com motivo, uma atividade crítica da versão aprovada em vigor que não
+ * segue no rascunho (NOB-110). Fica no histórico do plano (`critical_activity_withdrawn`) e libera
+ * a aprovação dessa atividade. Atividade ainda no rascunho: retire-a do rascunho antes.
+ */
+export async function withdrawPreviousCriticalActivity(
+  ctx: TenantContext,
+  planId: string,
+  input: CriticalActivityWithdrawalValues,
+): Promise<Withdrawal & { companyId: string }> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.exam_plans.critical_activity_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const plan = await planTx(tx, ctx.tenantId, planId);
+        assertDraft(plan);
+        await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        const planEvents = await tx
+          .select()
+          .from(events)
+          .where(and(eq(events.orgId, ctx.tenantId), eq(events.planId, planId)));
+        const state = await previousActivitiesStateTx(
+          tx,
+          ctx.tenantId,
+          plan,
+          await planActivitiesTx(tx, ctx.tenantId, planId),
+          planEvents,
+        );
+        const target = state.find(
+          (a) => criticalActivityKey(a) === criticalActivityKey(input),
+        );
+        if (!target)
+          throw new ValidationError(
+            "Esta atividade crítica não está na versão aprovada em vigor.",
+          );
+        if (target.state === "carried")
+          throw new ValidationError(
+            "Esta atividade crítica está no rascunho. Retire-a do rascunho antes de registrar a retirada da versão anterior.",
+          );
+        if (target.state === "withdrawn")
+          throw new DuplicateError(
+            "A retirada desta atividade crítica já foi registrada.",
+          );
+        const withdrawal: Withdrawal = {
+          exposureGroup: target.exposureGroup,
+          jobRole: target.jobRole,
+          activityCode: target.activityCode,
+          reason: input.reason,
+        };
+        await logEvent(tx, ctx, plan, "critical_activity_withdrawn", withdrawal);
+        return { ...withdrawal, companyId: plan.companyId };
       }),
   );
 }
