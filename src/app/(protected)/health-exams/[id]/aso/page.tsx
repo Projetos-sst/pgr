@@ -42,6 +42,11 @@ import {
   externalReleaseWording,
   formatCnpj,
 } from "@/shared/domains/medicine/aso-external-conference";
+import {
+  getSpecificActivity,
+  SPECIFIC_ACTIVITY_REFERENCE,
+  SPECIFIC_APTITUDE_RESULT_LABELS,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { EXAM_TYPE_LABELS } from "@/shared/domains/pgr/health-exams";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
@@ -58,6 +63,8 @@ import {
   canReleaseExternalAsoAction,
   canInterpretProcedureResultsAction,
   getExternalConferenceExamAction,
+  getSpecificAptitudesAction,
+  canRecordSpecificAptitudesAction,
 } from "@/shared/server/actions/medicine/aso";
 
 import { PageHeader } from "../../../_ui/list";
@@ -74,6 +81,7 @@ import {
   RemoveProcedureButton,
   RevokeReuseForm,
   RevokeWaiverForm,
+  SpecificAptitudesForm,
 } from "./aso-controls";
 import {
   AsoDeliveryEvidenceButton,
@@ -211,6 +219,22 @@ function Preview({
             {content.conclusion.label}. {content.conclusion.basis}
           </dd>
         </div>
+        {content.specificAptitudes?.length ? (
+          <div>
+            <dt className="text-text font-semibold">
+              Aptidões específicas ({SPECIFIC_ACTIVITY_REFERENCE})
+            </dt>
+            <dd>
+              <ul className="list-disc pl-5">
+                {content.specificAptitudes.map((a) => (
+                  <li key={a.activityCode}>
+                    {a.label}: {a.resultLabel} ({a.reference})
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </div>
+        ) : null}
         <div>
           <dt className="text-text font-semibold">f) Médico responsável pelo PCMSO</dt>
           <dd>{coordinator}</dd>
@@ -263,6 +287,8 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     reuses,
     coordinatorEligibility,
     interpretEligibility,
+    specificAptitudes,
+    aptitudeEligibility,
   ] = await Promise.all([
     getAsoReadinessAction(id),
     listExamProceduresAction(id),
@@ -276,7 +302,13 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     listProcedureReusesAction(id),
     canActAsPcmsoCoordinatorAction(id),
     canInterpretProcedureResultsAction(id),
+    getSpecificAptitudesAction(id),
+    canRecordSpecificAptitudesAction(id),
   ]);
+  // Aptidões específicas: só o examinador do exame registra (servidor e banco conferem de novo).
+  const viewerCanRecordAptitudes = aptitudeEligibility?.ok
+    ? aptitudeEligibility.data
+    : false;
   // Só orienta a tela: o servidor e a RLS conferem o coordenador em vigor de novo.
   const viewerReleaseKind = releaseEligibility?.ok ? releaseEligibility.data : null;
   const viewerIsCoordinator = viewerReleaseKind !== null;
@@ -318,6 +350,8 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
   const signedRows = signedDocs.ok ? signedDocs.data : [];
   const currentSigned = currentSignedAso(signedRows);
   const deliveryData = deliveries.ok ? deliveries.data : null;
+  const aptitudeData = specificAptitudes?.ok ? specificAptitudes.data : null;
+  const requiredActivities = readiness.data.requiredSpecificActivities ?? [];
   // Falha de leitura ≠ vazio: cada seção avisa a falha e não oferece registro às cegas.
   const retryHref = `/health-exams/${id}/aso`;
   const voidedIds = new Set(
@@ -567,6 +601,49 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
         </section>
       ) : null}
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
+        <h2 className="text-text text-base font-semibold">
+          Aptidões para atividades específicas ({SPECIFIC_ACTIVITY_REFERENCE})
+        </h2>
+        <p className="text-text-subtle">
+          Registradas só pelo médico examinador deste exame e consignadas no ASO. As
+          exigidas vêm das atividades críticas do plano aprovado (NR-7 7.5.3); o sistema
+          não infere aptidão nem altera a conclusão geral.
+        </p>
+        {requiredActivities.length ? (
+          <p>
+            Exigidas pelo plano:{" "}
+            {requiredActivities
+              .map((code) => {
+                const activity = getSpecificActivity(code);
+                return activity ? `${activity.label} (${activity.reference})` : code;
+              })
+              .join("; ")}
+          </p>
+        ) : null}
+        {!aptitudeData ? (
+          <SectionLoadError what="as aptidões específicas" retryHref={retryHref} />
+        ) : aptitudeData.aptitudes.length ? (
+          <ul className="text-text-subtle list-disc pl-5">
+            {aptitudeData.aptitudes.map((a) => (
+              <li key={a.activityCode}>
+                {getSpecificActivity(a.activityCode)?.label ?? a.activityCode}:{" "}
+                {SPECIFIC_APTITUDE_RESULT_LABELS[a.result]} ·{" "}
+                {a.recordedByName ?? "examinador"} em {formatInstantDate(a.recordedAt)}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-text-subtle">Nenhuma aptidão específica registrada.</p>
+        )}
+        {aptitudeData && viewerCanRecordAptitudes ? (
+          <SpecificAptitudesForm
+            examId={id}
+            current={aptitudeData.aptitudes}
+            required={requiredActivities}
+          />
+        ) : null}
+      </section>
+      <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">Exames realizados</h2>
         <ul className="text-text-subtle flex flex-col gap-1">
           <li>Exame clínico — {exam.data.performedAt}</li>
@@ -668,6 +745,14 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                       doc.docFacts.examType as keyof typeof EXAM_TYPE_LABELS
                     ] ?? doc.docFacts.examType}{" "}
                     · {doc.docFacts.examDate}
+                    {doc.docFacts.specificAptitudes?.length
+                      ? ` · aptidões: ${doc.docFacts.specificAptitudes
+                          .map(
+                            (a) =>
+                              `${getSpecificActivity(a.activityCode)?.label ?? a.activityCode} ${SPECIFIC_APTITUDE_RESULT_LABELS[a.result as keyof typeof SPECIFIC_APTITUDE_RESULT_LABELS] ?? a.result}`,
+                          )
+                          .join("; ")}`
+                      : ""}
                   </span>
                 ) : null}
                 {doc.externalStatus === "legacy" ? (
@@ -747,6 +832,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               .map((doc) => ({ id: doc.id, version: doc.version }))}
             currentId={currentSigned?.id ?? null}
             examFacts={externalExam?.ok ? externalExam.data : null}
+            requiredSpecificActivities={requiredActivities}
           />
         ) : null}
       </section>

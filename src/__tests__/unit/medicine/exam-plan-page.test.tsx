@@ -43,6 +43,8 @@ jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   decideExamPlanItemAction: jest.fn(),
   addExamPlanItemAction: jest.fn(),
   approveExamPlanAction: jest.fn(),
+  addExamPlanCriticalActivityAction: jest.fn(),
+  removeExamPlanCriticalActivityAction: jest.fn(),
 }));
 
 const COMPANY = "c1111111-1111-4111-8111-111111111111";
@@ -74,6 +76,17 @@ const PLAN = {
       createdAt: "2026-11-02T10:00:00.000Z",
     },
   ],
+  criticalActivities: [] as {
+    id: string;
+    exposureGroup: string;
+    jobRole: string;
+    activityCode: string;
+  }[],
+  criticalActivityHints: [] as {
+    exposureGroup: string;
+    jobRole: string | null;
+    risks: string[];
+  }[],
 };
 
 const list = listExamPlansAction as jest.Mock;
@@ -100,6 +113,60 @@ describe("ExamPlanPage", () => {
     expect(screen.getByRole("button", { name: "Registrar decisão" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Acrescentar exame" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Aprovar plano" })).toBeInTheDocument();
+  });
+
+  it("atividades críticas (NOB-110): a coordenadora declara e retira no rascunho; dica não bloqueia", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        canDecide: true,
+        criticalActivities: [
+          {
+            id: "a1",
+            exposureGroup: "Manutenção",
+            jobRole: "",
+            activityCode: "height_work",
+          },
+        ],
+        criticalActivityHints: [
+          { exposureGroup: "Produção", jobRole: null, risks: ["Queda de altura"] },
+        ],
+      },
+    });
+    await renderPage();
+    expect(
+      screen.getByText("Trabalho em altura (NR-35 35.4.4.1)", { selector: "p" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Manutenção · todas as funções/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retirar" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Declarar atividade crítica" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(
+      /Produção: .*verifique se há atividade crítica.*Queda de altura/,
+    );
+    // A dica não bloqueia a aprovação.
+    expect(screen.getByRole("button", { name: "Aprovar plano" })).toBeInTheDocument();
+  });
+
+  it("atividades críticas: a equipe só lê; plano legado sem declaração não infere nenhuma", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        status: "approved" as const,
+        approvedAt: "2026-11-02T10:00:00.000Z",
+        canDecide: false,
+      },
+    });
+    await renderPage();
+    expect(
+      screen.getByText("Nenhuma atividade crítica declarada nesta versão."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Declarar atividade crítica" }),
+    ).not.toBeInTheDocument();
   });
 
   it("equipe sem vínculo vê o rascunho, sem controles, e o aviso", async () => {

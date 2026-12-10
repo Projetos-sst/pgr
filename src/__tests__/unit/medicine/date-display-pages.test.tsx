@@ -87,6 +87,13 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   previewExternalConferenceAction: jest.fn(),
   recordExternalReleaseAction: jest.fn(),
   revokeExternalReleaseAction: jest.fn(),
+  getSpecificAptitudesAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { aptitudes: [], requiredActivities: [] } }),
+  canRecordSpecificAptitudesAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: false }),
+  putSpecificAptitudesAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   readClinicalRecordAction: jest.fn(),
@@ -391,7 +398,12 @@ describe("Plano de exames", () => {
     (listExamPlansAction as jest.Mock).mockResolvedValue({ ok: true, data: [plan] });
     (getExamPlanAction as jest.Mock).mockResolvedValue({
       ok: true,
-      data: { ...plan, canDecide: true },
+      data: {
+        ...plan,
+        canDecide: true,
+        criticalActivities: [],
+        criticalActivityHints: [],
+      },
     });
 
     render(await ExamPlanPage({ params: Promise.resolve({ id: COMPANY }) }));

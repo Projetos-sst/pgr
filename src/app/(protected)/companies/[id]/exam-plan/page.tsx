@@ -6,6 +6,10 @@ import { formatInstantDate, formatInstantDateTime } from "@/shared/dates";
 import { clinicLocation } from "@/shared/domains/medicine/clinics";
 import { examTypesLabel, itemScheduleProblem } from "@/shared/domains/medicine/exam-plan";
 import { getProcedure } from "@/shared/domains/medicine/procedure-catalog";
+import {
+  CRITICAL_ACTIVITY_HINT_MESSAGE,
+  getSpecificActivity,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { listClinicOptionsAction } from "@/shared/server/actions/medicine/clinics";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
@@ -15,10 +19,12 @@ import {
 
 import { PageHeader } from "../../../_ui/list";
 import {
+  AddCriticalActivityForm,
   AddItemForm,
   ApproveForm,
   CreateDraftButton,
   ItemDecisionForm,
+  RemoveCriticalActivityButton,
 } from "./plan-controls";
 
 export const dynamic = "force-dynamic";
@@ -183,6 +189,64 @@ export default async function ExamPlanPage({
               ))}
             </ul>
           )}
+          <div className="flex flex-col gap-2">
+            <h3 className="text-text text-sm font-semibold">
+              Atividades críticas (NR-7 7.5.3)
+            </h3>
+            <p className="text-text-subtle text-xs">
+              Declaradas pela coordenadora no rascunho. No plano aprovado, o ASO dos
+              funcionários do grupo exige a aptidão específica (NR-7 7.5.19.2). O sistema
+              não infere atividade crítica.
+            </p>
+            {plan.criticalActivities.length === 0 ? (
+              <p className="text-text-subtle text-sm">
+                Nenhuma atividade crítica declarada nesta versão.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {plan.criticalActivities.map((activity) => {
+                  const catalog = getSpecificActivity(activity.activityCode);
+                  return (
+                    <li
+                      key={activity.id}
+                      className="rounded-lg border border-white/50 p-3 text-sm"
+                    >
+                      <p className="text-text font-semibold">
+                        {catalog?.label ?? activity.activityCode}
+                        {catalog ? ` (${catalog.reference})` : ""}
+                      </p>
+                      <p className="text-text-subtle">
+                        {activity.exposureGroup}
+                        {activity.jobRole
+                          ? ` · ${activity.jobRole}`
+                          : " · todas as funções"}
+                      </p>
+                      {editable ? (
+                        <RemoveCriticalActivityButton
+                          planId={plan.id}
+                          activityId={activity.id}
+                        />
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {plan.status === "draft"
+              ? plan.criticalActivityHints.map((hint) => (
+                  <p
+                    key={`${hint.exposureGroup}|${hint.jobRole ?? ""}`}
+                    role="note"
+                    className="text-sm text-amber-900"
+                  >
+                    {hint.exposureGroup}
+                    {hint.jobRole ? ` · ${hint.jobRole}` : ""}:{" "}
+                    {CRITICAL_ACTIVITY_HINT_MESSAGE} ({hint.risks.join("; ")})
+                  </p>
+                ))
+              : null}
+            {editable ? <AddCriticalActivityForm planId={plan.id} /> : null}
+          </div>
           {editable ? (
             <>
               <h3 className="text-text text-sm font-semibold">Acrescentar exame</h3>

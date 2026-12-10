@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 
 import {
   describeDivergence,
+  docAptitudeFieldName,
+  docSpecificAptitudesFromForm,
   EXTERNAL_ASO_ATTESTATION_LABEL,
   type ExternalAsoDivergence,
   type ExternalConferenceExamView,
@@ -20,6 +22,12 @@ import {
   type AsoSignatureMethodValue,
   type AsoSignedOriginValue,
 } from "@/shared/domains/medicine/aso-signed";
+import {
+  SPECIFIC_ACTIVITIES,
+  SPECIFIC_APTITUDE_RESULT_LABELS,
+  SPECIFIC_APTITUDE_RESULTS,
+  type SpecificActivityCode,
+} from "@/shared/domains/medicine/specific-aptitudes";
 import { EXAM_TYPE_LABELS, EXAM_TYPES } from "@/shared/domains/pgr/health-exams";
 import {
   getSignedAsoDownloadAction,
@@ -95,6 +103,8 @@ function conferencePayload(data: FormData) {
     signerRegistration: text("signerRegistration"),
     signerUf: text("signerUf"),
     conclusion: text("conclusion"),
+    // Aptidões específicas como impressas no documento (NR-7 7.5.19.2; NOB-110).
+    docSpecificAptitudes: docSpecificAptitudesFromForm(text),
   };
 }
 
@@ -181,10 +191,13 @@ export function SignedAsoForm({
   previews,
   currentId,
   examFacts = null,
+  requiredSpecificActivities = [],
 }: {
   examId: string;
   previews: PreviewOption[];
   currentId: string | null;
+  /** Atividades críticas do plano aprovado: a aptidão precisa constar no ASO externo. */
+  requiredSpecificActivities?: readonly SpecificActivityCode[];
   /** Dados do exame para comparar com o ASO externo (`null` quando a leitura falhou). */
   examFacts?: ExternalConferenceExamView | null;
 }) {
@@ -379,6 +392,33 @@ export function SignedAsoForm({
             error={fields.docExamDate ?? check.feedback.fields.docExamDate}
           />
           {examFacts ? <ExamValue value={examFacts.examDate} /> : null}
+        </fieldset>
+      ) : null}
+      {origin === "external_clinic" ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="text-text font-semibold">
+            Aptidões específicas no documento (NR-7 7.5.19.2)
+          </legend>
+          <p className="text-text-subtle text-xs">
+            Informe como impresso no ASO externo. As marcadas como exigidas são atividades
+            críticas do plano aprovado: sem elas o documento não é registrado.
+          </p>
+          {SPECIFIC_ACTIVITIES.map((activity) => {
+            const required = requiredSpecificActivities.includes(activity.code);
+            return (
+              <SelectField
+                key={activity.code}
+                label={`${activity.label} (${activity.reference})${required ? " · exigida pelo plano" : ""}`}
+                name={docAptitudeFieldName(activity.code)}
+                required={required}
+                emptyLabel={required ? "Selecione" : "Não consta no documento"}
+                options={SPECIFIC_APTITUDE_RESULTS.map((value) => ({
+                  value,
+                  label: SPECIFIC_APTITUDE_RESULT_LABELS[value],
+                }))}
+              />
+            );
+          })}
         </fieldset>
       ) : null}
       <TextField

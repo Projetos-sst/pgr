@@ -76,6 +76,8 @@ const PLAN = {
     },
   ],
   events: [],
+  criticalActivities: [],
+  criticalActivityHints: [],
 };
 
 const TYPED = {

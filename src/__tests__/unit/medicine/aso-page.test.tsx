@@ -3,7 +3,7 @@
  * a última versão aparece com aviso de prévia, conclusão e assinatura pendente; o ASO assinado
  * (NOB-163) aparece com vigente, substituído, conferência e motivo. Fictício.
  */
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import AsoPage from "@/app/(protected)/health-exams/[id]/aso/page";
 import {
@@ -17,8 +17,10 @@ import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
   canActAsPcmsoCoordinatorAction,
   canInterpretProcedureResultsAction,
+  canRecordSpecificAptitudesAction,
   canReleaseExternalAsoAction,
   getAsoDocumentAction,
+  getSpecificAptitudesAction,
   getAsoReadinessAction,
   listAsoDocumentsAction,
   listAsoDeliveriesAction,
@@ -71,6 +73,13 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   previewExternalConferenceAction: jest.fn(),
   recordExternalReleaseAction: jest.fn(),
   revokeExternalReleaseAction: jest.fn(),
+  getSpecificAptitudesAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { aptitudes: [], requiredActivities: [] } }),
+  canRecordSpecificAptitudesAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: false }),
+  putSpecificAptitudesAction: jest.fn(),
 }));
 
 const EXAM = "e1111111-1111-4111-8111-111111111111";
@@ -663,6 +672,138 @@ describe("AsoPage", () => {
       expect(article.getByText(/Postura; Metas abusivas/)).toBeInTheDocument();
       expect(article.getByText(/RQE 4321/)).toBeInTheDocument();
       expect(article.getByText(/Exame clínico \(Presencial\)/)).toBeInTheDocument();
+    });
+
+    describe("aptidões específicas (NR-7 7.5.19.2)", () => {
+      const requiring = () =>
+        (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+          ok: true,
+          data: {
+            items: [],
+            checklist: asoChecklist([]),
+            planned: null,
+            requiredSpecificActivities: ["height_work"],
+          },
+        });
+
+      it("examinador vê o formulário com a atividade exigida; a equipe só lê", async () => {
+        requiring();
+        (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+        (canRecordSpecificAptitudesAction as jest.Mock).mockResolvedValueOnce({
+          ok: true,
+          data: true,
+        });
+        await renderPage();
+        expect(
+          screen.getByText("Exigidas pelo plano: Trabalho em altura (NR-35 35.4.4.1)"),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByText(
+            /Trabalho em altura \(NR-35 35\.4\.4\.1\) · exigida pelo plano aprovado/,
+          ),
+        ).toBeInTheDocument();
+        expect(
+          screen.getByRole("button", {
+            name: "Registrar aptidões como médico examinador",
+          }),
+        ).toBeInTheDocument();
+      });
+
+      it("equipe: lista as aptidões registradas, sem formulário", async () => {
+        requiring();
+        (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+        (getSpecificAptitudesAction as jest.Mock).mockResolvedValueOnce({
+          ok: true,
+          data: {
+            requiredActivities: ["height_work"],
+            aptitudes: [
+              {
+                activityCode: "height_work",
+                result: "unfit",
+                notes: null,
+                recordedByName: "Dr. Examinador",
+                recordedAt: "2026-10-20T13:00:00.000Z",
+              },
+            ],
+          },
+        });
+        await renderPage();
+        expect(
+          screen.getByText(/Trabalho em altura: inapto · Dr. Examinador em/),
+        ).toBeInTheDocument();
+        expect(
+          screen.queryByRole("button", {
+            name: "Registrar aptidões como médico examinador",
+          }),
+        ).not.toBeInTheDocument();
+      });
+
+      it("prévia v5 mostra a seção só quando há aptidões", async () => {
+        ready();
+        const v5 = { ...content, schemaVersion: 5, specificAptitudes: [] };
+        (listAsoDocumentsAction as jest.Mock).mockResolvedValue({
+          ok: true,
+          data: [DOC],
+        });
+        (getAsoDocumentAction as jest.Mock).mockResolvedValueOnce({
+          ok: true,
+          data: { ...DOC, content: v5 },
+        });
+        const { unmount } = render(
+          await AsoPage({ params: Promise.resolve({ id: EXAM }) }),
+        );
+        expect(
+          within(screen.getByRole("article")).queryByText(/Aptidões específicas/),
+        ).not.toBeInTheDocument();
+        unmount();
+        (getAsoDocumentAction as jest.Mock).mockResolvedValueOnce({
+          ok: true,
+          data: {
+            ...DOC,
+            content: {
+              ...v5,
+              specificAptitudes: [
+                {
+                  activityCode: "height_work",
+                  label: "Trabalho em altura",
+                  result: "fit",
+                  resultLabel: "apto",
+                  reference: "NR-35 35.4.4.1",
+                },
+              ],
+            },
+          },
+        });
+        await renderPage();
+        const article = within(screen.getByRole("article"));
+        expect(
+          article.getByText("Aptidões específicas (NR-7 7.5.19.2)"),
+        ).toBeInTheDocument();
+        expect(
+          article.getByText("Trabalho em altura: apto (NR-35 35.4.4.1)"),
+        ).toBeInTheDocument();
+      });
+
+      it("fluxo B: a aptidão exigida pelo plano é campo obrigatório do documento externo", async () => {
+        requiring();
+        (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+        await renderPage();
+        fireEvent.change(screen.getByLabelText(/Origem do documento assinado/), {
+          target: { value: "external_clinic" },
+        });
+        const required = screen.getByLabelText(
+          /Trabalho em altura \(NR-35 35\.4\.4\.1\) · exigida pelo plano/,
+        );
+        // Sem `required` nativo (o servidor devolve o 422 com a mensagem da NR-35 no resumo).
+        expect(required).toHaveAttribute("name", "docAptitude_height_work");
+        expect(
+          within(required).getByRole("option", { name: "Selecione" }),
+        ).toBeInTheDocument();
+        const optional = screen.getByLabelText(/Espaço confinado \(NR-33 33\.5\.19\.2\)/);
+        expect(
+          within(optional).getByRole("option", { name: "Não consta no documento" }),
+        ).toBeInTheDocument();
+      });
     });
 
     const plannedFacts = (examType: AsoFacts["exam"]["examType"]): AsoFacts => ({

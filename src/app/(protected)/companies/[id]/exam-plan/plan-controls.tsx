@@ -3,18 +3,22 @@
 import { useId, type FormEvent } from "react";
 
 import { PLAN_EXAM_TYPES } from "@/shared/domains/medicine/exam-plan";
+import { SPECIFIC_ACTIVITIES } from "@/shared/domains/medicine/specific-aptitudes";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import { EXAM_TYPE_LABELS, type ExamType } from "@/shared/domains/pgr/health-exams";
 import {
+  addExamPlanCriticalActivityAction,
   addExamPlanItemAction,
   approveExamPlanAction,
   createExamPlanDraftAction,
   decideExamPlanItemAction,
+  removeExamPlanCriticalActivityAction,
 } from "@/shared/server/actions/medicine/exam-plans";
 
 import {
   FieldError,
   FormError,
+  SelectField,
   SubmitButton,
   TextField,
   fieldClass,
@@ -38,6 +42,7 @@ const describePlanPath = pathDescriber({
     examTypes: "Tipos de exame",
     periodicityMonths: "Periódico (meses)",
     clinicId: "Clínica",
+    activityCode: "Atividade crítica",
   },
 });
 
@@ -378,6 +383,86 @@ export function ApproveForm({ planId }: { planId: string }) {
         error={feedback.fields.note}
       />
       <SubmitButton pending={pending} label="Aprovar plano" />
+    </form>
+  );
+}
+
+const CRITICAL_ACTIVITY_OPTIONS = SPECIFIC_ACTIVITIES.map((activity) => ({
+  value: activity.code,
+  label: `${activity.label} (${activity.reference})`,
+}));
+
+/**
+ * Atividade crítica do grupo/função (NR-7 7.5.3): declarada pela coordenadora no rascunho. No plano
+ * aprovado, o ASO dos funcionários do grupo exige a aptidão para ela (NR-7 7.5.19.2).
+ */
+export function AddCriticalActivityForm({ planId }: { planId: string }) {
+  const { pending, feedback, run } = useSubmit();
+  const fields = feedback.fields;
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    run(
+      () =>
+        addExamPlanCriticalActivityAction(planId, {
+          exposureGroup: fd.get("exposureGroup"),
+          jobRole: fd.get("jobRole") ?? "",
+          activityCode: fd.get("activityCode"),
+        }),
+      {
+        slots: ["exposureGroup", "jobRole", "activityCode"],
+        onOk: () => form.reset(),
+      },
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <FormError message={feedback.formError} details={feedback.details} />
+      <TextField
+        label="Grupo de exposição"
+        name="exposureGroup"
+        required
+        error={fields.exposureGroup}
+      />
+      <TextField label="Função (opcional)" name="jobRole" error={fields.jobRole} />
+      <SelectField
+        label="Atividade crítica"
+        name="activityCode"
+        required
+        options={CRITICAL_ACTIVITY_OPTIONS}
+        emptyLabel="Selecione"
+        error={fields.activityCode}
+      />
+      <SubmitButton pending={pending} label="Declarar atividade crítica" />
+    </form>
+  );
+}
+
+export function RemoveCriticalActivityButton({
+  planId,
+  activityId,
+}: {
+  planId: string;
+  activityId: string;
+}) {
+  const { pending, feedback, run } = useSubmit();
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        run(() => removeExamPlanCriticalActivityAction(planId, activityId));
+      }}
+      className="flex flex-col gap-1"
+    >
+      <FormError message={feedback.formError} details={feedback.details} />
+      <button
+        type="submit"
+        disabled={pending}
+        className="text-danger self-start text-xs font-semibold underline disabled:opacity-50"
+      >
+        Retirar
+      </button>
     </form>
   );
 }

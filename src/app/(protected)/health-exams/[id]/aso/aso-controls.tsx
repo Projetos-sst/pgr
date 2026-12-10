@@ -12,10 +12,18 @@ import {
 } from "@/shared/domains/medicine/aso";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
+  SPECIFIC_ACTIVITIES,
+  SPECIFIC_APTITUDE_RESULT_LABELS,
+  SPECIFIC_APTITUDE_RESULTS,
+  type SpecificActivityCode,
+  type SpecificAptitudeResult,
+} from "@/shared/domains/medicine/specific-aptitudes";
+import {
   addExamProcedureAction,
   confirmExamCompanyOriginAction,
   confirmExaminerConclusionAction,
   generateAsoDocumentAction,
+  putSpecificAptitudesAction,
   recordProcedureReuseAction,
   recordProcedureWaiverAction,
   removeExamProcedureAction,
@@ -535,6 +543,77 @@ export function ExaminerConclusionForm({ examId }: { examId: string }) {
       </fieldset>
       <FieldError id={errorId} message={conclusionError} />
       <SubmitButton pending={pending} label="Confirmar como médico examinador" />
+    </form>
+  );
+}
+
+export type SpecificAptitudeValue = {
+  activityCode: string;
+  result: SpecificAptitudeResult;
+  notes: string | null;
+};
+
+/**
+ * Aptidões para atividades específicas (NR-7 7.5.19.2; NOB-110): só o médico examinador deste
+ * exame registra (servidor e banco conferem de novo). O conjunto enviado substitui o anterior;
+ * deixar "não avaliada" retira a aptidão. A conclusão geral não é derivada daqui.
+ */
+export function SpecificAptitudesForm({
+  examId,
+  current,
+  required,
+}: {
+  examId: string;
+  current: readonly SpecificAptitudeValue[];
+  required: readonly SpecificActivityCode[];
+}) {
+  const { pending, feedback, run } = useSubmit();
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fd = new FormData(event.currentTarget);
+    const aptitudes = SPECIFIC_ACTIVITIES.flatMap((activity) => {
+      const result = String(fd.get(`result_${activity.code}`) ?? "");
+      if (!result) return [];
+      const notes = String(fd.get(`notes_${activity.code}`) ?? "").trim();
+      return [{ activityCode: activity.code, result, notes: notes || null }];
+    });
+    run(() => putSpecificAptitudesAction(examId, { aptitudes }));
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <FormError message={feedback.formError} details={feedback.details} />
+      {SPECIFIC_ACTIVITIES.map((activity) => {
+        const value = current.find((a) => a.activityCode === activity.code);
+        const isRequired = required.includes(activity.code);
+        return (
+          <fieldset
+            key={activity.code}
+            className="flex flex-col gap-2 rounded-lg border border-white/50 p-3"
+          >
+            <legend className="text-text font-semibold">
+              {activity.label} ({activity.reference})
+              {isRequired ? " · exigida pelo plano aprovado" : ""}
+            </legend>
+            <SelectField
+              label="Aptidão"
+              name={`result_${activity.code}`}
+              defaultValue={value?.result ?? ""}
+              emptyLabel="Não avaliada"
+              options={SPECIFIC_APTITUDE_RESULTS.map((result) => ({
+                value: result,
+                label: SPECIFIC_APTITUDE_RESULT_LABELS[result],
+              }))}
+            />
+            <TextField
+              label="Observação (opcional, sem diagnóstico; não vai ao ASO)"
+              name={`notes_${activity.code}`}
+              defaultValue={value?.notes ?? ""}
+              isFullWidth
+            />
+          </fieldset>
+        );
+      })}
+      <SubmitButton pending={pending} label="Registrar aptidões como médico examinador" />
     </form>
   );
 }
