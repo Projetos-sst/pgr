@@ -131,6 +131,9 @@ export async function loadAnalyticalReportData(
       .select({
         procedureCode: healthExamProcedures.procedureCode,
         otherDescription: healthExamProcedures.otherDescription,
+        // Alínea c (v2): só a situação e a interpretação (normal/alterado), nunca o resultado.
+        resultStatus: healthExamProcedures.resultStatus,
+        resultInterpretation: healthExamProcedures.resultInterpretation,
       })
       .from(healthExamProcedures)
       .where(

@@ -16,8 +16,12 @@ import { stableStringify } from "./pcmso-composition";
  * - período anual contado a partir do último relatório (7.6.2), não do ano civil;
  * - simplificação do 7.6.6 só para quem se enquadra; a dispensa do 7.7.4 nunca é presumida;
  * - a discussão das variações (alínea f) é texto do médico coordenador, nunca gerado.
+ *
+ * Versões do conteúdo: v1 (NOB-154) alínea c sempre "insufficient"; v2 (NOB-154 fix): alínea c
+ * "partial", por procedimento, a partir da interpretação registrada pelo médico
+ * (`health_exam_procedures.result_interpretation`). Relatórios v1 arquivados não mudam.
  */
-export const ANALYTICAL_REPORT_SCHEMA_VERSION = 1;
+export const ANALYTICAL_REPORT_SCHEMA_VERSION = 2;
 export const ANALYTICAL_REPORT_NOTICE =
   "PRÉVIA — relatório sem assinatura do médico responsável pelo PCMSO e sem validade legal (MED-12).";
 
@@ -154,7 +158,21 @@ export function countClinicalExams(rows: ClinicalExamRow[]) {
   };
 }
 
-export type ProcedureRow = { procedureCode: string; otherDescription: string | null };
+export type ProcedureRow = {
+  procedureCode: string;
+  otherDescription: string | null;
+  /** v2: situação e interpretação do resultado (ausentes = sem interpretação registrada). */
+  resultStatus?: "available" | "pending" | null;
+  resultInterpretation?: "normal" | "altered" | null;
+};
+
+const procedureKey = (row: ProcedureRow) => {
+  const description = procedureLabel(row.procedureCode, row.otherDescription);
+  return {
+    key: `${row.procedureCode}\u0000${description.toLocaleLowerCase("pt-BR")}`,
+    description,
+  };
+};
 
 export function countProcedures(rows: ProcedureRow[]) {
   const byKey = new Map<
@@ -162,8 +180,7 @@ export function countProcedures(rows: ProcedureRow[]) {
     { procedureCode: string; description: string; count: number }
   >();
   for (const row of rows) {
-    const description = procedureLabel(row.procedureCode, row.otherDescription);
-    const key = `${row.procedureCode}\u0000${description.toLocaleLowerCase("pt-BR")}`;
+    const { key, description } = procedureKey(row);
     const entry = byKey.get(key) ?? {
       procedureCode: row.procedureCode,
       description,
@@ -179,6 +196,58 @@ export function countProcedures(rows: ProcedureRow[]) {
         a.procedureCode.localeCompare(b.procedureCode) ||
         a.description.localeCompare(b.description, "pt-BR"),
     ),
+  };
+}
+
+/**
+ * Alínea c (NR-7 7.6.2 c), por procedimento: resultados alterados e normais pela interpretação que
+ * o médico registrou; resultado disponível sem interpretação e resultado pendente ficam à parte,
+ * nunca contados como normais nem como alterados. Só agregado por procedimento (sem trabalhador).
+ */
+export function countProcedureResults(rows: ProcedureRow[]) {
+  const byKey = new Map<
+    string,
+    {
+      procedureCode: string;
+      description: string;
+      performed: number;
+      altered: number;
+      normal: number;
+      withoutInterpretation: number;
+      resultPending: number;
+    }
+  >();
+  for (const row of rows) {
+    const { key, description } = procedureKey(row);
+    const entry = byKey.get(key) ?? {
+      procedureCode: row.procedureCode,
+      description,
+      performed: 0,
+      altered: 0,
+      normal: 0,
+      withoutInterpretation: 0,
+      resultPending: 0,
+    };
+    entry.performed += 1;
+    if (row.resultStatus === "pending") entry.resultPending += 1;
+    else if (row.resultInterpretation === "altered") entry.altered += 1;
+    else if (row.resultInterpretation === "normal") entry.normal += 1;
+    else entry.withoutInterpretation += 1;
+    byKey.set(key, entry);
+  }
+  const byProcedure = [...byKey.values()].sort(
+    (a, b) =>
+      a.procedureCode.localeCompare(b.procedureCode) ||
+      a.description.localeCompare(b.description, "pt-BR"),
+  );
+  const sum = (k: "altered" | "normal" | "withoutInterpretation" | "resultPending") =>
+    byProcedure.reduce((total, p) => total + p[k], 0);
+  return {
+    altered: sum("altered"),
+    normal: sum("normal"),
+    withoutInterpretation: sum("withoutInterpretation"),
+    resultPending: sum("resultPending"),
+    byProcedure,
   };
 }
 
@@ -211,6 +280,8 @@ export type AnalyticalReportInput = {
   simplified: boolean;
   clinical: ReturnType<typeof countClinicalExams> & { unverifiedOrigin: number };
   complementary: ReturnType<typeof countProcedures>;
+  /** v2: alínea c por procedimento (interpretação registrada pelo médico). */
+  complementaryResults: ReturnType<typeof countProcedureResults>;
   cats: ReturnType<typeof countCats>;
   previous: PreviousReportRef | null;
   variationDiscussion: string | null;
@@ -328,8 +399,11 @@ export function composeAnalyticalReport(input: AnalyticalReportInput) {
     c: simplified
       ? NOT_REQUIRED("c")
       : {
-          status: "insufficient" as const,
-          note: "Resultados de exames complementares não são registrados no sistema: não há como apurar a estatística de resultados anormais. Ausência de dado não significa ausência de resultados anormais.",
+          status: "partial" as const,
+          ...input.complementaryResults,
+          criteria:
+            "Exames complementares do período (mesmo critério da alínea b), por procedimento, pela interpretação do resultado registrada pelo médico examinador ou pelo coordenador: alterado ou normal. Sem dado individual do trabalhador.",
+          note: "Resultados sem interpretação registrada (e resultados ainda pendentes) não são contados como normais nem como alterados; aparecem à parte. Ausência de interpretação não significa resultado normal.",
           reference: "NR-7 7.6.2 c; 7.6.4",
         },
     d: simplified

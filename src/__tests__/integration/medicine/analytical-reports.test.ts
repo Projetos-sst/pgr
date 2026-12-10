@@ -140,9 +140,10 @@ const req = (
     await admin`alter table health_exams disable trigger health_exams_set_company`;
     await admin`insert into health_exams (org_id, employee_id, exam_type, performed_at, aptitude) values ('org_a', ${EMPLOYEE_2}, 'periodic', '2026-05-05', 'fit')`;
     await admin`alter table health_exams enable trigger health_exams_set_company`;
-    await admin`insert into health_exam_procedures (org_id, company_id, health_exam_id, procedure_code, performed_at, created_by) values
-      ('org_a', ${I.companyA}, ${e1.id}, '0281', '2026-03-08', 'staff'),
-      ('org_a', ${I.companyA}, ${e1.id}, '0693', '2026-03-08', 'staff')`;
+    // Interpretação (alínea c, v2): 0281 alterado (registrado pelo médico); 0693 sem interpretação.
+    await admin`insert into health_exam_procedures (org_id, company_id, health_exam_id, procedure_code, performed_at, result_interpretation, created_by) values
+      ('org_a', ${I.companyA}, ${e1.id}, '0281', '2026-03-08', 'altered', 'staff'),
+      ('org_a', ${I.companyA}, ${e1.id}, '0693', '2026-03-08', null, 'staff')`;
     const acc = (
       n: number,
       type: string,
@@ -159,9 +160,10 @@ const req = (
     await acc(4, "commute", null, null);
     await acc(5, "commute", "CAT-FICT-5", null);
     await acc(6, "typical", "CAT-FICT-6", "2025-05-01", "registered", "2025-04-30");
+    return { e1 };
   }
 
-  it("contagens reais sem duplicidade; c e d insuficientes; CAT só registradas; sem dado individual", async () => {
+  it("contagens reais sem duplicidade; c parcial; d insuficiente; CAT só registradas; sem dado individual", async () => {
     await seedFacts();
     const context = await getReportContext(staff, I.companyA, FIRST);
     expect(context).toMatchObject({
@@ -195,7 +197,14 @@ const req = (
       ["0281", 1],
       ["0693", 1],
     ]);
-    expect(content.items.c.status).toBe("insufficient");
+    expect(content.schemaVersion).toBe(2);
+    expect(content.items.c).toMatchObject({
+      status: "partial",
+      altered: 1,
+      normal: 0,
+      withoutInterpretation: 1,
+      resultPending: 0,
+    });
     expect(content.items.d.status).toBe("insufficient");
     expect(content.items.e).toMatchObject({
       status: "registered_only",
@@ -223,6 +232,47 @@ const req = (
     ])
       expect(text).not.toContain(secret);
     expect(doc.contentSha256).toBe(analyticalReportHash(content));
+  });
+
+  it("alínea c (v2): por procedimento, alterado/normal pela interpretação; sem interpretação e pendente à parte", async () => {
+    const { e1 } = await seedFacts();
+    const [e2] =
+      await admin`insert into health_exams (org_id, employee_id, company_id, company_origin, exam_type, performed_at, aptitude)
+        values ('org_a', ${EMPLOYEE_2}, ${I.companyA}, 'registered', 'periodic', '2026-07-01', 'fit') returning id`;
+    await admin`insert into health_exam_procedures (org_id, company_id, health_exam_id, procedure_code, performed_at, result_status, result_interpretation, created_by) values
+      ('org_a', ${I.companyA}, ${e2.id}, '0281', '2026-06-29', 'available', 'normal', 'staff'),
+      ('org_a', ${I.companyA}, ${e2.id}, '0693', '2026-06-29', 'available', 'altered', 'staff'),
+      ('org_a', ${I.companyA}, ${e2.id}, '0296', '2026-06-29', 'pending', null, 'staff'),
+      ('org_a', ${I.companyA}, ${e1.id}, '0296', '2025-06-01', 'available', 'altered', 'staff')`;
+    const created = await generateReport(doctor, I.companyA, FIRST);
+    const content = (await getReport(staff, created.id))
+      .content as AnalyticalReportContent;
+    if (content.items.c.status !== "partial") throw new Error("alínea c não parcial");
+    expect(
+      content.items.c.byProcedure.map((p) => [
+        p.procedureCode,
+        p.performed,
+        p.altered,
+        p.normal,
+        p.withoutInterpretation,
+        p.resultPending,
+      ]),
+    ).toEqual([
+      ["0281", 2, 1, 1, 0, 0],
+      ["0296", 1, 0, 0, 0, 1],
+      ["0693", 2, 1, 0, 1, 0],
+    ]);
+    expect(content.items.c).toMatchObject({
+      altered: 2,
+      normal: 1,
+      withoutInterpretation: 1,
+      resultPending: 1,
+      note: expect.stringMatching(/não são contados como normais nem como alterados/),
+    });
+    // Só agregado por procedimento: nada do trabalhador nem do exame.
+    expect(JSON.stringify(content.items.c)).not.toMatch(
+      new RegExp([I.employeeA, EMPLOYEE_2, e1.id, e2.id].join("|")),
+    );
   });
 
   it("período anual a partir do último relatório e discussão obrigatória do coordenador", async () => {

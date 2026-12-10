@@ -1317,7 +1317,8 @@ Relatório analítico anual do PCMSO (NOB-154, NR-7 7.6.2 a 7.6.6), em `domains/
   - por tipo de exame;
   - exames sem origem comprovada ficam fora e são informados à parte;
 - b) exames complementares do período por procedimento (código e descrição da Tabela 27);
-- c) resultados anormais e d) doenças relacionadas ao trabalho: o sistema não registra resultados nem diagnósticos, então o item sai como **informação insuficiente** (7.6.4), nunca zero, e nada é inferido;
+- c) resultados anormais (conteúdo **v2**, `ANALYTICAL_REPORT_SCHEMA_VERSION = 2`): status **parcial** (`partial`), por procedimento, contando `altered` e `normal` pela interpretação registrada pelo médico (`health_exam_procedures.result_interpretation`), com `withoutInterpretation` (resultado disponível sem interpretação) e `resultPending` à parte: **não** são contados como normais nem como alterados. Só agregado por procedimento, sem dado individual (não há helper de supressão de célula pequena na Medicina). Relatórios v1 arquivados seguem com "informação insuficiente" e a nota de antes;
+- d) doenças relacionadas ao trabalho: o sistema não registra diagnósticos, então o item sai como **informação insuficiente** (7.6.4), nunca zero, e nada é inferido;
 - e) CAT com número registrado no módulo de incidentes, não canceladas, com emissão no período, por tipo (típico, trajeto, doença ocupacional):
   - CAT sem data de emissão são informadas à parte;
   - a plataforma não emite CAT nem integra com o eSocial, e zero não comprova ausência;
