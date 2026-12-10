@@ -849,7 +849,7 @@ type CellRow = {
   cell_status: FatigueCellStatus;
   cell_workers: number | null;
   cell_answers: number | null;
-  cell_values: string[] | null;
+  cell_values: (number | string)[] | null;
 };
 
 export type FatigueAggregatesView = {
@@ -891,7 +891,10 @@ export async function getFatigueAggregates(
     const versionList = published.map((v) => ({ id: v.id, version: v.version }));
     if (!version) return { ...empty, versions: versionList };
     const cells = (await tx.execute(
-      sql`select * from public.fatigue_program_aggregate_cells(${program.id}::uuid, ${version.id}::uuid)`,
+      // Valores em JSON (o driver não converte numeric[]); nunca saem do servidor.
+      sql`select cell_group, cell_ges_id, cell_question_id, cell_status, cell_workers, cell_answers,
+            array_to_json(cell_values) as cell_values
+          from public.fatigue_program_aggregate_cells(${program.id}::uuid, ${version.id}::uuid)`,
     )) as unknown as CellRow[];
     const gesNames = new Map(
       (await companyGesTx(tx, ctx.tenantId, companyId)).map((g) => [g.id, g.name]),
