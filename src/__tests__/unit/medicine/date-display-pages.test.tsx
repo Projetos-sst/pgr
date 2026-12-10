@@ -71,12 +71,56 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   voidAsoDeliveryAction: jest.fn(),
   reviewAsoDeliveryEvidenceAction: jest.fn(),
   getAsoDeliveryEvidenceAction: jest.fn(),
+  listProcedureWaiversAction: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  recordProcedureWaiverAction: jest.fn(),
+  revokeProcedureWaiverAction: jest.fn(),
+  listProcedureReusesAction: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  recordProcedureReuseAction: jest.fn(),
+  revokeProcedureReuseAction: jest.fn(),
+  canActAsPcmsoCoordinatorAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
+  setExamProcedureResultStatusAction: jest.fn(),
+  getExternalConferenceExamAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
+  canInterpretProcedureResultsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: false }),
+  previewExternalConferenceAction: jest.fn(),
+  recordExternalReleaseAction: jest.fn(),
+  revokeExternalReleaseAction: jest.fn(),
+  getSpecificAptitudesAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { aptitudes: [], requiredActivities: [] } }),
+  canRecordSpecificAptitudesAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: false }),
+  putSpecificAptitudesAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   readClinicalRecordAction: jest.fn(),
   listWorkRestrictionsAction: jest.fn(),
   addClinicalNoteAction: jest.fn(),
   recordWorkRestrictionAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/medicine/chronic-conditions", () => ({
+  listChronicConditionsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { basis: "examiner", conditions: [] } }),
+  createChronicConditionAction: jest.fn(),
+  updateChronicConditionAction: jest.fn(),
+  confirmChronicPeriodicityAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/medicine/clinics", () => ({
+  listClinicOptionsAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: "c2222222-2222-4222-8222-222222222222",
+        name: "Clínica Fictícia",
+        city: "São Luís",
+        state: "MA",
+      },
+    ],
+  }),
 }));
 jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   listExamPlansAction: jest.fn(),
@@ -354,7 +398,13 @@ describe("Plano de exames", () => {
     (listExamPlansAction as jest.Mock).mockResolvedValue({ ok: true, data: [plan] });
     (getExamPlanAction as jest.Mock).mockResolvedValue({
       ok: true,
-      data: { ...plan, canDecide: true },
+      data: {
+        ...plan,
+        canDecide: true,
+        criticalActivities: [],
+        criticalActivityHints: [],
+        previousCriticalActivities: [],
+      },
     });
 
     render(await ExamPlanPage({ params: Promise.resolve({ id: COMPANY }) }));

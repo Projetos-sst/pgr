@@ -20,14 +20,19 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 }));
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import { createHealthExam } from "@/shared/db/repositories/health-exams";
+import {
+  createHealthExam,
+  deleteHealthExam,
+} from "@/shared/db/repositories/health-exams";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import {
   addClinicalNote,
   cancelAbsence,
   confirmReturn,
+  correctReturn,
   createAbsence,
   getAbsence,
+  linkReturnExam,
   listAbsences,
   readClinicalNotes,
   updateAbsenceEnd,
@@ -35,12 +40,15 @@ import {
 import { readClinicalRecord } from "@/shared/server/medicine/clinical-record-core";
 import {
   createAbsenceAction,
+  linkAbsenceReturnExamAction,
   readAbsenceClinicalNotesAction,
 } from "@/shared/server/actions/medicine/absences";
 import { GET as LIST, POST as CREATE } from "@/app/api/v1/employees/[id]/absences/route";
 import { GET as SHOW, PUT as UPDATE_END } from "@/app/api/v1/absences/[id]/route";
 import { POST as RETURN } from "@/app/api/v1/absences/[id]/return/route";
 import { POST as CANCEL } from "@/app/api/v1/absences/[id]/cancel/route";
+import { PUT as RETURN_EXAM } from "@/app/api/v1/absences/[id]/return-exam/route";
+import { POST as CORRECT_RETURN } from "@/app/api/v1/absences/[id]/return-correction/route";
 import {
   GET as CLINICAL_GET,
   POST as CLINICAL_POST,
@@ -166,6 +174,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "return_to_work",
       performedAt: "2026-03-03",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     const returned = await confirmReturn(staff, long.id, { returnedOn: "2026-03-03" });
     expect(returned).toMatchObject({ returnedOn: "2026-03-03", endsOn: "2026-03-02" });
@@ -415,6 +424,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-02-01",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     await expect(readClinicalRecord(owner, exam.id)).rejects.toMatchObject({
       code: "FORBIDDEN",
@@ -423,5 +433,317 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     await expect(readClinicalRecord(other, exam.id)).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
+  });
+
+  it("exame de retorno (NOB-139): situação derivada, pendentes, vínculo validado, SET NULL e SQL direto", async () => {
+    const OTHER_EMPLOYEE = "11111111-1111-4111-8111-1111111111f1";
+    await admin`insert into employees (id, org_id, company_id, full_name, cpf)
+      values (${OTHER_EMPLOYEE}, 'org_a', ${I.companyA}, 'Func Outro Fictício', '11122233344')`;
+    const examOf = (employeeId: string, examType: string, performedAt: string) =>
+      createHealthExam("org_a", {
+        employeeId,
+        examType: examType as "return_to_work",
+        performedAt,
+        aptitude: "fit",
+        clinicalExamModality: "in_person",
+      });
+    // 45 dias por doença: exigido; 10 dias por acidente: não exigido.
+    const long = await createAbsence(staff, I.employeeA, {
+      cause: "illness",
+      startsOn: "2026-01-01",
+      endsOn: "2026-02-14",
+    });
+    expect(long.returnExamLink.status).toBe("return_exam_required");
+    const short = await createAbsence(staff, I.employeeA, {
+      cause: "accident",
+      startsOn: "2026-04-01",
+      endsOn: "2026-04-10",
+    });
+    expect(short.returnExamLink.status).toBe("not_required");
+    const pending = await listAbsences(staff, I.employeeA, { returnExam: "pending" });
+    expect(pending.map((a) => a.id)).toEqual([long.id]);
+    const listed = await LIST(
+      new NextRequest(
+        `http://localhost/api/v1/employees/${I.employeeA}/absences?returnExam=pending`,
+        { headers: req(staff).headers },
+      ),
+      params(I.employeeA),
+    );
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { id: string }[]).map((a) => a.id)).toEqual([
+      long.id,
+    ]);
+    const badFilter = await LIST(
+      new NextRequest(
+        `http://localhost/api/v1/employees/${I.employeeA}/absences?returnExam=todos`,
+        { headers: req(staff).headers },
+      ),
+      params(I.employeeA),
+    );
+    expect(badFilter.status).toBe(422);
+
+    // Antes do retorno confirmado não há janela: vínculo recusado.
+    const exam = await examOf(I.employeeA, "return_to_work", "2026-02-14");
+    await expect(
+      linkReturnExam(staff, long.id, { healthExamId: exam.id }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    // O retorno não é bloqueado: fica a pendência "faltando".
+    const returned = await confirmReturn(staff, long.id, { returnedOn: "2026-02-15" });
+    expect(returned.returnExamLink).toMatchObject({
+      status: "missing",
+      window: { from: "2026-01-31", to: "2026-02-15" },
+      candidates: [{ id: exam.id, performedAt: "2026-02-14" }],
+    });
+
+    // Outro funcionário, outro tipo, fora da janela, inexistente → 422.
+    const wrongEmployee = await examOf(OTHER_EMPLOYEE, "return_to_work", "2026-02-14");
+    const wrongType = await examOf(I.employeeA, "periodic", "2026-02-14");
+    const tooOld = await examOf(I.employeeA, "return_to_work", "2026-01-20");
+    const p = params(long.id);
+    for (const bad of [wrongEmployee.id, wrongType.id, tooOld.id, OTHER_EMPLOYEE]) {
+      const res = await RETURN_EXAM(req(staff, "PUT", { healthExamId: bad }), p);
+      expect(res.status).toBe(422);
+    }
+    expect(
+      (await RETURN_EXAM(req(client, "PUT", { healthExamId: exam.id }), p)).status,
+    ).toBe(403);
+    expect(
+      (await RETURN_EXAM(req(ownerB, "PUT", { healthExamId: exam.id }), p)).status,
+    ).toBe(404);
+
+    // Vínculo válido pelo REST: só id e data do exame, nada clínico.
+    const ok = await RETURN_EXAM(req(staff, "PUT", { healthExamId: exam.id }), p);
+    expect(ok.status).toBe(200);
+    const body = (await ok.json()) as {
+      returnExamLink: Record<string, unknown>;
+      events: { kind: string }[];
+    };
+    expect(body.returnExamLink).toMatchObject({
+      status: "linked",
+      examId: exam.id,
+      examPerformedAt: "2026-02-14",
+    });
+    expect(JSON.stringify(body)).not.toContain("aptitude");
+    expect(body.events.map((e) => e.kind)).toEqual([
+      "created",
+      "returned",
+      "return_exam_linked",
+    ]);
+    expect(
+      (await listAbsences(staff, I.employeeA, { returnExam: "pending" })).map(
+        (a) => a.id,
+      ),
+    ).toEqual([]);
+    // Um exame fecha um afastamento só: o exame feito no dia do retorno (15/02) cabe na janela do
+    // afastamento longo e na de um segundo afastamento iniciado nesse dia.
+    const onReturnDay = await examOf(I.employeeA, "return_to_work", "2026-02-15");
+    const another = await createAbsence(staff, I.employeeA, {
+      cause: "illness",
+      startsOn: "2026-02-15",
+      endsOn: "2026-02-19",
+    });
+    await confirmReturn(staff, another.id, { returnedOn: "2026-02-20" });
+    expect(
+      (await linkReturnExam(staff, another.id, { healthExamId: onReturnDay.id }))
+        .returnExamLink,
+    ).toMatchObject({ status: "linked", examId: onReturnDay.id });
+    await expect(
+      linkReturnExam(staff, long.id, { healthExamId: onReturnDay.id }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: "Este exame de retorno já está vinculado a outro afastamento.",
+    });
+    // Backstop: o índice único recusa direto no banco (a regra do vínculo passaria).
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set return_exam_id = ${onReturnDay.id}, last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({
+      code: "23505",
+      constraint_name: "uq_employee_absences_return_exam",
+    });
+
+    // SQL direto: afastamento com retorno confirmado só muda o vínculo; o vínculo passa pela regra.
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set ends_on = '2026-02-20', last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set return_exam_id = ${wrongType.id}, last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set return_exam_id = ${tooOld.id}, last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+
+    // Desfazer pela action e vincular de novo.
+    (requireOfficeStaff as jest.Mock).mockResolvedValue(staff);
+    const unlinked = await linkAbsenceReturnExamAction(long.id, { healthExamId: null });
+    expect(unlinked).toMatchObject({
+      ok: true,
+      data: { returnExamLink: { status: "missing" } },
+    });
+    await linkReturnExam(staff, long.id, { healthExamId: exam.id });
+    // Com exame vinculado, a data do retorno não é corrigida (nem pelo app, nem direto no banco).
+    await expect(
+      correctReturn(staff, long.id, {
+        returnedOn: "2026-02-13",
+        reason: "Data digitada errada no registro.",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set returned_on = '2026-02-13', ends_on = '2026-02-12', last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+
+    // Exame apagado: o vínculo é desfeito (SET NULL só da coluna) e a pendência volta.
+    expect(await deleteHealthExam("org_a", exam.id)).toBe(true);
+    const after = await getAbsence(staff, long.id);
+    expect(after).toMatchObject({
+      returnExamId: null,
+      returnedOn: "2026-02-15",
+      returnExamLink: { status: "missing" },
+    });
+    expect(after.events.map((e) => e.kind)).toEqual([
+      "created",
+      "returned",
+      "return_exam_linked",
+      "return_exam_unlinked",
+      "return_exam_linked",
+      "return_exam_unlinked",
+    ]);
+    // O vínculo desfeito pela exclusão fica no histórico, com o exame e o motivo.
+    expect(after.events.at(-1)).toMatchObject({
+      returnExamId: exam.id,
+      reason: "Exame de retorno excluído do cadastro de exames.",
+      actorUserId: "system:health_exam_deleted",
+    });
+
+    // Correção da data do retorno (sem vínculo): motivo obrigatório, sem sobrepor outro
+    // afastamento, histórico com anterior → novo.
+    const cp = params(long.id);
+    expect(
+      (
+        await CORRECT_RETURN(
+          req(staff, "POST", { returnedOn: "2026-02-13", reason: "curto" }),
+          cp,
+        )
+      ).status,
+    ).toBe(422);
+    await expect(
+      correctReturn(staff, long.id, {
+        returnedOn: "2026-02-15",
+        reason: "Data digitada errada no registro.",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(
+      correctReturn(staff, long.id, {
+        returnedOn: "2026-02-17",
+        reason: "Data digitada errada no registro.",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    expect(
+      (
+        await CORRECT_RETURN(
+          req(client, "POST", {
+            returnedOn: "2026-02-13",
+            reason: "Data digitada errada no registro.",
+          }),
+          cp,
+        )
+      ).status,
+    ).toBe(403);
+    const corrected = await CORRECT_RETURN(
+      req(staff, "POST", {
+        returnedOn: "2026-02-13",
+        reason: "Data digitada errada no registro.",
+      }),
+      cp,
+    );
+    expect(corrected.status).toBe(200);
+    const correctedBody = (await corrected.json()) as {
+      returnedOn: string;
+      endsOn: string;
+      returnExamLink: { status: string; window: unknown };
+      events: Record<string, unknown>[];
+    };
+    expect(correctedBody).toMatchObject({
+      returnedOn: "2026-02-13",
+      endsOn: "2026-02-12",
+      returnExamLink: {
+        status: "missing",
+        window: { from: "2026-01-29", to: "2026-02-13" },
+      },
+    });
+    expect(correctedBody.events.at(-1)).toMatchObject({
+      kind: "return_corrected",
+      previousReturnedOn: "2026-02-15",
+      returnedOn: "2026-02-13",
+      reason: "Data digitada errada no registro.",
+      actorUserId: "staff",
+    });
+    // O trigger só deixa corrigir a data: nada de voltar a "sem retorno" nem mexer no início.
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set returned_on = null, ends_on = null, return_recorded_by = null, return_recorded_at = null, last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set cancelled_at = now(), cancelled_by = 'staff', cancel_reason = 'Forjado fictício.', last_changed_by = 'staff' where id = ${long.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+  });
+
+  it("exame de retorno: exatamente 30 dias exige; afastamento aberto que já soma 30 dias fica pendente", async () => {
+    const OTHER_EMPLOYEE = "11111111-1111-4111-8111-1111111111f2";
+    await admin`insert into employees (id, org_id, company_id, full_name, cpf)
+      values (${OTHER_EMPLOYEE}, 'org_a', ${I.companyA}, 'Func Fictício 30', '55566677788')`;
+    const thirty = await createAbsence(staff, OTHER_EMPLOYEE, {
+      cause: "accident",
+      startsOn: "2025-01-01",
+      endsOn: "2025-01-30",
+    });
+    expect(thirty.returnExamLink.status).toBe("return_exam_required");
+    const twentyNine = await createAbsence(staff, OTHER_EMPLOYEE, {
+      cause: "accident",
+      startsOn: "2025-03-01",
+      endsOn: "2025-03-29",
+    });
+    expect(twentyNine.returnExamLink.status).toBe("not_required");
+    // Aberto, sem fim informado, desde 01/01/2026: já passou de 30 dias até hoje.
+    const open = await createAbsence(staff, OTHER_EMPLOYEE, {
+      cause: "illness",
+      startsOn: "2026-01-01",
+    });
+    expect(open.returnExamLink.status).toBe("return_exam_required");
+    const returnedThirty = await confirmReturn(staff, thirty.id, {
+      returnedOn: "2025-01-31",
+    });
+    expect(returnedThirty.returnExamLink.status).toBe("missing");
+    expect(
+      (await listAbsences(staff, OTHER_EMPLOYEE, { returnExam: "pending" }))
+        .map((a) => a.id)
+        .sort(),
+    ).toEqual([open.id, thirty.id].sort());
   });
 });
