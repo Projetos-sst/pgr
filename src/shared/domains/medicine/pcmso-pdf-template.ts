@@ -347,7 +347,7 @@ function examPlanByTypeSection(content: ArchivedPcmsoContent): string {
     const procedures = t.procedures ?? [];
     return `<h3>${text(t.label)}</h3>${
       procedures.length
-        ? `<table class="grid bytype"><thead><tr><th class="code">Código</th><th>Exame</th><th class="per">Periodicidade</th><th class="clinic">Clínica/local</th><th>GES / função</th></tr></thead><tbody>${procedures
+        ? `<table class="grid bytype"><thead><tr><th class="code">Código</th><th class="ex">Exame</th><th class="per">Periodicidade</th><th class="clinic">Clínica/local</th><th>GES / função</th></tr></thead><tbody>${procedures
             .map(
               (p) =>
                 `<tr><td class="code">${text(p.procedureCode, "")}</td><td>${text(p.description)}</td><td class="per">${text(p.periodicity)}</td><td class="clinic">${text(p.clinic)}</td><td class="small">${text(p.groups)}</td></tr>`,
@@ -659,7 +659,8 @@ td.hash { font-family: "Courier New", monospace; font-size: 8.5px; }
 .sign-place { margin-top: 14px; }
 table.bytype { font-size: 9.5px; }
 table.bytype td.code, table.bytype th.code { width: 42px; white-space: nowrap; }
-table.bytype th.per { width: 92px; }
+table.bytype th.ex { width: 150px; }
+table.bytype th.per { width: 80px; }
 table.bytype th.clinic { width: 110px; }
 section#cronograma, section.schedule-only { font-size: 8.5px; }
 table.schedule { font-size: 8px; line-height: 1.25; table-layout: fixed; }

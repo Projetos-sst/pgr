@@ -38,14 +38,22 @@ type ArchivedPcmso = Omit<
   Partial<
     Pick<
       PcmsoContent,
-      "analyticalReport" | "interpretation" | "textTemplate" | "examPlanByType" | "schedule"
+      | "analyticalReport"
+      | "interpretation"
+      | "textTemplate"
+      | "examPlanByType"
+      | "schedule"
     >
   >;
 
 const cellClass = "border border-white/60 px-2 py-1 align-top";
 
 /** Plano aprovado por tipo de exame (v5). */
-function ExamPlanByType({ byType }: { byType: NonNullable<ArchivedPcmso["examPlanByType"]> }) {
+function ExamPlanByType({
+  byType,
+}: {
+  byType: NonNullable<ArchivedPcmso["examPlanByType"]>;
+}) {
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-text font-semibold">
@@ -57,9 +65,11 @@ function ExamPlanByType({ byType }: { byType: NonNullable<ArchivedPcmso["examPla
           {t.procedures.length ? (
             <ul className="text-text-subtle list-disc pl-5">
               {t.procedures.map((p) => (
-                <li key={`${p.procedureCode}-${p.description}-${p.periodicity}-${p.clinic}`}>
-                  {p.procedureCode} {p.description} — {p.periodicity} · clínica: {p.clinic} ·{" "}
-                  {p.groups}
+                <li
+                  key={`${p.procedureCode}-${p.description}-${p.periodicity}-${p.clinic}`}
+                >
+                  {p.procedureCode} {p.description} — {p.periodicity} · clínica:{" "}
+                  {p.clinic} · {p.groups}
                 </li>
               ))}
             </ul>
@@ -79,7 +89,11 @@ function ExamPlanByType({ byType }: { byType: NonNullable<ArchivedPcmso["examPla
 }
 
 /** Cronograma nominal congelado na prévia (v5): só nomes e exames previstos. */
-function FrozenSchedule({ schedule }: { schedule: NonNullable<ArchivedPcmso["schedule"]> }) {
+function FrozenSchedule({
+  schedule,
+}: {
+  schedule: NonNullable<ArchivedPcmso["schedule"]>;
+}) {
   return (
     <section className="flex flex-col gap-2">
       <h3 className="text-text font-semibold">Cronograma nominal de exames</h3>
@@ -87,8 +101,9 @@ function FrozenSchedule({ schedule }: { schedule: NonNullable<ArchivedPcmso["sch
         Referência {schedule.referenceDate} · ciclo {schedule.cycle.start} a{" "}
         {schedule.cycle.end} · {schedule.summary.employees} trabalhador(es) ativo(s) ·{" "}
         {schedule.summary.planned} exame(s) com mês previsto
-        {schedule.summary.overdue ? ` · ${schedule.summary.overdue} atrasado(s)` : ""}.{" "}
-        {schedule.note}
+        {schedule.summary.overdue
+          ? ` · ${schedule.summary.overdue} atrasado(s)`
+          : ""}. {schedule.note}
       </p>
       {schedule.warnings.length ? (
         <ul className="list-disc pl-5 text-amber-900">
@@ -113,7 +128,9 @@ function FrozenSchedule({ schedule }: { schedule: NonNullable<ArchivedPcmso["sch
               {schedule.rows.map((r, i) => (
                 <tr
                   key={i}
-                  className={r.kind === "warning" ? "bg-amber-50 text-amber-900" : undefined}
+                  className={
+                    r.kind === "warning" ? "bg-amber-50 text-amber-900" : undefined
+                  }
                 >
                   <td className={cellClass}>{r.functionAndGes}</td>
                   <td className={cellClass}>{r.exam}</td>

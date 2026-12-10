@@ -1,8 +1,5 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import {
-  CLINIC_STATUS_LABELS,
-  clinicLocation,
-} from "@/shared/domains/medicine/clinics";
+import { CLINIC_STATUS_LABELS, clinicLocation } from "@/shared/domains/medicine/clinics";
 import { formatCnpj } from "@/shared/domains/pgr/companies";
 import { resolvePageParams } from "@/shared/pagination";
 import { listClinicsAction } from "@/shared/server/actions/medicine/clinics";

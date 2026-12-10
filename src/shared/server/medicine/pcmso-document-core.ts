@@ -79,17 +79,17 @@ export async function generateDocument(
     texts,
     scheduleSources,
   ] = await Promise.all([
-      loadProposalSources(ctx, id),
-      listCoordinatorAssignments(ctx, id),
-      listExamPlans(ctx, id),
-      listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
-      listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
-      listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
-      currentCriteria(ctx, id),
-      getLatestFinalizedAnalyticalReport(ctx, id),
-      currentTextBlocks(ctx, id),
-      loadNominalScheduleSources(ctx, id),
-    ]);
+    loadProposalSources(ctx, id),
+    listCoordinatorAssignments(ctx, id),
+    listExamPlans(ctx, id),
+    listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
+    listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
+    listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
+    currentCriteria(ctx, id),
+    getLatestFinalizedAnalyticalReport(ctx, id),
+    currentTextBlocks(ctx, id),
+    loadNominalScheduleSources(ctx, id),
+  ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
   const approved = plans.find((plan) => plan.status === "approved");

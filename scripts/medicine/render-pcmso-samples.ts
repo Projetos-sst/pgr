@@ -7,11 +7,20 @@
  *   node --conditions=react-server --import tsx scripts/medicine/render-pcmso-samples.ts <pasta-de-saída> [gotenbergUrl]
  *
  * gotenbergUrl padrão: http://localhost:3001. As amostras não são versionadas.
+ *
+ * Saída: prévia simples, prévia multissetor (com plano por tipo de exame e cronograma nominal de
+ * ~25 trabalhadores fictícios) e `cronograma-exemplo.pdf` (só o cronograma da multissetor).
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { deflateSync } from "node:zlib";
 
+import type { ExamType } from "../../src/shared/domains/pgr/health-exams";
+import { clinicalExamPeriodicityText } from "../../src/shared/domains/medicine/exam-plan";
+import type {
+  NominalScheduleEmployee,
+  NominalScheduleExam,
+} from "../../src/shared/domains/medicine/nominal-schedule";
 import {
   composePcmso,
   pcmsoContentHash,
@@ -88,14 +97,6 @@ const examiners = [
 ];
 const pending = [
   {
-    code: "clinics",
-    severity: "not_available" as const,
-    message:
-      "Clínicas que executam os exames complementares: cadastro de clínicas ainda não existe.",
-    reference: "MED-08; MED-04",
-    href: null,
-  },
-  {
     code: "health_campaigns",
     severity: "not_available" as const,
     message: "Ações e campanhas de saúde do programa: ainda sem registro no sistema.",
@@ -105,12 +106,19 @@ const pending = [
 ];
 
 type Item = PcmsoCompositionInput["plan"]["items"][number];
+type ScheduleFields = {
+  examTypes: ExamType[];
+  periodicityMonths: number | null;
+  clinicName: string | null;
+  gesId: string | null;
+};
 const kept = (
   exposureGroup: string,
   jobRole: string,
   procedureCode: string,
   periodicity: string,
   otherDescription: string | null = null,
+  schedule: Partial<ScheduleFields> = {},
 ): Item => ({
   exposureGroup,
   jobRole,
@@ -119,7 +127,48 @@ const kept = (
   decision: "kept",
   periodicity,
   origin: "suggested",
+  ...schedule,
 });
+
+const ALL_TYPES: ExamType[] = [
+  "admissional",
+  "periodic",
+  "change_of_function",
+  "return_to_work",
+  "dismissal",
+];
+const CLINIC_CENTER = "Clínica EXEMPLO Saúde Ocupacional — Centro";
+const CLINIC_LAB = "Laboratório EXEMPLO Análises Clínicas";
+
+/** Exame clínico (0295) em todos os tipos, periódico pela sugestão da NR-7 7.5.8, II. */
+const clinicalExam = (
+  exposureGroup: string,
+  jobRole: string,
+  months: number,
+  schedule: Partial<ScheduleFields> = {},
+): Item =>
+  kept(exposureGroup, jobRole, "0295", clinicalExamPeriodicityText(months), null, {
+    examTypes: ALL_TYPES,
+    periodicityMonths: months,
+    ...schedule,
+  });
+
+/** Tipos e meses do exame complementar a partir do texto de periodicidade da amostra. */
+function typesFromText(
+  periodicity: string,
+): Pick<ScheduleFields, "examTypes" | "periodicityMonths"> {
+  const months = /semestral/i.test(periodicity)
+    ? 6
+    : /24 meses/i.test(periodicity)
+      ? 24
+      : /anual/i.test(periodicity)
+        ? 12
+        : null;
+  const examTypes: ExamType[] = ["admissional"];
+  if (months) examTypes.push("periodic");
+  if (/demissional/i.test(periodicity)) examTypes.push("dismissal");
+  return { examTypes, periodicityMonths: months };
+}
 
 const simple: PcmsoCompositionInput = {
   cycleStart: "2026-12-01",
@@ -168,8 +217,51 @@ const simple: PcmsoCompositionInput = {
     approvedAt: "2026-11-20T13:00:00.000Z",
     approvedByName: coordinator.name,
     items: [
-      kept("Administrativo", "Recepcionista", "0296", "Admissional e a cada 24 meses"),
+      clinicalExam("Administrativo", "Recepcionista", 12, {
+        clinicName: CLINIC_CENTER,
+        gesId: "ges-simples",
+      }),
+      kept(
+        "Administrativo",
+        "Recepcionista",
+        "0296",
+        "Admissional e a cada 24 meses",
+        null,
+        {
+          examTypes: ["admissional", "periodic"],
+          periodicityMonths: 24,
+          clinicName: null,
+          gesId: "ges-simples",
+        },
+      ),
     ],
+  },
+  scheduleSources: {
+    companyId: "c-exemplo-1",
+    today: "2026-12-01",
+    employees: [
+      {
+        id: "e-s1",
+        name: "Joana Ribeiro (EXEMPLO)",
+        status: "active",
+        gesId: "ges-simples",
+        gesName: "Administrativo",
+        jobRoleTitle: "Recepcionista",
+        admissionDate: "2024-02-05",
+      },
+      {
+        id: "e-s2",
+        name: "Carlos Mendes (EXEMPLO)",
+        status: "active",
+        gesId: "ges-simples",
+        gesName: "Administrativo",
+        jobRoleTitle: "Recepcionista",
+        admissionDate: "2026-12-15",
+      },
+    ],
+    examsByEmployee: {
+      "e-s1": [{ performedAt: "2026-02-10", companyId: "c-exemplo-1" }],
+    },
   },
   examiners,
   interpretationCriteria: [
@@ -301,6 +393,81 @@ const sectors: [
   ],
 ];
 
+const MULTI_COMPANY = "c-exemplo-2";
+const gesIdOf = (sectorIndex: number) => `ges-exemplo-${sectorIndex + 1}`;
+
+/** ~25 trabalhadores fictícios (nomes marcados EXEMPLO), espalhados pelos setores e funções. */
+const WORKERS: [string, number, number, string, string | null, string | null][] = [
+  // nome, setor, função, admissão, último exame na empresa, exame em OUTRA empresa
+  ["Adriana Lopes (EXEMPLO)", 0, 0, "2019-03-11", "2026-02-14", null],
+  ["Bruno Carvalho (EXEMPLO)", 0, 0, "2021-07-05", "2025-11-20", null],
+  ["Caio Nascimento (EXEMPLO)", 0, 1, "2018-09-17", "2026-05-08", null],
+  ["Daniela Freitas (EXEMPLO)", 0, 2, "2026-12-07", null, "2026-10-01"],
+  ["Eduardo Pires (EXEMPLO)", 1, 0, "2016-01-25", "2026-03-30", null],
+  ["Fernanda Rocha (EXEMPLO)", 1, 0, "2022-04-04", "2026-08-19", null],
+  ["Gustavo Teixeira (EXEMPLO)", 1, 1, "2020-10-12", "2025-10-02", null],
+  ["Helena Barbosa (EXEMPLO)", 2, 0, "2017-06-19", "2026-06-23", null],
+  ["Igor Monteiro (EXEMPLO)", 2, 0, "2023-02-13", "2026-01-12", null],
+  ["Juliana Castro (EXEMPLO)", 2, 1, "2025-09-01", "2025-08-28", null],
+  ["Kleber Antunes (EXEMPLO)", 3, 0, "2015-11-03", "2026-04-17", null],
+  ["Larissa Gomes (EXEMPLO)", 3, 1, "2019-05-27", "2026-09-09", null],
+  ["Marcos Vieira (EXEMPLO)", 3, 1, "2024-03-18", "2026-03-04", null],
+  ["Natália Duarte (EXEMPLO)", 3, 2, "2021-12-06", "2025-12-15", null],
+  ["Otávio Ramos (EXEMPLO)", 4, 0, "2020-08-24", "2026-07-21", null],
+  ["Patrícia Moreira (EXEMPLO)", 4, 0, "2023-11-13", "2026-11-03", null],
+  ["Rafael Cunha (EXEMPLO)", 4, 1, "2018-02-26", "2026-02-02", null],
+  ["Sabrina Correia (EXEMPLO)", 4, 2, "2022-06-20", "2026-06-10", null],
+  ["Tiago Martins (EXEMPLO)", 4, 2, "2026-11-23", null, null],
+  ["Úrsula Fernandes (EXEMPLO)", 5, 0, "2017-04-10", "2025-04-22", null],
+  ["Vinícius Araújo (EXEMPLO)", 5, 1, "2021-01-18", "2026-01-26", null],
+  ["Wesley Batista (EXEMPLO)", 5, 2, "2024-08-05", "2026-08-12", null],
+  ["Yasmin Cardoso (EXEMPLO)", 5, 0, "2023-03-27", "2025-03-31", null],
+  ["Zeca Moura (EXEMPLO)", 1, 1, "2025-05-12", "2025-05-06", "2024-12-01"],
+];
+
+const multiEmployees: NominalScheduleEmployee[] = [
+  ...WORKERS.map(([name, sector, role, admissionDate], i) => ({
+    id: `e-m${i + 1}`,
+    name,
+    status: "active",
+    gesId: gesIdOf(sector),
+    gesName: sectors[sector][0],
+    jobRoleTitle: sectors[sector][1][role],
+    admissionDate,
+  })),
+  // Sem GES no cadastro: vira linha de aviso, sem exame inventado.
+  {
+    id: "e-m-sem-ges",
+    name: "Alex Prado (EXEMPLO)",
+    status: "active",
+    gesId: null,
+    gesName: null,
+    jobRoleTitle: null,
+    admissionDate: "2026-10-05",
+  },
+  // Desligado: fora do cronograma (só ativos).
+  {
+    id: "e-m-desligado",
+    name: "Desligado Fictício (EXEMPLO)",
+    status: "dismissed",
+    gesId: gesIdOf(0),
+    gesName: sectors[0][0],
+    jobRoleTitle: sectors[0][1][0],
+    admissionDate: "2015-01-05",
+  },
+];
+
+const multiExams: Record<string, NominalScheduleExam[]> = Object.fromEntries(
+  WORKERS.map(([, , , , last, other], i) => [
+    `e-m${i + 1}`,
+    [
+      ...(last ? [{ performedAt: last, companyId: MULTI_COMPANY }] : []),
+      // Exame em outra empresa não conta para o periódico (MED-07).
+      ...(other ? [{ performedAt: other, companyId: "c-outra-exemplo" }] : []),
+    ],
+  ]),
+);
+
 const multi: PcmsoCompositionInput = {
   cycleStart: "2026-11-01",
   company: {
@@ -355,19 +522,35 @@ const multi: PcmsoCompositionInput = {
     version: 3,
     approvedAt: "2026-10-28T15:00:00.000Z",
     approvedByName: coordinator.name,
-    items: sectors.flatMap(([ges, roles, , exams]) =>
-      roles.flatMap((role) =>
-        exams.map(([code, periodicity]) =>
+    items: sectors.flatMap(([ges, roles, , exams], sectorIndex) => {
+      const gesId = gesIdOf(sectorIndex);
+      // Administrativo sem clínica definida: o cronograma mostra "a definir", sem inventar local.
+      const clinicFor = (code: string) =>
+        ges === "Administrativo"
+          ? null
+          : code === "0295" || code === "0281"
+            ? CLINIC_CENTER
+            : CLINIC_LAB;
+      return roles.flatMap((role) => [
+        clinicalExam(ges, role, 12, { clinicName: clinicFor("0295"), gesId }),
+        ...exams.map(([code, periodicity]) =>
           kept(
             ges,
             role,
             code,
             periodicity,
             code === "9999" ? "Ácido hipúrico urinário (EXEMPLO)" : null,
+            { ...typesFromText(periodicity), clinicName: clinicFor(code), gesId },
           ),
         ),
-      ),
-    ),
+      ]);
+    }),
+  },
+  scheduleSources: {
+    companyId: MULTI_COMPANY,
+    today: "2026-12-01",
+    employees: multiEmployees,
+    examsByEmployee: multiExams,
   },
   examiners: [
     ...examiners,
@@ -450,6 +633,14 @@ const samples = [
     logo: fictitiousLogoDataUrl(),
     version: 4,
   },
+  // Impressão avulsa do cronograma nominal da mesma prévia multissetor.
+  {
+    file: "cronograma-exemplo.pdf",
+    input: multi,
+    logo: fictitiousLogoDataUrl(),
+    version: 4,
+    scheduleOnly: true,
+  },
 ];
 
 async function main() {
@@ -464,6 +655,7 @@ async function main() {
       version: sample.version,
       contentSha256: pcmsoContentHash(content),
       generatedAt: "2026-12-01T13:00:00.000Z",
+      scheduleOnly: "scheduleOnly" in sample ? sample.scheduleOnly : false,
     };
     const html = buildPcmsoPdfHtml(content, options);
     const form = new FormData();

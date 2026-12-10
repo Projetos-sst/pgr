@@ -43,12 +43,20 @@ export type ClinicFormInitial = {
 };
 
 /** Cadastro e edição da clínica (endereço com preenchimento por CEP via ViaCEP). */
-export function ClinicForm({ id, initial }: { id?: string; initial?: ClinicFormInitial }) {
+export function ClinicForm({
+  id,
+  initial,
+}: {
+  id?: string;
+  initial?: ClinicFormInitial;
+}) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [address, setAddress] = useState<AddressValue>(initial?.address ?? emptyAddress());
+  const [address, setAddress] = useState<AddressValue>(
+    initial?.address ?? emptyAddress(),
+  );
   const [cnpj, setCnpj] = useState(initial?.cnpj ? maskCnpjInput(initial.cnpj) : "");
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -144,7 +152,10 @@ export function ClinicForm({ id, initial }: { id?: string; initial?: ClinicFormI
 
       <FormActions>
         <CancelLink href="/clinics" />
-        <SubmitButton pending={pending} label={id ? "Salvar clínica" : "Cadastrar clínica"} />
+        <SubmitButton
+          pending={pending}
+          label={id ? "Salvar clínica" : "Cadastrar clínica"}
+        />
       </FormActions>
     </form>
   );

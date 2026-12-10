@@ -185,10 +185,7 @@ export async function countClinicDependents(
       })
       .from(medicalExamPlanItems)
       .where(
-        and(
-          eq(medicalExamPlanItems.orgId, orgId),
-          eq(medicalExamPlanItems.clinicId, id),
-        ),
+        and(eq(medicalExamPlanItems.orgId, orgId), eq(medicalExamPlanItems.clinicId, id)),
       );
     return { examPlanItems: row.examPlanItems, examPlans: row.examPlans };
   });

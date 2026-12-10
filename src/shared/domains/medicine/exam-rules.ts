@@ -52,7 +52,10 @@ export const EXAM_RULES: readonly ExamRule[] = [
       "Obrigatória para quem exerce ou exercerá atividade em ambiente com níveis de pressão sonora acima dos níveis de ação informados no PGR, independentemente do uso de protetor auditivo (item 2). Confira a avaliação do ruído no PGR.",
     periodicity:
       "No mínimo na admissão, anualmente e na demissão (item 4.1). Na demissão pode ser aceito exame realizado até 120 dias antes do fim do contrato (item 4.1.1). O intervalo pode ser reduzido a critério do médico responsável pelo PCMSO (item 4.2).",
-    defaults: { examTypes: ["admissional", "periodic", "dismissal"], periodicityMonths: 12 },
+    defaults: {
+      examTypes: ["admissional", "periodic", "dismissal"],
+      periodicityMonths: 12,
+    },
   },
   {
     id: "nr7-anexo-iii-radiografia-torax",

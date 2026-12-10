@@ -63,7 +63,9 @@ export async function getLiveNominalSchedule(
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const plan = approved ? await getExamPlan(ctx, approved.id) : null;
   return {
-    plan: plan ? { id: plan.id, version: plan.version, approvedAt: plan.approvedAt } : null,
+    plan: plan
+      ? { id: plan.id, version: plan.version, approvedAt: plan.approvedAt }
+      : null,
     schedule: buildNominalSchedule({
       companyId: id,
       today,

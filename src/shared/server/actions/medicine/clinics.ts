@@ -69,7 +69,11 @@ export async function updateClinicAction(
   return officeAction(
     "medicine.clinics.update",
     async ({ tenantId }) => {
-      const clinic = await repo.updateClinic(tenantId, id, clinicInputSchema.parse(input));
+      const clinic = await repo.updateClinic(
+        tenantId,
+        id,
+        clinicInputSchema.parse(input),
+      );
       if (!clinic) throw new NotFoundError();
       revalidatePath(BASE_PATH);
       revalidatePath(`${BASE_PATH}/${id}/edit`);

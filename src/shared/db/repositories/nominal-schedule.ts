@@ -82,9 +82,7 @@ export async function loadNominalScheduleSources(
     const examsByEmployee: Record<string, NominalScheduleExam[]> = {};
     for (const exam of exams)
       if (exam.performedAt)
-        examsByEmployee[exam.employeeId] = [
-          { performedAt: exam.performedAt, companyId },
-        ];
+        examsByEmployee[exam.employeeId] = [{ performedAt: exam.performedAt, companyId }];
     return { employees: rows, examsByEmployee };
   });
 }
