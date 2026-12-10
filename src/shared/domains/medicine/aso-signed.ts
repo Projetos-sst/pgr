@@ -2,6 +2,15 @@ import { z } from "zod";
 
 import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
 
+import {
+  EXTERNAL_DOC_FIELD_KEYS,
+  EXTERNAL_DOC_FIELD_LABELS,
+  externalDocFieldsSchema,
+  type ExternalAsoDivergence,
+  type ExternalConferenceStatus,
+  type ExternalReleaseKind,
+} from "./aso-external-conference";
+
 /**
  * ASO assinado arquivado (NOB-163; MED-01, MED-11, MED-12; NR-7 7.5.19.1 "g").
  *
@@ -10,7 +19,9 @@ import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
  * - Fluxo A (`examiner`): o examinador do exame, com identidade verificada, registra o PDF assinado
  *   a partir de uma prévia do sistema; signatário e conclusão precisam bater com o exame e a prévia.
  * - Fluxo B (`external_clinic`): a equipe do escritório arquiva o ASO assinado entregue pela clínica
- *   externa, com o signatário como consta no documento.
+ *   externa, com o signatário e os 6 campos como constam no documento (conferência de 6 campos,
+ *   `aso-external-conference.ts`): divergência de cadastro bloqueia; pendência clínica exige a
+ *   liberação pelo coordenador do PCMSO antes de o ASO ser efetivo.
  * - Correção = nova versão que substitui a anterior, com motivo; a anterior é preservada.
  */
 
@@ -99,8 +110,18 @@ export const asoSignedInputSchema = z
       .max(1000, "Máximo de 1.000 caracteres.")
       .optional()
       .default(""),
+    // Fluxo B: os 6 campos como impressos no documento externo (NOB-163, P4).
+    ...externalDocFieldsSchema.shape,
   })
   .superRefine((v, ctx) => {
+    if (v.origin === "external_clinic")
+      for (const key of EXTERNAL_DOC_FIELD_KEYS)
+        if (v[key] === null)
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `Informe: ${EXTERNAL_DOC_FIELD_LABELS[key]} (como impresso no ASO externo).`,
+          });
     if (v.origin === "examiner" && !v.previewDocumentId)
       ctx.addIssue({
         code: "custom",
@@ -127,7 +148,19 @@ export const asoSignedInputSchema = z
         message: "Motivo só vale para substituição.",
       });
   })
-  .transform((v) => ({ ...v, replaceReason: v.replacesId ? v.replaceReason : null }));
+  .transform((v) => {
+    const external = v.origin === "external_clinic";
+    return {
+      ...v,
+      replaceReason: v.replacesId ? v.replaceReason : null,
+      // Fluxo A não usa os campos do documento externo.
+      docWorkerName: external ? v.docWorkerName : null,
+      docWorkerCpf: external ? v.docWorkerCpf : null,
+      docCompanyCnpj: external ? v.docCompanyCnpj : null,
+      docExamType: external ? v.docExamType : null,
+      docExamDate: external ? v.docExamDate : null,
+    };
+  });
 
 export type AsoSignedInput = z.output<typeof asoSignedInputSchema>;
 
@@ -179,29 +212,148 @@ export type AsoSignedItem = {
    * `signedAsoOutdated`). Aviso; não bloqueia edição nem substituição (MED-11).
    */
   outdated?: boolean;
+  /** Só no vigente: `false` quando a comparação não foi possível (ver `signedAsoOutdated`). */
+  outdatedComparable?: boolean;
+  /** Fluxo B: os 6 campos como impressos no documento (`null` no fluxo A e no legado). */
+  docFacts: {
+    workerName: string;
+    workerCpfMasked: string;
+    companyCnpj: string;
+    examType: string;
+    examDate: string;
+  } | null;
+  /** Fluxo B: pendências clínicas apuradas no registro (instantâneo); vazio sem pendência. */
+  clinicalPendencies: ExternalAsoDivergence[];
+  /** Situação da conferência do ASO externo (ver `externalConferenceStatus`). */
+  externalStatus: ExternalConferenceStatus;
+  /**
+   * Vale como ASO oficial (pode ser disponibilizado). Pendência clínica sem liberação — registrada
+   * ou derivada na leitura (complementar a revisar depois do registro): `false`.
+   */
+  effective: boolean;
+  /**
+   * Liberação clínica vigente do coordenador (não revogada), quando há. `kind`:
+   * `coordinator_release` (outro médico) ou `examiner_attestation` (o próprio examinador
+   * signatário, coordenador em vigor, registrou a avaliação dos resultados).
+   */
+  activeRelease: {
+    id: string;
+    kind: ExternalReleaseKind;
+    releasedByMedicoId: string;
+    releasedByName: string | null;
+    justification: string;
+    recordedAt: string;
+  } | null;
+};
+
+/** Conteúdo arquivado de qualquer versão (1 a 4): só os campos estáveis são lidos. */
+type ArchivedAsoFacts = {
+  schemaVersion?: number;
+  examType?: { code?: string };
+  company?: { razaoSocial?: string; cnpj?: string };
+  employee?: { fullName?: string; cpf?: string };
+  risks?: { description?: string; agentType?: string }[];
+  procedures?: {
+    clinical?: { performedAt?: string };
+    complementary?: {
+      procedureCode?: string;
+      description?: string;
+      performedAt?: string;
+      origin?: string;
+    }[];
+  };
+  conclusion?: { result?: string };
+  examiner?: { registration?: string; examDate?: string };
 };
 
 /**
- * O ASO assinado vigente ainda corresponde ao exame? Fluxo A: a prévia assinada precisa ter o
- * SHA-256 da composição atual (sem prévia possível hoje = divergente). Fluxo B (sem prévia): só a
- * conclusão é comparável; diverge quando o exame tem apto/inapto efetivo diferente do documento.
- * "Apto com restrição" sem confirmação do examinador não tem conclusão efetiva: nada é inferido.
+ * Fatos estáveis do ASO, presentes desde a v1: identidade do trabalhador, empresa, tipo e data do
+ * exame, CRM/UF do examinador, conclusão e os conjuntos de riscos e de complementares realizados
+ * NESTE exame (o aproveitamento de exame anterior só existe desde a v4). Serve para comparar uma
+ * prévia de versão anterior com a composição atual sem depender do hash, que muda com o esquema.
+ */
+export function asoStableFacts(content: unknown) {
+  const c = (content ?? {}) as ArchivedAsoFacts;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const sortedSet = (values: string[]) => [...new Set(values)].sort();
+  return {
+    employee: [text(c.employee?.fullName), text(c.employee?.cpf)],
+    company: [text(c.company?.razaoSocial), text(c.company?.cnpj)],
+    examType: text(c.examType?.code),
+    examDate: text(c.procedures?.clinical?.performedAt ?? c.examiner?.examDate),
+    examinerRegistration: text(c.examiner?.registration),
+    conclusion: text(c.conclusion?.result),
+    risks: sortedSet(
+      (c.risks ?? []).map((r) => `${text(r.agentType)}\u0000${text(r.description)}`),
+    ),
+    complementary: sortedSet(
+      (c.procedures?.complementary ?? [])
+        .filter((p) => p.origin !== "previous_exam")
+        .map(
+          (p) =>
+            `${text(p.procedureCode)}\u0000${text(p.description)}\u0000${text(p.performedAt)}`,
+        ),
+    ),
+  };
+}
+
+/** As duas versões do ASO têm os mesmos fatos estáveis? */
+export function asoStableFactsEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(asoStableFacts(a)) === JSON.stringify(asoStableFacts(b));
+}
+
+export type SignedAsoComparison = {
+  /** O exame mudou de fato depois da assinatura (MED-11). */
+  outdated: boolean;
+  /**
+   * `false` quando a comparação não é possível agora (fluxo A com bloqueio na conferência: não há
+   * composição atual). Não é marcado como desatualizado; a conferência mostra os bloqueios.
+   */
+  comparable: boolean;
+};
+
+/**
+ * O ASO assinado vigente ainda corresponde ao exame?
+ * - Fluxo A: compara a prévia assinada com a composição atual.
+ *   - Conferência com bloqueio hoje: não comparável (não marca desatualizado).
+ *   - Prévia de versão de esquema anterior à atual: só os fatos estáveis (`asoStableFacts`), porque
+ *     o hash muda com o esquema sem que o exame mude.
+ *   - Mesma versão: SHA-256 da prévia × da composição atual.
+ *   - Prévia assinada não encontrada: divergente.
+ * - Fluxo B (sem prévia): só a conclusão; diverge quando o exame tem apto/inapto efetivo diferente
+ *   do documento. "Apto com restrição" sem confirmação do examinador não tem conclusão efetiva.
  */
 export function signedAsoOutdated(
   signed: Pick<AsoSignedItem, "origin" | "conclusion">,
   now: {
-    /** SHA-256 da prévia assinada (fluxo A). */
-    previewSha256: string | null;
-    /** SHA-256 da composição atual; `null` com bloqueio na conferência. */
-    currentSha256: string | null;
+    /** Prévia assinada (fluxo A), com o conteúdo arquivado. */
+    preview: { sha256: string; content: unknown } | null;
+    /** Composição atual; `null` com bloqueio na conferência. */
+    current: { sha256: string; content: unknown; schemaVersion: number } | null;
     /** Apto/inapto efetivo do exame hoje; `null` sem conclusão. */
     conclusion: "fit" | "unfit" | null;
   },
-): boolean {
-  if (signed.origin === "examiner")
-    return !now.previewSha256 || now.previewSha256 !== now.currentSha256;
-  return now.conclusion !== null && now.conclusion !== signed.conclusion;
+): SignedAsoComparison {
+  if (signed.origin !== "examiner")
+    return {
+      outdated: now.conclusion !== null && now.conclusion !== signed.conclusion,
+      comparable: true,
+    };
+  if (!now.preview) return { outdated: true, comparable: true };
+  if (!now.current) return { outdated: false, comparable: false };
+  const previewVersion =
+    (now.preview.content as { schemaVersion?: number } | null)?.schemaVersion ?? 1;
+  if (previewVersion < now.current.schemaVersion)
+    return {
+      outdated: !asoStableFactsEqual(now.preview.content, now.current.content),
+      comparable: true,
+    };
+  return { outdated: now.preview.sha256 !== now.current.sha256, comparable: true };
 }
+
+/** Vigente do fluxo A sem comparação possível agora (conferência com bloqueio). */
+export const ASO_SIGNED_NOT_COMPARABLE_MESSAGE =
+  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a conferência do ASO tem pendências (veja acima). Resolvidas as pendências, a comparação volta a ser feita.";
 
 /** Documento assinado vigente já existe: o novo registro precisa ser a substituição dele. */
 export const SIGNED_CURRENT_EXISTS_MESSAGE =

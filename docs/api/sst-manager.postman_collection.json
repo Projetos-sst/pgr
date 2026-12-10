@@ -325,6 +325,16 @@
       "type": "string"
     },
     {
+      "key": "procedureWaiverId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "procedureReuseId",
+      "value": "",
+      "type": "string"
+    },
+    {
       "key": "analyticalReportId",
       "value": "",
       "type": "string"
@@ -419,6 +429,23 @@
       "key": "commercialOneOffOrderId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "externalReleaseId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "pcmsoTextBlockKey",
+      "value": "methodology"
+    },
+    {
+      "key": "clinicId",
+      "value": ""
+    },
+    {
+      "key": "healthCampaignId",
+      "value": ""
     }
   ],
   "item": [
@@ -3550,6 +3577,182 @@
       ]
     },
     {
+      "name": "Clínicas (NOB-122, P2)",
+      "item": [
+        {
+          "name": "GET /clinics (list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics?search=&status=&page=1&pageSize=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics"],
+              "query": [
+                {
+                  "key": "search",
+                  "value": ""
+                },
+                {
+                  "key": "status",
+                  "value": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /clinics (create)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Clínica Fictícia Saúde\",\n  \"cnpj\": \"11222333000181\",\n  \"zipCode\": \"65000000\",\n  \"street\": \"Rua Fictícia\",\n  \"number\": \"100\",\n  \"district\": \"Centro\",\n  \"city\": \"São Luís\",\n  \"state\": \"MA\",\n  \"phone\": \"(98) 3000-0000\",\n  \"email\": \"contato@clinica.example\",\n  \"contactName\": \"Recepção\",\n  \"notes\": \"Exemplo fictício\",\n  \"status\": \"active\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('clinicId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /clinics/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}"]
+            }
+          }
+        },
+        {
+          "name": "PUT /clinics/{id}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Clínica Fictícia Saúde\",\n  \"cnpj\": \"11222333000181\",\n  \"zipCode\": \"65000000\",\n  \"street\": \"Rua Fictícia\",\n  \"number\": \"100\",\n  \"district\": \"Centro\",\n  \"city\": \"São Luís\",\n  \"state\": \"MA\",\n  \"phone\": \"(98) 3000-0000\",\n  \"email\": \"contato@clinica.example\",\n  \"contactName\": \"Recepção\",\n  \"notes\": \"Exemplo fictício\",\n  \"status\": \"inactive\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /clinics/{id}",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}"]
+            }
+          }
+        },
+        {
+          "name": "GET /clinics/{id}/dependents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/clinics/{{clinicId}}/dependents",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "clinics", "{{clinicId}}", "dependents"]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Coordenador do PCMSO (MED-02, NOB-121)",
       "description": "Designação do médico responsável pelo PCMSO por empresa e período. Escrita só owner (x-dev-role=owner e x-dev-user com membership owner no tenant). Sem DELETE: histórico preservado.",
       "item": [
@@ -4431,7 +4634,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"decision\": \"removed\",\n  \"periodicity\": \"Anual\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\"\n}"
+              "raw": "{\n  \"decision\": \"removed\",\n  \"periodicity\": \"Anual\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\",\n  \"examTypes\": [\n    \"admissional\",\n    \"periodic\",\n    \"dismissal\"\n  ],\n  \"periodicityMonths\": 12,\n  \"clinicId\": \"{{clinicId}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/items/{{examPlanItemId}}",
@@ -4472,7 +4675,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"exposureGroup\": \"Produção\",\n  \"code\": \"1057\",\n  \"periodicity\": \"Admissional e a cada dois anos\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\"\n}"
+              "raw": "{\n  \"exposureGroup\": \"Produção\",\n  \"code\": \"1057\",\n  \"periodicity\": \"Admissional e a cada dois anos\",\n  \"justification\": \"Justificativa clínica (exemplo fictício).\",\n  \"examTypes\": [\n    \"admissional\",\n    \"periodic\",\n    \"dismissal\"\n  ],\n  \"periodicityMonths\": 12,\n  \"clinicId\": \"{{clinicId}}\"\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/exam-plans/{{examPlanId}}/items",
@@ -4614,6 +4817,40 @@
             },
             "description": "Versão arquivada com content e contentSha256. Imutável; status sempre preview."
           }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-documents/{docId}/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-documents/{{pcmsoDocumentId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "pcmso-documents",
+                "{{pcmsoDocumentId}}",
+                "pdf"
+              ]
+            },
+            "description": "PDF da prévia arquivada do PCMSO (application/pdf, anexo pcmso-previa-v{n}.pdf), gerado do conteúdo arquivado pelo Gotenberg, com a faixa \"PRÉVIA — sem validade como PCMSO assinado\" e página X de Y. Hash divergente → 422; client → 403; outro tenant ou prévia de outra empresa → 404; Gotenberg fora → 503. Use \"Send and Download\". NOB-109."
+          }
         }
       ]
     },
@@ -4731,6 +4968,533 @@
               ]
             },
             "description": "Histórico (todas as versões) do procedimento, da mais recente à mais antiga. Código inválido → 422."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Texto-base do PCMSO (NOB-109)",
+      "item": [
+        {
+          "name": "GET /companies/{id}/pcmso-text-blocks",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-text-blocks"]
+            },
+            "description": "Blocos do texto-base em ordem (fixos e editáveis), com o texto efetivo, a proveniência (fixed, default, default_adopted, edited), a versão e canEdit (coordenador em vigor). 404 outro tenant; 403 sem Medicina ou client."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pcmso-text-blocks",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"methodology\",\n  \"body\": \"Texto do médico coordenador.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-text-blocks"]
+            },
+            "description": "Nova versão de bloco editável: { key, body } (texto próprio, até 8.000 caracteres) ou { key, revertToDefault: true } (adota o texto padrão do modelo). Só a conta vinculada ao coordenador em vigor, médico com identidade verificada (x-dev-user = usuário vinculado); owner, equipe, psicólogo e outros médicos → 403. Bloco fixo ou inválido → 422. Só inclusão. 201."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pcmso-text-blocks (adotar o padrão)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"first_aid\",\n  \"revertToDefault\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-text-blocks"]
+            },
+            "description": "Adoção expressa do texto padrão do modelo para o bloco (sem texto próprio). Mesmas regras de autoria. 201."
+          }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-text-blocks/{key}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-text-blocks/{{pcmsoTextBlockKey}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "pcmso-text-blocks",
+                "{{pcmsoTextBlockKey}}"
+              ]
+            },
+            "description": "Histórico do bloco editável (todas as versões, da mais recente à mais antiga) e o texto padrão do modelo. Chave fixa ou inválida → 422."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cronograma nominal do PCMSO (NOB-109, P2)",
+      "item": [
+        {
+          "name": "GET /companies/{id}/pcmso-schedule (JSON)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?month=&ges=&type=&sort=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
+              "query": [
+                {
+                  "key": "month",
+                  "value": ""
+                },
+                {
+                  "key": "ges",
+                  "value": ""
+                },
+                {
+                  "key": "type",
+                  "value": ""
+                },
+                {
+                  "key": "sort",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-schedule?format=csv",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?format=csv&month=&ges=&type=&sort=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv"
+                },
+                {
+                  "key": "month",
+                  "value": ""
+                },
+                {
+                  "key": "ges",
+                  "value": ""
+                },
+                {
+                  "key": "type",
+                  "value": ""
+                },
+                {
+                  "key": "sort",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Campanhas de saúde (NOB-108)",
+      "description": "Plano anual de campanhas e ações de saúde da empresa. O calendário do Ministério da Saúde é só sugestão (GET /health-campaign-catalog). Cinco campos obrigatórios: tema, período, público-alvo, responsável e, ao realizar, o registro da realização. Sem dado clínico. PUT é substituição completa e aceita null nos opcionais (GET → PUT funciona); catalogCode ausente mantém o vínculo, null desvincula. Situação: planned → in_progress|done|cancelled; in_progress → done|cancelled|planned; cancelled → planned; done é final (registro só corrigido por PUT /execution). DELETE só de campanha planejada. Sugestões: 201 se criou alguma, 200 com created [] se todas já existiam.",
+      "item": [
+        {
+          "name": "GET /health-campaign-catalog (sugestões versionadas)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-campaign-catalog",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health-campaign-catalog"]
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/health-campaigns (list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns?year=2027&status=&page=1&pageSize=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "health-campaigns"],
+              "query": [
+                {
+                  "key": "year",
+                  "value": "2027"
+                },
+                {
+                  "key": "status",
+                  "value": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /companies/{id}/health-campaigns (create)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "health-campaigns"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"responsibleUserId\": null,\n  \"catalogCode\": null,\n  \"status\": \"planned\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": null,\n  \"indicator\": null,\n  \"notes\": null\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('healthCampaignId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /companies/{id}/health-campaigns/suggestions (do catálogo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/suggestions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "suggestions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"year\": 2026,\n  \"responsibleName\": \"Enfermeira do trabalho fictícia\",\n  \"items\": [\n    {\n      \"code\": \"MS-OUTUBRO-ROSA\"\n    },\n    {\n      \"code\": \"MS-NOVEMBRO-AZUL\"\n    },\n    {\n      \"code\": \"MS-INFLUENZA-2026\",\n      \"periodStart\": \"2026-04-06\",\n      \"periodEnd\": \"2026-05-30\"\n    }\n  ]\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/health-campaigns/{campaignId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}"
+              ]
+            }
+          }
+        },
+        {
+          "name": "PUT /companies/{id}/health-campaigns/{campaignId} (substituição; sem catalogCode = mantém o vínculo)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"theme\": \"Ginástica laboral (fictícia)\",\n  \"periodStart\": \"2027-03-01\",\n  \"periodEnd\": \"2027-03-31\",\n  \"targetAudience\": \"Setor de produção\",\n  \"responsibleName\": \"Técnica de segurança fictícia\",\n  \"responsibleUserId\": null,\n  \"status\": \"in_progress\",\n  \"objective\": \"Reduzir queixas osteomusculares (fictício)\",\n  \"goal\": null,\n  \"indicator\": null,\n  \"notes\": null,\n  \"performedOn\": null,\n  \"executionRecord\": null,\n  \"participantsCount\": null,\n  \"evidencePath\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "PUT /companies/{id}/health-campaigns/{campaignId}/execution (registro da realização)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}/execution",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}",
+                "execution"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"performedOn\": \"2026-12-01\",\n  \"executionRecord\": \"Sessões de 15 minutos nos três turnos (fictício).\",\n  \"participantsCount\": 42,\n  \"evidencePath\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/health-campaigns/{campaignId}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}/history",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}",
+                "history"
+              ]
+            }
+          }
+        },
+        {
+          "name": "DELETE /companies/{id}/health-campaigns/{campaignId} (só planejada)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/health-campaigns/{{healthCampaignId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "health-campaigns",
+                "{{healthCampaignId}}"
+              ]
+            }
           }
         }
       ]
@@ -5737,7 +6501,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"doctorId\": \"{{medicoId}}\",\n  \"examType\": \"admissional\",\n  \"performedAt\": \"2026-01-14\",\n  \"validUntil\": \"2027-01-14\",\n  \"aptitude\": \"fit\"\n}"
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"doctorId\": \"{{medicoId}}\",\n  \"examType\": \"admissional\",\n  \"performedAt\": \"2026-01-14\",\n  \"validUntil\": \"2027-01-14\",\n  \"aptitude\": \"fit\",\n  \"clinicalExamModality\": \"in_person\"\n}"
             }
           }
         },
@@ -5767,7 +6531,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-03-10\",\n  \"validUntil\": \"2026-03-09\",\n  \"aptitude\": \"fit\"\n}"
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-03-10\",\n  \"validUntil\": \"2026-03-09\",\n  \"aptitude\": \"fit\",\n  \"clinicalExamModality\": \"in_person\"\n}"
             }
           }
         },
@@ -5817,7 +6581,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-02-03\",\n  \"aptitude\": \"fit_with_restrictions\"\n}"
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"examType\": \"periodic\",\n  \"performedAt\": \"2026-02-03\",\n  \"aptitude\": \"fit_with_restrictions\",\n  \"clinicalExamModality\": \"in_person\"\n}"
             }
           }
         },
@@ -5908,7 +6672,48 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "health-exams", "{{healthExamId}}", "procedures"]
             },
-            "description": "Registra exame complementar realizado. Data não futura; 9999 exige otherDescription; sem resultado clínico. Duplicado → 409. 201."
+            "description": "Registra exame complementar realizado. Data não futura; 9999 exige otherDescription; sem resultado clínico. resultInterpretation (normal | altered) só pelo médico examinador do exame ou pelo coordenador do PCMSO em vigor, pela conta vinculada e verificada (demais → 403, também no gatilho); a equipe registra sem interpretação. Duplicado → 409. 201."
+          }
+        },
+        {
+          "name": "PUT /health-exams/{id}/procedures/{procedureId}",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resultStatus\": \"available\",\n  \"resultInterpretation\": \"altered\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedures/{{examProcedureId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedures",
+                "{{examProcedureId}}"
+              ]
+            },
+            "description": "NOB-110/NOB-163: altera a situação do resultado (available | pending) e/ou a interpretação (normal | altered | null = não informado). Interpretação só com resultado disponível; marcar pendente a limpa (a equipe pode). Registrar ou mudar a interpretação: só o médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada e verificada (devUser = a conta do médico); owner, equipe e psicólogo → 403 (também no gatilho do banco). Dado clínico: nunca no ASO nem para o perfil cliente. Resultado pendente de complementar previsto bloqueia o ASO; alterado ou sem interpretação é a pendência clínica do ASO externo (só normal dispensa a revisão); mudar depois do registro deixa o ASO externo pendente de revisão clínica. 200; 403; 422 valor inválido ou interpretação com resultado pendente; 404 outro tenant. Resultado pendente depois do ASO externo registrado deixa o ASO pendente de resultado (não efetivo, mesmo liberado)."
           }
         },
         {
@@ -5945,7 +6750,7 @@
                 "{{examProcedureId}}"
               ]
             },
-            "description": "Remove registro digitado errado. Prévias já arquivadas guardam a própria cópia. 204."
+            "description": "Remove registro digitado errado. Prévias já arquivadas guardam a própria cópia. 204. Exame com ASO assinado ou complementar aproveitado (aceite vigente) em outro exame → 409 IN_USE (também no gatilho do banco): corrija pela situação do resultado ou pela substituição do ASO."
           }
         },
         {
@@ -6177,6 +6982,280 @@
             },
             "description": "Prévia arquivada com content e contentSha256. Imutável; nunca contém observações clínicas do exame."
           }
+        },
+        {
+          "name": "GET /health-exams/{id}/procedure-waivers",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-waivers"
+              ]
+            },
+            "description": "NOB-110: histórico de dispensas e revogações de complementares previstos (autor, base examinador/coordenador, revokedById)."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-waivers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"0281\",\n  \"reasonCategory\": \"normative_exception\",\n  \"normativeRef\": \"nr7_anexo2_4_1_1_audiometria\",\n  \"justification\": \"Audiometria realizada há menos de 120 dias do desligamento (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-waivers"
+              ]
+            },
+            "description": "NOB-110 (revisão clínica, 0101): dispensa de complementar previsto só por exceção da NR-7 (reasonCategory normative_exception + normativeRef da lista fechada; hoje só nr7_anexo2_4_1_1_audiometria: audiometria 0281 no demissional com outra disponível, mesmo trabalhador e empresa, até 120 dias antes do desligamento). NR-7 7.5.15 (Quadro 1) fica fora até existir o mapeamento curado Quadro 1 → Tabela 27 (pendente). Só o médico responsável pelo PCMSO em vigor, pela conta vinculada (identidade verificada); examinador (NR-7 7.5.4 d), owner, equipe e psicólogo → 403 (também RLS). Referência fora da lista, que não vale para o tipo de exame/procedimento ou sem audiometria anterior em 120 dias, categoria not_required_on_occasion ou resultado pendente → 422 (também gatilho). Justificativa ≥ 15 caracteres; não entra no ASO. 201."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-waivers/{waiverId}/revoke",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Exame passa a ser exigido nesta ocasião (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-waivers/{{procedureWaiverId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-waivers",
+                "{{procedureWaiverId}}",
+                "revoke"
+              ]
+            },
+            "description": "NOB-110: revoga a dispensa com novo registro (só inclusão); a pendência volta a bloquear. Revoga o médico examinador do exame ou o coordenador do PCMSO em vigor. 201; já revogada → 422."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/procedure-reuses",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-reuses",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-reuses"
+              ]
+            },
+            "description": "NOB-110: histórico de aceites e revogações de aproveitamento de complementar anterior no admissional (autor, revokedById). 200; 404 outro tenant."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-reuses",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"sourceProcedureId\": \"{{examProcedureId}}\",\n  \"justification\": \"Audiometria recente na mesma empresa, mesma exposição (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-reuses",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-reuses"
+              ]
+            },
+            "description": "NOB-110 (revisão clínica, 0101): aceite explícito do aproveitamento — nunca automático. Só o médico responsável pelo PCMSO em vigor, pela conta vinculada; examinador, owner, equipe e psicólogo → 403 (também RLS). Origem: linha de health_exam_procedures de outro exame do mesmo trabalhador, na mesma empresa (MED-07, decisão do produto), mesmo procedimento, resultado disponível, nos 90 dias anteriores ao admissional (NR-7 7.5.17); fora disso → 422. Um aceite vigente por procedimento. 201."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/procedure-reuses/{reuseId}/revoke",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Exposição mudou: refazer o exame (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/procedure-reuses/{{procedureReuseId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "procedure-reuses",
+                "{{procedureReuseId}}",
+                "revoke"
+              ]
+            },
+            "description": "NOB-110: revoga o aceite com novo registro (só inclusão); a pendência volta a bloquear. Só o médico responsável pelo PCMSO em vigor. 201; já revogado → 422."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/aso-documents/{docId}/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/aso-documents/{{asoDocumentId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "aso-documents",
+                "{{asoDocumentId}}",
+                "pdf"
+              ]
+            },
+            "description": "NOB-110: PDF da prévia arquivada, gerado do conteúdo arquivado (hash conferido) via Gotenberg. Marca \"PRÉVIA — sem validade como ASO assinado\"; nunca traz assinatura. 200 application/pdf; cliente 403; outro tenant/exame 404; Gotenberg indisponível 503."
+          }
         }
       ]
     },
@@ -6286,6 +7365,41 @@
                   "type": "text"
                 },
                 {
+                  "key": "docWorkerName",
+                  "value": "Func A",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docWorkerCpf",
+                  "value": "123.456.789-01",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docCompanyCnpj",
+                  "value": "11.222.333/0001-81",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docExamType",
+                  "value": "admissional",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docExamDate",
+                  "value": "2026-10-20",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
                   "key": "replacesId",
                   "value": "",
                   "type": "text"
@@ -6333,6 +7447,200 @@
               "path": ["api", "v1", "signed-asos", "{{signedAsoId}}", "download"]
             },
             "description": "{ url, expiresInSeconds, sha256 }: URL assinada curta do PDF; o caminho sai do registro do tenant."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/signed-asos/external-conference",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/external-conference",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "external-conference"
+              ]
+            },
+            "description": "NOB-163 (P4): dados do exame para comparar com o ASO da clínica externa (CPF mascarado, só os 2 últimos dígitos). Não preenchem o documento. 200; outro tenant 404; cliente 403."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/external-conference (conferência prévia)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"docWorkerName\": \"Func A\",\n  \"docWorkerCpf\": \"123.456.789-01\",\n  \"docCompanyCnpj\": \"11.222.333/0001-81\",\n  \"docExamType\": \"admissional\",\n  \"docExamDate\": \"2026-10-20\",\n  \"signerName\": \"Dra. Clínica Externa Fictícia\",\n  \"signerRegistration\": \"88001\",\n  \"signerUf\": \"PI\",\n  \"conclusion\": \"fit\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/external-conference",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "external-conference"
+              ]
+            },
+            "description": "NOB-163 (P4): conferência de 6 campos sem gravar (trabalhador, CPF, CNPJ, tipo, data, examinador) + conclusão × aptidão. 200 com { divergences[{field, kind: registration|clinical, expected, found}], warnings (nome do examinador diferente com CRM/UF conferindo; não bloqueia), modalityProblem (exame clínico remoto ou sem modalidade: recusa não liberável), canRegister, clinicalReleaseRequired, exam }. Divergência de cadastro (inclusive a conclusão), complementar previsto não atendido ou modalidade fazem o registro (POST signed-asos) ser recusado com 422; complementar alterado ou sem interpretação é pendência clínica: aceita, mas o ASO só vale após a liberação do coordenador (ou, se ele é o signatário, a avaliação registrada por ele). Nunca automático."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/signed-asos/{signedId}/external-releases",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/external-releases",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "external-releases"
+              ]
+            },
+            "description": "NOB-163 (P4): histórico de liberações clínicas e revogações do ASO externo (com revokedById). 200; outro tenant 404; cliente 403."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/{signedId}/external-releases",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Restrição compatível com a função, conferida no PCMSO (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/external-releases",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "external-releases"
+              ]
+            },
+            "description": "NOB-163 (P4): liberação clínica pelo coordenador do PCMSO em vigor (médico, conta vinculada e identidade verificada; devUser = a conta do coordenador). kind decidido no servidor: coordinator_release, ou examiner_attestation quando o coordenador é o signatário do documento (Avaliação dos resultados pelo próprio médico examinador). Confere de novo os 6 campos do documento contra o exame atual (inclusive a conclusão). O ASO assinado não é alterado: a conclusão e a autoria continuam do médico examinador. 201; owner/equipe/psicólogo/outro médico 403; coordenador que é o examinador do exame mas não o signatário 403; sem complementar a revisar, documento divergente do exame ou já liberado 422. O banco confere de novo (gatilho): documento que não confere mais com o exame ou resultado pendente → 422."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/{signedId}/external-releases/{releaseId}/revoke",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"justification\": \"Restrição compatível com a função, conferida no PCMSO (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/external-releases/{{externalReleaseId}}/revoke",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "external-releases",
+                "{{externalReleaseId}}",
+                "revoke"
+              ]
+            },
+            "description": "NOB-163 (P4): revoga a liberação com novo registro (só inclusão); o ASO volta a ficar pendente e não pode ser disponibilizado. Mesma regra de autoria. 201; já revogada 422."
           }
         }
       ]

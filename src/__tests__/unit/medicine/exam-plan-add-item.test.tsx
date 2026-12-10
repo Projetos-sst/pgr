@@ -28,6 +28,19 @@ jest.mock("@/shared/auth/page-guards", () => ({
 jest.mock("@/shared/server/actions/pgr/companies", () => ({
   getCompanyAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/clinics", () => ({
+  listClinicOptionsAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: "c2222222-2222-4222-8222-222222222222",
+        name: "Clínica Fictícia",
+        city: "São Luís",
+        state: "MA",
+      },
+    ],
+  }),
+}));
 jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   listExamPlansAction: jest.fn(),
   getExamPlanAction: jest.fn(),
@@ -116,7 +129,13 @@ describe("acrescentar exame ao plano: sucesso, erro e envio repetido", () => {
       /Exame acrescentado ao plano/,
     );
     expect(add).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledWith(PLAN_ID, { ...TYPED, otherDescription: undefined });
+    expect(add).toHaveBeenCalledWith(PLAN_ID, {
+      ...TYPED,
+      otherDescription: undefined,
+      examTypes: [],
+      periodicityMonths: "",
+      clinicId: "",
+    });
     for (const name of [...Object.keys(TYPED), "otherDescription"])
       expect(field(form, name).value).toBe("");
     expect(mockRefresh).toHaveBeenCalledTimes(1);

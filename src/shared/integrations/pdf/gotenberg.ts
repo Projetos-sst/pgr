@@ -5,17 +5,47 @@ import { ReportUnavailableError } from "@/shared/errors/report-unavailable-error
 import { getGotenbergConfig } from "./config";
 
 /**
+ * Opções do Chromium do Gotenberg: rodapé (`footer.html`, com `pageNumber`/`totalPages`) e campos
+ * de página (papel e margens; o rodapé é impresso dentro da margem inferior).
+ */
+export type HtmlToPdfOptions = {
+  footerHtml?: string;
+  page?: Partial<
+    Record<
+      | "paperWidth"
+      | "paperHeight"
+      | "marginTop"
+      | "marginBottom"
+      | "marginLeft"
+      | "marginRight",
+      string
+    >
+  >;
+};
+
+/**
  * Ponto ÚNICO de rede da geração de PDF. Converte HTML → PDF via Gotenberg
  * (endpoint não-público protegido por token; segredo server-only). Serviço
  * ausente ou falho → `ReportUnavailableError` (503, sem vazar detalhe do
  * provedor). Stateless: o PDF retorna e a aplicação decide o que fazer.
  */
-export async function htmlToPdf(html: string, fileName = "index.html"): Promise<Buffer> {
+export async function htmlToPdf(
+  html: string,
+  fileName = "index.html",
+  options: HtmlToPdfOptions = {},
+): Promise<Buffer> {
   const config = getGotenbergConfig();
   if (!config) throw new ReportUnavailableError();
 
   const form = new FormData();
   form.append("files", new Blob([html], { type: "text/html" }), fileName);
+  if (options.footerHtml)
+    form.append(
+      "files",
+      new Blob([options.footerHtml], { type: "text/html" }),
+      "footer.html",
+    );
+  for (const [key, value] of Object.entries(options.page ?? {})) form.append(key, value);
 
   let response: Response;
   try {
