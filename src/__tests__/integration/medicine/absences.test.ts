@@ -166,6 +166,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "return_to_work",
       performedAt: "2026-03-03",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     const returned = await confirmReturn(staff, long.id, { returnedOn: "2026-03-03" });
     expect(returned).toMatchObject({ returnedOn: "2026-03-03", endsOn: "2026-03-02" });
@@ -415,6 +416,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-02-01",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     await expect(readClinicalRecord(owner, exam.id)).rejects.toMatchObject({
       code: "FORBIDDEN",

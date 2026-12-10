@@ -42,6 +42,7 @@ function facts(overrides: Partial<AsoFacts> = {}): AsoFacts {
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
       companyId: "c1",
     },
     examinerConclusion: null,
@@ -327,9 +328,11 @@ describe("asoReadiness", () => {
     ).toEqual([]);
   });
 
-  it("avisos: exame previsto não realizado, sem plano, sem coordenador", () => {
+  it("avisos: sem plano e sem coordenador; exame previsto não realizado BLOQUEIA (NOB-110)", () => {
     const codes = (f: AsoFacts) => asoReadiness(f).map((i) => i.code);
-    expect(codes(facts({ procedures: [] }))).toContain("planned_not_done_0281");
+    // Antes da NOB-110 era aviso; pela resposta do médico (questionário 2026, P3) o ASO fica
+    // pendente até o exame previsto ser realizado.
+    expect(blocking(facts({ procedures: [] }))).toEqual(["planned_not_done_0281"]);
     expect(codes(facts({ plannedProcedures: null }))).toContain("exam_plan_missing");
     expect(codes(facts({ coordinator: null }))).toContain("coordinator_missing");
     expect(

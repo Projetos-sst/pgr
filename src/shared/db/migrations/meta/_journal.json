@@ -680,6 +680,20 @@
       "when": 1794671748409,
       "tag": "0096_commercial_admin_reconciliations",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796889043449,
+      "tag": "0097_aso_pendencias_e_documento",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796891766190,
+      "tag": "0098_aso_externo_conferencia",
+      "breakpoints": true
     }
   ]
 }

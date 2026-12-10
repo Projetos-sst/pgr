@@ -77,6 +77,8 @@ const ownerB: TenantContext = {
 };
 const COORDINATOR = "aaaaaaaa-0000-4000-8000-000000000051";
 const EXAMINER = "aaaaaaaa-0000-4000-8000-000000000052";
+/** Examinador da clínica externa, registrado no exame (conferência de 6 campos, NOB-163 P4). */
+const EXTERNAL_EXAMINER = "aaaaaaaa-0000-4000-8000-0000000000d8";
 
 const pdf = (text = "ASO assinado fictício") =>
   new File([`%PDF-1.7\n${text}\n%%EOF`], "aso.pdf", { type: "application/pdf" });
@@ -109,6 +111,12 @@ const externalFields = (overrides: Record<string, string> = {}) => ({
   signerUf: "PI",
   conclusion: "fit",
   signedOn: "2026-10-21",
+  // NOB-163 (P4): os 6 campos como impressos no documento externo.
+  docWorkerName: "Func A",
+  docWorkerCpf: "123.456.789-01",
+  docCompanyCnpj: "11.222.333/0001-81",
+  docExamType: "admissional",
+  docExamDate: "2026-10-20",
   ...overrides,
 });
 
@@ -157,7 +165,8 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','owner','owner'),('org_a','staff','org:member'),('org_a','doctor','collaborator'),('org_a','examiner','collaborator'),('org_b','owner-b','owner')`;
     await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, rqe, affiliation, status) values
       (${COORDINATOR}, 'org_a', 'Dra. Coordenadora Fictícia', '70001', 'physician', 'MA', '961', 'internal', 'active'),
-      (${EXAMINER}, 'org_a', 'Dr. Examinador Fictício', '70002', 'physician', 'MA', null, 'external', 'active')`;
+      (${EXAMINER}, 'org_a', 'Dr. Examinador Fictício', '70002', 'physician', 'MA', null, 'external', 'active'),
+      (${EXTERNAL_EXAMINER}, 'org_a', 'Dra. Clínica Externa Fictícia', '88001', 'physician', 'PI', null, 'external', 'active')`;
     await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, created_by)
       values ('org_a', ${I.companyA}, ${COORDINATOR}, '2026-01-01', 'owner')`;
     await admin`update risks set noxious_agent_code='02.01.001' where id=${I.riskA}`;
@@ -182,6 +191,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     const preview = await generateDocument(staff, exam.id);
     return { exam, preview };
@@ -283,6 +293,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     };
     const edit = (overrides: Record<string, string>) =>
       updateHealthExam("org_a", exam.id, {
@@ -364,6 +375,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     };
 
     // Fluxo A: sem edição, sem aviso.
@@ -414,17 +426,21 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     // Fluxo B: só a conclusão é comparável.
     const external = await createHealthExam("org_a", {
       employeeId: I.employeeA,
+      doctorId: EXTERNAL_EXAMINER,
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     await registerSignedAso(staff, external.id, externalFields(), pdf("b1"));
     expect(await vigente(external.id)).toMatchObject({ outdated: false });
     await updateHealthExam("org_a", external.id, {
       employeeId: I.employeeA,
+      doctorId: EXTERNAL_EXAMINER,
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "unfit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof updateHealthExam>[2]);
     expect(await vigente(external.id)).toMatchObject({ outdated: true });
   });
@@ -437,6 +453,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
         examType: "periodic",
         performedAt: "2026-10-20",
         aptitude,
+        clinicalExamModality: "in_person",
       }) as Parameters<typeof updateHealthExam>[2];
     const cleared = {
       code: "VALIDATION",
@@ -575,9 +592,11 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
   it("fluxo B: equipe arquiva o ASO da clínica externa; substituição com motivo e histórico", async () => {
     const exam = await createHealthExam("org_a", {
       employeeId: I.employeeA,
+      doctorId: EXTERNAL_EXAMINER,
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
     const first = await registerSignedAso(staff, exam.id, externalFields(), pdf("v1"));
     expect(first).toMatchObject({ origin: "external_clinic", previewDocumentId: null });
@@ -653,9 +672,13 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
           tx,
         ) => tx`insert into aso_signed_documents (id, org_id, company_id, health_exam_id, origin, preview_document_id,
           signature_method, verification_reference, signer_name, signer_registration, signer_uf, conclusion, signed_on,
-          storage_path, file_sha256, size_bytes, registered_by)
+          storage_path, file_sha256, size_bytes, registered_by,
+          doc_worker_name, doc_worker_cpf, doc_company_cnpj, doc_exam_type, doc_exam_date)
         values (gen_random_uuid(), 'org_a', ${I.companyA}, ${exam.id}, ${origin}, ${preview}, 'icp_brasil', 'Forjado fictício',
-          'Dr. Examinador Fictício', '70002', 'MA', 'unfit', '2026-10-21', ${"org_a/x/" + Math.random()}, ${"a".repeat(64)}, 10, ${actor})`,
+          'Dr. Examinador Fictício', '70002', 'MA', 'unfit', '2026-10-21', ${"org_a/x/" + Math.random()}, ${"a".repeat(64)}, 10, ${actor},
+          ${origin === "external_clinic" ? "Func A" : null}, ${origin === "external_clinic" ? "12345678901" : null},
+          ${origin === "external_clinic" ? "11222333000181" : null}, ${origin === "external_clinic" ? "periodic" : null},
+          ${origin === "external_clinic" ? "2026-10-20" : null})`,
       );
     // Owner forjando o fluxo A; conta de fora do escritório forjando o fluxo B.
     await expect(forged("owner", "examiner", preview.id)).rejects.toMatchObject({
@@ -719,11 +742,13 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
         await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', ${actor}, true)`;
         await tx`insert into aso_signed_documents (id, org_id, company_id, health_exam_id, origin, preview_document_id,
           signature_method, verification_reference, signer_name, signer_registration, signer_uf, conclusion, signed_on,
-          storage_path, file_sha256, size_bytes, registered_by, replaces_id, replace_reason)
+          storage_path, file_sha256, size_bytes, registered_by, replaces_id, replace_reason,
+          doc_worker_name, doc_worker_cpf, doc_company_cnpj, doc_exam_type, doc_exam_date)
         values (gen_random_uuid(), 'org_a', ${I.companyA}, ${examId}, 'external_clinic', null, 'handwritten',
-          'Conferência fictícia da clínica', 'Dra. Clínica Fictícia', '80001', 'MA', 'unfit', '2026-10-21',
+          'Conferência fictícia da clínica', 'Dr. Examinador Fictício', '70002', 'MA', 'unfit', '2026-10-21',
           ${"org_a/x/" + Math.random()}, ${"b".repeat(64)}, 10, ${actor}, ${replacesId},
-          ${replacesId ? "Substituição fictícia por SQL." : null})`;
+          ${replacesId ? "Substituição fictícia por SQL." : null},
+          'Func A', '12345678901', '11222333000181', 'periodic', '2026-10-20')`;
         if (holdMs) await tx`select pg_sleep(${holdMs / 1000})`;
       });
     const count = async (examId: string) =>
@@ -732,13 +757,18 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
           await admin`select count(*)::int as n from aso_signed_documents where health_exam_id=${examId}`
         )[0].n,
       );
-    /** Semeia legado sem a regra (como registros anteriores à 0082): gatilho desligado só no seed. */
+    /**
+     * Semeia legado sem a regra (como registros anteriores à 0082 e à 0098, sem os 6 campos do
+     * documento): gatilhos desligados só no seed.
+     */
     const toggleGuard = (on: boolean) =>
       admin.unsafe(
-        `do $do$ begin
-          if exists (select 1 from pg_trigger where tgname = 'aso_signed_current_guard')
-          then alter table public.aso_signed_documents ${on ? "enable" : "disable"} trigger aso_signed_current_guard;
-          end if; end $do$`,
+        `do $do$ declare t text; begin
+          foreach t in array array['aso_signed_current_guard','aso_signed_external_conference_guard'] loop
+            if exists (select 1 from pg_trigger where tgname = t)
+            then execute format('alter table public.aso_signed_documents %s trigger %I', '${on ? "enable" : "disable"}', t);
+            end if;
+          end loop; end $do$`,
       );
     const seedLegacyRoot = async (examId: string) => {
       await toggleGuard(false);
@@ -822,11 +852,16 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
         origin: "external_clinic",
         signatureMethod: "handwritten",
         verificationReference: "Conferência fictícia da clínica",
-        signerName: "Dra. Clínica Fictícia",
-        signerRegistration: "80001",
+        signerName: "Dr. Examinador Fictício",
+        signerRegistration: "70002",
         signerUf: "MA",
         conclusion: "unfit",
         signedOn: "2026-10-21",
+        docWorkerName: "Func A",
+        docWorkerCpf: "12345678901",
+        docCompanyCnpj: "11222333000181",
+        docExamType: "periodic",
+        docExamDate: "2026-10-20",
         replacesId: one.id,
         replaceReason: "Substituição fictícia de legado.",
       };

@@ -39,6 +39,9 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_health_exam_work_restrictions_exam",
   // NOB-139: área clínica do afastamento barra a cascata da exclusão do funcionário.
   "fk_absence_clinical_notes_absence",
+  // NOB-110: dispensa médica de complementar é ato clínico; barra a exclusão do exame (backstop do
+  // `hasAsoDocumentsTx`).
+  "fk_aso_procedure_waivers_exam",
 ];
 
 /**
