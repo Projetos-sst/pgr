@@ -2,8 +2,7 @@ import { z } from "zod";
 
 import type { ExamType } from "@/shared/domains/pgr/health-exams";
 import { CLINICAL_EXAM_PROCEDURE_CODE } from "@/shared/domains/medicine/exam-rules";
-import { normalizeCnpj } from "@/shared/domains/pgr/cnpj";
-import { isValidCnpjChecksum } from "@/shared/domains/pgr/cnpj";
+import { isValidCnpjChecksum, normalizeCnpj } from "@/shared/domains/pgr/cnpj";
 import { canonicalRegistrationNumber } from "@/shared/domains/pgr/medicos";
 
 import { S2220_NAMESPACE } from "./s2220-schema";
