@@ -148,6 +148,7 @@ function Preview({
               sem interpretação, {c.resultPending} com resultado pendente.
             </p>
             <p className="text-text-subtle">{c.note}</p>
+            {c.suppression ? <p className="text-text-subtle">{c.suppression}</p> : null}
             <p className="text-text-subtle text-xs">{c.criteria}</p>
           </>
         ) : (

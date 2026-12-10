@@ -10,6 +10,7 @@ import {
   countCats,
   countClinicalExams,
   countProcedureResults,
+  suppressSmallCell,
   countProcedures,
   periodIssues,
   simplificationEligibility,
@@ -184,9 +185,11 @@ describe("countProcedureResults (alínea c, v2)", () => {
       },
       { procedureCode: "9999", otherDescription: "Exame fictício" },
     ]);
+    // Célula pequena (decisão de produto, LGPD; ANAMT-RQ-18): 1–2 alterados/normais saem "<3";
+    // procedimento com menos de 3 realizados tem alterados e normais sempre "<3".
     expect(result).toEqual({
-      altered: 2,
-      normal: 2,
+      altered: "<3",
+      normal: "<3",
       withoutInterpretation: 2,
       resultPending: 1,
       byProcedure: [
@@ -194,12 +197,17 @@ describe("countProcedureResults (alínea c, v2)", () => {
           procedureCode: "0281",
           description: "Audiometria tonal ocupacional",
           performed: 5,
-          altered: 2,
-          normal: 1,
+          altered: "<3",
+          normal: "<3",
           withoutInterpretation: 1,
           resultPending: 1,
         },
-        expect.objectContaining({ procedureCode: "0693", performed: 1, normal: 1 }),
+        expect.objectContaining({
+          procedureCode: "0693",
+          performed: 1,
+          altered: "<3",
+          normal: "<3",
+        }),
         expect.objectContaining({
           procedureCode: "9999",
           description: "Exame fictício",
@@ -226,6 +234,40 @@ describe("countProcedureResults (alínea c, v2)", () => {
       byProcedure: [],
     });
   });
+
+  it('supressão de célula pequena: 0 fica 0, 1–2 vira "<3", 3 ou mais aparece; total < 3 suprime', () => {
+    expect([0, 1, 2, 3, 7].map((n) => suppressSmallCell(n, 10))).toEqual([
+      0,
+      "<3",
+      "<3",
+      3,
+      7,
+    ]);
+    expect([0, 1, 2].map((n) => suppressSmallCell(n, 2))).toEqual(["<3", "<3", "<3"]);
+    expect(suppressSmallCell(0, 0)).toBe(0);
+    const row = (interpretation: "altered" | "normal") => ({
+      procedureCode: "0281",
+      otherDescription: null,
+      resultStatus: "available" as const,
+      resultInterpretation: interpretation,
+    });
+    // Empresa com 1 trabalhador: nada revela o resultado dele.
+    expect(countProcedureResults([row("altered")])).toMatchObject({
+      altered: "<3",
+      normal: "<3",
+      byProcedure: [{ performed: 1, altered: "<3", normal: "<3" }],
+    });
+    const many = countProcedureResults([
+      row("altered"),
+      row("altered"),
+      row("altered"),
+      row("normal"),
+      row("normal"),
+      row("normal"),
+      row("normal"),
+    ]);
+    expect(many.byProcedure[0]).toMatchObject({ altered: 3, normal: 4 });
+  });
 });
 
 describe("composeAnalyticalReport", () => {
@@ -234,11 +276,12 @@ describe("composeAnalyticalReport", () => {
     expect(content.schemaVersion).toBe(2);
     expect(content.items.c).toMatchObject({
       status: "partial",
-      altered: 1,
+      altered: "<3",
       normal: 0,
       withoutInterpretation: 2,
       resultPending: 0,
       note: expect.stringMatching(/não são contados como normais nem como alterados/),
+      suppression: expect.stringContaining("ANAMT-RQ-18"),
       reference: "NR-7 7.6.2 c; 7.6.4",
     });
     expect(content.items.d).toMatchObject({ status: "insufficient" });

@@ -194,8 +194,10 @@ describe("AnalyticalReportPage", () => {
       }),
     ).toBeInTheDocument();
     expect(screen.getByRole("table")).toHaveTextContent(
-      /0281 Audiometria tonal ocupacional\s*1\s*1\s*0\s*0\s*0/,
+      /0281 Audiometria tonal ocupacional\s*1\s*<3\s*<3\s*0\s*0/,
     );
+    // Célula pequena suprimida, com a decisão explicada (LGPD; ANAMT-RQ-18).
+    expect(screen.getByText(/ANAMT-RQ-18/)).toBeInTheDocument();
     expect(
       screen.getByText(/não são contados como normais nem como alterados/),
     ).toBeInTheDocument();

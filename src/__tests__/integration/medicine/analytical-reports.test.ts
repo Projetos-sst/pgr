@@ -198,10 +198,11 @@ const req = (
       ["0693", 1],
     ]);
     expect(content.schemaVersion).toBe(2);
+    // 2 procedimentos realizados no período (< 3): alterados e normais suprimidos ("<3").
     expect(content.items.c).toMatchObject({
       status: "partial",
-      altered: 1,
-      normal: 0,
+      altered: "<3",
+      normal: "<3",
       withoutInterpretation: 1,
       resultPending: 0,
     });
@@ -258,13 +259,16 @@ const req = (
         p.resultPending,
       ]),
     ).toEqual([
-      ["0281", 2, 1, 1, 0, 0],
-      ["0296", 1, 0, 0, 0, 1],
-      ["0693", 2, 1, 0, 1, 0],
+      ["0281", 2, "<3", "<3", 0, 0],
+      ["0296", 1, "<3", "<3", 0, 1],
+      ["0693", 2, "<3", "<3", 1, 0],
     ]);
+    // Célula pequena (decisão de produto: LGPD; ANAMT-RQ-18): 1–2 e procedimento com < 3
+    // realizados saem "<3"; sem interpretação e pendente aparecem.
     expect(content.items.c).toMatchObject({
-      altered: 2,
-      normal: 1,
+      altered: "<3",
+      normal: "<3",
+      suppression: expect.stringContaining("ANAMT-RQ-18"),
       withoutInterpretation: 1,
       resultPending: 1,
       note: expect.stringMatching(/não são contados como normais nem como alterados/),
@@ -273,6 +277,32 @@ const req = (
     expect(JSON.stringify(content.items.c)).not.toMatch(
       new RegExp([I.employeeA, EMPLOYEE_2, e1.id, e2.id].join("|")),
     );
+  });
+
+  it("alínea c numa empresa com 1 trabalhador: nada revela o resultado dele", async () => {
+    const employee = "dddddddd-0000-4000-8000-000000000154";
+    await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, created_by)
+      values ('org_a', ${COMPANY_C}, ${MEDICO}, '2025-01-01', 'owner')`;
+    await admin`insert into employees (id, org_id, company_id, full_name, cpf) values (${employee}, 'org_a', ${COMPANY_C}, 'Func Único', '55566677788')`;
+    const [exam] =
+      await admin`insert into health_exams (org_id, employee_id, company_id, company_origin, exam_type, performed_at, aptitude)
+        values ('org_a', ${employee}, ${COMPANY_C}, 'registered', 'periodic', '2026-04-01', 'fit') returning id`;
+    await admin`insert into health_exam_procedures (org_id, company_id, health_exam_id, procedure_code, performed_at, result_status, result_interpretation, created_by) values
+      ('org_a', ${COMPANY_C}, ${exam.id}, '0281', '2026-03-30', 'available', 'altered', 'staff')`;
+    const created = await generateReport(doctor, COMPANY_C, FIRST);
+    const content = (await getReport(staff, created.id))
+      .content as AnalyticalReportContent;
+    if (content.items.c.status !== "partial") throw new Error("alínea c não parcial");
+    expect(content.items.c).toMatchObject({ altered: "<3", normal: "<3" });
+    expect(
+      content.items.c.byProcedure.map((p) => [
+        p.procedureCode,
+        p.performed,
+        p.altered,
+        p.normal,
+      ]),
+    ).toEqual([["0281", 1, "<3", "<3"]]);
+    expect(JSON.stringify(content.items.c)).not.toMatch(/"altered":1|"normal":0/);
   });
 
   it("período anual a partir do último relatório e discussão obrigatória do coordenador", async () => {

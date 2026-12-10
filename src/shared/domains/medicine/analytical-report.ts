@@ -242,13 +242,36 @@ export function countProcedureResults(rows: ProcedureRow[]) {
   );
   const sum = (k: "altered" | "normal" | "withoutInterpretation" | "resultPending") =>
     byProcedure.reduce((total, p) => total + p[k], 0);
+  const performed = byProcedure.reduce((total, p) => total + p.performed, 0);
   return {
-    altered: sum("altered"),
-    normal: sum("normal"),
+    altered: suppressSmallCell(sum("altered"), performed),
+    normal: suppressSmallCell(sum("normal"), performed),
     withoutInterpretation: sum("withoutInterpretation"),
     resultPending: sum("resultPending"),
-    byProcedure,
+    byProcedure: byProcedure.map((p) => ({
+      ...p,
+      altered: suppressSmallCell(p.altered, p.performed),
+      normal: suppressSmallCell(p.normal, p.performed),
+    })),
   };
+}
+
+/**
+ * Supressão de célula pequena na alínea c (decisão de produto, não exigência da NR-7: LGPD e
+ * ANAMT-RQ-18): resultado alterado ou normal de 1 a 2 sai como "<3", para não identificar o
+ * trabalhador em grupo pequeno; zero fica 0. Procedimento com menos de 3 realizados no período tem
+ * alterados e normais sempre "<3" (inclusive zero), porque o total já identificaria a pessoa.
+ */
+export const SMALL_CELL = "<3" as const;
+export const SMALL_CELL_NOTE =
+  'Contagens de alterados e normais de 1 a 2, e as de procedimentos com menos de 3 realizados no período, aparecem como "<3" para não identificar trabalhadores (decisão de produto pela LGPD e pela recomendação ANAMT-RQ-18; não é exigência da NR-7).';
+export function suppressSmallCell(
+  count: number,
+  total: number,
+): number | typeof SMALL_CELL {
+  if (total === 0) return 0;
+  if (total < 3) return SMALL_CELL;
+  return count >= 1 && count <= 2 ? SMALL_CELL : count;
 }
 
 export const CAT_TYPE_LABELS = {
@@ -404,6 +427,7 @@ export function composeAnalyticalReport(input: AnalyticalReportInput) {
           criteria:
             "Exames complementares do período (mesmo critério da alínea b), por procedimento, pela interpretação do resultado registrada pelo médico examinador ou pelo coordenador: alterado ou normal. Sem dado individual do trabalhador.",
           note: "Resultados sem interpretação registrada (e resultados ainda pendentes) não são contados como normais nem como alterados; aparecem à parte. Ausência de interpretação não significa resultado normal.",
+          suppression: SMALL_CELL_NOTE,
           reference: "NR-7 7.6.2 c; 7.6.4",
         },
     d: simplified
