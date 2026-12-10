@@ -6368,7 +6368,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "health-exams", "{{healthExamId}}", "procedures"]
             },
-            "description": "Registra exame complementar realizado. Data não futura; 9999 exige otherDescription; sem resultado clínico. Duplicado → 409. 201."
+            "description": "Registra exame complementar realizado. Data não futura; 9999 exige otherDescription; sem resultado clínico. resultInterpretation (normal | altered) só pelo médico examinador do exame ou pelo coordenador do PCMSO em vigor, pela conta vinculada e verificada (demais → 403, também no gatilho); a equipe registra sem interpretação. Duplicado → 409. 201."
           }
         },
         {
@@ -6409,7 +6409,7 @@
                 "{{examProcedureId}}"
               ]
             },
-            "description": "NOB-110/NOB-163: altera a situação do resultado (available | pending) e/ou a interpretação (normal | altered | null = não informado). Interpretação só com resultado disponível; marcar pendente a limpa. Dado clínico: nunca no ASO nem para o perfil cliente. Resultado pendente de complementar previsto bloqueia o ASO; alterado é a pendência clínica do ASO externo. 200; 422 valor inválido ou interpretação com resultado pendente; 404 outro tenant."
+            "description": "NOB-110/NOB-163: altera a situação do resultado (available | pending) e/ou a interpretação (normal | altered | null = não informado). Interpretação só com resultado disponível; marcar pendente a limpa (a equipe pode). Registrar ou mudar a interpretação: só o médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada e verificada (devUser = a conta do médico); owner, equipe e psicólogo → 403 (também no gatilho do banco). Dado clínico: nunca no ASO nem para o perfil cliente. Resultado pendente de complementar previsto bloqueia o ASO; alterado ou sem interpretação é a pendência clínica do ASO externo (só normal dispensa a revisão); mudar depois do registro deixa o ASO externo pendente de revisão clínica. 200; 403; 422 valor inválido ou interpretação com resultado pendente; 404 outro tenant."
           }
         },
         {
@@ -6752,7 +6752,7 @@
                 "procedure-waivers"
               ]
             },
-            "description": "NOB-110 (revisão clínica, 0101): dispensa de complementar previsto só por exceção da NR-7 (reasonCategory normative_exception + normativeRef da lista fechada: nr7_7_5_15_quadro1 | nr7_anexo2_4_1_1_audiometria). Só o médico responsável pelo PCMSO em vigor, pela conta vinculada (identidade verificada); examinador (NR-7 7.5.4 d), owner, equipe e psicólogo → 403 (também RLS). Referência que não vale para o tipo de exame/procedimento, categoria not_required_on_occasion ou resultado pendente → 422 (também gatilho). Justificativa ≥ 15 caracteres; não entra no ASO. 201."
+            "description": "NOB-110 (revisão clínica, 0101): dispensa de complementar previsto só por exceção da NR-7 (reasonCategory normative_exception + normativeRef da lista fechada; hoje só nr7_anexo2_4_1_1_audiometria: audiometria 0281 no demissional com outra disponível, mesmo trabalhador e empresa, até 120 dias antes do desligamento). NR-7 7.5.15 (Quadro 1) fica fora até existir o mapeamento curado Quadro 1 → Tabela 27 (pendente). Só o médico responsável pelo PCMSO em vigor, pela conta vinculada (identidade verificada); examinador (NR-7 7.5.4 d), owner, equipe e psicólogo → 403 (também RLS). Referência fora da lista, que não vale para o tipo de exame/procedimento ou sem audiometria anterior em 120 dias, categoria not_required_on_occasion ou resultado pendente → 422 (também gatilho). Justificativa ≥ 15 caracteres; não entra no ASO. 201."
           }
         },
         {
@@ -7216,7 +7216,7 @@
                 "external-conference"
               ]
             },
-            "description": "NOB-163 (P4): conferência de 6 campos sem gravar (trabalhador, CPF, CNPJ, tipo, data, examinador) + conclusão × aptidão. 200 com { divergences[{field, kind: registration|clinical, expected, found}], warnings (nome do examinador diferente com CRM/UF conferindo; não bloqueia), modalityProblem (exame clínico remoto ou sem modalidade: recusa não liberável), canRegister, clinicalReleaseRequired, exam }. Divergência de cadastro ou modalidade faz o registro (POST signed-asos) ser recusado com 422; pendência clínica (conclusão × aptidão, complementar previsto não atendido) é aceita, mas o ASO só vale após a liberação do coordenador."
+            "description": "NOB-163 (P4): conferência de 6 campos sem gravar (trabalhador, CPF, CNPJ, tipo, data, examinador) + conclusão × aptidão. 200 com { divergences[{field, kind: registration|clinical, expected, found}], warnings (nome do examinador diferente com CRM/UF conferindo; não bloqueia), modalityProblem (exame clínico remoto ou sem modalidade: recusa não liberável), canRegister, clinicalReleaseRequired, exam }. Divergência de cadastro (inclusive a conclusão), complementar previsto não atendido ou modalidade fazem o registro (POST signed-asos) ser recusado com 422; complementar alterado ou sem interpretação é pendência clínica: aceita, mas o ASO só vale após a liberação do coordenador (ou, se ele é o signatário, a avaliação registrada por ele). Nunca automático."
           }
         },
         {
@@ -7292,7 +7292,7 @@
                 "external-releases"
               ]
             },
-            "description": "NOB-163 (P4): liberação clínica pelo coordenador do PCMSO em vigor (médico, conta vinculada e identidade verificada; devUser = a conta do coordenador). O ASO assinado não é alterado: a conclusão continua sendo do médico examinador. 201; owner/equipe/psicólogo/outro médico (inclusive o examinador) 403; sem pendência clínica ou já liberado 422."
+            "description": "NOB-163 (P4): liberação clínica pelo coordenador do PCMSO em vigor (médico, conta vinculada e identidade verificada; devUser = a conta do coordenador). kind decidido no servidor: coordinator_release, ou examiner_attestation quando o coordenador é o signatário do documento (Avaliação dos resultados pelo próprio médico examinador). Confere de novo os 6 campos do documento contra o exame atual (inclusive a conclusão). O ASO assinado não é alterado: a conclusão e a autoria continuam do médico examinador. 201; owner/equipe/psicólogo/outro médico 403; coordenador que é o examinador do exame mas não o signatário 403; sem complementar a revisar, documento divergente do exame ou já liberado 422."
           }
         },
         {
