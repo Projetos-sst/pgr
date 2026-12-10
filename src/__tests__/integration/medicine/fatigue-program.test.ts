@@ -30,6 +30,7 @@ import {
   deleteDraft,
   getAggregates,
   getCheckin,
+  getCheckinContext,
   getProgram,
   listCheckins,
   listVersions,
@@ -392,6 +393,16 @@ const questionsInput = {
       performedAt: "2026-10-20",
       aptitude: "fit",
       clinicalExamModality: "in_person",
+    });
+
+    // Contexto do formulário: o examinador atende só quem examinou; o coordenador, todos.
+    const examinerContext = await getCheckinContext(examiner, I.companyA);
+    expect(examinerContext.basis).toBe("examiner");
+    expect(examinerContext.version?.id).toBe(version.id);
+    expect(examinerContext.employees.map((e) => e.id)).toEqual([I.employeeA]);
+    expect((await getCheckinContext(coordinator, I.companyA)).employees).toHaveLength(8);
+    await expect(getCheckinContext(staff, I.companyA)).rejects.toMatchObject({
+      code: "FORBIDDEN",
     });
 
     const first = await createCheckin(examiner, I.companyA, {
