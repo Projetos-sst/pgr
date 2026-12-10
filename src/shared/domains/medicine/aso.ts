@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { z } from "zod";
 
-import { dateInSaoPaulo, todayInSaoPaulo } from "@/shared/dates";
+import { dateInSaoPaulo, formatCivilDate, todayInSaoPaulo } from "@/shared/dates";
 import {
   CLINICAL_EXAM_MODALITY_LABELS,
   EXAM_TYPE_LABELS,
@@ -27,6 +27,7 @@ import {
   type SourceFreshness,
 } from "./risk-sources";
 import { isClinicalExamProcedure } from "./exam-rules";
+import { addMonths } from "./nr7-schedule-rules";
 
 /**
  * ASO (NOB-152, filha da NOB-110): conferência do conteúdo mínimo da NR-7 7.5.19.1 e prévia
@@ -65,10 +66,56 @@ const resultStatusSchema = z.enum(PROCEDURE_RESULT_STATUSES, {
   error: "Situação do resultado inválida.",
 });
 
-/** Troca só a situação do resultado do complementar registrado (nunca o resultado clínico). */
+/**
+ * Interpretação do resultado do complementar (NOB-110/NOB-163, questionário P4): normal ou alterado.
+ * É DADO CLÍNICO: só a equipe do escritório e os médicos a veem; nunca vai para o perfil cliente, o
+ * conteúdo do ASO ou o PDF. `null` = não informada (registros anteriores à 0101 ou resultado ainda
+ * não interpretado). Só existe com resultado disponível.
+ */
+export const PROCEDURE_RESULT_INTERPRETATIONS = ["normal", "altered"] as const;
+export type ProcedureResultInterpretation =
+  (typeof PROCEDURE_RESULT_INTERPRETATIONS)[number];
+export const PROCEDURE_RESULT_INTERPRETATION_LABELS: Record<
+  ProcedureResultInterpretation,
+  string
+> = {
+  normal: "Normal",
+  altered: "Alterado",
+};
+export const PROCEDURE_RESULT_INTERPRETATION_NOT_INFORMED = "Interpretação não informada";
+const resultInterpretationSchema = z
+  .enum(PROCEDURE_RESULT_INTERPRETATIONS, {
+    error: "Interpretação do resultado inválida (normal ou alterado).",
+  })
+  .nullable();
+export const RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE =
+  "A interpretação (normal ou alterado) só é registrada com o resultado disponível.";
+
+/**
+ * Atualiza a situação do resultado e/ou a interpretação (normal/alterado) do complementar
+ * registrado; nunca o resultado clínico em si. Pelo menos um dos dois.
+ */
 export const procedureResultStatusInputSchema = z
-  .object({ resultStatus: resultStatusSchema })
-  .strict();
+  .object({
+    resultStatus: resultStatusSchema.optional(),
+    resultInterpretation: resultInterpretationSchema.optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.resultStatus === undefined && value.resultInterpretation === undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["resultStatus"],
+        message: "Informe a situação ou a interpretação do resultado.",
+      });
+    if (value.resultStatus === "pending" && value.resultInterpretation)
+      ctx.addIssue({
+        code: "custom",
+        path: ["resultInterpretation"],
+        message: RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE,
+      });
+  });
+export type ProcedureResultUpdate = z.output<typeof procedureResultStatusInputSchema>;
 
 export const examProcedureInputSchema = z
   .object({
@@ -85,6 +132,10 @@ export const examProcedureInputSchema = z
         message: "Data de realização não pode ser no futuro",
       }),
     resultStatus: resultStatusSchema.default("available"),
+    resultInterpretation: z.preprocess(
+      (v) => (v === "" || v === undefined ? null : v),
+      resultInterpretationSchema,
+    ),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -96,6 +147,12 @@ export const examProcedureInputSchema = z
       for (const issue of parsed.error.issues)
         if (issue.path[0] === "otherDescription")
           ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+    if (value.resultStatus === "pending" && value.resultInterpretation)
+      ctx.addIssue({
+        code: "custom",
+        path: ["resultInterpretation"],
+        message: RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE,
+      });
   });
 export type ExamProcedureValues = z.output<typeof examProcedureInputSchema>;
 
@@ -204,6 +261,8 @@ export type AsoFacts = {
     jobRole: string | null;
     gesId: string | null;
     gesName: string | null;
+    /** Data de desligamento (referência da exceção do Anexo II 4.1.1), se houver. */
+    dismissalDate?: string | null;
   };
   company: {
     razaoSocial: string;
@@ -248,49 +307,154 @@ export type AsoFacts = {
     performedAt: string;
     /** Ausente = `available` (registros anteriores à 0097). */
     resultStatus?: ProcedureResultStatus;
+    /** Normal/alterado (0101); ausente ou `null` = não informada. Nunca vai para o ASO. */
+    resultInterpretation?: ProcedureResultInterpretation | null;
   }[];
-  /** Exames mantidos no plano aprovado para o grupo/função; `null` sem plano aprovado. */
-  plannedProcedures: { procedureCode: string; otherDescription: string | null }[] | null;
   /**
-   * Complementares de OUTROS exames do mesmo trabalhador na MESMA empresa (MED-07), candidatos a
-   * aproveitamento pela janela da ocasião (`COMPLEMENTARY_REUSE_WINDOWS`).
+   * Exames mantidos no plano aprovado para o grupo/função, com os tipos de exame e os meses do
+   * periódico (C2/0100); `null` sem plano aprovado.
    */
-  priorProcedures?: {
-    procedureCode: string;
-    otherDescription: string | null;
-    performedAt: string;
-    resultStatus: ProcedureResultStatus;
-    companyId: string;
-    /** Exame anterior onde o complementar está registrado e a data desse exame. */
-    healthExamId?: string;
-    examPerformedAt?: string;
-  }[];
-  /** Dispensas fundamentadas vigentes (não revogadas) deste exame. */
+  plannedProcedures: PlannedProcedure[] | null;
+  /**
+   * Complementares de OUTROS exames do mesmo trabalhador na MESMA empresa (MED-07): base do
+   * "em dia" do periódico (intervalo do plano) e candidatos ao aproveitamento do admissional
+   * (NR-7 7.5.17), que só vale com o aceite explícito do médico responsável pelo PCMSO.
+   */
+  priorProcedures?: PriorProcedure[];
+  /** Dispensas vigentes (não revogadas) deste exame; só as normativas válidas têm efeito. */
   waivers?: AsoActiveWaiver[];
+  /** Aceites de aproveitamento vigentes (não revogados) deste exame (NR-7 7.5.17). */
+  reuses?: AsoActiveReuse[];
+};
+
+export type PriorProcedure = {
+  /** Linha de `health_exam_procedures` (referência do aceite de aproveitamento). */
+  id?: string;
+  procedureCode: string;
+  otherDescription: string | null;
+  performedAt: string;
+  resultStatus: ProcedureResultStatus;
+  resultInterpretation?: ProcedureResultInterpretation | null;
+  companyId: string;
+  /** Exame anterior onde o complementar está registrado e a data desse exame. */
+  healthExamId?: string;
+  examPerformedAt?: string;
+};
+
+/** Item do plano aprovado que se aplica ao trabalhador (GES e função). */
+export type PlannedProcedure = {
+  procedureCode: string;
+  otherDescription: string | null;
+  /** Tipos de exame em que o item é exigido; `null`/vazio = plano anterior ao cronograma (C2). */
+  examTypes?: readonly ExamType[] | null;
+  /** Intervalo do periódico em meses, quando o item tem o periódico. */
+  periodicityMonths?: number | null;
 };
 
 export type AsoLogoReference = { path: string };
 
+/**
+ * Motivos de dispensa. `not_required_on_occasion` (categoria aberta) existia antes da revisão
+ * clínica e só aparece no histórico: não é aceito em nova dispensa e não atende ao previsto. A
+ * única categoria aceita é `normative_exception`, com a referência de `NORMATIVE_EXCEPTIONS`.
+ */
 export const ASO_WAIVER_REASON_CATEGORIES = [
   "not_required_on_occasion",
   "normative_exception",
 ] as const;
 export type AsoWaiverReasonCategory = (typeof ASO_WAIVER_REASON_CATEGORIES)[number];
 export const ASO_WAIVER_REASON_LABELS: Record<AsoWaiverReasonCategory, string> = {
-  not_required_on_occasion: "Não exigido nesta ocasião",
-  normative_exception: "Exceção prevista na norma",
+  not_required_on_occasion: "Não exigido nesta ocasião (categoria encerrada)",
+  normative_exception: "Exceção prevista na NR-7",
 };
 export const ASO_WAIVER_BASIS_LABELS = {
   examiner: "médico examinador",
   coordinator: "médico responsável pelo PCMSO",
 } as const;
+export const ASO_WAIVER_WITHOUT_EFFECT_LABEL =
+  "dispensa anterior à revisão clínica — sem efeito";
+
+/**
+ * Exceções da NR-7 que dispensam um complementar previsto (lista FECHADA; conferida em
+ * docs/planning/medicina-ocupacional/finalizacao-medicina-2026-12/04-MATRIZ-NORMATIVA.md). Só o
+ * médico responsável pelo PCMSO em vigor registra, citando uma destas referências; o servidor e o
+ * banco conferem o tipo de exame e o procedimento. Nova exceção exige nova entrada aqui e no
+ * gatilho do banco (migration).
+ */
+export type NormativeException = {
+  id: string;
+  /** Item da NR-7. */
+  item: string;
+  description: string;
+  examTypes: readonly ExamType[];
+  /** Só estes procedimentos (Tabela 27); `null` = qualquer um, salvo `excludedProcedures`. */
+  procedures: readonly string[] | null;
+  /** Procedimentos que a própria norma exige nessas ocasiões (nunca dispensáveis por esta exceção). */
+  excludedProcedures?: readonly string[];
+  /**
+   * Exige complementar do MESMO procedimento, com resultado disponível, no mesmo trabalhador e na
+   * mesma empresa, feito até N dias antes da data de referência (desligamento ou, sem ela, a data
+   * do exame).
+   */
+  priorWithinDays?: number;
+  /** Orientação para a justificativa. */
+  guidance: string;
+};
+
+export const NORMATIVE_EXCEPTIONS: readonly NormativeException[] = [
+  {
+    id: "nr7_7_5_15_quadro1",
+    item: "NR-7 7.5.15",
+    description:
+      "Exame do Quadro 1 do Anexo I (indicador biológico de exposição excessiva) não é obrigatório no admissional, no retorno ao trabalho, na mudança de riscos ocupacionais e no demissional.",
+    examTypes: ["admissional", "return_to_work", "change_of_function", "dismissal"],
+    procedures: null,
+    // Audiometria (Anexo II), radiografia de tórax e espirometria (Anexo III) têm exigência
+    // própria nessas ocasiões; o exame clínico (0295) nunca é complementar dispensável.
+    excludedProcedures: ["0281", "1057", "1078", "0295"],
+    guidance:
+      "O catálogo da Tabela 27 não identifica os indicadores do Quadro 1: cite na justificativa o indicador do Quadro 1 do Anexo I a que o exame corresponde.",
+  },
+  {
+    id: "nr7_anexo2_4_1_1_audiometria",
+    item: "NR-7 Anexo II, 4.1.1",
+    description:
+      "No demissional, aceita-se audiometria realizada até 120 dias antes do término do contrato.",
+    examTypes: ["dismissal"],
+    procedures: ["0281"],
+    priorWithinDays: 120,
+    guidance:
+      "Exige audiometria com resultado disponível, deste trabalhador nesta empresa, feita até 120 dias antes do desligamento (ou da data do exame, sem data de desligamento).",
+  },
+];
+
+export const NORMATIVE_EXCEPTION_IDS = NORMATIVE_EXCEPTIONS.map((e) => e.id) as [
+  string,
+  ...string[],
+];
+
+export const getNormativeException = (id: string | null | undefined) =>
+  NORMATIVE_EXCEPTIONS.find((e) => e.id === id) ?? null;
 
 export type AsoActiveWaiver = {
   id: string;
   procedureCode: string;
   otherDescription: string | null;
   reasonCategory: AsoWaiverReasonCategory;
+  /** Referência da lista fechada (0101); `null` em dispensa anterior à revisão clínica. */
+  normativeRef?: string | null;
   authorBasis: keyof typeof ASO_WAIVER_BASIS_LABELS;
+  recordedAt: string;
+};
+
+/** Aceite vigente de aproveitamento de complementar anterior (NR-7 7.5.17). */
+export type AsoActiveReuse = {
+  id: string;
+  procedureCode: string;
+  otherDescription: string | null;
+  /** Linha de `health_exam_procedures` aproveitada (outro exame do mesmo trabalhador/empresa). */
+  sourceProcedureId: string;
+  authorMedicoId: string;
   recordedAt: string;
 };
 
@@ -300,35 +464,49 @@ const waiverJustification = z
   .min(15, "Justifique em pelo menos 15 caracteres.")
   .max(1000, "Máximo de 1.000 caracteres.");
 
+const procedureCodeFields = {
+  code: procedureSelectionSchema.shape.code,
+  otherDescription: z
+    .string()
+    .trim()
+    .max(500, "Máximo de 500 caracteres.")
+    .transform((v) => (v === "" ? undefined : v))
+    .optional(),
+};
+
+function refineProcedureSelection(
+  value: { code: string; otherDescription?: string },
+  ctx: z.RefinementCtx,
+) {
+  const parsed = procedureSelectionSchema.safeParse({
+    code: value.code,
+    otherDescription: value.otherDescription,
+  });
+  if (!parsed.success)
+    for (const issue of parsed.error.issues)
+      if (issue.path[0] === "otherDescription")
+        ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+}
+
 /**
- * Dispensa fundamentada de um complementar previsto (NOB-110): só o médico examinador do exame ou
- * o coordenador do PCMSO em vigor, com motivo e justificativa. Não é dispensa administrativa.
+ * Dispensa de um complementar previsto por EXCEÇÃO DA NR-7 (questionário 2026, P3; NR-7 7.5.4 d):
+ * só o médico responsável pelo PCMSO em vigor, citando uma referência de `NORMATIVE_EXCEPTIONS`,
+ * com justificativa. O examinador segue o PCMSO e não dispensa. Não é dispensa administrativa.
  */
 export const procedureWaiverInputSchema = z
   .object({
-    code: procedureSelectionSchema.shape.code,
-    otherDescription: z
-      .string()
-      .trim()
-      .max(500, "Máximo de 500 caracteres.")
-      .transform((v) => (v === "" ? undefined : v))
-      .optional(),
-    reasonCategory: z.enum(ASO_WAIVER_REASON_CATEGORIES, {
-      error: "Escolha o motivo da dispensa.",
+    ...procedureCodeFields,
+    reasonCategory: z.literal("normative_exception", {
+      error:
+        "A dispensa só é aceita por exceção prevista na NR-7 (a categoria “não exigido nesta ocasião” foi encerrada na revisão clínica).",
+    }),
+    normativeRef: z.enum(NORMATIVE_EXCEPTION_IDS, {
+      error: "Escolha a exceção da NR-7 que fundamenta a dispensa.",
     }),
     justification: waiverJustification,
   })
   .strict()
-  .superRefine((value, ctx) => {
-    const parsed = procedureSelectionSchema.safeParse({
-      code: value.code,
-      otherDescription: value.otherDescription,
-    });
-    if (!parsed.success)
-      for (const issue of parsed.error.issues)
-        if (issue.path[0] === "otherDescription")
-          ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
-  });
+  .superRefine(refineProcedureSelection);
 export type ProcedureWaiverValues = z.output<typeof procedureWaiverInputSchema>;
 
 /** Revogação de dispensa: nova linha com justificativa; a dispensa original é preservada. */
@@ -336,26 +514,121 @@ export const procedureWaiverRevokeSchema = z
   .object({ justification: waiverJustification })
   .strict();
 
-// ── Aproveitamento de complementares (NR-7) ─────────────────────────────────
+/**
+ * A exceção normativa vale para este exame e procedimento? `null` = vale; senão, o motivo. Pura:
+ * usada no registro (servidor) e na leitura (a dispensa só tem efeito enquanto continuar valendo).
+ */
+export function normativeExceptionProblem(
+  ref: string | null | undefined,
+  context: {
+    examType: ExamType;
+    examPerformedAt: string;
+    procedureCode: string;
+    otherDescription: string | null;
+    /** Data de desligamento do trabalhador (referência do Anexo II 4.1.1), se houver. */
+    dismissalDate?: string | null;
+    priorProcedures?: readonly PriorProcedure[];
+    companyId: string | null;
+  },
+): string | null {
+  const entry = getNormativeException(ref);
+  if (!entry) return "Referência normativa fora da lista fechada de exceções da NR-7.";
+  if (!entry.examTypes.includes(context.examType))
+    return `${entry.item} não se aplica ao exame ${EXAM_TYPE_LABELS[context.examType]}.`;
+  if (entry.procedures && !entry.procedures.includes(context.procedureCode))
+    return `${entry.item} não se aplica ao procedimento ${context.procedureCode}.`;
+  if (entry.excludedProcedures?.includes(context.procedureCode))
+    return `${entry.item} não dispensa o procedimento ${context.procedureCode}: a NR-7 o exige nesta ocasião.`;
+  if (entry.priorWithinDays) {
+    const reference =
+      context.dismissalDate && context.dismissalDate < context.examPerformedAt
+        ? context.dismissalDate
+        : context.examPerformedAt;
+    const from = isoDaysBefore(reference, entry.priorWithinDays);
+    const key = procedureKey(context.procedureCode, context.otherDescription);
+    const found = (context.priorProcedures ?? []).some(
+      (p) =>
+        context.companyId !== null &&
+        p.companyId === context.companyId &&
+        procedureKey(p.procedureCode, p.otherDescription) === key &&
+        p.resultStatus === "available" &&
+        p.performedAt >= from &&
+        p.performedAt <= context.examPerformedAt,
+    );
+    if (!found)
+      return `${entry.item}: não há ${procedureLabel(context.procedureCode, context.otherDescription)} com resultado disponível deste trabalhador nesta empresa feita até ${entry.priorWithinDays} dias antes de ${formatCivilDate(reference, "br")}.`;
+  }
+  return null;
+}
+
+/** A dispensa vigente tem efeito? Só a normativa, do coordenador, com referência que vale. */
+export function waiverIsEffective(
+  waiver: AsoActiveWaiver,
+  context: Parameters<typeof normativeExceptionProblem>[1],
+): boolean {
+  return (
+    waiver.reasonCategory === "normative_exception" &&
+    waiver.authorBasis === "coordinator" &&
+    !!waiver.normativeRef &&
+    normativeExceptionProblem(waiver.normativeRef, context) === null
+  );
+}
+
+// ── Aproveitamento de complementares no admissional (NR-7 7.5.17) ────────────
 
 /**
- * Janelas em que um complementar de exame ANTERIOR do mesmo trabalhador, na MESMA empresa (MED-07),
- * atende ao previsto no plano, por ocasião. Fora daqui não há aproveitamento: o sistema não inventa
- * janela (a decisão é do médico, pela dispensa fundamentada).
+ * Janela do aproveitamento, por ocasião. É só CANDIDATO: o complementar anterior só atende ao
+ * previsto com o aceite explícito do médico responsável pelo PCMSO em vigor ("a critério do médico
+ * responsável", NR-7 7.5.17). Nunca é automático. "Mesma empresa" é decisão do produto (MED-07),
+ * não da NR-7.
  */
 export const COMPLEMENTARY_REUSE_WINDOWS: Partial<
   Record<ExamType, { days: number; source: string }>
 > = {
-  // NR-7 7.5.17: no admissional, aceitam-se complementares realizados nos 90 dias anteriores, a
-  // critério do médico responsável, salvo prazo diferente nos Anexos (texto conferido em
-  // docs/planning, questionário final 2026; anexos com prazo próprio não são tratados aqui).
+  // NR-7 7.5.17: no admissional, a critério do médico responsável, complementares realizados nos
+  // 90 dias anteriores, salvo prazo diferente nos Anexos (anexos com prazo próprio não são
+  // tratados aqui).
   admissional: { days: 90, source: "NR-7 7.5.17" },
 };
+export const REUSE_SAME_COMPANY_SOURCE = "MED-07 (decisão do produto)";
+export const REUSE_CANDIDATE_LABEL =
+  "disponível para aproveitamento — requer aceite do médico responsável";
+
+/** Aceite do aproveitamento: complementar anterior (linha) e justificativa (≥ 15 caracteres). */
+export const procedureReuseInputSchema = z
+  .object({
+    sourceProcedureId: z.uuid({ error: "Escolha o complementar anterior a aproveitar." }),
+    justification: waiverJustification,
+  })
+  .strict();
+export type ProcedureReuseValues = z.output<typeof procedureReuseInputSchema>;
+export const procedureReuseRevokeSchema = procedureWaiverRevokeSchema;
 
 function isoDaysBefore(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - days);
   return d.toISOString().slice(0, 10);
+}
+
+/**
+ * O complementar anterior pode ser aproveitado neste exame? `null` = pode; senão, o motivo. Pura;
+ * a mesma regra está na policy de inclusão de `aso_procedure_reuses` (0101).
+ */
+export function reuseCandidateProblem(
+  exam: { examType: ExamType; performedAt: string; companyId: string | null },
+  source: PriorProcedure,
+): string | null {
+  const window = COMPLEMENTARY_REUSE_WINDOWS[exam.examType];
+  if (!window)
+    return `Aproveitamento de complementar anterior só existe no admissional (${COMPLEMENTARY_REUSE_WINDOWS.admissional!.source}).`;
+  if (exam.companyId === null || source.companyId !== exam.companyId)
+    return `O complementar foi feito em outra empresa: exames de uma empresa não são aproveitados por outra (${REUSE_SAME_COMPANY_SOURCE}).`;
+  if (source.resultStatus !== "available")
+    return "O complementar anterior está com resultado pendente: só resultado disponível é aproveitado.";
+  const from = isoDaysBefore(exam.performedAt, window.days);
+  if (source.performedAt < from || source.performedAt > exam.performedAt)
+    return `O complementar anterior foi feito em ${formatCivilDate(source.performedAt, "br")}, fora dos ${window.days} dias anteriores ao exame (${window.source}).`;
+  return null;
 }
 
 const procedureKey = (code: string, otherDescription: string | null | undefined) =>
@@ -364,28 +637,47 @@ const procedureKey = (code: string, otherDescription: string | null | undefined)
 export type PlannedComplementaryState =
   | "performed"
   | "reused"
+  | "up_to_date"
   | "waived"
   | "result_pending"
   | "missing";
+
+export type ReuseCandidate = {
+  sourceProcedureId: string;
+  healthExamId: string | null;
+  performedAt: string;
+};
 
 export type PlannedComplementary = {
   procedureCode: string;
   otherDescription: string | null;
   label: string;
   state: PlannedComplementaryState;
-  /** Data do complementar que atende ao previsto (realizado ou aproveitado). */
+  /** Data do complementar que atende ao previsto (realizado, aproveitado ou em dia). */
   performedAt: string | null;
   waiver: AsoActiveWaiver | null;
+  /** Aceite de aproveitamento que atende ao previsto (só em `reused`). */
+  reuse: AsoActiveReuse | null;
   /**
-   * Resultado pendente em complementar de exame ANTERIOR (aproveitamento): é lá que a situação do
-   * resultado se corrige. `null` quando o pendente é deste exame ou não há pendência.
+   * Resultado pendente em complementar de exame ANTERIOR (aproveitamento aceito): é lá que a
+   * situação do resultado se corrige. `null` quando o pendente é deste exame ou não há pendência.
    */
   pendingInPreviousExam: { healthExamId: string | null; examPerformedAt: string } | null;
+  /**
+   * Complementares anteriores que PODEM ser aproveitados (admissional, NR-7 7.5.17): só com o
+   * aceite do médico responsável pelo PCMSO. Vazio quando já atendido ou sem candidato.
+   */
+  reuseCandidates: ReuseCandidate[];
+  /** Plano sem os tipos de exame do item (anterior ao cronograma): exigido em todo exame. */
+  typesUndefined: boolean;
+  /** `up_to_date`: intervalo do periódico (meses) e o próximo vencimento. */
+  periodicity: { months: number; nextDueOn: string } | null;
 };
 
 /**
- * Complementares previstos para o trabalhador no plano aprovado: itens mantidos do grupo (GES) dele
- * e da função dele (item sem função vale para o grupo). `null` sem plano aprovado.
+ * Complementares do plano aprovado que se aplicam ao trabalhador: itens mantidos do grupo (GES)
+ * dele e da função dele (item sem função vale para o grupo), com os tipos de exame e os meses.
+ * `null` sem plano aprovado. Em que exame cada um é exigido decide `plannedComplementaryStatus`.
  */
 export function plannedProceduresForEmployee(
   planItems:
@@ -395,10 +687,12 @@ export function plannedProceduresForEmployee(
         jobRole: string | null;
         procedureCode: string;
         otherDescription: string | null;
+        examTypes?: readonly string[] | null;
+        periodicityMonths?: number | null;
       }[]
     | null,
   employee: { gesName: string | null; jobRole: string | null },
-): { procedureCode: string; otherDescription: string | null }[] | null {
+): PlannedProcedure[] | null {
   if (planItems === null) return null;
   return planItems
     .filter(
@@ -412,12 +706,15 @@ export function plannedProceduresForEmployee(
     .map((item) => ({
       procedureCode: item.procedureCode,
       otherDescription: item.otherDescription,
+      examTypes: (item.examTypes as readonly ExamType[] | null | undefined) ?? null,
+      periodicityMonths: item.periodicityMonths ?? null,
     }));
 }
 
 /**
  * Complementares previstos ainda não atendidos neste exame (não realizados ou com resultado
- * pendente), para o ASO de clínica externa (NOB-163, P4): pendência clínica liberável.
+ * pendente). No ASO de clínica externa (NOB-163, P4) são BLOQUEIO de registro (422): o ASO fica
+ * pendente até o exame ser realizado (questionário 2026, P3), não é pendência liberável.
  */
 export function pendingPlannedComplementary(
   planned: PlannedComplementary[] | null,
@@ -432,91 +729,204 @@ export function pendingPlannedComplementary(
 }
 
 /**
- * Situação de cada complementar previsto no plano aprovado para o trabalhador; `null` sem plano.
- * Precedência: realizado neste exame com resultado disponível → aproveitado de exame anterior da
- * mesma empresa, na janela da ocasião, com resultado disponível → dispensa fundamentada vigente →
- * resultado pendente → não realizado.
+ * Complementares deste exame (e os aproveitados com aceite) com resultado ALTERADO: a única
+ * pendência clínica liberável do ASO de clínica externa (NOB-163, P4). Dado clínico: só para a
+ * conferência interna, nunca para o ASO, o PDF ou o perfil cliente.
+ */
+export function alteredComplementary(
+  facts: Pick<AsoFacts, "procedures" | "priorProcedures" | "reuses">,
+): { procedureCode: string; label: string }[] {
+  const reusedIds = new Set((facts.reuses ?? []).map((r) => r.sourceProcedureId));
+  const rows = [
+    ...facts.procedures,
+    ...(facts.priorProcedures ?? []).filter((p) => p.id && reusedIds.has(p.id)),
+  ].filter((p) => p.resultInterpretation === "altered");
+  const seen = new Set<string>();
+  return rows
+    .filter((p) => {
+      const key = procedureKey(p.procedureCode, p.otherDescription);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .map((p) => ({
+      procedureCode: p.procedureCode,
+      label: procedureLabel(p.procedureCode, p.otherDescription),
+    }));
+}
+
+type MergedPlanned = {
+  procedureCode: string;
+  otherDescription: string | null;
+  /** Exigido neste tipo de exame (ou tipos indefinidos: exigido, conservador). */
+  required: boolean;
+  typesUndefined: boolean;
+  /** Menor intervalo do periódico entre os itens que o exigem. */
+  periodicMonths: number | null;
+};
+
+/** Junta itens do mesmo procedimento (grupo e grupo+função): basta um exigir. */
+function mergePlanned(planned: readonly PlannedProcedure[], examType: ExamType) {
+  const byKey = new Map<string, MergedPlanned>();
+  for (const item of planned) {
+    const key = procedureKey(item.procedureCode, item.otherDescription);
+    const typesUndefined = !item.examTypes?.length;
+    const requires = typesUndefined || item.examTypes!.includes(examType);
+    const months =
+      !typesUndefined && item.examTypes!.includes("periodic")
+        ? (item.periodicityMonths ?? null)
+        : null;
+    const entry = byKey.get(key) ?? {
+      procedureCode: item.procedureCode,
+      otherDescription: item.otherDescription,
+      required: false,
+      typesUndefined: false,
+      periodicMonths: null,
+    };
+    if (requires) entry.required = true;
+    if (typesUndefined) entry.typesUndefined = true;
+    if (months !== null)
+      entry.periodicMonths =
+        entry.periodicMonths === null ? months : Math.min(entry.periodicMonths, months);
+    byKey.set(key, entry);
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * Situação de cada complementar EXIGIDO neste exame pelo plano aprovado; `null` sem plano.
+ *
+ * Exigência: o item vale para o tipo deste exame (`examTypes`, C2). Item sem tipos (plano anterior
+ * ao cronograma) é exigido em todo exame (conservador), com aviso ao coordenador. No periódico, o
+ * item com resultado disponível anterior do mesmo procedimento, na mesma empresa, dentro do
+ * intervalo do plano está EM DIA (derivado do plano, não é dispensa).
+ *
+ * Precedência: realizado neste exame (resultado disponível) → resultado pendente neste exame
+ * (sempre bloqueia) → aproveitado com aceite do médico responsável (admissional) → em dia
+ * (periódico) → dispensa normativa com efeito → não realizado.
  */
 export function plannedComplementaryStatus(
   facts: Pick<
     AsoFacts,
-    "exam" | "procedures" | "plannedProcedures" | "priorProcedures" | "waivers"
-  >,
+    | "exam"
+    | "procedures"
+    | "plannedProcedures"
+    | "priorProcedures"
+    | "waivers"
+    | "reuses"
+  > & { employee?: { dismissalDate?: string | null } },
 ): PlannedComplementary[] | null {
   if (facts.plannedProcedures === null) return null;
-  const window = COMPLEMENTARY_REUSE_WINDOWS[facts.exam.examType];
-  const from = window ? isoDaysBefore(facts.exam.performedAt, window.days) : null;
-  const reusable = (facts.priorProcedures ?? []).filter(
+  const exam = facts.exam;
+  const sameCompanyPrior = (facts.priorProcedures ?? []).filter(
     (p) =>
-      from !== null &&
-      facts.exam.companyId !== null &&
-      p.companyId === facts.exam.companyId &&
-      p.performedAt >= from &&
-      p.performedAt <= facts.exam.performedAt,
+      exam.companyId !== null &&
+      p.companyId === exam.companyId &&
+      p.performedAt <= exam.performedAt,
   );
-  const seen = new Set<string>();
+  const latest = (rows: { performedAt: string }[]) =>
+    rows
+      .map((r) => r.performedAt)
+      .sort()
+      .at(-1) ?? null;
   const result: PlannedComplementary[] = [];
-  for (const planned of facts.plannedProcedures) {
+  for (const planned of mergePlanned(facts.plannedProcedures, exam.examType)) {
+    if (!planned.required) continue;
     const key = procedureKey(planned.procedureCode, planned.otherDescription);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    const here = facts.procedures.filter(
-      (p) => procedureKey(p.procedureCode, p.otherDescription) === key,
-    );
-    const prior = reusable.filter(
-      (p) => procedureKey(p.procedureCode, p.otherDescription) === key,
-    );
-    const latest = (rows: { performedAt: string }[]) =>
-      rows
-        .map((r) => r.performedAt)
-        .sort()
-        .at(-1) ?? null;
+    const matches = (p: { procedureCode: string; otherDescription: string | null }) =>
+      procedureKey(p.procedureCode, p.otherDescription) === key;
+    const here = facts.procedures.filter(matches);
+    const prior = sameCompanyPrior.filter(matches);
     const done = here.filter((p) => (p.resultStatus ?? "available") === "available");
-    const reused = prior.filter((p) => p.resultStatus === "available");
+    const herePending = here.filter((p) => (p.resultStatus ?? "available") === "pending");
+    const reuse =
+      (facts.reuses ?? []).find((r) => matches(r) && prior.some((p) => p.id === r.sourceProcedureId)) ??
+      null;
+    const reuseSource = reuse ? prior.find((p) => p.id === reuse.sourceProcedureId)! : null;
+    const reuseOk = reuseSource ? reuseCandidateProblem(exam, reuseSource) === null : false;
+    const waiverContext = {
+      examType: exam.examType,
+      examPerformedAt: exam.performedAt,
+      procedureCode: planned.procedureCode,
+      otherDescription: planned.otherDescription,
+      dismissalDate: facts.employee?.dismissalDate ?? null,
+      priorProcedures: facts.priorProcedures,
+      companyId: exam.companyId,
+    };
     const waiver =
       (facts.waivers ?? []).find(
-        (w) => procedureKey(w.procedureCode, w.otherDescription) === key,
+        (w) => matches(w) && waiverIsEffective(w, waiverContext),
       ) ?? null;
+    const lastAvailable = latest(prior.filter((p) => p.resultStatus === "available"));
+    const nextDueOn =
+      exam.examType === "periodic" && planned.periodicMonths && lastAvailable
+        ? addMonths(lastAvailable, planned.periodicMonths)
+        : null;
+    const candidates =
+      COMPLEMENTARY_REUSE_WINDOWS[exam.examType] && !done.length && !reuseOk
+        ? prior
+            .filter((p) => p.id && reuseCandidateProblem(exam, p) === null)
+            .sort((a, b) => b.performedAt.localeCompare(a.performedAt))
+            .map((p) => ({
+              sourceProcedureId: p.id!,
+              healthExamId: p.healthExamId ?? null,
+              performedAt: p.performedAt,
+            }))
+        : [];
     const base = {
       procedureCode: planned.procedureCode,
       otherDescription: planned.otherDescription,
       label: procedureLabel(planned.procedureCode, planned.otherDescription),
+      waiver: null,
+      reuse: null,
+      pendingInPreviousExam: null,
+      reuseCandidates: [] as ReuseCandidate[],
+      typesUndefined: planned.typesUndefined,
+      periodicity: null,
     };
-    const none = { waiver: null, pendingInPreviousExam: null };
     if (done.length)
-      result.push({ ...base, ...none, state: "performed", performedAt: latest(done) });
-    else if (reused.length)
-      result.push({ ...base, ...none, state: "reused", performedAt: latest(reused) });
-    else if (waiver)
+      result.push({ ...base, state: "performed", performedAt: latest(done) });
+    else if (herePending.length)
       result.push({
         ...base,
-        ...none,
-        state: "waived",
-        performedAt: null,
-        waiver,
-      });
-    else if (here.length)
-      result.push({
-        ...base,
-        ...none,
         state: "result_pending",
-        performedAt: latest(here),
+        performedAt: latest(herePending),
+        reuseCandidates: candidates,
       });
-    else if (prior.length) {
-      const pending = [...prior]
-        .sort((a, b) => a.performedAt.localeCompare(b.performedAt))
-        .at(-1)!;
+    else if (reuse && reuseOk)
       result.push({
         ...base,
-        ...none,
+        state: "reused",
+        performedAt: reuseSource!.performedAt,
+        reuse,
+      });
+    else if (reuse && reuseSource && reuseSource.resultStatus === "pending")
+      result.push({
+        ...base,
         state: "result_pending",
-        performedAt: pending.performedAt,
+        performedAt: reuseSource.performedAt,
+        reuse,
         pendingInPreviousExam: {
-          healthExamId: pending.healthExamId ?? null,
-          examPerformedAt: pending.examPerformedAt ?? pending.performedAt,
+          healthExamId: reuseSource.healthExamId ?? null,
+          examPerformedAt: reuseSource.examPerformedAt ?? reuseSource.performedAt,
         },
       });
-    } else result.push({ ...base, ...none, state: "missing", performedAt: null });
+    else if (nextDueOn && exam.performedAt < nextDueOn)
+      result.push({
+        ...base,
+        state: "up_to_date",
+        performedAt: lastAvailable,
+        periodicity: { months: planned.periodicMonths!, nextDueOn },
+      });
+    else if (waiver)
+      result.push({ ...base, state: "waived", performedAt: null, waiver });
+    else
+      result.push({
+        ...base,
+        state: "missing",
+        performedAt: null,
+        reuseCandidates: candidates,
+      });
   }
   return result;
 }
@@ -669,23 +1079,36 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
     );
   else {
     const reuse = COMPLEMENTARY_REUSE_WINDOWS[facts.exam.examType];
+    const examLabel = EXAM_TYPE_LABELS[facts.exam.examType];
+    const br = (iso: string | null) => formatCivilDate(iso, "br");
     const codeCount = new Map<string, number>();
     const codeFor = (prefix: string, procedureCode: string) => {
       const n = (codeCount.get(`${prefix}${procedureCode}`) ?? 0) + 1;
       codeCount.set(`${prefix}${procedureCode}`, n);
       return `${prefix}${procedureCode}${n > 1 ? `_${n}` : ""}`;
     };
+    const candidatesText = (p: PlannedComplementary) =>
+      p.reuseCandidates.length && reuse
+        ? ` Há complementar anterior ${REUSE_CANDIDATE_LABEL} pelo PCMSO (realizado em ${p.reuseCandidates
+            .map((c) => br(c.performedAt))
+            .join(
+              ", ",
+            )}; janela de ${reuse.days} dias: ${reuse.source}; mesma empresa: ${REUSE_SAME_COMPANY_SOURCE}).`
+        : "";
     for (const p of planned) {
       const name = `${p.procedureCode} ${p.label}`;
+      if (p.typesUndefined)
+        warn(
+          codeFor("plan_item_types_undefined_", p.procedureCode),
+          "d",
+          `${name}: o plano aprovado não define em quais tipos de exame este complementar é exigido (plano anterior ao cronograma por tipo). Por segurança, ele é exigido em todo exame até o médico responsável pelo PCMSO definir os tipos em nova versão do plano.`,
+          "NR-7 7.5.4 b; questionário 2026 (P2)",
+        );
       if (p.state === "missing")
         block(
           codeFor("planned_not_done_", p.procedureCode),
           "d",
-          `${name}: previsto no plano aprovado e não realizado neste exame. Registre o procedimento em Exames realizados (nesta página) ou peça ao médico examinador a dispensa fundamentada.${
-            reuse
-              ? ` Complementar feito nesta mesma empresa nos ${reuse.days} dias anteriores também vale (${reuse.source}).`
-              : ""
-          } O ASO fica pendente até lá.`,
+          `${name}: previsto no plano aprovado para o exame ${examLabel} e não realizado neste exame. Registre o procedimento em Exames realizados (nesta página).${candidatesText(p)} Dispensa só por exceção prevista na NR-7, registrada pelo médico responsável pelo PCMSO. O ASO fica pendente até lá.`,
           "NR-7 7.5.19.1 d; questionário 2026 (P3)",
         );
       else if (p.state === "result_pending")
@@ -701,16 +1124,25 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
         warn(
           codeFor("planned_reused_", p.procedureCode),
           "d",
-          `${name}: aproveitado de exame anterior nesta empresa, realizado em ${p.performedAt}${reuse ? ` (${reuse.source})` : ""}.`,
-          reuse?.source ?? "NR-7",
+          `${name}: aproveitado de exame anterior nesta empresa, realizado em ${p.performedAt}, com aceite do médico responsável pelo PCMSO (${reuse?.source ?? "NR-7 7.5.17"}; mesma empresa: ${REUSE_SAME_COMPANY_SOURCE}).`,
+          reuse?.source ?? "NR-7 7.5.17",
         );
-      else if (p.state === "waived" && p.waiver)
+      else if (p.state === "up_to_date" && p.periodicity)
+        warn(
+          codeFor("planned_up_to_date_", p.procedureCode),
+          "d",
+          `${name}: em dia (realizado em ${br(p.performedAt)}); o plano aprovado prevê o periódico a cada ${p.periodicity.months} meses, próximo em ${br(p.periodicity.nextDueOn)}.`,
+          "NR-7 7.5.8; plano aprovado",
+        );
+      else if (p.state === "waived" && p.waiver) {
+        const entry = getNormativeException(p.waiver.normativeRef);
         warn(
           codeFor("planned_waived_", p.procedureCode),
           "d",
-          `${name}: dispensa fundamentada registrada pelo ${ASO_WAIVER_BASIS_LABELS[p.waiver.authorBasis]} (${ASO_WAIVER_REASON_LABELS[p.waiver.reasonCategory]}).`,
-          "questionário 2026 (P3)",
+          `${name}: dispensado pelo ${ASO_WAIVER_BASIS_LABELS[p.waiver.authorBasis]} por exceção prevista na norma${entry ? ` (${entry.item}: ${entry.description})` : ""}.`,
+          entry?.item ?? "questionário 2026 (P3)",
         );
+      }
     }
   }
 

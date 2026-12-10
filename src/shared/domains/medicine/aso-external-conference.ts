@@ -16,11 +16,16 @@ import {
  * Conferência de 6 campos do ASO de clínica externa (NOB-163, questionário P4).
  *
  * Decisão médica: o registro definitivo do ASO externo é BLOQUEADO quando qualquer um dos 6 campos
- * impressos no documento diverge do exame (trabalhador, CPF, CNPJ da empresa, tipo, data e
- * examinador). Essas divergências são de cadastro: corrige-se o exame ou confere-se o documento, e
- * ninguém as "libera". A conclusão do documento × a aptidão registrada no exame é pendência CLÍNICA:
- * o registro é aceito, mas o ASO não é efetivo até a liberação clínica pelo coordenador do PCMSO em
- * vigor. A liberação nunca torna o coordenador autor da conclusão do examinador.
+ * diverge do exame: trabalhador (nome e CPF), empresa (CNPJ), tipo, data, CONCLUSÃO e examinador.
+ * Também bloqueia (questionário 2026, P3) complementar previsto no plano aprovado não realizado ou
+ * com resultado pendente: o ASO fica pendente até o exame ser realizado. Essas divergências são de
+ * cadastro: corrige-se o exame ou confere-se o documento, e ninguém as "libera".
+ *
+ * A ÚNICA pendência clínica liberável é complementar com resultado ALTERADO: o coordenador do
+ * PCMSO em vigor analisa e libera, sem se tornar autor da conclusão do examinador. Quando o
+ * signatário do documento É o coordenador em vigor, ele próprio já avaliou os resultados: o ASO é
+ * registrado como efetivo, com a nota "resultado alterado avaliado pelo próprio examinador
+ * (coordenador)", sem linha de liberação (não é autoliberação).
  */
 
 export const EXTERNAL_ASO_FIELDS = [
@@ -32,6 +37,7 @@ export const EXTERNAL_ASO_FIELDS = [
   "examiner",
   "conclusion",
   "complementary",
+  "alteredResult",
 ] as const;
 export type ExternalAsoField = (typeof EXTERNAL_ASO_FIELDS)[number];
 
@@ -44,9 +50,13 @@ export const EXTERNAL_ASO_FIELD_LABELS: Record<ExternalAsoField, string> = {
   examiner: "Médico examinador (CRM/UF)",
   conclusion: "Conclusão",
   complementary: "Exame complementar previsto",
+  alteredResult: "Complementar com resultado alterado",
 };
 
-/** `registration`: precisa ser corrigida (bloqueia o registro). `clinical`: liberável pelo coordenador. */
+/**
+ * `registration`: precisa ser corrigida (bloqueia o registro, 422). `clinical`: resultado alterado,
+ * liberável pelo coordenador do PCMSO em vigor.
+ */
 export type ExternalAsoDivergenceKind = "registration" | "clinical";
 
 export type ExternalAsoDivergence = {
@@ -84,15 +94,20 @@ export type ExternalAsoExamFacts = {
   examiner: { name: string; crm: string; uf: string | null } | null;
   /**
    * Complementares previstos no plano aprovado que este exame ainda não atende (não registrados
-   * ou com resultado pendente), já descontados aproveitamento e dispensa vigente — mesma conta da
-   * NOB-110 (`plannedComplementaryStatus`). Pendência CLÍNICA no fluxo B: a clínica externa pode
-   * ter feito o exame, e o coordenador revisa e libera. Ausente = não apurado.
+   * ou com resultado pendente), já descontados aproveitamento aceito, "em dia" e dispensa
+   * normativa — mesma conta da NOB-110 (`plannedComplementaryStatus`). BLOQUEIO de registro no
+   * fluxo B (P3: o ASO fica pendente até o exame ser realizado). Ausente = não apurado.
    */
   pendingComplementary?: {
     procedureCode: string;
     label: string;
     state: "missing" | "result_pending";
   }[];
+  /**
+   * Complementares do exame (e aproveitados com aceite) com resultado ALTERADO: a única pendência
+   * clínica liberável (P4). Dado clínico, só para a equipe. Ausente = não apurado.
+   */
+  alteredComplementary?: { procedureCode: string; label: string }[];
 };
 
 /** Dados do exame para comparar lado a lado com o documento (CPF mascarado). */
@@ -205,21 +220,31 @@ export function externalAsoDivergences(
   }
 
   if (exam.aptitude === "fit_with_restrictions" || exam.aptitude !== doc.conclusion)
-    out.push({
-      field: "conclusion",
-      kind: "clinical",
-      expected: `${EXAM_APTITUDE_LABELS[exam.aptitude] ?? exam.aptitude} (registro do exame)`,
-      found: CONCLUSION_LABELS[doc.conclusion],
-    });
+    registration(
+      "conclusion",
+      `${EXAM_APTITUDE_LABELS[exam.aptitude] ?? exam.aptitude} (registro do exame)`,
+      CONCLUSION_LABELS[doc.conclusion],
+      exam.aptitude === "fit_with_restrictions"
+        ? "O exame registra “apto com restrição” e o ASO precisa de apto ou inapto: corrija a aptidão do exame para refletir a conclusão do documento, ou o documento está errado e deve ser corrigido pela clínica."
+        : "Corrija a aptidão do exame para refletir a conclusão do documento, ou o documento está errado e deve ser corrigido pela clínica.",
+    );
   for (const p of exam.pendingComplementary ?? [])
+    registration(
+      "complementary",
+      `${p.procedureCode} ${p.label}: previsto no plano aprovado`,
+      p.state === "missing"
+        ? "não registrado neste exame"
+        : "registrado com resultado pendente",
+      p.state === "missing"
+        ? "Registre o complementar realizado (com resultado disponível) em Exames realizados antes de registrar o ASO externo; o ASO fica pendente até o exame ser realizado."
+        : "Atualize a situação do resultado para disponível antes de registrar o ASO externo; o ASO fica pendente até lá.",
+    );
+  for (const p of exam.alteredComplementary ?? [])
     out.push({
-      field: "complementary",
+      field: "alteredResult",
       kind: "clinical",
-      expected: `${p.procedureCode} ${p.label}: previsto no plano aprovado`,
-      found:
-        p.state === "missing"
-          ? "não registrado neste exame"
-          : "registrado com resultado pendente",
+      expected: `${p.procedureCode} ${p.label}`,
+      found: "resultado alterado",
     });
   return out;
 }
@@ -280,18 +305,30 @@ export const clinicalDivergences = (list: readonly ExternalAsoDivergence[]) =>
 
 /** Uma linha por divergência: campo, como está no exame e como consta no documento. */
 export function describeDivergence(d: ExternalAsoDivergence): string {
+  if (d.field === "alteredResult")
+    return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected}. Requer a análise do médico responsável pelo PCMSO em vigor.`;
+  if (d.field === "complementary")
+    return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} — ${d.found}.${d.note ? ` ${d.note}` : ""}`;
   const base = `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
   return d.note ? `${base} ${d.note}` : base;
 }
 
-/** Mensagem da recusa do registro (VALIDATION): lista cada campo divergente. */
+/** Mensagem da recusa do registro (VALIDATION): lista cada campo divergente ou complementar pendente. */
 export function externalAsoRefusalMessage(
   list: readonly ExternalAsoDivergence[],
 ): string {
   const regs = registrationDivergences(list);
-  return `O ASO da clínica externa não confere com o exame e não pode ser registrado (${regs.length} campo${
-    regs.length > 1 ? "s" : ""
-  } divergente${regs.length > 1 ? "s" : ""}). Corrija o cadastro do exame ou confira o documento: ${regs
+  const fields = regs.filter((d) => d.field !== "complementary").length;
+  const pending = regs.length - fields;
+  const parts = [
+    fields ? `${fields} campo${fields > 1 ? "s" : ""} divergente${fields > 1 ? "s" : ""}` : null,
+    pending
+      ? `${pending} complementar${pending > 1 ? "es" : ""} previsto${pending > 1 ? "s" : ""} pendente${pending > 1 ? "s" : ""}`
+      : null,
+  ].filter(Boolean);
+  return `O ASO da clínica externa não confere com o exame e não pode ser registrado (${parts.join(
+    " e ",
+  )}). Corrija o cadastro do exame ou confira o documento: ${regs
     .map(describeDivergence)
     .join(" ")}`;
 }
@@ -301,14 +338,17 @@ export function externalAsoRefusalMessage(
 /**
  * - `not_applicable`: fluxo A (examinador, a partir da prévia);
  * - `legacy`: fluxo B registrado antes da conferência de 6 campos (sem os dados do documento);
- * - `conferred`: os 6 campos conferem e não há pendência clínica;
- * - `pending_clinical_release`: pendência clínica sem liberação vigente — o ASO não é efetivo;
- * - `clinically_released`: pendência clínica liberada pelo coordenador (liberação não revogada).
+ * - `conferred`: os 6 campos conferem e não há resultado alterado;
+ * - `self_reviewed`: há resultado alterado, mas o signatário é o coordenador do PCMSO em vigor —
+ *   o próprio examinador avaliou os resultados; efetivo sem liberação (não é autoliberação);
+ * - `pending_clinical_release`: resultado alterado sem liberação vigente — o ASO não é efetivo;
+ * - `clinically_released`: liberado pelo coordenador do PCMSO em vigor (liberação não revogada).
  */
 export type ExternalConferenceStatus =
   | "not_applicable"
   | "legacy"
   | "conferred"
+  | "self_reviewed"
   | "pending_clinical_release"
   | "clinically_released";
 
@@ -317,11 +357,13 @@ export function externalConferenceStatus(
     origin: "examiner" | "external_clinic";
     docWorkerName: string | null;
     clinicalReleaseRequired: boolean;
+    clinicalSelfReviewed?: boolean;
   },
   hasActiveRelease: boolean,
 ): ExternalConferenceStatus {
   if (row.origin !== "external_clinic") return "not_applicable";
   if (row.docWorkerName === null) return "legacy";
+  if (row.clinicalSelfReviewed) return "self_reviewed";
   if (!row.clinicalReleaseRequired) return "conferred";
   return hasActiveRelease ? "clinically_released" : "pending_clinical_release";
 }
@@ -329,6 +371,9 @@ export function externalConferenceStatus(
 /** ASO efetivo: vale como ASO oficial (pode ser disponibilizado ao trabalhador). */
 export const externalConferenceEffective = (status: ExternalConferenceStatus) =>
   status !== "pending_clinical_release";
+
+export const EXTERNAL_ASO_SELF_REVIEWED_NOTE =
+  "Resultado alterado avaliado pelo próprio examinador (coordenador do PCMSO em vigor): o ASO é efetivo sem liberação; não há autoliberação registrada.";
 
 /** Liberação vigente: a última `released` que nenhuma `revoked` aponta. */
 export function activeExternalRelease<
@@ -343,7 +388,10 @@ export const EXTERNAL_ASO_LEGACY_MESSAGE =
   "ASO de clínica externa registrado antes da conferência de 6 campos (trabalhador, CPF, CNPJ, tipo, data e examinador): confira o documento com o exame.";
 
 export const EXTERNAL_ASO_PENDING_MESSAGE =
-  "Pendência clínica: o ASO da clínica externa não é efetivo até a liberação clínica pelo coordenador do PCMSO em vigor. Enquanto isso, não pode ser disponibilizado ao trabalhador.";
+  "Pendência clínica (resultado alterado): o ASO da clínica externa não é efetivo até a análise e a liberação pelo coordenador do PCMSO em vigor. Enquanto isso, não pode ser disponibilizado ao trabalhador.";
+
+export const EXTERNAL_RELEASE_STALE_MESSAGE =
+  "A pendência clínica não pode ser liberada no estado atual do exame";
 
 export const EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE =
   "O ASO assinado vigente tem pendência clínica sem liberação pelo coordenador do PCMSO: ele não é efetivo e não pode ser disponibilizado ao trabalhador nem ter pedido de via física registrado.";
@@ -447,24 +495,16 @@ export const externalConferenceInputSchema = externalDocFieldsSchema
   });
 
 /**
- * ASO externo conferido ainda corresponde ao exame? Refaz a conferência com os dados de hoje:
- * divergência de cadastro nova, ou pendência clínica diferente da apurada no registro, marca o
- * documento como desatualizado (MED-11). Só avisa; a correção é a substituição.
+ * ASO externo conferido ainda corresponde ao exame? Refaz a conferência dos campos do documento
+ * com os dados de hoje: divergência de cadastro nova (inclusive a conclusão) marca o documento como
+ * desatualizado (MED-11). Só avisa; a correção é a substituição. Complementar registrado ou
+ * interpretado depois não muda o que o documento assinado diz, então não o desatualiza.
  */
 export function externalAsoOutdated(
   doc: ExternalAsoDocFacts,
-  snapshot: readonly ExternalAsoDivergence[],
+  _snapshot: readonly ExternalAsoDivergence[],
   examNow: ExternalAsoExamFacts,
 ): boolean {
-  const now = externalAsoDivergences(doc, examNow);
-  if (registrationDivergences(now).length) return true;
-  // Só a conclusão × aptidão: complementar pendente resolvido depois (resultado registrado) não
-  // muda o que o documento assinado diz, então não o desatualiza.
-  const key = (list: readonly ExternalAsoDivergence[]) =>
-    JSON.stringify(
-      clinicalDivergences(list)
-        .filter((d) => d.field === "conclusion")
-        .map((d) => [d.field, d.expected, d.found]),
-    );
-  return key(now) !== key(snapshot);
+  const { pendingComplementary: _p, alteredComplementary: _a, ...fields } = examNow;
+  return registrationDivergences(externalAsoDivergences(doc, fields)).length > 0;
 }

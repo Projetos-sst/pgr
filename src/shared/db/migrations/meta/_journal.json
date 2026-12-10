@@ -708,6 +708,13 @@
       "when": 1796898093770,
       "tag": "0100_clinics_and_exam_plan_types",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796920603301,
+      "tag": "0101_medicina_correcoes_clinicas",
+      "breakpoints": true
     }
   ]
 }

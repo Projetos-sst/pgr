@@ -156,7 +156,11 @@ export const asoExaminerConclusions = pgTable(
 
 export type AsoExaminerConclusion = InferSelectModel<typeof asoExaminerConclusions>;
 
-/** Motivo da dispensa de complementar previsto (NOB-110, questionário 2026 P3). */
+/**
+ * Motivo da dispensa de complementar previsto (NOB-110, questionário 2026 P3). Desde a 0101 só
+ * `normative_exception` é aceito em nova dispensa (gatilho); `not_required_on_occasion` fica só no
+ * histórico, sem efeito.
+ */
 export type AsoWaiverReasonCategory = "not_required_on_occasion" | "normative_exception";
 /** Quem dispensou: o médico examinador do exame ou o coordenador do PCMSO em vigor hoje. */
 export type AsoWaiverAuthorBasis = "examiner" | "coordinator";
@@ -182,6 +186,9 @@ export const asoProcedureWaivers = pgTable(
     procedureCode: text("procedure_code").notNull(),
     otherDescription: text("other_description"),
     reasonCategory: text("reason_category").$type<AsoWaiverReasonCategory>(),
+    // 0101: exceção da NR-7 da lista fechada (`NORMATIVE_EXCEPTIONS`); nula nas dispensas
+    // anteriores à revisão clínica (sem efeito) e nas revogações.
+    normativeRef: text("normative_ref"),
     justification: text("justification").notNull(),
     revokesId: uuid("revokes_id"),
     // Proveniência: sem FK, para a autoria sobreviver a mudanças no cadastro do médico.
@@ -231,6 +238,10 @@ export const asoProcedureWaivers = pgTable(
       "ck_aso_procedure_waivers_basis",
       sql`${t.authorBasis} in ('examiner','coordinator')`,
     ),
+    check(
+      "ck_aso_procedure_waivers_normative_ref",
+      sql`${t.normativeRef} is null or (${t.action} = 'waived' and ${t.reasonCategory} = 'normative_exception' and ${t.normativeRef} ~ '^nr7_[a-z0-9_]+$')`,
+    ),
     pgPolicy("aso_procedure_waivers_isolation", {
       for: "all",
       to: appRuntimeRole,
@@ -244,10 +255,12 @@ export const asoProcedureWaivers = pgTable(
       using: companyModuleScope(t.orgId, t.companyId, "medicine"),
       withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
     }),
-    // Só médico (CRM) com acesso clínico efetivo (identidade verificada, NOB-158), examinador do
-    // exame ou coordenador em vigor hoje na empresa do exame. A revogação aponta uma dispensa do
-    // mesmo exame (FK composta) e do mesmo procedimento (gatilho da 0097: a policy não pode
-    // consultar a própria tabela, o Postgres recusa por recursão).
+    // Só médico (CRM) com acesso clínico efetivo (identidade verificada, NOB-158). Dispensa nova:
+    // só o coordenador do PCMSO em vigor hoje na empresa do exame (0101; NR-7 7.5.4 d — o
+    // examinador segue o PCMSO). Revogação: examinador ou coordenador, como antes. A revogação
+    // aponta uma dispensa do mesmo exame (FK composta) e do mesmo procedimento (gatilho da 0097: a
+    // policy não pode consultar a própria tabela, o Postgres recusa por recursão); a exceção
+    // normativa e o resultado pendente são conferidos no gatilho da 0101.
     pgPolicy("aso_procedure_waivers_insert", {
       as: "restrictive",
       for: "insert",
@@ -255,6 +268,7 @@ export const asoProcedureWaivers = pgTable(
       withCheck: sql`${t.recordedBy} = current_setting('app.current_actor', true)
         and exists (select 1 from public.medicos m where m.id = ${t.authorMedicoId} and m.org_id = ${t.orgId} and m.profession = 'physician')
         and ${t.authorMedicoId} in (select public.actor_clinical_medico_ids(${t.orgId}))
+        and (${t.action} = 'revoked' or ${t.authorBasis} = 'coordinator')
         and exists (select 1 from public.health_exams h where h.id = ${t.healthExamId} and h.org_id = ${t.orgId} and h.company_id = ${t.companyId}
           and ((${t.authorBasis} = 'examiner' and h.doctor_id = ${t.authorMedicoId})
             or (${t.authorBasis} = 'coordinator' and exists (select 1 from public.pcmso_coordinator_assignments a
@@ -265,6 +279,110 @@ export const asoProcedureWaivers = pgTable(
 ).enableRLS();
 
 export type AsoProcedureWaiver = InferSelectModel<typeof asoProcedureWaivers>;
+
+/**
+ * Aceite de aproveitamento de complementar anterior no admissional (NR-7 7.5.17, "a critério do
+ * médico responsável"; 0101). Nunca automático: só o médico responsável pelo PCMSO em vigor hoje
+ * na empresa do exame, pela conta vinculada e com identidade verificada, aceita — com
+ * justificativa — um complementar de OUTRO exame do mesmo trabalhador, na MESMA empresa (MED-07,
+ * decisão do produto), do mesmo procedimento, com resultado disponível, feito nos 90 dias
+ * anteriores ao admissional. Só inclusão: a revogação é uma nova linha que aponta o aceite.
+ * `source_procedure_id` não tem FK (a linha pode ser corrigida/excluída depois): a regra é conferida
+ * na inclusão (policy) e de novo na leitura (sem a linha de origem válida, o aceite não atende).
+ */
+export const asoProcedureReuses = pgTable(
+  "aso_procedure_reuses",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    healthExamId: uuid("health_exam_id").notNull(),
+    action: text("action").$type<"accepted" | "revoked">().notNull(),
+    sourceProcedureId: uuid("source_procedure_id").notNull(),
+    procedureCode: text("procedure_code").notNull(),
+    otherDescription: text("other_description"),
+    justification: text("justification").notNull(),
+    revokesId: uuid("revokes_id"),
+    // Proveniência: sem FK, para a autoria sobreviver a mudanças no cadastro do médico.
+    authorMedicoId: uuid("author_medico_id").notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_aso_procedure_reuses_company",
+      columns: [t.companyId, t.orgId],
+      foreignColumns: [companies.id, companies.orgId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_aso_procedure_reuses_exam",
+      columns: [t.healthExamId, t.orgId, t.companyId],
+      foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
+    }),
+    uniqueIndex("uq_aso_procedure_reuses_id_scope").on(t.id, t.orgId, t.healthExamId),
+    foreignKey({
+      name: "fk_aso_procedure_reuses_revokes",
+      columns: [t.revokesId, t.orgId, t.healthExamId],
+      foreignColumns: [t.id, t.orgId, t.healthExamId],
+    }),
+    uniqueIndex("uq_aso_procedure_reuses_revokes").on(t.revokesId),
+    index("idx_aso_procedure_reuses_exam").on(t.orgId, t.healthExamId, t.recordedAt),
+    check("ck_aso_procedure_reuses_action", sql`${t.action} in ('accepted','revoked')`),
+    check(
+      "ck_aso_procedure_reuses_revokes",
+      sql`(${t.action} = 'accepted') = (${t.revokesId} is null) and (${t.revokesId} is null or ${t.revokesId} <> ${t.id})`,
+    ),
+    check("ck_aso_procedure_reuses_code", sql`${t.procedureCode} ~ '^[0-9]{4}$'`),
+    check(
+      "ck_aso_procedure_reuses_other",
+      sql`(${t.procedureCode} = '9999') = (${t.otherDescription} is not null)`,
+    ),
+    check(
+      "ck_aso_procedure_reuses_justification",
+      sql`char_length(btrim(${t.justification})) >= 15`,
+    ),
+    pgPolicy("aso_procedure_reuses_isolation", {
+      for: "all",
+      to: appRuntimeRole,
+      using: tenantScope,
+      withCheck: tenantScope,
+    }),
+    pgPolicy("aso_procedure_reuses_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: companyModuleScope(t.orgId, t.companyId, "medicine"),
+      withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
+    }),
+    // Só o coordenador do PCMSO em vigor hoje (médico, vinculado e verificado). O aceite confere a
+    // origem: admissional, outro exame do mesmo trabalhador, mesma empresa, mesmo procedimento,
+    // resultado disponível, nos 90 dias anteriores. A revogação aponta um aceite do mesmo exame e
+    // procedimento (gatilho: a policy não consulta a própria tabela).
+    pgPolicy("aso_procedure_reuses_insert", {
+      as: "restrictive",
+      for: "insert",
+      to: appRuntimeRole,
+      withCheck: sql`${t.recordedBy} = current_setting('app.current_actor', true)
+        and exists (select 1 from public.medicos m where m.id = ${t.authorMedicoId} and m.org_id = ${t.orgId} and m.profession = 'physician')
+        and ${t.authorMedicoId} in (select public.actor_clinical_medico_ids(${t.orgId}))
+        and exists (select 1 from public.health_exams h where h.id = ${t.healthExamId} and h.org_id = ${t.orgId} and h.company_id = ${t.companyId}
+          and exists (select 1 from public.pcmso_coordinator_assignments a
+            where a.org_id = h.org_id and a.company_id = h.company_id and a.medico_id = ${t.authorMedicoId}
+              and ${coordinatorAssignmentInForceToday("a")})
+          and (${t.action} = 'revoked' or (h.exam_type = 'admissional' and exists (select 1 from public.health_exam_procedures p
+            join public.health_exams src on src.id = p.health_exam_id and src.org_id = p.org_id
+            where p.id = ${t.sourceProcedureId} and p.org_id = ${t.orgId} and p.company_id = ${t.companyId}
+              and src.employee_id = h.employee_id and p.health_exam_id <> h.id
+              and p.procedure_code = ${t.procedureCode} and p.other_description is not distinct from ${t.otherDescription}
+              and p.result_status = 'available'
+              and p.performed_at <= h.performed_at and p.performed_at >= h.performed_at - 90))))`,
+    }),
+  ],
+).enableRLS();
+
+export type AsoProcedureReuse = InferSelectModel<typeof asoProcedureReuses>;
 
 /** Método de assinatura do ASO arquivado (MED-12). O sistema não assina: registra como foi assinado. */
 export type AsoSignatureMethod = "icp_brasil" | "electronic" | "handwritten";
@@ -314,12 +432,16 @@ export const asoSignedDocuments = pgTable(
     docCompanyCnpj: text("doc_company_cnpj"),
     docExamType: text("doc_exam_type"),
     docExamDate: date("doc_exam_date"),
-    // Pendência clínica (conclusão × aptidão do exame) apurada no registro: o ASO só é efetivo
+    // Pendência clínica apurada no registro — desde a 0101, só complementar com resultado
+    // ALTERADO (antes: conclusão × aptidão do exame, hoje bloqueio de cadastro): o ASO só é efetivo
     // depois da liberação clínica pelo coordenador do PCMSO (`aso_external_releases`).
     clinicalReleaseRequired: boolean("clinical_release_required")
       .notNull()
       .default(false),
     clinicalPendencies: jsonb("clinical_pendencies"),
+    // 0101: resultado alterado avaliado pelo próprio examinador, que é o coordenador do PCMSO em
+    // vigor (signatário). Efetivo sem liberação e sem linha em `aso_external_releases`.
+    clinicalSelfReviewed: boolean("clinical_self_reviewed").notNull().default(false),
   },
   (t) => [
     foreignKey({
@@ -395,6 +517,11 @@ export const asoSignedDocuments = pgTable(
       sql`${t.clinicalReleaseRequired} = (${t.clinicalPendencies} is not null)
         and (not ${t.clinicalReleaseRequired} or (${t.docWorkerName} is not null
           and jsonb_typeof(${t.clinicalPendencies}) = 'array' and jsonb_array_length(${t.clinicalPendencies}) > 0))`,
+    ),
+    // Avaliado pelo próprio examinador-coordenador: só em ASO externo conferido e sem liberação.
+    check(
+      "ck_aso_signed_self_reviewed",
+      sql`not ${t.clinicalSelfReviewed} or (${t.origin} = 'external_clinic' and ${t.docWorkerName} is not null and not ${t.clinicalReleaseRequired})`,
     ),
     pgPolicy("aso_signed_documents_isolation", {
       for: "all",

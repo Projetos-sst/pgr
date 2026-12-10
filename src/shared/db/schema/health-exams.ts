@@ -157,6 +157,11 @@ export const healthExamProcedures = pgTable(
       .$type<"available" | "pending">()
       .notNull()
       .default("available"),
+    /**
+     * Interpretação do resultado (0101): normal ou alterado. Dado clínico (nunca no ASO, no PDF ou
+     * para o perfil cliente). `null` = não informada; só com resultado disponível.
+     */
+    resultInterpretation: text("result_interpretation").$type<"normal" | "altered">(),
     createdBy: text("created_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -179,6 +184,10 @@ export const healthExamProcedures = pgTable(
     check(
       "ck_health_exam_procedures_result_status",
       sql`${table.resultStatus} in ('available','pending')`,
+    ),
+    check(
+      "ck_health_exam_procedures_result_interpretation",
+      sql`${table.resultInterpretation} is null or (${table.resultInterpretation} in ('normal','altered') and ${table.resultStatus} = 'available')`,
     ),
     check(
       "ck_health_exam_procedures_other",
