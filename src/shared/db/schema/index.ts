@@ -421,3 +421,11 @@ export {
   billingInvoiceItems,
   commercialReconciliations,
 } from "./billing";
+export {
+  companyHealthCampaigns,
+  companyHealthCampaignEvents,
+  healthCampaignStatus,
+  type CompanyHealthCampaign,
+  type CompanyHealthCampaignEvent,
+  type HealthCampaignEventType,
+} from "./health-campaigns";

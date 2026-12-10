@@ -715,6 +715,13 @@
       "when": 1796925540010,
       "tag": "0101_medicina_correcoes_clinicas",
       "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796926945893,
+      "tag": "0102_health_campaigns",
+      "breakpoints": true
     }
   ]
 }
