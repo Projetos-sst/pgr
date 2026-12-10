@@ -31,7 +31,7 @@ import { GET as LIST, POST as CREATE } from "@/app/api/v1/clinics/route";
 import { DELETE, GET as SHOW, PUT } from "@/app/api/v1/clinics/[id]/route";
 import { GET as DEPENDENTS } from "@/app/api/v1/clinics/[id]/dependents/route";
 import { CLINIC_CNPJ_TAKEN_MESSAGE } from "@/shared/domains/medicine/clinics";
-import { adminClient, applyMigrations } from "../_helpers/db";
+import { adminClient, applyMigrations, appRuntimeClient } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -219,5 +219,48 @@ const byId = (id: string) => ({ params: Promise.resolve({ id }) });
     const [{ n }] =
       await admin`select count(*)::int as n from clinics where id=${clinic.id}`;
     expect(n).toBe(1);
+  });
+
+  it("app_runtime: item do plano não referencia clínica de outro escritório (FK composta + RLS)", async () => {
+    const [own] =
+      await admin`insert into clinics (org_id, name) values ('org_a', 'Clínica Própria') returning id`;
+    const [foreign] =
+      await admin`insert into clinics (org_id, name) values ('org_b', 'Clínica de Outro Escritório') returning id`;
+    const [plan] = await admin`insert into medical_exam_plans
+        (org_id, company_id, version, status, based_on, rules_version, catalog_version, prepared_by)
+      values ('org_a', ${I.companyA}, 1, 'draft', '{}'::jsonb, 'r', 'c', 'owner') returning id`;
+    const runtime = appRuntimeClient();
+    const asOrgA = <T>(fn: (tx: postgres.TransactionSql) => Promise<T>) =>
+      runtime.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'owner', true)`;
+        return fn(tx);
+      }) as Promise<T>;
+    const insertItem = (tx: postgres.TransactionSql, code: string, clinicId: string) =>
+      tx`insert into medical_exam_plan_items
+          (org_id, company_id, plan_id, exposure_group, procedure_code, origin, rule_id,
+           periodicity, exam_types, clinic_id, created_by, updated_by)
+        values ('org_a', ${I.companyA}, ${plan.id}, 'GES A', ${code}, 'suggested', 'r1', 'Anual',
+          '{admissional}', ${clinicId}, 'owner', 'owner') returning id`;
+    try {
+      const [{ who }] = await runtime`select current_user as who`;
+      expect(who).toBe("app_runtime");
+      // RLS: a clínica do outro escritório não aparece para org_a.
+      expect(
+        await asOrgA((tx) => tx`select id from clinics where id=${foreign.id}`),
+      ).toHaveLength(0);
+      // Controle: a própria clínica é aceita pelas mesmas policies.
+      expect(await asOrgA((tx) => insertItem(tx, "0281", own.id))).toHaveLength(1);
+      // FK composta (clinic_id, org_id): a clínica de org_b não casa com o org_id do item.
+      await expect(
+        asOrgA((tx) => insertItem(tx, "0295", foreign.id)),
+      ).rejects.toMatchObject({
+        code: "23503",
+      });
+    } finally {
+      await runtime.end({ timeout: 5 });
+    }
+    const [{ n }] =
+      await admin`select count(*)::int as n from medical_exam_plan_items where clinic_id=${foreign.id}`;
+    expect(n).toBe(0);
   });
 });

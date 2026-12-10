@@ -630,6 +630,20 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       code: "VALIDATION",
       fields: { periodicityMonths: expect.any(String) },
     });
+    // Backstop do banco: mesmo a coordenadora, por SQL direto como app_runtime, não aponta o item
+    // para a clínica de outro escritório (RLS esconde a clínica; a FK composta recusa o vínculo).
+    await runtime.begin(async (tx) => {
+      await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+      const [{ who }] = await tx`select current_user as who`;
+      expect(who).toBe("app_runtime");
+      expect(await tx`select id from clinics where id=${CLINIC_B}`).toHaveLength(0);
+    });
+    await expect(
+      runtime.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+        return tx`update medical_exam_plan_items set clinic_id=${CLINIC_B}, updated_by='doctor' where id=${audiometry.id} returning id`;
+      }),
+    ).rejects.toMatchObject({ code: "23503" });
     const ok = await decideExamPlanItemAction(plan.id, audiometry.id, schedule);
     expect(ok.ok && ok.data).toMatchObject({
       examTypes: ["admissional", "periodic"],
