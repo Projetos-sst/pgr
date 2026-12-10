@@ -6409,7 +6409,7 @@
                 "{{examProcedureId}}"
               ]
             },
-            "description": "NOB-110/NOB-163: altera a situação do resultado (available | pending) e/ou a interpretação (normal | altered | null = não informado). Interpretação só com resultado disponível; marcar pendente a limpa (a equipe pode). Registrar ou mudar a interpretação: só o médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada e verificada (devUser = a conta do médico); owner, equipe e psicólogo → 403 (também no gatilho do banco). Dado clínico: nunca no ASO nem para o perfil cliente. Resultado pendente de complementar previsto bloqueia o ASO; alterado ou sem interpretação é a pendência clínica do ASO externo (só normal dispensa a revisão); mudar depois do registro deixa o ASO externo pendente de revisão clínica. 200; 403; 422 valor inválido ou interpretação com resultado pendente; 404 outro tenant."
+            "description": "NOB-110/NOB-163: altera a situação do resultado (available | pending) e/ou a interpretação (normal | altered | null = não informado). Interpretação só com resultado disponível; marcar pendente a limpa (a equipe pode). Registrar ou mudar a interpretação: só o médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada e verificada (devUser = a conta do médico); owner, equipe e psicólogo → 403 (também no gatilho do banco). Dado clínico: nunca no ASO nem para o perfil cliente. Resultado pendente de complementar previsto bloqueia o ASO; alterado ou sem interpretação é a pendência clínica do ASO externo (só normal dispensa a revisão); mudar depois do registro deixa o ASO externo pendente de revisão clínica. 200; 403; 422 valor inválido ou interpretação com resultado pendente; 404 outro tenant. Resultado pendente depois do ASO externo registrado deixa o ASO pendente de resultado (não efetivo, mesmo liberado)."
           }
         },
         {
@@ -6446,7 +6446,7 @@
                 "{{examProcedureId}}"
               ]
             },
-            "description": "Remove registro digitado errado. Prévias já arquivadas guardam a própria cópia. 204."
+            "description": "Remove registro digitado errado. Prévias já arquivadas guardam a própria cópia. 204. Exame com ASO assinado ou complementar aproveitado (aceite vigente) em outro exame → 409 IN_USE (também no gatilho do banco): corrija pela situação do resultado ou pela substituição do ASO."
           }
         },
         {
@@ -7292,7 +7292,7 @@
                 "external-releases"
               ]
             },
-            "description": "NOB-163 (P4): liberação clínica pelo coordenador do PCMSO em vigor (médico, conta vinculada e identidade verificada; devUser = a conta do coordenador). kind decidido no servidor: coordinator_release, ou examiner_attestation quando o coordenador é o signatário do documento (Avaliação dos resultados pelo próprio médico examinador). Confere de novo os 6 campos do documento contra o exame atual (inclusive a conclusão). O ASO assinado não é alterado: a conclusão e a autoria continuam do médico examinador. 201; owner/equipe/psicólogo/outro médico 403; coordenador que é o examinador do exame mas não o signatário 403; sem complementar a revisar, documento divergente do exame ou já liberado 422."
+            "description": "NOB-163 (P4): liberação clínica pelo coordenador do PCMSO em vigor (médico, conta vinculada e identidade verificada; devUser = a conta do coordenador). kind decidido no servidor: coordinator_release, ou examiner_attestation quando o coordenador é o signatário do documento (Avaliação dos resultados pelo próprio médico examinador). Confere de novo os 6 campos do documento contra o exame atual (inclusive a conclusão). O ASO assinado não é alterado: a conclusão e a autoria continuam do médico examinador. 201; owner/equipe/psicólogo/outro médico 403; coordenador que é o examinador do exame mas não o signatário 403; sem complementar a revisar, documento divergente do exame ou já liberado 422. O banco confere de novo (gatilho): documento que não confere mais com o exame ou resultado pendente → 422."
           }
         },
         {
