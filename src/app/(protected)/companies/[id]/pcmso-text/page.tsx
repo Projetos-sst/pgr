@@ -45,6 +45,7 @@ export default async function PcmsoTextPage({
       ? await pcmsoTextBlockHistoryAction(id, historico)
       : null;
   const onDefault = blocks.filter((b) => b.source === "default").length;
+  const outdated = blocks.filter((b) => b.source === "default_adopted_outdated").length;
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -59,6 +60,9 @@ export default async function PcmsoTextPage({
           {onDefault
             ? `${onDefault} bloco(s) editável(is) ainda no texto padrão, sem revisão do médico responsável.`
             : "todos os blocos editáveis foram revisados pelo médico responsável."}
+          {outdated
+            ? ` ${outdated} bloco(s) com texto padrão adotado e modelo atualizado desde a adoção: o PCMSO mantém o texto adotado até nova revisão.`
+            : ""}
         </p>
         <p className="text-text-subtle text-xs">
           {canEdit
@@ -85,7 +89,10 @@ export default async function PcmsoTextPage({
                     {formatInstantDate(v.authoredAt)} · modelo {v.templateVersion}
                   </span>
                   <span className="text-text-subtle whitespace-pre-line">
-                    {v.revertedToDefault ? "Adotou o texto padrão do modelo." : v.body}
+                    {v.revertedToDefault
+                      ? `Adotou o texto padrão do modelo ${v.templateVersion}:
+${v.body ?? ""}`
+                      : v.body}
                   </span>
                 </li>
               ))}
@@ -113,7 +120,7 @@ export default async function PcmsoTextPage({
             </h2>
             <p
               className={
-                block.source === "default"
+                block.source === "default" || block.source === "default_adopted_outdated"
                   ? "text-xs text-amber-900"
                   : "text-text-subtle text-xs"
               }

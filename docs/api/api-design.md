@@ -1074,13 +1074,16 @@ REST: `GET|POST /api/v1/companies/{id}/pcmso-documents` · `GET /api/v1/pcmso-do
 
 **Texto-base** (`domains/medicine/pcmso-text-template.ts`, versão `PCMSO_TEXT_TEMPLATE_VERSION`). Catálogo de blocos em ordem, com textos originais do sistema:
 
-- fixos (não editáveis): objetivo, responsabilidades da organização e do médico responsável (NR-7), referência aos critérios de interpretação (7.5.4 c), prontuário e sigilo (7.6.1; 20 anos), relatório analítico como documento próprio (7.6.2);
-- editáveis pelo coordenador: abrangência, metodologia e base de riscos do PGR (7.5.1), diretrizes do exame clínico, planejamento das ações de saúde (aponta para a seção de campanhas, ainda pendente), primeiros socorros e encaminhamentos, revisão do programa.
+- fixos (não editáveis): objetivo (NR-7), responsabilidades da organização e do médico responsável (NR-7), referência aos critérios de interpretação (7.5.4 c), prontuário e sigilo (7.6.1; guarda de no mínimo 20 anos após o desligamento, salvo prazos maiores dos Anexos da NR-7, com os exemplos do Anexo V 4.1 e 5.4 — 7.6.1.1), relatório analítico como documento próprio, apresentado e discutido com SST e CIPA (7.6.2; 7.6.5);
+- a guarda é texto genérico: o sistema **não** acrescenta frase por empresa para cancerígenos ou radiação ionizante, porque o catálogo de agentes da Tabela 24 em uso (`NOXIOUS_AGENTS`) não classifica carcinogenicidade nem radiação ionizante, e a detecção não seria confiável;
+- editáveis pelo coordenador: abrangência, metodologia e base de riscos do PGR (7.5.1), diretrizes do exame clínico, planejamento das ações de saúde (aponta para a seção de campanhas, ainda pendente), primeiros socorros e encaminhamentos, revisão do programa (a frase "troca do médico responsável é atualização administrativa" é regra do sistema, sem item da NR-7).
 
-Tabela `pcmso_text_blocks` (migration `0099_pcmso_text_blocks`): uma versão imutável por (empresa, bloco), com `body` (até 8.000 caracteres) ou `reverted_to_default` (adoção expressa do texto padrão, sem texto), `template_version`, `authored_by_medico_id`, `authored_by_user` e `authored_at`. A vigente é a mais recente.
+Tabela `pcmso_text_blocks` (migration `0099_pcmso_text_blocks`): uma versão imutável por (empresa, bloco), com `body` (até 8.000 caracteres, sempre preenchido), `reverted_to_default` (adoção expressa do texto padrão: `body` guarda o texto padrão adotado e `adopted_default_sha256` o SHA-256 dele; CHECK exige o hash só na adoção), `template_version`, `authored_by_medico_id`, `authored_by_user` e `authored_at`. A vigente é a mais recente.
 
 - Só a conta vinculada ao coordenador com designação em vigor hoje, médico com identidade verificada (`actor_clinical_medico_ids`), registra, em nome desse médico. Owner, equipe, psicólogo e médico não coordenador → `403`. A RLS repete a regra (mesma policy dos critérios de interpretação).
 - `app_runtime` só com SELECT e INSERT (sem UPDATE/DELETE).
+- Versão sequencial por (empresa, bloco) sob trava transacional (`pg_advisory_xact_lock`): inclusões concorrentes viram N e N+1, sem erro.
+- Modelo atualizado depois da adoção (SHA-256 diferente do padrão vigente): o bloco fica `default_adopted_outdated`, o PCMSO mantém o texto **adotado** e a conferência volta a avisar até nova revisão.
 
 | Action                        | Entrada                                                          | Retorno (`data`)                                          |
 | ----------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------- |
@@ -1090,13 +1093,13 @@ Tabela `pcmso_text_blocks` (migration `0099_pcmso_text_blocks`): uma versão imu
 
 **Composição v4** (`PCMSO_CONTENT_SCHEMA_VERSION = 4`):
 
-- `textTemplate`: `{ version, blocks[] }`, cada bloco com `key`, `kind`, `title`, `reference`, `body`, `source` (`fixed` · `default` padrão não revisado · `default_adopted` · `edited`), `version`, `authorName` e `authoredAt`;
+- `textTemplate`: `{ version, blocks[] }`, cada bloco com `key`, `kind`, `title`, `reference`, `body`, `source` (`fixed` · `default` padrão não revisado · `default_adopted` · `default_adopted_outdated` modelo mudou desde a adoção · `edited`), `version`, `authorName` e `authoredAt`;
 - `company.logo`: só o caminho do logo cadastrado (leiaute do upload do tenant); o arquivo é lido apenas ao imprimir o PDF;
 - `analyticalReport`: cita só o último relatório **finalizado** pelo médico responsável e com a finalização ainda com efeito (`getLatestFinalizedAnalyticalReport`, modelo de eventos da NOB-168: finalizar → corrigir tira o efeito; finalizar de novo devolve), com `finalizedOn`. Sem nenhum, `pending` com nota. Prévias de relatório não finalizadas não são citadas. `getLatestAnalyticalReport` (qualquer prévia) continua igual para os outros usos.
 
 Prévias v1 a v3 arquivadas não são recompostas; a tela e o PDF omitem o que elas não têm.
 
-**Conferência.** Novos avisos (não bloqueiam a prévia): `pcmso_text_defaults` (blocos editáveis ainda no texto padrão, sem revisão do coordenador; adoção expressa não conta) e `analytical_report_not_finalized` (há relatório elaborado, mas nenhum finalizado).
+**Conferência.** Novos avisos (não bloqueiam a prévia): `pcmso_text_defaults` (blocos editáveis ainda no texto padrão, sem revisão do coordenador, ou com "modelo atualizado desde a adoção"; adoção do padrão vigente não conta), `analytical_report_not_finalized` (há relatório elaborado, mas nenhum finalizado) e `analytical_report_newer_not_finalized` (há relatório mais novo não finalizado; o PCMSO segue citando o último finalizado).
 
 **PDF da prévia** (`domains/medicine/pcmso-pdf-template.ts`, `server/medicine/pcmso-pdf-core.ts`). `GET /api/v1/companies/{id}/pcmso-documents/{docId}/pdf`:
 

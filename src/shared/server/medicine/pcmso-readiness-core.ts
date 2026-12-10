@@ -129,7 +129,7 @@ export async function getPcmsoReadinessOn(
           periodEnd: report.periodEnd,
         }
       : null,
-    analyticalReportFinalized: finalized !== null,
+    analyticalReportCited: finalized ? { version: finalized.version } : null,
     textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
     interpretationCriteriaMissing: planned
       ? criteriaCoverage(planned.items, criteria).missing

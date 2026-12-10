@@ -91,7 +91,8 @@ function Preview({
               <p className="text-text-subtle whitespace-pre-line">{block.body}</p>
               <p
                 className={
-                  block.source === "default"
+                  block.source === "default" ||
+                  block.source === "default_adopted_outdated"
                     ? "text-xs text-amber-900"
                     : "text-text-subtle text-xs"
                 }

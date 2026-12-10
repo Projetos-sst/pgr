@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { z } from "zod";
 
 /**
@@ -12,7 +14,7 @@ import { z } from "zod";
  * coordenador (DT-23) e ficam na seção própria. Mudar qualquer texto padrão exige trocar
  * `PCMSO_TEXT_TEMPLATE_VERSION` (a versão vai para o conteúdo arquivado da prévia).
  */
-export const PCMSO_TEXT_TEMPLATE_VERSION = "pcmso-texto-2026.12-1";
+export const PCMSO_TEXT_TEMPLATE_VERSION = "pcmso-texto-2026.12-2";
 
 export type PcmsoTextBlockKind = "fixed" | "editable";
 
@@ -30,7 +32,7 @@ export const PCMSO_TEXT_BLOCKS = [
     key: "objective",
     kind: "fixed",
     title: "Objetivo do programa",
-    reference: "NR-7 7.1.1",
+    reference: "NR-7",
     defaultBody:
       "Este Programa de Controle Médico de Saúde Ocupacional (PCMSO) tem por objetivo proteger e preservar a saúde dos empregados da organização em relação aos riscos ocupacionais identificados e classificados no Programa de Gerenciamento de Riscos (PGR). O programa organiza o acompanhamento médico ocupacional de forma planejada, com foco na prevenção, no rastreamento e na detecção precoce de agravos relacionados ao trabalho.\n\nO PCMSO faz parte das iniciativas da organização em saúde e segurança no trabalho e deve ser articulado com as demais normas regulamentadoras aplicáveis às atividades da empresa.",
   },
@@ -102,17 +104,17 @@ export const PCMSO_TEXT_BLOCKS = [
     key: "medical_records",
     kind: "fixed",
     title: "Prontuário médico e sigilo",
-    reference: "NR-7 7.6.1",
+    reference: "NR-7 7.6.1; 7.6.1.1; Anexo V 4.1 e 5.4",
     defaultBody:
-      "Os dados dos exames clínicos e complementares são registrados em prontuário médico individual, sob a responsabilidade do médico responsável pelo PCMSO. O prontuário é mantido pela organização por, no mínimo, 20 (vinte) anos após o desligamento do empregado. O acesso às informações de saúde observa o sigilo médico e a legislação de proteção de dados pessoais. Este documento não contém informação clínica individual.",
+      "Os dados dos exames clínicos e complementares são registrados em prontuário médico individual, sob a responsabilidade do médico responsável pelo PCMSO. O prontuário é mantido pela organização por, no mínimo, 20 (vinte) anos após o desligamento do empregado, salvo prazos maiores previstos nos Anexos da NR-7: por exemplo, no mínimo 40 anos após o desligamento para agentes cancerígenos (Anexo V, item 4.1) e, para radiação ionizante, até o empregado completar 75 anos e por no mínimo 30 anos após o desligamento (Anexo V, item 5.4). O acesso às informações de saúde observa o sigilo médico e a legislação de proteção de dados pessoais. Este documento não contém informação clínica individual.",
   },
   {
     key: "analytical_report_scope",
     kind: "fixed",
     title: "Relatório analítico",
-    reference: "NR-7 7.6.2",
+    reference: "NR-7 7.6.2; 7.6.5",
     defaultBody:
-      "O relatório analítico do PCMSO é um documento próprio, elaborado anualmente pelo médico responsável a partir dos dados do programa, considerando a data do último relatório. Ele não integra o corpo deste documento: aqui consta apenas a referência ao último relatório finalizado. O relatório é apresentado e discutido com os responsáveis pela segurança e saúde no trabalho da organização, incluindo a CIPA, quando existente.",
+      "O relatório analítico do PCMSO é um documento próprio, elaborado anualmente pelo médico responsável a partir dos dados do programa, considerando a data do último relatório. Ele não integra o corpo deste documento: aqui consta apenas a referência ao último relatório finalizado. O relatório é apresentado e discutido com os responsáveis pela segurança e saúde no trabalho da organização, incluindo a CIPA, quando existente (NR-7 7.6.5).",
   },
   {
     key: "program_review",
@@ -120,7 +122,7 @@ export const PCMSO_TEXT_BLOCKS = [
     title: "Revisão do programa",
     reference: "NR-7 7.5.1; 7.5.5",
     defaultBody:
-      "O PCMSO é revisto sempre que houver mudança nos riscos identificados e classificados no PGR, quando o médico responsável identificar inconsistências no inventário de riscos ou quando os resultados do programa indicarem a necessidade de ajuste. A troca do médico responsável é atualização administrativa e não revisão do programa. Cada revisão gera nova versão deste documento, e as versões anteriores são preservadas.",
+      "O PCMSO é revisto sempre que houver mudança nos riscos identificados e classificados no PGR, quando o médico responsável identificar inconsistências no inventário de riscos ou quando os resultados do programa indicarem a necessidade de ajuste. Regra deste sistema: a troca do médico responsável é registrada como atualização administrativa do PCMSO, e não como revisão do programa. Cada revisão gera nova versão deste documento, e as versões anteriores são preservadas.",
   },
 ] as const satisfies readonly PcmsoTextBlockDefinition[];
 
@@ -196,19 +198,33 @@ export type CurrentPcmsoTextBlock = {
   version: number;
   body: string | null;
   revertedToDefault: boolean;
+  /** SHA-256 do texto padrão adotado (só na adoção expressa; `null` em texto próprio). */
+  adoptedDefaultSha256: string | null;
   templateVersion: string;
   authorName: string;
   authoredAt: string;
 };
 
+/** SHA-256 (hex) de um texto padrão, para saber se o modelo mudou desde a adoção. */
+export function pcmsoTextSha256(body: string): string {
+  return createHash("sha256").update(body, "utf8").digest("hex");
+}
+
 /**
  * Origem do texto efetivo:
  * - `fixed`: texto fixo do modelo;
  * - `default`: texto padrão de bloco editável que o coordenador ainda não revisou;
- * - `default_adopted`: o coordenador adotou expressamente o texto padrão;
+ * - `default_adopted`: o coordenador adotou expressamente o texto padrão, igual ao modelo atual;
+ * - `default_adopted_outdated`: o coordenador adotou um texto padrão que o modelo já mudou; o
+ *   documento segue com o texto ADOTADO (não troca sozinho) e a conferência volta a avisar;
  * - `edited`: texto próprio do coordenador.
  */
-export type PcmsoTextSource = "fixed" | "default" | "default_adopted" | "edited";
+export type PcmsoTextSource =
+  | "fixed"
+  | "default"
+  | "default_adopted"
+  | "default_adopted_outdated"
+  | "edited";
 
 export type ResolvedPcmsoTextBlock = {
   key: string;
@@ -245,30 +261,60 @@ export function resolvePcmsoTextBlocks(
         authorName: null,
         authoredAt: null,
       };
-    const own = !row.revertedToDefault && row.body?.trim();
-    return {
-      ...base,
-      body: own ? row.body!.trim() : block.defaultBody,
-      source: own ? "edited" : "default_adopted",
+    const provenance = {
       version: row.version,
       authorName: row.authorName || null,
       authoredAt: row.authoredAt,
     };
+    if (row.revertedToDefault) {
+      const outdated = row.adoptedDefaultSha256 !== pcmsoTextSha256(block.defaultBody);
+      const adopted = row.body?.trim();
+      return {
+        ...base,
+        body: outdated && adopted ? adopted : block.defaultBody,
+        source: outdated ? "default_adopted_outdated" : "default_adopted",
+        ...provenance,
+      };
+    }
+    const own = row.body?.trim();
+    return {
+      ...base,
+      body: own ? own : block.defaultBody,
+      source: own ? "edited" : "default",
+      ...provenance,
+    };
   });
 }
 
-/** Blocos editáveis ainda no texto padrão, sem revisão do coordenador. */
+export type PcmsoTextBlockPending = {
+  key: string;
+  title: string;
+  /** `not_reviewed`: nunca revisado; `template_updated`: modelo atualizado desde a adoção. */
+  reason: "not_reviewed" | "template_updated";
+};
+
+/**
+ * Blocos editáveis que pedem revisão do coordenador: ainda no texto padrão sem revisão, ou com
+ * texto padrão adotado que o modelo já atualizou.
+ */
 export function pcmsoTextBlocksOnDefault(
   current: readonly CurrentPcmsoTextBlock[],
-): { key: string; title: string }[] {
-  return resolvePcmsoTextBlocks(current)
-    .filter((block) => block.source === "default")
-    .map(({ key, title }) => ({ key, title }));
+): PcmsoTextBlockPending[] {
+  return resolvePcmsoTextBlocks(current).flatMap(
+    ({ key, title, source }): PcmsoTextBlockPending[] =>
+      source === "default"
+        ? [{ key, title, reason: "not_reviewed" }]
+        : source === "default_adopted_outdated"
+          ? [{ key, title, reason: "template_updated" }]
+          : [],
+  );
 }
 
 export const PCMSO_TEXT_SOURCE_LABELS: Record<PcmsoTextSource, string> = {
   fixed: "Texto fixo do modelo",
   default: "Texto padrão do modelo, ainda não revisado pelo médico responsável",
   default_adopted: "Texto padrão do modelo, adotado pelo médico responsável",
+  default_adopted_outdated:
+    "Texto padrão adotado pelo médico responsável; o modelo foi atualizado desde a adoção",
   edited: "Texto do médico responsável",
 };

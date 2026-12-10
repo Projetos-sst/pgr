@@ -189,6 +189,24 @@ const req = (ctx: TenantContext) =>
         status: "available",
         reportId: report.id,
       });
+      expect(await readinessCodes()).not.toContain(
+        "analytical_report_newer_not_finalized",
+      );
+      // Relatório mais novo ainda não finalizado: o PCMSO segue citando o finalizado e a
+      // conferência avisa.
+      const newer = await generateReport(doctor, I.companyA, {
+        periodStart: "2026-11-01",
+        periodEnd: "2026-11-30",
+        variationDiscussion: "Discussão fictícia das variações em relação ao anterior.",
+      });
+      expect(newer.version).toBeGreaterThan(report.version);
+      expect(await citation()).toMatchObject({
+        status: "available",
+        reportId: report.id,
+      });
+      const codes = await readinessCodes();
+      expect(codes).toContain("analytical_report_newer_not_finalized");
+      expect(codes).not.toContain("analytical_report_not_finalized");
       // Isolamento.
       await expect(
         getLatestFinalizedAnalyticalReport(ownerB, I.companyA),

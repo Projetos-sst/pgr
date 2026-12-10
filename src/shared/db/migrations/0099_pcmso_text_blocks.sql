@@ -4,8 +4,9 @@ CREATE TABLE "pcmso_text_blocks" (
 	"company_id" uuid NOT NULL,
 	"block_key" text NOT NULL,
 	"version" integer NOT NULL,
-	"body" text,
+	"body" text NOT NULL,
 	"reverted_to_default" boolean DEFAULT false NOT NULL,
+	"adopted_default_sha256" text,
 	"template_version" text NOT NULL,
 	"authored_by_medico_id" uuid NOT NULL,
 	"authored_by_user" text NOT NULL,
@@ -13,7 +14,8 @@ CREATE TABLE "pcmso_text_blocks" (
 	CONSTRAINT "uq_pcmso_text_blocks_version" UNIQUE("org_id","company_id","block_key","version"),
 	CONSTRAINT "ck_pcmso_text_blocks_key" CHECK ("pcmso_text_blocks"."block_key" ~ '^[a-z][a-z_]{2,63}$'),
 	CONSTRAINT "ck_pcmso_text_blocks_version" CHECK ("pcmso_text_blocks"."version" > 0),
-	CONSTRAINT "ck_pcmso_text_blocks_body" CHECK (("pcmso_text_blocks"."reverted_to_default" and "pcmso_text_blocks"."body" is null) or (not "pcmso_text_blocks"."reverted_to_default" and "pcmso_text_blocks"."body" is not null and length(btrim("pcmso_text_blocks"."body")) > 0 and length("pcmso_text_blocks"."body") <= 8000)),
+	CONSTRAINT "ck_pcmso_text_blocks_body" CHECK (length(btrim("pcmso_text_blocks"."body")) > 0 and length("pcmso_text_blocks"."body") <= 8000),
+	CONSTRAINT "ck_pcmso_text_blocks_adopted" CHECK (("pcmso_text_blocks"."reverted_to_default" and "pcmso_text_blocks"."adopted_default_sha256" is not null and "pcmso_text_blocks"."adopted_default_sha256" ~ '^[0-9a-f]{64}$') or (not "pcmso_text_blocks"."reverted_to_default" and "pcmso_text_blocks"."adopted_default_sha256" is null)),
 	CONSTRAINT "ck_pcmso_text_blocks_template" CHECK (length(btrim("pcmso_text_blocks"."template_version")) > 0)
 );
 --> statement-breakpoint

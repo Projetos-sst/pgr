@@ -8,6 +8,7 @@ import {
   PCMSO_TEXT_TEMPLATE_VERSION,
   pcmsoTextBlockInputSchema,
   pcmsoTextBlockKeySchema,
+  pcmsoTextSha256,
   resolvePcmsoTextBlocks,
   type CurrentPcmsoTextBlock,
 } from "@/shared/domains/medicine/pcmso-text-template";
@@ -20,6 +21,7 @@ const toCurrent = (row: repo.TextBlockRow): CurrentPcmsoTextBlock => ({
   version: row.version,
   body: row.body,
   revertedToDefault: row.revertedToDefault,
+  adoptedDefaultSha256: row.adoptedDefaultSha256,
   templateVersion: row.templateVersion,
   authorName: row.authorName ?? "",
   authoredAt: new Date(row.authoredAt).toISOString(),
@@ -65,15 +67,23 @@ export async function textBlockHistory(
   };
 }
 
-/** Nova versão de um bloco editável, só pelo coordenador em vigor (NOB-109). */
+/**
+ * Nova versão de um bloco editável, só pelo coordenador em vigor (NOB-109). Na adoção expressa do
+ * padrão, grava o texto padrão vigente do modelo e o SHA-256 dele: se o modelo mudar depois, o
+ * documento segue com o texto adotado e a conferência volta a pedir revisão.
+ */
 export async function defineTextBlock(
   ctx: TenantContext,
   companyId: string,
   input: unknown,
 ) {
   const values = pcmsoTextBlockInputSchema.parse(input);
+  const defaultBody = getPcmsoTextBlock(values.key)!.defaultBody;
   return repo.insertTextBlock(ctx, companyUuid(companyId), {
-    ...values,
+    key: values.key,
+    body: values.revertToDefault ? defaultBody : values.body!,
+    revertToDefault: values.revertToDefault,
+    adoptedDefaultSha256: values.revertToDefault ? pcmsoTextSha256(defaultBody) : null,
     templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
   });
 }

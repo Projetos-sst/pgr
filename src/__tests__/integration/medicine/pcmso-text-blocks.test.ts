@@ -19,6 +19,7 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type { PcmsoContent } from "@/shared/domains/medicine/pcmso-composition";
 import {
   getPcmsoTextBlock,
+  pcmsoTextSha256,
   PCMSO_EDITABLE_TEXT_BLOCK_KEYS,
   PCMSO_TEXT_TEMPLATE_VERSION,
 } from "@/shared/domains/medicine/pcmso-text-template";
@@ -184,6 +185,14 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       authorName: "Dra. Coordenadora Fictícia",
     });
     expect(history.defaultBody).toBe(getPcmsoTextBlock("methodology")!.defaultBody);
+    // A adoção grava o texto padrão adotado e o SHA-256 dele.
+    const methodologyDefault = getPcmsoTextBlock("methodology")!.defaultBody;
+    const [adopted] =
+      await admin`select body, adopted_default_sha256 from pcmso_text_blocks where version = 3`;
+    expect(adopted).toEqual({
+      body: methodologyDefault,
+      adopted_default_sha256: pcmsoTextSha256(methodologyDefault),
+    });
     const after = await listTextBlocks(staff, I.companyA);
     expect(after.blocks.find((b) => b.key === "methodology")).toMatchObject({
       source: "default_adopted",
@@ -234,21 +243,81 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     await expect(
       asActor("doctor", (tx) => tx`delete from pcmso_text_blocks where id=${row.id}`),
     ).rejects.toMatchObject({ code: "42501" });
-    // CHECK: adoção do padrão não leva texto.
-    await expect(
-      asActor(
-        "doctor",
-        (tx) =>
-          tx`insert into pcmso_text_blocks (org_id, company_id, block_key, version, body, reverted_to_default, template_version, authored_by_medico_id, authored_by_user)
-            values ('org_a', ${I.companyA}, 'methodology', 2, 'x', true, 't', ${MEDICO}, 'doctor')`,
-      ),
-    ).rejects.toMatchObject({ code: "23514" });
+    // CHECK: adoção exige o SHA-256 do padrão adotado; texto próprio não leva SHA; sem texto vazio.
+    const sha = pcmsoTextSha256("x");
+    for (const [body, reverted, hash] of [
+      ["x", true, null],
+      ["x", true, "nao-hex"],
+      ["x", false, sha],
+      ["   ", false, null],
+    ] as const)
+      await expect(
+        asActor(
+          "doctor",
+          (tx) =>
+            tx`insert into pcmso_text_blocks (org_id, company_id, block_key, version, body, reverted_to_default, adopted_default_sha256, template_version, authored_by_medico_id, authored_by_user)
+              values ('org_a', ${I.companyA}, 'methodology', 2, ${body}, ${reverted}, ${hash}, 't', ${MEDICO}, 'doctor')`,
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
     // Designação encerrada: a ex-coordenadora perde o poder.
     await admin`update pcmso_coordinator_assignments set ends_on='2026-06-30', end_reason='Encerramento fictício.' where medico_id=${MEDICO}`;
     await expect(defineTextBlock(doctor, I.companyA, BLOCK)).rejects.toMatchObject({
       code: "FORBIDDEN",
     });
     expect((await listTextBlocks(doctor, I.companyA)).canEdit).toBe(false);
+  });
+
+  it("inclusões concorrentes do mesmo bloco viram versões N e N+1, sem erro nem duplicata", async () => {
+    await defineTextBlock(doctor, I.companyA, BLOCK);
+    const results = await Promise.all([
+      defineTextBlock(doctor, I.companyA, { ...BLOCK, body: "Concorrente A fictício." }),
+      defineTextBlock(doctor, I.companyA, { ...BLOCK, body: "Concorrente B fictício." }),
+    ]);
+    expect(results.map((r) => r.version).sort()).toEqual([2, 3]);
+    const rows =
+      await admin`select version from pcmso_text_blocks where block_key = 'methodology' order by version`;
+    expect(rows.map((r) => r.version)).toEqual([1, 2, 3]);
+  });
+
+  it("modelo atualizado desde a adoção: mantém o texto adotado e a conferência volta a avisar", async () => {
+    const oldDefault = "Texto padrão antigo fictício do modelo para primeiros socorros.";
+    await asActor(
+      "doctor",
+      (tx) =>
+        tx`insert into pcmso_text_blocks (org_id, company_id, block_key, version, body, reverted_to_default, adopted_default_sha256, template_version, authored_by_medico_id, authored_by_user)
+          values ('org_a', ${I.companyA}, 'first_aid', 1, ${oldDefault}, true, ${pcmsoTextSha256(oldDefault)}, 'pcmso-texto-2026.12-1', ${MEDICO}, 'doctor')`,
+    );
+    const block = (await listTextBlocks(staff, I.companyA)).blocks.find(
+      (b) => b.key === "first_aid",
+    );
+    expect(block).toMatchObject({
+      source: "default_adopted_outdated",
+      body: oldDefault,
+      version: 1,
+    });
+    const warning = (await getPcmsoReadiness(staff, I.companyA)).items.find(
+      (i) => i.code === "pcmso_text_defaults",
+    );
+    expect(warning?.message).toMatch(
+      /modelo atualizado desde a adoção.*Primeiros socorros/,
+    );
+    // Nova adoção grava o padrão atual: o aviso da adoção some.
+    await defineTextBlock(doctor, I.companyA, {
+      key: "first_aid",
+      revertToDefault: true,
+    });
+    expect(
+      (await listTextBlocks(staff, I.companyA)).blocks.find((b) => b.key === "first_aid"),
+    ).toMatchObject({
+      source: "default_adopted",
+      body: getPcmsoTextBlock("first_aid")!.defaultBody,
+      version: 2,
+    });
+    expect(
+      (await getPcmsoReadiness(staff, I.companyA)).items.find(
+        (i) => i.code === "pcmso_text_defaults",
+      )?.message,
+    ).not.toMatch(/adoção/);
   });
 
   it("conferência avisa blocos no padrão; prévia v4 traz os blocos com autoria e versão", async () => {

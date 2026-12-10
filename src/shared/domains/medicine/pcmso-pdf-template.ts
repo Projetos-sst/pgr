@@ -155,7 +155,9 @@ function textBlock(block: ArchivedTextBlock, withTitle: boolean): string {
   const source = block.source as PcmsoTextSource | undefined;
   const label = source && PCMSO_TEXT_SOURCE_LABELS[source];
   const provenance =
-    source === "edited" || source === "default_adopted"
+    source === "edited" ||
+    source === "default_adopted" ||
+    source === "default_adopted_outdated"
       ? `${label} · ${text(block.authorName, "médico responsável")} · versão ${
           typeof block.version === "number" ? block.version : "—"
         } · ${formatDateBr(block.authoredAt ?? null)}`
@@ -169,7 +171,9 @@ function textBlock(block: ArchivedTextBlock, withTitle: boolean): string {
     withTitle ? `<h3>${text(block.title)}${reference}</h3>` : ""
   }${paragraphs(block.body)}${
     provenance
-      ? `<p class="provenance${source === "default" ? " default" : ""}">${provenance}</p>`
+      ? `<p class="provenance${
+          source === "default" || source === "default_adopted_outdated" ? " default" : ""
+        }">${provenance}</p>`
       : ""
   }</div>`;
 }
@@ -587,15 +591,16 @@ export function buildPcmsoPdfFooterHtml(
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; }
-.footer { width: 100%; margin: 0 12mm; font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #555; display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #ccc; padding-top: 3px; }
+.footer { box-sizing: border-box; width: 100%; margin: 0; padding: 0 12mm; font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #555; }
+.bar { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #ccc; padding-top: 3px; }
 .left { color: #b42828; font-weight: 700; white-space: nowrap; }
 .mid { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
 .right { white-space: nowrap; }
 </style></head><body>
-<div class="footer"><span class="left">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</span><span class="mid">PCMSO · ${text(
+<div class="footer"><div class="bar"><span class="left">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</span><span class="mid">PCMSO · ${text(
     content.company?.razaoSocial,
     "",
-  )} · prévia v${options.version}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div>
+  )} · prévia v${options.version}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div></div>
 </body></html>`;
 }
 

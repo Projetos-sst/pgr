@@ -243,6 +243,7 @@ describe("texto-base, logo e citação do relatório (v4, NOB-109)", () => {
             version: 3,
             body: "Metodologia fictícia da coordenadora.",
             revertedToDefault: false,
+            adoptedDefaultSha256: null,
             templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
             authorName: "Dra. Fictícia",
             authoredAt: "2026-11-02T10:00:00.000Z",

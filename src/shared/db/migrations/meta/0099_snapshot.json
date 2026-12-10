@@ -1,5 +1,5 @@
 {
-  "id": "14f4862a-5972-406b-b1f2-c8097d6b784e",
+  "id": "d1e2c0bd-9f9f-40ca-a633-2cdde218d74c",
   "prevId": "8be0f9a8-fb17-4cd1-a4dc-d89f5d2c85c9",
   "version": "7",
   "dialect": "postgresql",
@@ -18703,7 +18703,7 @@
           "name": "body",
           "type": "text",
           "primaryKey": false,
-          "notNull": false
+          "notNull": true
         },
         "reverted_to_default": {
           "name": "reverted_to_default",
@@ -18711,6 +18711,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": false
+        },
+        "adopted_default_sha256": {
+          "name": "adopted_default_sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "template_version": {
           "name": "template_version",
@@ -18852,7 +18858,11 @@
         },
         "ck_pcmso_text_blocks_body": {
           "name": "ck_pcmso_text_blocks_body",
-          "value": "(\"pcmso_text_blocks\".\"reverted_to_default\" and \"pcmso_text_blocks\".\"body\" is null) or (not \"pcmso_text_blocks\".\"reverted_to_default\" and \"pcmso_text_blocks\".\"body\" is not null and length(btrim(\"pcmso_text_blocks\".\"body\")) > 0 and length(\"pcmso_text_blocks\".\"body\") <= 8000)"
+          "value": "length(btrim(\"pcmso_text_blocks\".\"body\")) > 0 and length(\"pcmso_text_blocks\".\"body\") <= 8000"
+        },
+        "ck_pcmso_text_blocks_adopted": {
+          "name": "ck_pcmso_text_blocks_adopted",
+          "value": "(\"pcmso_text_blocks\".\"reverted_to_default\" and \"pcmso_text_blocks\".\"adopted_default_sha256\" is not null and \"pcmso_text_blocks\".\"adopted_default_sha256\" ~ '^[0-9a-f]{64}$') or (not \"pcmso_text_blocks\".\"reverted_to_default\" and \"pcmso_text_blocks\".\"adopted_default_sha256\" is null)"
         },
         "ck_pcmso_text_blocks_template": {
           "name": "ck_pcmso_text_blocks_template",

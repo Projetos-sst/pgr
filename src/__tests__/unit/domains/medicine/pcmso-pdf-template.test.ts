@@ -86,6 +86,7 @@ function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoComposition
         version: 2,
         body: "Campanha <img src=x onerror=alert(1)> fictícia.\n\nSegundo parágrafo.",
         revertedToDefault: false,
+        adoptedDefaultSha256: null,
         templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
         authorName: "Dra. Coordenadora Fictícia",
         authoredAt: "2026-11-02T10:00:00.000Z",
@@ -123,6 +124,9 @@ describe("buildPcmsoPdfHtml", () => {
     expect(footer).toContain(PCMSO_PDF_PREVIEW_BANNER);
     expect(footer).toContain('class="pageNumber"');
     expect(footer).toContain('class="totalPages"');
+    // Recuo interno dentro da largura (sem margem lateral que estoura a página).
+    expect(footer).toMatch(/\.footer \{[^}]*box-sizing: border-box[^}]*padding: 0 12mm/);
+    expect(footer).not.toMatch(/margin: 0 12mm/);
     expect(footer).not.toContain("<script>alert");
   });
 

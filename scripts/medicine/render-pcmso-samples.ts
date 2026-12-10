@@ -22,7 +22,11 @@ import {
   buildPcmsoPdfHtml,
   PCMSO_PDF_PAGE,
 } from "../../src/shared/domains/medicine/pcmso-pdf-template";
-import { PCMSO_TEXT_TEMPLATE_VERSION } from "../../src/shared/domains/medicine/pcmso-text-template";
+import {
+  getPcmsoTextBlock,
+  PCMSO_TEXT_TEMPLATE_VERSION,
+  pcmsoTextSha256,
+} from "../../src/shared/domains/medicine/pcmso-text-template";
 
 /** PNG mínimo (faixas coloridas) gerado em memória, para a amostra com logo. */
 function fictitiousLogoDataUrl(): string {
@@ -267,14 +271,19 @@ const sectors: [
     "Logística e expedição",
     ["Operador de empilhadeira", "Conferente", "Motorista de caminhão"],
     [
+      [
+        "Ruído de motores e de equipamentos de movimentação",
+        "physical",
+        "Perda auditiva induzida por ruído",
+      ],
       ["Vibração de corpo inteiro", "physical", "Lombalgia"],
       ["Trabalho noturno e em turnos alternados", "psychosocial", "Distúrbios do sono"],
       ["Atropelamento por veículos internos", "accident", null],
     ],
+    // Sem ECG por padrão para motorista: não há indicação universal; exames pelos riscos do PGR.
     [
+      ["0281", "Admissional, anual e demissional"],
       ["0296", "Admissional e anual"],
-      ["0530", "Admissional e anual"],
-      ["0658", "Admissional e anual"],
     ],
   ],
   [
@@ -370,6 +379,7 @@ const multi: PcmsoCompositionInput = {
       version: 2,
       body: "Este PCMSO abrange os 184 empregados da unidade fabril EXEMPLO e os trabalhadores próprios alocados na expedição. Prestadores de serviço seguem o PCMSO das respectivas empresas, com troca de informações sobre os riscos compartilhados (texto fictício de EXEMPLO).",
       revertedToDefault: false,
+      adoptedDefaultSha256: null,
       templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
       authorName: coordinator.name,
       authoredAt: "2026-10-29T12:00:00.000Z",
@@ -379,6 +389,7 @@ const multi: PcmsoCompositionInput = {
       version: 1,
       body: "Campanha fictícia de EXEMPLO de conservação auditiva no 1º trimestre do ciclo.\n\nCampanha fictícia de EXEMPLO de vacinação contra influenza em abril, aberta a todos os empregados.",
       revertedToDefault: false,
+      adoptedDefaultSha256: null,
       templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
       authorName: coordinator.name,
       authoredAt: "2026-10-29T12:10:00.000Z",
@@ -386,8 +397,9 @@ const multi: PcmsoCompositionInput = {
     {
       key: "first_aid",
       version: 1,
-      body: null,
+      body: getPcmsoTextBlock("first_aid")!.defaultBody,
       revertedToDefault: true,
+      adoptedDefaultSha256: pcmsoTextSha256(getPcmsoTextBlock("first_aid")!.defaultBody),
       templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
       authorName: coordinator.name,
       authoredAt: "2026-10-29T12:20:00.000Z",

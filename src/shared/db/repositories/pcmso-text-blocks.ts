@@ -3,7 +3,6 @@ import "server-only";
 import { and, desc, eq, max, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import type { PcmsoTextBlockValues } from "@/shared/domains/medicine/pcmso-text-template";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
@@ -44,6 +43,7 @@ const row = {
   version: blocks.version,
   body: blocks.body,
   revertedToDefault: blocks.revertedToDefault,
+  adoptedDefaultSha256: blocks.adoptedDefaultSha256,
   templateVersion: blocks.templateVersion,
   authoredByMedicoId: blocks.authoredByMedicoId,
   authoredByUser: blocks.authoredByUser,
@@ -103,7 +103,15 @@ export async function listTextBlockHistory(
 export async function insertTextBlock(
   ctx: TenantContext,
   companyId: string,
-  input: PcmsoTextBlockValues & { templateVersion: string },
+  input: {
+    key: string;
+    /** Texto da versão: o próprio do coordenador ou o texto padrão adotado. */
+    body: string;
+    revertToDefault: boolean;
+    /** SHA-256 do texto padrão adotado; `null` em texto próprio. */
+    adoptedDefaultSha256: string | null;
+    templateVersion: string;
+  },
 ): Promise<PcmsoTextBlock> {
   return auditedTenantWrite(
     ctx.tenantId,
@@ -132,8 +140,9 @@ export async function insertTextBlock(
             companyId,
             blockKey: input.key,
             version: (last ?? 0) + 1,
-            body: input.revertToDefault ? null : input.body,
+            body: input.body,
             revertedToDefault: input.revertToDefault,
+            adoptedDefaultSha256: input.adoptedDefaultSha256,
             templateVersion: input.templateVersion,
             authoredByMedicoId: medicoId,
             authoredByUser: ctx.userId,
