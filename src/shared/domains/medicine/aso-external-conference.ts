@@ -321,7 +321,9 @@ export function externalAsoRefusalMessage(
   const fields = regs.filter((d) => d.field !== "complementary").length;
   const pending = regs.length - fields;
   const parts = [
-    fields ? `${fields} campo${fields > 1 ? "s" : ""} divergente${fields > 1 ? "s" : ""}` : null,
+    fields
+      ? `${fields} campo${fields > 1 ? "s" : ""} divergente${fields > 1 ? "s" : ""}`
+      : null,
     pending
       ? `${pending} complementar${pending > 1 ? "es" : ""} previsto${pending > 1 ? "s" : ""} pendente${pending > 1 ? "s" : ""}`
       : null,

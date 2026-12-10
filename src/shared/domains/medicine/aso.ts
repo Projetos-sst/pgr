@@ -808,12 +808,7 @@ function mergePlanned(planned: readonly PlannedProcedure[], examType: ExamType) 
 export function plannedComplementaryStatus(
   facts: Pick<
     AsoFacts,
-    | "exam"
-    | "procedures"
-    | "plannedProcedures"
-    | "priorProcedures"
-    | "waivers"
-    | "reuses"
+    "exam" | "procedures" | "plannedProcedures" | "priorProcedures" | "waivers" | "reuses"
   > & { employee?: { dismissalDate?: string | null } },
 ): PlannedComplementary[] | null {
   if (facts.plannedProcedures === null) return null;
@@ -840,10 +835,15 @@ export function plannedComplementaryStatus(
     const done = here.filter((p) => (p.resultStatus ?? "available") === "available");
     const herePending = here.filter((p) => (p.resultStatus ?? "available") === "pending");
     const reuse =
-      (facts.reuses ?? []).find((r) => matches(r) && prior.some((p) => p.id === r.sourceProcedureId)) ??
-      null;
-    const reuseSource = reuse ? prior.find((p) => p.id === reuse.sourceProcedureId)! : null;
-    const reuseOk = reuseSource ? reuseCandidateProblem(exam, reuseSource) === null : false;
+      (facts.reuses ?? []).find(
+        (r) => matches(r) && prior.some((p) => p.id === r.sourceProcedureId),
+      ) ?? null;
+    const reuseSource = reuse
+      ? prior.find((p) => p.id === reuse.sourceProcedureId)!
+      : null;
+    const reuseOk = reuseSource
+      ? reuseCandidateProblem(exam, reuseSource) === null
+      : false;
     const waiverContext = {
       examType: exam.examType,
       examPerformedAt: exam.performedAt,
@@ -918,8 +918,7 @@ export function plannedComplementaryStatus(
         performedAt: lastAvailable,
         periodicity: { months: planned.periodicMonths!, nextDueOn },
       });
-    else if (waiver)
-      result.push({ ...base, state: "waived", performedAt: null, waiver });
+    else if (waiver) result.push({ ...base, state: "waived", performedAt: null, waiver });
     else
       result.push({
         ...base,
