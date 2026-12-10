@@ -6464,6 +6464,40 @@
           }
         },
         {
+          "name": "POST /absences/{id}/return-correction",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"returnedOn\": \"2026-02-13\",\n  \"reason\": \"Data do retorno digitada errada no registro.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/absences/{{absenceId}}/return-correction",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "absences", "{{absenceId}}", "return-correction"]
+            },
+            "description": "Corrige a data do retorno confirmado (NOB-139): motivo obrigatório (≥ 10 caracteres), só sem exame de retorno vinculado (desfaça o vínculo antes; senão 422), sem sobrepor outro afastamento. O histórico grava return_corrected com anterior → novo."
+          }
+        },
+        {
           "name": "POST /absences/{id}/cancel",
           "request": {
             "method": "POST",
