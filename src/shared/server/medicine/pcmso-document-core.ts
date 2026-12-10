@@ -184,6 +184,11 @@ export async function generateDocument(
         clinicName: item.clinicName,
         gesId: item.gesId,
       })),
+      criticalActivities: plan.criticalActivities.map((a) => ({
+        exposureGroup: a.exposureGroup,
+        jobRole: a.jobRole,
+        activityCode: a.activityCode,
+      })),
     },
     // Cronograma nominal congelado na prévia (v5): trabalhadores ativos de hoje × plano aprovado.
     scheduleSources: { companyId: id, today, ...scheduleSources },

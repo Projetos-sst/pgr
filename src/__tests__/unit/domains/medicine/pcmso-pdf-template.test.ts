@@ -384,6 +384,52 @@ describe("buildPcmsoPdfHtml", () => {
     );
   });
 
+  it("NOB-110: plano sem atividade crítica não ganha chave nem seção (conteúdo e HTML iguais)", () => {
+    const plain = composePcmso(input());
+    expect("criticalActivities" in plain).toBe(false);
+    const empty = composePcmso(
+      input({ plan: { ...input().plan, criticalActivities: [] } }),
+    );
+    expect(empty).toEqual(plain);
+    const html = buildPcmsoPdfHtml(plain as unknown as ArchivedPcmsoContent, options);
+    expect(html).not.toContain("Atividades críticas");
+  });
+
+  it("NOB-110: atividades críticas do plano aparecem em GES/função, com a referência da aptidão", () => {
+    const composed = composePcmso(
+      input({
+        plan: {
+          ...input().plan,
+          criticalActivities: [
+            { exposureGroup: "Manutenção", jobRole: "", activityCode: "height_work" },
+            { exposureGroup: "Manutenção", jobRole: "", activityCode: "ecg" },
+          ],
+        },
+      }),
+    );
+    // Fora do catálogo fechado (ex.: "ecg") nunca entra.
+    expect(composed.criticalActivities).toEqual({
+      reference: "NR-7 7.5.3; NR-7 7.5.19.2",
+      basis: expect.stringContaining("o sistema não infere aptidão"),
+      items: [
+        {
+          exposureGroup: "Manutenção",
+          jobRole: "",
+          activityCode: "height_work",
+          label: "Trabalho em altura",
+          reference: "NR-35 35.4.4.1",
+        },
+      ],
+    });
+    const html = buildPcmsoPdfHtml(composed as unknown as ArchivedPcmsoContent, options);
+    const groups = html.indexOf('id="grupos"');
+    const block = html.indexOf("Atividades críticas e aptidões específicas no ASO");
+    expect(block).toBeGreaterThan(groups);
+    expect(block).toBeLessThan(html.indexOf('id="exames-por-tipo"'));
+    expect(html).toContain("<td>Trabalho em altura</td><td>NR-35 35.4.4.1</td>");
+    expect(html).toContain("todas as funções");
+  });
+
   it("determinístico: o mesmo conteúdo arquivado gera o mesmo HTML", () => {
     expect(buildPcmsoPdfHtml(content(), options)).toBe(
       buildPcmsoPdfHtml(content(), options),

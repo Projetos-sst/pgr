@@ -450,10 +450,10 @@ const sectors: [
       ],
     ],
     [
-      // Sem ECG nem glicemia por padrão (Resolução SCMA 01/2004 revogada; posição da ANAMT):
-      // complementar só com indicação pelos riscos do PGR.
+      // Sem ECG, EEG nem glicemia por padrão (Resolução SCMA 01/2004 revogada; posição da
+      // ANAMT): complementar só com indicação pelos riscos do PGR. Trabalho em altura é atividade
+      // crítica declarada pela coordenadora no plano (NOB-110): o ASO consigna a aptidão.
       ["0281", "Admissional e anual"],
-      ["0536", "Admissional e a cada 24 meses"],
     ],
   ],
   [
@@ -661,6 +661,10 @@ const multi: PcmsoCompositionInput = {
         ),
       ]);
     }),
+    // Atividade crítica declarada pela coordenadora no plano aprovado (NR-7 7.5.3; NOB-110).
+    criticalActivities: [
+      { exposureGroup: "Manutenção", jobRole: "", activityCode: "height_work" },
+    ],
   },
   scheduleSources: {
     companyId: MULTI_COMPANY,

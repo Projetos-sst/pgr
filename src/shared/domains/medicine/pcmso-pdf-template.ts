@@ -87,6 +87,17 @@ export type ArchivedPcmsoContent = {
     approvedBy?: string;
     reference?: string;
   };
+  /** NOB-110: só existe quando o plano aprovado declara atividade crítica. */
+  criticalActivities?: {
+    reference?: string;
+    basis?: string;
+    items?: {
+      exposureGroup?: string;
+      jobRole?: string;
+      label?: string;
+      reference?: string;
+    }[];
+  };
   clinicalExam?: { text?: string; reference?: string };
   interpretation?: {
     reference?: string;
@@ -353,7 +364,28 @@ function groupsSection(content: ArchivedPcmsoContent): string {
       }</td><td>${risks}</td><td>${exams}</td></tr>`;
     })
     .join("");
-  return `${planLine}<table class="grid groups"><thead><tr><th class="ges">GES / função</th><th>Riscos (PGR) e possíveis agravos</th><th>Exames complementares e periodicidade</th></tr></thead><tbody>${rows}</tbody></table>`;
+  return `${planLine}<table class="grid groups"><thead><tr><th class="ges">GES / função</th><th>Riscos (PGR) e possíveis agravos</th><th>Exames complementares e periodicidade</th></tr></thead><tbody>${rows}</tbody></table>${criticalActivitiesBlock(content)}`;
+}
+
+/** Atividades críticas do plano (NOB-110): vazio sem a chave, então PCMSO antigo não muda. */
+function criticalActivitiesBlock(content: ArchivedPcmsoContent): string {
+  const block = content.criticalActivities;
+  const items = block?.items ?? [];
+  if (!block || !items.length) return "";
+  return `<h3>Atividades críticas e aptidões específicas no ASO</h3>${
+    block.basis ? `<p class="body">${escapeHtml(block.basis)}</p>` : ""
+  }<table class="grid"><thead><tr><th class="ges">GES / função</th><th>Atividade crítica</th><th>Referência da aptidão</th></tr></thead><tbody>${items
+    .map(
+      (a) =>
+        `<tr><td><strong>${text(a.exposureGroup)}</strong>${
+          a.jobRole?.trim()
+            ? `<br>${text(a.jobRole)}`
+            : `<br><span class="small muted">todas as funções</span>`
+        }</td><td>${text(a.label)}</td><td>${text(a.reference)}</td></tr>`,
+    )
+    .join("")}</tbody></table>${
+    block.reference ? `<p class="ref">Referência: ${escapeHtml(block.reference)}</p>` : ""
+  }`;
 }
 
 function examPlanByTypeSection(content: ArchivedPcmsoContent): string {

@@ -15,6 +15,12 @@ import {
 import { addDays, addMonths } from "./nr7-schedule-rules";
 import type { PcmsoReadinessItem } from "./pcmso-readiness";
 import { criteriaCoverage, type CurrentCriterion } from "./interpretation-criteria";
+import {
+  CRITICAL_ACTIVITY_REFERENCE,
+  getSpecificActivity,
+  SPECIFIC_ACTIVITY_CODES,
+  SPECIFIC_ACTIVITY_REFERENCE,
+} from "./specific-aptitudes";
 import { getProcedure } from "./procedure-catalog";
 import {
   campaignsInCycle,
@@ -42,6 +48,8 @@ import {
 // caminho) e citação só de relatório analítico FINALIZADO; v5 (NOB-109, questionário P2): plano por
 // tipo de exame (`examPlanByType`) e cronograma nominal congelado (`schedule`); v6 (NOB-108):
 // campanhas de saúde planejadas pela empresa no ciclo (`healthCampaigns`), no lugar da seção pendente.
+// NOB-110 (aditivo, sem mudar a versão): `criticalActivities` só aparece quando o plano aprovado
+// declara atividade crítica (NR-7 7.5.3); sem declaração a chave não existe e o hash não muda.
 /**
  * Fonte de riscos usada no PCMSO, com a origem explícita (NOB-111): "PGR interno" ou "PGR externo
  * validado". Externa sem risco validado nunca recebe o rótulo de validada.
@@ -127,6 +135,12 @@ export type PcmsoCompositionInput = {
       periodicityMonths?: number | null;
       clinicName?: string | null;
       gesId?: string | null;
+    }[];
+    /** Atividades críticas declaradas pela coordenadora na versão aprovada (NOB-110). */
+    criticalActivities?: readonly {
+      exposureGroup: string;
+      jobRole: string;
+      activityCode: string;
     }[];
   };
   /**
@@ -342,6 +356,7 @@ export function composePcmso(input: PcmsoCompositionInput) {
         a.jobRole.localeCompare(b.jobRole, "pt-BR"),
     ),
     examPlanByType: examPlanByType(input.plan.items),
+    ...pcmsoCriticalActivities(input.plan.criticalActivities ?? []),
     schedule,
     healthCampaigns: {
       reference: "NR-7 (ações de saúde do programa); MED-08",
@@ -365,6 +380,45 @@ export function composePcmso(input: PcmsoCompositionInput) {
       message,
       reference,
     })),
+  };
+}
+
+/**
+ * Atividades críticas por GES/função com a aptidão que o ASO consigna (NR-7 7.5.3 e 7.5.19.2).
+ * Vazio = sem chave: o conteúdo de quem não declarou nada fica idêntico ao de antes.
+ */
+function pcmsoCriticalActivities(
+  activities: readonly { exposureGroup: string; jobRole: string; activityCode: string }[],
+) {
+  const items = activities
+    .map((a) => {
+      const activity = getSpecificActivity(a.activityCode);
+      return activity
+        ? {
+            exposureGroup: a.exposureGroup,
+            jobRole: a.jobRole,
+            activityCode: activity.code,
+            label: activity.label,
+            reference: activity.reference,
+          }
+        : null;
+    })
+    .filter((a): a is NonNullable<typeof a> => a !== null)
+    .sort(
+      (a, b) =>
+        a.exposureGroup.localeCompare(b.exposureGroup, "pt-BR") ||
+        a.jobRole.localeCompare(b.jobRole, "pt-BR") ||
+        SPECIFIC_ACTIVITY_CODES.indexOf(a.activityCode) -
+          SPECIFIC_ACTIVITY_CODES.indexOf(b.activityCode),
+    );
+  if (!items.length) return {};
+  return {
+    criticalActivities: {
+      reference: `${CRITICAL_ACTIVITY_REFERENCE}; ${SPECIFIC_ACTIVITY_REFERENCE}`,
+      basis:
+        "Atividades críticas definidas pelo médico coordenador no plano aprovado. O ASO dos trabalhadores do grupo consigna a aptidão para cada uma; o sistema não infere aptidão.",
+      items,
+    },
   };
 }
 

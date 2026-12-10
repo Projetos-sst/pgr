@@ -7,6 +7,9 @@
  *   node --conditions=react-server --import tsx scripts/medicine/render-aso-samples.ts <pasta-de-saída> [gotenbergUrl]
  *
  * gotenbergUrl padrão: http://localhost:3001. As amostras não são versionadas.
+ *
+ * `aso-exemplo-manutencao-altura.pdf` (NOB-110): trabalho em altura declarado como atividade
+ * crítica no plano aprovado e a aptidão registrada pelo examinador, na seção "Aptidões específicas".
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -14,6 +17,7 @@ import { deflateSync } from "node:zlib";
 
 import {
   asoContentHash,
+  asoReadiness,
   composeAso,
   type AsoFacts,
 } from "../../src/shared/domains/medicine/aso";
@@ -216,6 +220,45 @@ const samples: { file: string; facts: AsoFacts; logo: string | null }[] = [
       ],
     },
   },
+  {
+    file: "aso-exemplo-manutencao-altura.pdf",
+    logo: fictitiousLogoDataUrl(),
+    facts: {
+      ...base,
+      exam: { ...base.exam, examType: "periodic" },
+      company: {
+        razaoSocial: "EXEMPLO Indústria Metalúrgica Fictícia S.A.",
+        cnpj: "33444555000166",
+      },
+      employee: {
+        ...base.employee,
+        fullName: "EXEMPLO João Pereira Fictício",
+        jobRole: "Eletricista de manutenção (EXEMPLO)",
+        gesName: "Manutenção",
+      },
+      examiner: { ...base.examiner!, rqe: "4321" },
+      risks: {
+        validated: [
+          { description: "Eletricidade (baixa tensão)", agentType: "accident" },
+          { description: "Trabalho em altura acima de 2 metros", agentType: "accident" },
+          { description: "Ruído intermitente", agentType: "physical" },
+          {
+            description: "Postura forçada em manutenção de equipamentos",
+            agentType: "ergonomic",
+          },
+        ],
+        pending: 0,
+        usableSources: 1,
+      },
+      procedures: [
+        { procedureCode: "0281", otherDescription: null, performedAt: "2026-11-25" },
+      ],
+      plannedProcedures: [{ procedureCode: "0281", otherDescription: null }],
+      // Atividade crítica do plano aprovado (NR-7 7.5.3) e a aptidão registrada pelo examinador.
+      requiredSpecificActivities: ["height_work"],
+      specificAptitudes: [{ activityCode: "height_work", result: "fit" }],
+    },
+  },
 ];
 
 async function main() {
@@ -224,6 +267,11 @@ async function main() {
   const dir = resolve(outDir);
   mkdirSync(dir, { recursive: true });
   for (const [index, sample] of samples.entries()) {
+    const blocking = asoReadiness(sample.facts).filter((i) => i.severity === "blocking");
+    if (blocking.length)
+      throw new Error(
+        `${sample.file}: amostra com pendência (${blocking.map((i) => i.code).join(", ")})`,
+      );
     const content = composeAso(sample.facts);
     const html = buildAsoPdfHtml(content, {
       logoDataUrl: sample.logo,
