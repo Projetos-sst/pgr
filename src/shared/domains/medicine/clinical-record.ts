@@ -79,6 +79,8 @@ export const CLINICAL_ACCESS_ACTION_LABELS = {
   read: "Leitura do prontuário",
   note_added: "Observação clínica registrada",
   restriction_recorded: "Comunicação de restrição registrada",
+  chronic_read: "Leitura das condições crônicas",
+  chronic_recorded: "Condição crônica registrada ou alterada",
 } as const;
 
 export type ClinicalNoteView = {

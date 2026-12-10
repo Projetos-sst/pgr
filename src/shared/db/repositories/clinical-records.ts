@@ -27,7 +27,10 @@ import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
 
 /** Transação com o ator da sessão: as policies do prontuário conferem o vínculo da conta. */
-async function actorTx<T>(ctx: TenantContext, fn: (tx: TenantTransaction) => Promise<T>) {
+export async function actorTx<T>(
+  ctx: TenantContext,
+  fn: (tx: TenantTransaction) => Promise<T>,
+) {
   return withOrg(ctx.tenantId, async (tx) => {
     await tx.execute(sql`select set_config('app.current_actor', ${ctx.userId}, true)`);
     return fn(tx);
@@ -42,6 +45,9 @@ const CLINICAL_FK_CONSTRAINTS = [
   // NOB-110: dispensa médica de complementar é ato clínico; barra a exclusão do exame (backstop do
   // `hasAsoDocumentsTx`).
   "fk_aso_procedure_waivers_exam",
+  // NOB-143: condições crônicas do prontuário barram a exclusão do funcionário e da empresa.
+  "fk_employee_chronic_conditions_employee",
+  "fk_employee_chronic_conditions_company",
 ];
 
 /**
@@ -68,13 +74,19 @@ export function isClinicalHistoryFkViolation(error: unknown): boolean {
   return false;
 }
 
-type ExamRef = { id: string; doctorId: string | null; companyId: string | null };
+export type ExamRef = {
+  id: string;
+  employeeId: string;
+  doctorId: string | null;
+  companyId: string | null;
+};
 
 /** Exame do tenant (a RLS de módulo de `health_exams` também vale). Outro tenant → 404. */
 async function examTx(tx: TenantTransaction, orgId: string, examId: string) {
   const [exam] = await tx
     .select({
       id: healthExams.id,
+      employeeId: healthExams.employeeId,
       doctorId: healthExams.doctorId,
       companyId: healthExams.companyId,
     })
@@ -111,7 +123,7 @@ async function clinicalAccessTx(
 const DENIED =
   "O prontuário clínico é acessível só ao médico examinador do exame ou ao coordenador do PCMSO da empresa, pela conta vinculada.";
 
-async function requireClinicalAccessTx(
+export async function requireClinicalAccessTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   examId: string,
@@ -122,11 +134,16 @@ async function requireClinicalAccessTx(
   return { exam, ...access };
 }
 
-async function recordAccessTx(
+export async function recordAccessTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   access: { exam: ExamRef; medicoId: string; basis: ClinicalAccessBasis },
-  action: "read" | "note_added" | "restriction_recorded",
+  action:
+    | "read"
+    | "note_added"
+    | "restriction_recorded"
+    | "chronic_read"
+    | "chronic_recorded",
 ) {
   // Só identificadores e a ação: nenhum conteúdo clínico na trilha.
   await tx.insert(accessEvents).values({
