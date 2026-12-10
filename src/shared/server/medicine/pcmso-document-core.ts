@@ -25,10 +25,12 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import { PAGE_SIZE_MAX } from "@/shared/pagination";
 
 import { loadProposalSources } from "./exam-proposal-core";
-import { getLatestAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
+import { getLatestFinalizedAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
+import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 
 import { currentCriteria } from "./interpretation-criteria-core";
 import { getPcmsoReadinessOn } from "./pcmso-readiness-core";
+import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 const companyUuid = (id: string) => requiredUuid("Empresa inválida.").parse(id);
 
@@ -64,7 +66,7 @@ export async function generateDocument(
 
   const company = await getCompanyById(ctx.tenantId, id);
   if (!company) throw new NotFoundError();
-  const [sources, history, plans, active, onLeave, medicos, criteria, report] =
+  const [sources, history, plans, active, onLeave, medicos, criteria, report, texts] =
     await Promise.all([
       loadProposalSources(ctx, id),
       listCoordinatorAssignments(ctx, id),
@@ -73,7 +75,8 @@ export async function generateDocument(
       listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
       listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
       currentCriteria(ctx, id),
-      getLatestAnalyticalReport(ctx, id),
+      getLatestFinalizedAnalyticalReport(ctx, id),
+      currentTextBlocks(ctx, id),
     ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
@@ -164,6 +167,12 @@ export async function generateDocument(
     examiners: medicos.rows
       .filter((m) => m.profession === "physician")
       .map((m) => ({ name: m.name, registration: formatProfessionalRegistration(m) })),
+    // Só o caminho cadastrado no leiaute do upload deste tenant; o PDF lê o arquivo ao imprimir.
+    companyLogo:
+      company.logoPath && isTenantCompanyLogoPath(ctx.tenantId, company.logoPath)
+        ? { path: company.logoPath }
+        : null,
+    textBlocks: texts,
     interpretationCriteria: criteria,
     analyticalReport: report
       ? {
@@ -172,6 +181,7 @@ export async function generateDocument(
           periodStart: report.periodStart,
           periodEnd: report.periodEnd,
           contentSha256: report.contentSha256,
+          finalizedOn: dateInSaoPaulo(report.finalizedAt),
         }
       : null,
     pendingSections: readiness.items.filter((item) => item.severity === "not_available"),

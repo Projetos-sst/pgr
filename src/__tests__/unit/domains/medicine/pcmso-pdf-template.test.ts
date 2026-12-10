@@ -1,0 +1,234 @@
+/**
+ * NOB-109: HTML do PDF da prévia do PCMSO (puro). Escapa todo o conteúdo, mostra a faixa
+ * "PRÉVIA", não traz dado clínico individual, omite logo inválido, aceita prévias v1–v3 sem
+ * inventar o texto-base e é determinístico. Fictício.
+ */
+import {
+  composePcmso,
+  type PcmsoCompositionInput,
+} from "@/shared/domains/medicine/pcmso-composition";
+import {
+  buildPcmsoPdfFooterHtml,
+  buildPcmsoPdfHtml,
+  PCMSO_PDF_PREVIEW_BANNER,
+  type ArchivedPcmsoContent,
+} from "@/shared/domains/medicine/pcmso-pdf-template";
+import {
+  getPcmsoTextBlock,
+  PCMSO_TEXT_TEMPLATE_VERSION,
+} from "@/shared/domains/medicine/pcmso-text-template";
+
+const PNG = "data:image/png;base64,iVBORw0KGgo=";
+const options = {
+  version: 3,
+  contentSha256: "a".repeat(64),
+  generatedAt: "2026-12-01T13:00:00.000Z",
+};
+
+function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoCompositionInput {
+  return {
+    cycleStart: "2026-11-01",
+    company: {
+      razaoSocial: 'Empresa "Fictícia" <script>alert(1)</script>',
+      cnpj: "11222333000181",
+      cnae: "4120-4",
+      mainActivity: "Construção & reforma",
+      riskGrade: 3,
+      activeEmployees: 10,
+    },
+    coordinator: {
+      name: "Dra. <b>Coordenadora</b> Fictícia",
+      crm: "60001",
+      registrationUf: "MA",
+      rqe: "961",
+      rqeExceptionReason: null,
+      startsOn: "2026-01-01",
+    },
+    riskSources: [
+      {
+        id: "s1",
+        kind: "internal",
+        origin: "PGR interno",
+        title: "PGR <i>fictício</i>",
+        version: "Revisão 1",
+      },
+    ],
+    risks: [
+      {
+        exposureGroup: "Produção <x>",
+        jobRole: "Soldador",
+        description: "Ruído <contínuo>",
+        agentType: "physical",
+        possibleInjuries: "PAIR",
+      },
+    ],
+    plan: {
+      id: "p1",
+      version: 2,
+      approvedAt: "2026-10-30T12:00:00.000Z",
+      approvedByName: "Dra. Coordenadora Fictícia",
+      items: [
+        {
+          exposureGroup: "Produção <x>",
+          jobRole: "Soldador",
+          procedureCode: "0281",
+          otherDescription: null,
+          decision: "kept",
+          periodicity: "Anual",
+          origin: "suggested",
+        },
+      ],
+    },
+    examiners: [{ name: "Dr. Examinador", registration: "CRM 789/MA" }],
+    textBlocks: [
+      {
+        key: "health_actions",
+        version: 2,
+        body: "Campanha <img src=x onerror=alert(1)> fictícia.\n\nSegundo parágrafo.",
+        revertedToDefault: false,
+        templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
+        authorName: "Dra. Coordenadora Fictícia",
+        authoredAt: "2026-11-02T10:00:00.000Z",
+      },
+    ],
+    interpretationCriteria: [],
+    analyticalReport: null,
+    pendingSections: [
+      {
+        code: "clinics",
+        severity: "not_available",
+        message: "Clínicas ainda sem cadastro.",
+        reference: "MED-08",
+        href: null,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+const content = () => composePcmso(input()) as unknown as ArchivedPcmsoContent;
+
+describe("buildPcmsoPdfHtml", () => {
+  it("escapa todo o conteúdo e mostra a faixa de prévia na capa e no rodapé", () => {
+    const html = buildPcmsoPdfHtml(content(), options);
+    expect(html).not.toContain("<script>alert(1)</script>");
+    expect(html).not.toContain("<img src=x");
+    expect(html).not.toContain("<b>Coordenadora</b>");
+    expect(html).toContain("&lt;script&gt;alert(1)&lt;/script&gt;");
+    expect(html).toContain("Ruído &lt;contínuo&gt;");
+    expect(html).toContain("Construção &amp; reforma");
+    expect(html).toContain(PCMSO_PDF_PREVIEW_BANNER);
+    expect(html).toContain('class="watermark"');
+    const footer = buildPcmsoPdfFooterHtml(content(), options);
+    expect(footer).toContain(PCMSO_PDF_PREVIEW_BANNER);
+    expect(footer).toContain('class="pageNumber"');
+    expect(footer).toContain('class="totalPages"');
+    expect(footer).not.toContain("<script>alert");
+  });
+
+  it("capa, sumário, seções, tabela de grupos, citação pendente e linha de assinatura vazia", () => {
+    const html = buildPcmsoPdfHtml(content(), options);
+    expect(html).toContain("11.222.333/0001-81");
+    expect(html).toContain("CRM 60001/MA");
+    expect(html).toContain("RQE 961");
+    expect(html).toContain("01/11/2026 a 31/10/2027");
+    expect(html).toContain("Data de emissão da prévia</td><td>01/12/2026");
+    expect(html).toContain('<nav class="toc">');
+    expect(html).toContain("thead { display: table-header-group; }");
+    expect(html).toContain("0281</strong> Audiometria tonal ocupacional");
+    expect(html).toMatch(/Pendente: nenhum relatório analítico finalizado/);
+    expect(html).toContain("Clínicas ainda sem cadastro.");
+    expect(html).toContain('class="sign-line"');
+    expect(html).not.toMatch(/<img[^>]+assinatura/i);
+    // Texto-base: fixos, padrão não revisado e o texto do coordenador com proveniência.
+    expect(html).toContain(escapeLike(getPcmsoTextBlock("medical_records")!.defaultBody));
+    expect(html).toContain("Campanha &lt;img src=x onerror=alert(1)&gt; fictícia.");
+    expect(html).toContain(
+      "Texto do médico responsável · Dra. Coordenadora Fictícia · versão 2 · 02/11/2026",
+    );
+    expect(html).toContain("ainda não revisado pelo médico responsável");
+  });
+
+  it("cita o relatório finalizado com id, versão, período e SHA-256", () => {
+    const html = buildPcmsoPdfHtml(
+      composePcmso(
+        input({
+          analyticalReport: {
+            id: "rel-1",
+            version: 4,
+            periodStart: "2025-11-01",
+            periodEnd: "2026-10-31",
+            contentSha256: "b".repeat(64),
+            finalizedOn: "2026-11-05",
+          },
+        }),
+      ) as unknown as ArchivedPcmsoContent,
+      options,
+    );
+    expect(html).toContain("rel-1");
+    expect(html).toContain("01/11/2025 a 31/10/2026");
+    expect(html).toContain("05/11/2026");
+    expect(html).toContain("b".repeat(64));
+  });
+
+  it("sem dado clínico individual: campos estranhos ao PCMSO não são lidos", () => {
+    const polluted = {
+      ...content(),
+      employees: [{ fullName: "Trabalhador Fictício", cpf: "00000000191" }],
+      clinicalRecords: [{ cid: "H83.3", diagnosis: "Diagnóstico fictício" }],
+    } as ArchivedPcmsoContent;
+    const html = buildPcmsoPdfHtml(polluted, options);
+    for (const leak of [
+      "Trabalhador Fictício",
+      "00000000191",
+      "H83.3",
+      "Diagnóstico fictício",
+    ])
+      expect(html).not.toContain(leak);
+  });
+
+  it("logo só se for data URI de imagem raster válida", () => {
+    expect(buildPcmsoPdfHtml(content(), { ...options, logoDataUrl: PNG })).toContain(
+      `<img src="${PNG}"`,
+    );
+    for (const bad of [
+      "https://example.test/logo.png",
+      "data:image/svg+xml;base64,PHN2Zz4=",
+      'data:image/png;base64,AAA" onerror="x',
+      null,
+    ])
+      expect(
+        buildPcmsoPdfHtml(content(), { ...options, logoDataUrl: bad }),
+      ).not.toContain("<img src=");
+  });
+
+  it("prévia v3 arquivada: renderiza sem texto-base e sem inventar seções", () => {
+    const v3 = { ...content(), schemaVersion: 3 } as ArchivedPcmsoContent;
+    delete v3.textTemplate;
+    v3.company = { ...v3.company, logo: undefined };
+    const html = buildPcmsoPdfHtml(v3, options);
+    expect(html).toContain("Identificação da empresa");
+    expect(html).toContain("Riscos, exames e periodicidade por GES e função");
+    expect(html).not.toContain("Prontuário médico e sigilo");
+    expect(html).not.toContain(escapeLike(getPcmsoTextBlock("objective")!.defaultBody));
+    expect(html).toContain("esquema v3");
+    // v1: sem critérios nem relatório analítico.
+    const v1 = { ...v3, schemaVersion: 1 } as ArchivedPcmsoContent;
+    delete v1.interpretation;
+    delete v1.analyticalReport;
+    const old = buildPcmsoPdfHtml(v1, options);
+    expect(old).not.toContain("Critérios de interpretação");
+    expect(old).not.toContain("Relatório analítico");
+  });
+
+  it("determinístico: o mesmo conteúdo arquivado gera o mesmo HTML", () => {
+    expect(buildPcmsoPdfHtml(content(), options)).toBe(
+      buildPcmsoPdfHtml(content(), options),
+    );
+  });
+});
+
+/** Primeiro trecho do texto padrão, já escapado como no HTML. */
+function escapeLike(value: string): string {
+  return value.slice(0, 60).replace(/&/g, "&amp;");
+}

@@ -9,6 +9,10 @@ import {
   stableStringify,
   type PcmsoCompositionInput,
 } from "@/shared/domains/medicine/pcmso-composition";
+import {
+  PCMSO_TEXT_BLOCKS,
+  PCMSO_TEXT_TEMPLATE_VERSION,
+} from "@/shared/domains/medicine/pcmso-text-template";
 
 function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoCompositionInput {
   return {
@@ -181,7 +185,7 @@ describe("critérios de interpretação (NOB-153)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(3);
+    expect(content.schemaVersion).toBe(4);
     expect(content.interpretation.reference).toBe("NR-7 7.5.4 c");
     expect(content.interpretation.authorship).toMatch(/não gera nem sugere/);
     expect(content.interpretation.items).toEqual([
@@ -226,6 +230,77 @@ describe("relatório analítico na composição (NOB-154)", () => {
       periodStart: "2025-11-01",
       periodEnd: "2026-10-31",
     });
+  });
+});
+
+describe("texto-base, logo e citação do relatório (v4, NOB-109)", () => {
+  it("inclui todos os blocos: fixos, padrão não revisado e versão vigente do coordenador", () => {
+    const content = composePcmso(
+      input({
+        textBlocks: [
+          {
+            key: "methodology",
+            version: 3,
+            body: "Metodologia fictícia da coordenadora.",
+            revertedToDefault: false,
+            templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
+            authorName: "Dra. Fictícia",
+            authoredAt: "2026-11-02T10:00:00.000Z",
+          },
+        ],
+      }),
+    );
+    expect(content.schemaVersion).toBe(4);
+    expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
+    expect(content.textTemplate.blocks.map((b) => b.key)).toEqual(
+      PCMSO_TEXT_BLOCKS.map((b) => b.key),
+    );
+    const methodology = content.textTemplate.blocks.find((b) => b.key === "methodology");
+    expect(methodology).toMatchObject({
+      kind: "editable",
+      source: "edited",
+      body: "Metodologia fictícia da coordenadora.",
+      version: 3,
+      authorName: "Dra. Fictícia",
+      authoredAt: "2026-11-02T10:00:00.000Z",
+    });
+    expect(content.textTemplate.blocks.find((b) => b.key === "objective")).toMatchObject({
+      kind: "fixed",
+      source: "fixed",
+    });
+    expect(
+      content.textTemplate.blocks.find((b) => b.key === "program_review"),
+    ).toMatchObject({ source: "default", version: null, authorName: null });
+    // Mudar um bloco muda o hash do conteúdo.
+    expect(pcmsoContentHash(content)).not.toBe(pcmsoContentHash(composePcmso(input())));
+  });
+
+  it("logo só como caminho; sem logo = null; sem valores indefinidos no conteúdo", () => {
+    expect(composePcmso(input()).company.logo).toBeNull();
+    const withLogo = composePcmso(input({ companyLogo: { path: "org_a/logos/x.png" } }));
+    expect(withLogo.company.logo).toEqual({ path: "org_a/logos/x.png" });
+    expect(JSON.stringify(withLogo)).not.toContain("data:image");
+  });
+
+  it("cita relatório finalizado com a data; sem relatório finalizado, pendente com nota clara", () => {
+    expect(composePcmso(input()).analyticalReport).toMatchObject({
+      status: "pending",
+      note: expect.stringMatching(/finalizado.*não finalizadas não são citadas/),
+    });
+    expect(
+      composePcmso(
+        input({
+          analyticalReport: {
+            id: "r1",
+            version: 2,
+            periodStart: "2025-11-01",
+            periodEnd: "2026-10-31",
+            contentSha256: "c".repeat(64),
+            finalizedOn: "2026-11-03",
+          },
+        }),
+      ).analyticalReport,
+    ).toMatchObject({ status: "available", finalizedOn: "2026-11-03" });
   });
 });
 

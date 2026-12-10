@@ -95,6 +95,12 @@ export default async function PcmsoReadinessPage({
         Critérios de interpretação e condutas (médico coordenador)
       </Link>
       <Link
+        href={`/companies/${id}/pcmso-text`}
+        className="text-primary text-sm underline"
+      >
+        Texto-base do PCMSO (médico coordenador)
+      </Link>
+      <Link
         href={`/companies/${id}/analytical-report`}
         className="text-primary text-sm underline"
       >

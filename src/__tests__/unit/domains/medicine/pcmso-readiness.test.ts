@@ -307,6 +307,41 @@ describe("checkPcmsoReadiness", () => {
     ).toEqual(["examiners"]);
   });
 
+  it("texto-base no padrão e relatório não finalizado só avisam (NOB-109)", () => {
+    const r = checkPcmsoReadiness(
+      input({
+        analyticalReportFinalized: false,
+        textBlocksOnDefault: [
+          { key: "methodology", title: "Metodologia e base de riscos do PGR" },
+          { key: "first_aid", title: "Primeiros socorros e encaminhamentos" },
+        ],
+      }),
+    );
+    expect(codes(r, "blocking")).toEqual([]);
+    expect(codes(r, "warning")).toEqual([
+      "analytical_report_not_finalized",
+      "pcmso_text_defaults",
+    ]);
+    const texts = r.items.find((i) => i.code === "pcmso_text_defaults")!;
+    expect(texts.message).toMatch(/2 texto\(s\).*Metodologia.*Primeiros socorros/);
+    expect(texts.href).toBe(`/companies/${COMPANY}/pcmso-text`);
+    // Ausentes (não conferidos), revisados ou relatório finalizado: sem aviso.
+    const clean = checkPcmsoReadiness(
+      input({ analyticalReportFinalized: true, textBlocksOnDefault: [] }),
+    );
+    expect(codes(clean, "warning")).toEqual([]);
+    expect(codes(checkPcmsoReadiness(input()), "warning")).toEqual([]);
+    // Sem relatório algum, o aviso é o de sempre (não o de finalização).
+    expect(
+      codes(
+        checkPcmsoReadiness(
+          input({ analyticalReport: null, analyticalReportFinalized: false }),
+        ),
+        "warning",
+      ),
+    ).toEqual(["analytical_report"]);
+  });
+
   it("todo item traz referência", () => {
     for (const item of checkPcmsoReadiness(input({ coordinator: null })).items)
       expect(item.reference).toMatch(/NR-7|MED-|SEG-/);

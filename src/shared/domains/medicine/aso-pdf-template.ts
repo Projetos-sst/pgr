@@ -99,7 +99,7 @@ export function formatDateBr(value: string | null | undefined): string {
   return date.toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
 }
 
-function formatCnpj(value: string | undefined): string {
+export function formatCnpj(value: string | undefined): string {
   const digits = (value ?? "").replace(/\D/g, "");
   if (digits.length !== 14) return text(value);
   return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
@@ -112,7 +112,7 @@ function formatCpf(value: string | undefined): string {
 }
 
 /** Data URI só de imagem raster comum; qualquer outra coisa é descartada (sem logo). */
-function safeLogo(dataUrl: string | null | undefined): string | null {
+export function safeLogo(dataUrl: string | null | undefined): string | null {
   if (!dataUrl) return null;
   return /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(dataUrl)
     ? dataUrl

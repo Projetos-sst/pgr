@@ -30,19 +30,18 @@ function imageMime(bytes: Buffer): "image/png" | "image/jpeg" | "image/webp" | n
 }
 
 /**
- * Logo referenciado na prévia (v4) como data URI, lido do storage no momento da impressão. Sem
+ * Logo referenciado na prévia (ASO v4, PCMSO v4) como data URI, lido do storage no momento da impressão. Sem
  * referência, caminho fora do leiaute do upload deste tenant, falha do storage ou formato que não
  * é PNG/JPEG/WebP: o PDF sai sem logo (nunca falha por causa dele). A conferência de integridade
  * do documento é o SHA-256 do conteúdo arquivado, que guarda só o caminho.
  */
-async function archivedLogo(
+export async function archivedCompanyLogoDataUrl(
   ctx: TenantContext,
-  content: ArchivedAsoContent,
+  path: string | null | undefined,
 ): Promise<string | null> {
-  const logo = content.company?.logo;
-  if (!logo?.path || !isTenantCompanyLogoPath(ctx.tenantId, logo.path)) return null;
+  if (!path || !isTenantCompanyLogoPath(ctx.tenantId, path)) return null;
   try {
-    const bytes = await downloadCompanyLogo(logo.path);
+    const bytes = await downloadCompanyLogo(path);
     if (!bytes) return null;
     const mime = imageMime(bytes);
     return mime ? `data:${mime};base64,${bytes.toString("base64")}` : null;
@@ -71,7 +70,7 @@ export async function renderAsoPreviewPdf(
     );
   const content = doc.content as ArchivedAsoContent;
   const html = buildAsoPdfHtml(content, {
-    logoDataUrl: await archivedLogo(ctx, content),
+    logoDataUrl: await archivedCompanyLogoDataUrl(ctx, content.company?.logo?.path),
     version: doc.version,
     contentSha256: doc.contentSha256,
     generatedAt: doc.generatedAt.toISOString(),

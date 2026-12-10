@@ -89,8 +89,12 @@ const gate = (tenantId = "org_a") =>
     expect(codes(result.data.items, "blocking")).toEqual([]);
     // O plano desta fixture não tem exames: nada a cobrir com critérios (NOB-153), e o item deixou
     // de ser etapa inexistente. O aviso com exames sem critério é testado em interpretation-criteria.
-    // Sem relatório analítico elaborado (NOB-154): aviso, não etapa inexistente.
-    expect(codes(result.data.items, "warning")).toEqual(["analytical_report"]);
+    // Sem relatório analítico elaborado (NOB-154): aviso, não etapa inexistente. Texto-base ainda
+    // no padrão do modelo (NOB-109): aviso que não impede a prévia.
+    expect(codes(result.data.items, "warning")).toEqual([
+      "analytical_report",
+      "pcmso_text_defaults",
+    ]);
     expect(codes(result.data.items, "not_available")).toEqual([
       "clinics",
       "health_campaigns",
@@ -134,6 +138,7 @@ const gate = (tenantId = "org_a") =>
     expect(codes(result.data.items, "warning")).toEqual([
       "pending_risks",
       "analytical_report",
+      "pcmso_text_defaults",
     ]);
   });
 

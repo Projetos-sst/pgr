@@ -63,6 +63,16 @@ export type PcmsoReadinessInput = {
   interpretationCriteriaMissing: { procedureCode: string; description: string }[] | null;
   /** Último relatório analítico arquivado (NR-7 7.6.2; NOB-154); `null` se não houver. */
   analyticalReport: { version: number; periodStart: string; periodEnd: string } | null;
+  /**
+   * Há relatório analítico FINALIZADO e com efeito (NOB-109). Ausente = não conferido. Com
+   * relatório arquivado e `false`, avisa que o PCMSO não cita prévia não finalizada.
+   */
+  analyticalReportFinalized?: boolean;
+  /**
+   * Blocos editáveis do texto-base ainda no texto padrão, sem revisão do coordenador (NOB-109).
+   * Ausente = não conferido.
+   */
+  textBlocksOnDefault?: { key: string; title: string }[];
 };
 
 export type PcmsoReadiness = {
@@ -298,6 +308,24 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "Nenhum relatório analítico elaborado pelo médico coordenador ainda. No primeiro ciclo isso é esperado; depois, o relatório é anual a partir do último.",
       "NR-7 7.5.4 e; 7.6.2",
       `/companies/${input.companyId}/analytical-report`,
+    );
+  else if (input.analyticalReportFinalized === false)
+    add(
+      "analytical_report_not_finalized",
+      "warning",
+      `O relatório analítico versão ${input.analyticalReport.version} ainda não foi finalizado pelo médico responsável. O PCMSO cita só relatório finalizado; sem nenhum, a citação fica pendente.`,
+      "NR-7 7.5.4 e; 7.6.2",
+      `/companies/${input.companyId}/analytical-report`,
+    );
+  if (input.textBlocksOnDefault?.length)
+    add(
+      "pcmso_text_defaults",
+      "warning",
+      `${input.textBlocksOnDefault.length} texto(s) do PCMSO ainda no padrão do modelo, sem revisão do médico responsável: ${input.textBlocksOnDefault
+        .map((b) => b.title)
+        .join("; ")}. Não impede a prévia.`,
+      "NR-7 7.4.1 c",
+      `/companies/${input.companyId}/pcmso-text`,
     );
 
   const counts = { blocking: 0, warning: 0, not_available: 0 };

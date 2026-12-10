@@ -1,0 +1,480 @@
+/**
+ * Amostras do PDF da prévia do PCMSO (NOB-109) para conferência visual do leiaute. Dados 100%
+ * fictícios, marcados "EXEMPLO"; nada é lido do banco nem do storage. O conteúdo passa pelo mesmo
+ * `composePcmso` do app e pelo mesmo template (`buildPcmsoPdfHtml` + rodapé); só a conversão
+ * HTML → PDF é feita aqui direto no Gotenberg local (sem token).
+ *
+ *   node --conditions=react-server --import tsx scripts/medicine/render-pcmso-samples.ts <pasta-de-saída> [gotenbergUrl]
+ *
+ * gotenbergUrl padrão: http://localhost:3001. As amostras não são versionadas.
+ */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { deflateSync } from "node:zlib";
+
+import {
+  composePcmso,
+  pcmsoContentHash,
+  type PcmsoCompositionInput,
+} from "../../src/shared/domains/medicine/pcmso-composition";
+import {
+  buildPcmsoPdfFooterHtml,
+  buildPcmsoPdfHtml,
+  PCMSO_PDF_PAGE,
+} from "../../src/shared/domains/medicine/pcmso-pdf-template";
+import { PCMSO_TEXT_TEMPLATE_VERSION } from "../../src/shared/domains/medicine/pcmso-text-template";
+
+/** PNG mínimo (faixas coloridas) gerado em memória, para a amostra com logo. */
+function fictitiousLogoDataUrl(): string {
+  const width = 240;
+  const height = 80;
+  const crcTable = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (buf: Buffer) => {
+    let c = 0xffffffff;
+    for (const b of buf) c = crcTable[(c ^ b) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const sum = Buffer.alloc(4);
+    sum.writeUInt32BE(crc(body));
+    return Buffer.concat([len, body, sum]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const rows: Buffer[] = [];
+  for (let y = 0; y < height; y++) {
+    const row = Buffer.alloc(1 + width * 3);
+    for (let x = 0; x < width; x++) {
+      const inMark = x < 80 && Math.hypot(x - 40, y - 40) < 30;
+      const [r, g, b] = inMark ? [91, 99, 245] : x < 80 ? [255, 255, 255] : [30, 41, 59];
+      row.set([r, g, b], 1 + x * 3);
+    }
+    rows.push(row);
+  }
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(rows))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+  return `data:image/png;base64,${png.toString("base64")}`;
+}
+
+const coordinator = {
+  name: "Dra. EXEMPLO Coordenadora Fictícia",
+  crm: "70001",
+  registrationUf: "MA",
+  rqe: "961",
+  rqeExceptionReason: null,
+  startsOn: "2026-01-01",
+};
+const examiners = [
+  { name: "Dra. EXEMPLO Coordenadora Fictícia", registration: "CRM 70001/MA" },
+  { name: "Dr. EXEMPLO Examinador Fictício", registration: "CRM 70002/MA" },
+];
+const pending = [
+  {
+    code: "clinics",
+    severity: "not_available" as const,
+    message:
+      "Clínicas que executam os exames complementares: cadastro de clínicas ainda não existe.",
+    reference: "MED-08; MED-04",
+    href: null,
+  },
+  {
+    code: "health_campaigns",
+    severity: "not_available" as const,
+    message: "Ações e campanhas de saúde do programa: ainda sem registro no sistema.",
+    reference: "MED-08",
+    href: null,
+  },
+];
+
+type Item = PcmsoCompositionInput["plan"]["items"][number];
+const kept = (
+  exposureGroup: string,
+  jobRole: string,
+  procedureCode: string,
+  periodicity: string,
+  otherDescription: string | null = null,
+): Item => ({
+  exposureGroup,
+  jobRole,
+  procedureCode,
+  otherDescription,
+  decision: "kept",
+  periodicity,
+  origin: "suggested",
+});
+
+const simple: PcmsoCompositionInput = {
+  cycleStart: "2026-12-01",
+  company: {
+    razaoSocial: "EXEMPLO Escritório Contábil Fictício Ltda",
+    cnpj: "11222333000181",
+    cnae: "6920-6/01",
+    mainActivity: "Atividades de contabilidade (EXEMPLO)",
+    riskGrade: 1,
+    activeEmployees: 7,
+  },
+  coordinator,
+  riskSources: [
+    {
+      id: "s-exemplo-1",
+      kind: "internal",
+      origin: "PGR interno",
+      title: "PGR EXEMPLO 2026",
+      version: "Revisão 1",
+      reference: "pgr-exemplo",
+      documentDate: "2026-10-15",
+      preparedBy: "Técnica de segurança EXEMPLO",
+      validatedRisks: 2,
+      lastValidatedOn: "2026-11-10",
+    },
+  ],
+  risks: [
+    {
+      exposureGroup: "Administrativo",
+      jobRole: "Auxiliar administrativo",
+      description: "Postura sentada prolongada",
+      agentType: "ergonomic",
+      possibleInjuries: "Lombalgia; distúrbios osteomusculares",
+    },
+    {
+      exposureGroup: "Administrativo",
+      jobRole: "Recepcionista",
+      description: "Uso contínuo de computador",
+      agentType: "ergonomic",
+      possibleInjuries: "Fadiga visual; distúrbios osteomusculares",
+    },
+  ],
+  plan: {
+    id: "p-exemplo-1",
+    version: 1,
+    approvedAt: "2026-11-20T13:00:00.000Z",
+    approvedByName: coordinator.name,
+    items: [
+      kept("Administrativo", "Recepcionista", "0296", "Admissional e a cada 24 meses"),
+    ],
+  },
+  examiners,
+  interpretationCriteria: [
+    {
+      id: "k-exemplo-1",
+      procedureCode: "0296",
+      otherDescription: null,
+      version: 1,
+      criteria:
+        "Critério fictício de EXEMPLO definido pela coordenadora para a acuidade visual.",
+      conduct: "Conduta fictícia de EXEMPLO: encaminhar para avaliação oftalmológica.",
+      authorName: coordinator.name,
+      authoredAt: "2026-11-21T13:00:00.000Z",
+    },
+  ],
+  analyticalReport: null,
+  pendingSections: pending,
+};
+
+const sectors: [
+  string,
+  string[],
+  [string, string, string | null][],
+  [string, string][],
+][] = [
+  [
+    "Produção — Usinagem",
+    ["Operador de torno CNC", "Fresador", "Auxiliar de produção"],
+    [
+      [
+        "Ruído contínuo acima do nível de ação",
+        "physical",
+        "Perda auditiva induzida por ruído",
+      ],
+      ["Névoas de óleo de corte", "chemical", "Dermatoses; irritação de vias aéreas"],
+      ["Projeção de partículas", "accident", "Lesões oculares"],
+      ["Levantamento manual de cargas", "ergonomic", "Lombalgia"],
+    ],
+    [
+      ["0281", "Admissional, anual e demissional"],
+      ["0296", "Admissional e anual"],
+      ["0693", "Admissional e anual"],
+    ],
+  ],
+  [
+    "Produção — Solda",
+    ["Soldador", "Montador de estruturas metálicas"],
+    [
+      ["Fumos metálicos (manganês)", "chemical", "Manganismo; doença respiratória"],
+      ["Radiação não ionizante (arco de solda)", "physical", "Lesões oculares e de pele"],
+      ["Calor (IBUTG)", "physical", "Desidratação; exaustão pelo calor"],
+      ["Ruído contínuo", "physical", "Perda auditiva induzida por ruído"],
+    ],
+    [
+      ["0281", "Admissional, anual e demissional"],
+      ["1057", "Admissional e a cada 24 meses"],
+      ["0385", "Admissional e semestral"],
+    ],
+  ],
+  [
+    "Pintura",
+    ["Pintor industrial", "Preparador de tintas"],
+    [
+      [
+        "Vapores de solventes orgânicos (tolueno, xileno)",
+        "chemical",
+        "Efeitos neurológicos; dermatoses",
+      ],
+      ["Névoa de tinta", "chemical", "Irritação de vias aéreas"],
+      ["Trabalho em espaço confinado", "accident", null],
+    ],
+    [
+      ["0693", "Admissional e semestral"],
+      ["1057", "Admissional e anual"],
+      ["9999", "Admissional e semestral"],
+    ],
+  ],
+  [
+    "Manutenção",
+    ["Eletricista de manutenção", "Mecânico de manutenção", "Técnico de refrigeração"],
+    [
+      ["Eletricidade (baixa tensão)", "accident", "Choque elétrico; queimaduras"],
+      ["Trabalho em altura acima de 2 metros", "accident", "Quedas"],
+      ["Ruído intermitente", "physical", "Perda auditiva induzida por ruído"],
+      [
+        "Postura forçada em manutenção de equipamentos",
+        "ergonomic",
+        "Distúrbios osteomusculares",
+      ],
+    ],
+    [
+      ["0281", "Admissional e anual"],
+      ["0530", "Admissional e anual"],
+      ["0658", "Admissional e anual"],
+      ["0536", "Admissional e a cada 24 meses"],
+    ],
+  ],
+  [
+    "Logística e expedição",
+    ["Operador de empilhadeira", "Conferente", "Motorista de caminhão"],
+    [
+      ["Vibração de corpo inteiro", "physical", "Lombalgia"],
+      ["Trabalho noturno e em turnos alternados", "psychosocial", "Distúrbios do sono"],
+      ["Atropelamento por veículos internos", "accident", null],
+    ],
+    [
+      ["0296", "Admissional e anual"],
+      ["0530", "Admissional e anual"],
+      ["0658", "Admissional e anual"],
+    ],
+  ],
+  [
+    "Administrativo",
+    ["Analista administrativo", "Assistente de recursos humanos", "Recepcionista"],
+    [
+      ["Uso contínuo de computador", "ergonomic", "Fadiga visual"],
+      [
+        "Metas excessivas e pressão por produtividade",
+        "psychosocial",
+        "Estresse ocupacional",
+      ],
+    ],
+    [["0296", "Admissional e a cada 24 meses"]],
+  ],
+];
+
+const multi: PcmsoCompositionInput = {
+  cycleStart: "2026-11-01",
+  company: {
+    razaoSocial: "EXEMPLO Indústria Metalúrgica e Comércio de Estruturas Fictícia S.A.",
+    cnpj: "33444555000166",
+    cnae: "2511-0/00",
+    mainActivity: "Fabricação de estruturas metálicas (EXEMPLO)",
+    riskGrade: 3,
+    activeEmployees: 184,
+  },
+  companyLogo: { path: "org-exemplo/logos/00000000-0000-4000-8000-000000000001.png" },
+  coordinator,
+  riskSources: [
+    {
+      id: "s-exemplo-2",
+      kind: "internal",
+      origin: "PGR interno",
+      title: "PGR EXEMPLO Metalúrgica 2026",
+      version: "Revisão 3",
+      reference: "pgr-exemplo-2",
+      documentDate: "2026-09-30",
+      preparedBy: "Eng. de segurança EXEMPLO",
+      validatedRisks: 19,
+      lastValidatedOn: "2026-10-20",
+    },
+    {
+      id: "s-exemplo-3",
+      kind: "external",
+      origin: "PGR externo validado",
+      title: "PGR EXEMPLO da prestadora de manutenção",
+      version: "2026.2",
+      reference: "Documento externo nº EXEMPLO-778/2026",
+      documentDate: "2026-08-12",
+      preparedBy: "Consultoria EXEMPLO",
+      validatedRisks: 4,
+      lastValidatedOn: "2026-10-22",
+    },
+  ],
+  risks: sectors.flatMap(([ges, roles, risks]) =>
+    roles.flatMap((role) =>
+      risks.map(([description, agentType, possibleInjuries]) => ({
+        exposureGroup: ges,
+        jobRole: role,
+        description,
+        agentType,
+        possibleInjuries,
+      })),
+    ),
+  ),
+  plan: {
+    id: "p-exemplo-2",
+    version: 3,
+    approvedAt: "2026-10-28T15:00:00.000Z",
+    approvedByName: coordinator.name,
+    items: sectors.flatMap(([ges, roles, , exams]) =>
+      roles.flatMap((role) =>
+        exams.map(([code, periodicity]) =>
+          kept(
+            ges,
+            role,
+            code,
+            periodicity,
+            code === "9999" ? "Ácido hipúrico urinário (EXEMPLO)" : null,
+          ),
+        ),
+      ),
+    ),
+  },
+  examiners: [
+    ...examiners,
+    { name: "Dra. EXEMPLO Médica do Trabalho Auxiliar", registration: "CRM 70003/PI" },
+  ],
+  textBlocks: [
+    {
+      key: "program_scope",
+      version: 2,
+      body: "Este PCMSO abrange os 184 empregados da unidade fabril EXEMPLO e os trabalhadores próprios alocados na expedição. Prestadores de serviço seguem o PCMSO das respectivas empresas, com troca de informações sobre os riscos compartilhados (texto fictício de EXEMPLO).",
+      revertedToDefault: false,
+      templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
+      authorName: coordinator.name,
+      authoredAt: "2026-10-29T12:00:00.000Z",
+    },
+    {
+      key: "health_actions",
+      version: 1,
+      body: "Campanha fictícia de EXEMPLO de conservação auditiva no 1º trimestre do ciclo.\n\nCampanha fictícia de EXEMPLO de vacinação contra influenza em abril, aberta a todos os empregados.",
+      revertedToDefault: false,
+      templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
+      authorName: coordinator.name,
+      authoredAt: "2026-10-29T12:10:00.000Z",
+    },
+    {
+      key: "first_aid",
+      version: 1,
+      body: null,
+      revertedToDefault: true,
+      templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
+      authorName: coordinator.name,
+      authoredAt: "2026-10-29T12:20:00.000Z",
+    },
+  ],
+  interpretationCriteria: [
+    {
+      id: "k-exemplo-2",
+      procedureCode: "0281",
+      otherDescription: null,
+      version: 2,
+      criteria:
+        "Critério fictício de EXEMPLO definido pela coordenadora para a audiometria, com comparação ao exame de referência.",
+      conduct:
+        "Conduta fictícia de EXEMPLO: repetir o exame após repouso auditivo e reavaliar a proteção auditiva.",
+      authorName: coordinator.name,
+      authoredAt: "2026-10-29T13:00:00.000Z",
+    },
+    {
+      id: "k-exemplo-3",
+      procedureCode: "0693",
+      otherDescription: null,
+      version: 1,
+      criteria:
+        "Critério fictício de EXEMPLO definido pela coordenadora para o hemograma.",
+      conduct:
+        "Conduta fictícia de EXEMPLO: repetir e encaminhar se persistir alteração.",
+      authorName: coordinator.name,
+      authoredAt: "2026-10-29T13:05:00.000Z",
+    },
+  ],
+  analyticalReport: {
+    id: "00000000-0000-4000-8000-0000000000a1",
+    version: 2,
+    periodStart: "2025-11-01",
+    periodEnd: "2026-10-31",
+    contentSha256: "5e1f2d3c4b5a69788796a5b4c3d2e1f00112233445566778899aabbccddeeff0",
+    finalizedOn: "2026-10-30",
+  },
+  pendingSections: pending,
+};
+
+const samples = [
+  { file: "pcmso-exemplo-simples.pdf", input: simple, logo: null, version: 1 },
+  {
+    file: "pcmso-exemplo-multissetor.pdf",
+    input: multi,
+    logo: fictitiousLogoDataUrl(),
+    version: 4,
+  },
+];
+
+async function main() {
+  const [outDir, gotenberg = "http://localhost:3001"] = process.argv.slice(2);
+  if (!outDir) throw new Error("Informe a pasta de saída.");
+  const dir = resolve(outDir);
+  mkdirSync(dir, { recursive: true });
+  for (const sample of samples) {
+    const content = composePcmso(sample.input);
+    const options = {
+      logoDataUrl: sample.logo,
+      version: sample.version,
+      contentSha256: pcmsoContentHash(content),
+      generatedAt: "2026-12-01T13:00:00.000Z",
+    };
+    const html = buildPcmsoPdfHtml(content, options);
+    const form = new FormData();
+    form.append("files", new Blob([html], { type: "text/html" }), "index.html");
+    form.append(
+      "files",
+      new Blob([buildPcmsoPdfFooterHtml(content, options)], { type: "text/html" }),
+      "footer.html",
+    );
+    for (const [key, value] of Object.entries(PCMSO_PDF_PAGE)) form.append(key, value);
+    const response = await fetch(`${gotenberg}/forms/chromium/convert/html`, {
+      method: "POST",
+      body: form,
+    });
+    if (!response.ok) throw new Error(`Gotenberg ${response.status} em ${sample.file}`);
+    const target = resolve(dir, sample.file);
+    writeFileSync(target, Buffer.from(await response.arrayBuffer()));
+    writeFileSync(target.replace(/\.pdf$/, ".html"), html);
+    console.log(target);
+  }
+}
+
+main().catch((error: unknown) => {
+  console.error(error);
+  process.exit(1);
+});

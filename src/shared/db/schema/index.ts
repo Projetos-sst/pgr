@@ -310,6 +310,7 @@ export {
   pcmsoInterpretationCriteria,
   type PcmsoInterpretationCriterion,
 } from "./pcmso-interpretation-criteria";
+export { pcmsoTextBlocks, type PcmsoTextBlock } from "./pcmso-text-blocks";
 export {
   pcmsoAnalyticalReports,
   pcmsoAnalyticalReportEvents,
