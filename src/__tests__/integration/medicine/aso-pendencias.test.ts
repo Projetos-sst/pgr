@@ -809,6 +809,29 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     });
   });
 
+  it("Anexo II 4.1.1: janela inclusiva de 120 dias (120 passa, 121 é recusado) no servidor e no gatilho", async () => {
+    const forgeWaiver = (examId: string) =>
+      asRuntime(
+        "doctor",
+        (tx) =>
+          tx`insert into aso_procedure_waivers (org_id, company_id, health_exam_id, action, procedure_code, reason_category, normative_ref, justification, author_medico_id, author_basis, recorded_by)
+          values ('org_a', ${I.companyA}, ${examId}, 'waived', '0281', 'normative_exception', ${ANEXO_II}, ${WAIVER_TEXT}, ${COORDINATOR}, 'coordinator', 'doctor')`,
+      );
+    // Demissional em 2026-10-20, sem desligamento registrado: a referência é a data do exame.
+    // 2026-06-21 = 121 dias antes; 2026-06-22 = 120 dias antes.
+    await priorAudiometry("2026-06-21");
+    const exam = await newExam({ examType: "dismissal" });
+    await expect(waive(doctor, exam.id)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/120 dias/),
+    });
+    await expect(forgeWaiver(exam.id)).rejects.toMatchObject({ code: "23514" });
+    await priorAudiometry("2026-06-22");
+    await expect(waive(doctor, exam.id)).resolves.toMatchObject({ action: "waived" });
+    const other = await newExam({ examType: "dismissal" });
+    await expect(forgeWaiver(other.id)).resolves.toBeDefined();
+  });
+
   it("resultado pendente nunca é dispensado (servidor e gatilho)", async () => {
     const exam = await dismissalWithPrior();
     await addProcedure(staff, exam.id, {

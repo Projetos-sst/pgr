@@ -14,7 +14,7 @@ import {
   alteredComplementary,
   examProcedureInputSchema,
   normativeExceptionProblem,
-  pendingPlannedComplementary,
+  pendingComplementaryForExternalAso,
   plannedComplementaryStatus,
   plannedProceduresForEmployee,
   procedureResultStatusInputSchema,
@@ -229,7 +229,10 @@ export async function externalAsoPrerequisites(ctx: TenantContext, examId: strin
   const facts = await loadFacts(ctx, examUuid(examId));
   return {
     modality: facts.exam.clinicalExamModality,
-    pendingComplementary: pendingPlannedComplementary(plannedComplementaryStatus(facts)),
+    pendingComplementary: pendingComplementaryForExternalAso(
+      facts,
+      plannedComplementaryStatus(facts),
+    ),
     alteredComplementary: alteredComplementary(facts),
   };
 }

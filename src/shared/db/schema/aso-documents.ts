@@ -725,7 +725,8 @@ export const asoDeliveries = pgTable(
     // Equipe do escritório, como ator; trabalhador do exame; documento assinado do exame com o
     // mesmo hash; entrega e pedido só para o documento vigente (não substituído); entrega só de
     // ASO efetivo (pendência clínica do ASO externo liberada, NOB-163 P4; desde a 0101 também a
-    // revisão clínica derivada: complementar alterado ou sem interpretação depois do registro).
+    // revisão clínica derivada: complementar alterado ou sem interpretação depois do registro;
+    // e nunca com resultado pendente no exame ou no aproveitado, mesmo com liberação).
     pgPolicy("aso_deliveries_insert", {
       as: "restrictive",
       for: "insert",
@@ -747,7 +748,9 @@ export const asoDeliveries = pgTable(
                   where rv.org_id = rl.org_id and rv.revokes_id = rl.id))
               or (not e.clinical_release_required
                 and (e.origin <> 'external_clinic' or e.doc_worker_name is null
-                  or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))))`,
+                  or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))
+            and (e.origin <> 'external_clinic' or e.doc_worker_name is null
+              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))))`,
     }),
   ],
 ).enableRLS();

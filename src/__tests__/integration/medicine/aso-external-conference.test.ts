@@ -57,6 +57,7 @@ import {
 import { registerDelivery } from "@/shared/server/medicine/aso-delivery-core";
 import {
   addProcedure,
+  removeProcedure,
   setProcedureResultStatus,
 } from "@/shared/server/medicine/aso-core";
 import {
@@ -634,6 +635,148 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       });
     });
 
+    it("resultado pendente depois do registro (mesmo liberado): não efetivo e sem entrega (app e SQL direto)", async () => {
+      const forgeDelivery = (examId: string, signedId: string, sha: string) =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+          await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+            document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${examId}, ${I.employeeA}, ${signedId},
+            ${sha}, 'made_available', 'physical_copy', now(), 'Forjado fictício', 'staff')`;
+        });
+      // Conferido (normal) → a equipe marca o resultado como pendente: deixa de ser efetivo.
+      const e = await exam();
+      const proc = await addProcedure(coordinator, e.id, {
+        code: "0281",
+        performedAt: "2026-10-19",
+        resultInterpretation: "normal",
+      });
+      const signed = await registerSignedAso(staff, e.id, doc(), pdf("p"));
+      expect(signed).toMatchObject({ externalStatus: "conferred", effective: true });
+      await setProcedureResultStatus(staff, e.id, proc.id, { resultStatus: "pending" });
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_result",
+        effective: false,
+      });
+      await expect(registerDelivery(staff, e.id, delivery, null)).rejects.toMatchObject({
+        code: "VALIDATION",
+      });
+      await expect(
+        forgeDelivery(e.id, signed.id, signed.fileSha256),
+      ).rejects.toMatchObject({
+        code: "42501",
+      });
+      // Volta a disponível sem interpretação (a pendente a limpou): exige revisão.
+      await setProcedureResultStatus(staff, e.id, proc.id, { resultStatus: "available" });
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_clinical_review",
+        effective: false,
+      });
+
+      // Liberado e depois com o resultado marcado pendente: a liberação não sustenta o ASO.
+      const released = await pendingAso();
+      await recordExternalRelease(
+        coordinator,
+        released.exam.id,
+        released.signed.id,
+        justification,
+      );
+      await setProcedureResultStatus(staff, released.exam.id, released.procedure.id, {
+        resultStatus: "pending",
+      });
+      expect(await current(released.exam.id)).toMatchObject({
+        externalStatus: "pending_result",
+        effective: false,
+      });
+      await expect(
+        registerDelivery(staff, released.exam.id, delivery, null),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+      await expect(
+        forgeDelivery(released.exam.id, released.signed.id, released.signed.fileSha256),
+      ).rejects.toMatchObject({ code: "42501" });
+      // O registro também recusa ASO externo com resultado pendente no exame (previsto ou não).
+      const pendingNow = await exam();
+      await addProcedure(staff, pendingNow.id, {
+        code: "1448",
+        performedAt: "2026-10-19",
+        resultStatus: "pending",
+      });
+      await expect(
+        registerSignedAso(staff, pendingNow.id, doc(), pdf("q")),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+      expect(await count(pendingNow.id)).toBe(0);
+    });
+
+    it("complementar não é excluído depois do ASO assinado nem quando é fonte de aproveitamento (app e SQL direto)", async () => {
+      const asStaff = (fn: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+          return fn(tx);
+        });
+      // (a) exame com ASO assinado (aqui com pendência clínica pelo alterado).
+      const { exam: e, procedure } = await pendingAso();
+      await expect(removeProcedure(staff, e.id, procedure.id)).rejects.toMatchObject({
+        code: "IN_USE",
+        message: expect.stringMatching(/já tem ASO assinado/),
+      });
+      await expect(
+        asStaff((tx) => tx`delete from health_exam_procedures where id=${procedure.id}`),
+      ).rejects.toMatchObject({
+        code: "23503",
+        constraint_name: "health_exam_procedures_in_use",
+      });
+      // (b) fonte de aproveitamento com aceite vigente em outro exame (sem ASO assinado).
+      const source = await exam({ examType: "periodic", performedAt: "2026-09-01" });
+      const sourceProc = await addProcedure(staff, source.id, {
+        code: "0281",
+        performedAt: "2026-09-01",
+      });
+      const target = await exam();
+      await admin`insert into aso_procedure_reuses (org_id, company_id, health_exam_id, action, source_procedure_id,
+          procedure_code, justification, author_medico_id, recorded_by)
+        values ('org_a', ${I.companyA}, ${target.id}, 'accepted', ${sourceProc.id}, '0281',
+          'Audiometria recente na mesma empresa, fictícia.', ${COORDINATOR}, 'doctor')`;
+      await expect(
+        removeProcedure(staff, source.id, sourceProc.id),
+      ).rejects.toMatchObject({
+        code: "IN_USE",
+        message: expect.stringMatching(/aproveitado/),
+      });
+      await expect(
+        asStaff((tx) => tx`delete from health_exam_procedures where id=${sourceProc.id}`),
+      ).rejects.toMatchObject({
+        code: "23503",
+        constraint_name: "health_exam_procedures_in_use",
+      });
+      expect(
+        Number(
+          (
+            await admin`select count(*)::int as n from health_exam_procedures where id in (${procedure.id}, ${sourceProc.id})`
+          )[0].n,
+        ),
+      ).toBe(2);
+    });
+
+    it("SQL direto: liberação recusada pelo banco quando a aptidão do exame mudou depois do registro", async () => {
+      const { exam: e, signed } = await pendingAso();
+      await admin`update health_exams set aptitude='unfit' where id=${e.id}`;
+      await expect(
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+          await tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action, kind,
+            justification, released_by_medico_id, recorded_by)
+          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'coordinator_release',
+            'Forjado fictício por SQL direto.', ${COORDINATOR}, 'doctor')`;
+        }),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint_name: "aso_external_releases_conference",
+      });
+      expect(
+        Number((await admin`select count(*)::int as n from aso_external_releases`)[0].n),
+      ).toBe(0);
+    });
+
     it("owner, equipe, psicólogo e outros médicos (inclusive o examinador) não liberam (app e SQL direto)", async () => {
       const { exam: e, signed } = await pendingAso();
       for (const ctx of [owner, staff, psychologist, otherDoctor, externalDoctor])
@@ -751,12 +894,26 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         code: "FORBIDDEN",
         message: expect.stringMatching(/ninguém revisa a própria conclusão/),
       });
+      // O signatário deixou de ser o examinador do exame: o gatilho de conferência recusa (23514)...
       await expect(forge(moved.id, movedSigned.id)).rejects.toMatchObject({
-        code: "42501",
+        code: "23514",
       });
-      await expect(
-        forge(moved.id, movedSigned.id, "examiner_attestation"),
-      ).rejects.toMatchObject({ code: "42501" });
+      // ...e, sem ele, a policy também recusa (42501) os dois tipos.
+      await admin.unsafe(
+        "alter table public.aso_external_releases disable trigger aso_external_releases_conference_guard",
+      );
+      try {
+        await expect(forge(moved.id, movedSigned.id)).rejects.toMatchObject({
+          code: "42501",
+        });
+        await expect(
+          forge(moved.id, movedSigned.id, "examiner_attestation"),
+        ).rejects.toMatchObject({ code: "42501" });
+      } finally {
+        await admin.unsafe(
+          "alter table public.aso_external_releases enable trigger aso_external_releases_conference_guard",
+        );
+      }
       // Controle: em exame de outro examinador, a liberação comum direta passa.
       const { exam: e, signed } = await pendingAso();
       await expect(forge(e.id, signed.id)).resolves.toBeUndefined();

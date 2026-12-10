@@ -731,6 +731,41 @@ export function pendingPlannedComplementary(
 }
 
 /**
+ * Complementares a conferir antes do ASO de clínica externa (NOB-110/NOB-163, revisão 0101): os
+ * previstos não atendidos (`pendingPlannedComplementary`) mais QUALQUER complementar deste exame,
+ * ou aproveitado com aceite, com resultado PENDENTE — previsto ou não. Resultado pendente nunca
+ * sustenta um ASO efetivo; o banco confere a mesma parte com `aso_exam_has_pending_result` (0101).
+ * O "previsto não registrado" depende do plano aprovado e é conferido só no app (a exclusão do
+ * complementar depois do ASO assinado é barrada no app e no banco).
+ */
+export function pendingComplementaryForExternalAso(
+  facts: Pick<AsoFacts, "procedures" | "priorProcedures" | "reuses">,
+  planned: PlannedComplementary[] | null,
+): { procedureCode: string; label: string; state: "missing" | "result_pending" }[] {
+  const out = pendingPlannedComplementary(planned);
+  const seen = new Set(out.map((p) => `${p.procedureCode}|${p.label}`));
+  const reusedIds = new Set((facts.reuses ?? []).map((r) => r.sourceProcedureId));
+  const rows = [
+    ...facts.procedures,
+    ...(facts.priorProcedures ?? []).filter((p) => p.id && reusedIds.has(p.id)),
+  ].filter((p) => p.resultStatus === "pending");
+  for (const p of rows) {
+    const label = procedureLabel(p.procedureCode, p.otherDescription);
+    const key = `${p.procedureCode}|${label}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ procedureCode: p.procedureCode, label, state: "result_pending" });
+  }
+  return out;
+}
+
+/** Exclusão de complementar barrada (servidor e gatilho `health_exam_procedures_delete_guard`). */
+export const PROCEDURE_DELETE_SIGNED_MESSAGE =
+  "O exame já tem ASO assinado: o complementar registrado não é excluído (o histórico do ASO é preservado). Corrija pela situação do resultado ou pela substituição do ASO.";
+export const PROCEDURE_DELETE_REUSE_SOURCE_MESSAGE =
+  "Este complementar está aproveitado (aceite vigente) em outro exame: não é excluído enquanto o aceite valer. Peça ao médico responsável pelo PCMSO a revogação do aproveitamento.";
+
+/**
  * Complementares deste exame (e os aproveitados com aceite) com resultado disponível cuja
  * interpretação é ALTERADA ou NÃO INFORMADA: a única pendência clínica liberável do ASO de clínica
  * externa (NOB-163, P4). Conservador: só a interpretação "normal", registrada por médico (examinador

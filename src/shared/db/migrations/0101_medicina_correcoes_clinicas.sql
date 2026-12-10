@@ -64,6 +64,37 @@ REVOKE ALL ON FUNCTION public.aso_exam_needs_clinical_review(text, uuid) FROM PU
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.aso_exam_needs_clinical_review(text, uuid) TO app_runtime;
 --> statement-breakpoint
+-- Custom (NOB-110/NOB-163, revisão 0101; criada antes da policy de entrega que a usa): o exame tem
+-- complementar com resultado PENDENTE — no próprio exame (previsto ou não) ou no complementar
+-- aproveitado com aceite vigente. Resultado pendente nunca sustenta um ASO externo efetivo (nem com
+-- liberação): o gatilho de registro recusa e a policy de entrega barra. Mesma regra de
+-- `pendingComplementaryForExternalAso` em src/shared/domains/medicine/aso.ts (o app acrescenta o
+-- previsto não registrado, que depende do plano aprovado; a exclusão do complementar depois do ASO
+-- assinado é barrada pelo gatilho health_exam_procedures_delete_guard).
+CREATE OR REPLACE FUNCTION public.aso_exam_has_pending_result(p_org text, p_exam uuid)
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT EXISTS (
+    SELECT 1 FROM public.health_exam_procedures p
+     WHERE p.org_id = p_org AND p.health_exam_id = p_exam AND p.result_status = 'pending'
+  ) OR EXISTS (
+    SELECT 1 FROM public.aso_procedure_reuses r
+      JOIN public.health_exam_procedures p ON p.id = r.source_procedure_id AND p.org_id = r.org_id
+     WHERE r.org_id = p_org AND r.health_exam_id = p_exam AND r.action = 'accepted'
+       AND NOT EXISTS (SELECT 1 FROM public.aso_procedure_reuses v
+                        WHERE v.org_id = r.org_id AND v.revokes_id = r.id)
+       AND p.result_status = 'pending'
+  )
+$fn$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.aso_exam_has_pending_result(text, uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.aso_exam_has_pending_result(text, uuid) TO app_runtime;
+--> statement-breakpoint
 CREATE POLICY "aso_procedure_reuses_isolation" ON "aso_procedure_reuses" AS PERMISSIVE FOR ALL TO "app_runtime" USING (org_id = current_setting('app.current_org', true)) WITH CHECK (org_id = current_setting('app.current_org', true));--> statement-breakpoint
 CREATE POLICY "aso_procedure_reuses_module_access" ON "aso_procedure_reuses" AS RESTRICTIVE FOR ALL TO "app_runtime" USING (exists (select 1 from public.company_modules cm where cm.org_id = "aso_procedure_reuses"."org_id" and cm.company_id = "aso_procedure_reuses"."company_id" and cm.module = 'medicine' and cm.enabled = true)) WITH CHECK (exists (select 1 from public.company_modules cm where cm.org_id = "aso_procedure_reuses"."org_id" and cm.company_id = "aso_procedure_reuses"."company_id" and cm.module = 'medicine' and cm.enabled = true));--> statement-breakpoint
 CREATE POLICY "aso_procedure_reuses_insert" ON "aso_procedure_reuses" AS RESTRICTIVE FOR INSERT TO "app_runtime" WITH CHECK ("aso_procedure_reuses"."recorded_by" = current_setting('app.current_actor', true)
@@ -101,7 +132,9 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
                   where rv.org_id = rl.org_id and rv.revokes_id = rl.id))
               or (not e.clinical_release_required
                 and (e.origin <> 'external_clinic' or e.doc_worker_name is null
-                  or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id)))))));--> statement-breakpoint
+                  or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))
+            and (e.origin <> 'external_clinic' or e.doc_worker_name is null
+              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id)))));--> statement-breakpoint
 ALTER POLICY "aso_external_releases_insert" ON "aso_external_releases" TO app_runtime WITH CHECK ("aso_external_releases"."recorded_by" = current_setting('app.current_actor', true)
         and exists (select 1 from public.medicos m where m.id = "aso_external_releases"."released_by_medico_id" and m.org_id = "aso_external_releases"."org_id" and m.profession = 'physician')
         and "aso_external_releases"."released_by_medico_id" in (select public.actor_clinical_medico_ids("aso_external_releases"."org_id"))
@@ -149,8 +182,8 @@ ALTER POLICY "aso_procedure_waivers_insert" ON "aso_procedure_waivers" TO app_ru
           and concurrent.id <> a.id and concurrent.starts_on <= (now() at time zone 'America/Sao_Paulo')::date
           and (concurrent.ends_on is null or concurrent.ends_on >= (now() at time zone 'America/Sao_Paulo')::date)))))));
 -- Custom (NOB-110): o índice único uq_aso_procedure_reuses_id_scope foi movido para antes da FK
--- composta da revogação, que depende dele; a função aso_exam_needs_clinical_review foi criada antes
--- das policies que a usam.
+-- composta da revogação, que depende dele; as funções aso_exam_needs_clinical_review e
+-- aso_exam_has_pending_result foram criadas antes das policies que as usam.
 -- Custom (NOB-110/NOB-163): a interpretação do resultado (normal/alterado) é editável como a
 -- situação do resultado (o restante do complementar registrado continua sem UPDATE), mas só por
 -- ator clínico (gatilho abaixo).
@@ -321,30 +354,57 @@ GRANT SELECT, INSERT ON public.aso_procedure_reuses TO app_runtime;
 --> statement-breakpoint
 REVOKE UPDATE, DELETE ON public.aso_procedure_reuses FROM app_runtime;
 --> statement-breakpoint
--- Custom (NOB-163, P4 revisado): substitui o gatilho da 0098. A conclusão do documento é um dos
--- 6 campos: diferente da aptidão registrada (inclusive "apto com restrição") recusa o registro, não
--- é mais pendência liberável. A única pendência clínica é complementar a revisar
--- (aso_exam_needs_clinical_review: alterado ou sem interpretação, no exame ou aproveitado): exige
--- a marcação de liberação. Mesmo quando o signatário é o coordenador do PCMSO em vigor, o registro
--- fica pendente: a avaliação do próprio examinador é um ato da conta dele
--- (aso_external_releases.kind = 'examiner_attestation'), nunca automático. O complementar previsto
--- não realizado ou com resultado pendente (plano aprovado, aproveitamento aceito, em dia e
--- dispensa) é recusado no app. O legado (anterior a esta migration) não é lido nem alterado.
--- SECURITY INVOKER: a leitura obedece à RLS de quem grava (o contexto é do próprio tenant).
-CREATE OR REPLACE FUNCTION public.aso_signed_external_conference_guard() RETURNS trigger
+-- Custom (NOB-110, revisão 0101): complementar registrado não é excluído (a) quando o exame já tem
+-- ASO assinado (qualquer versão: o histórico do ASO é preservado; a correção é pela situação do
+-- resultado ou pela substituição do ASO) nem (b) quando é fonte de aproveitamento com aceite
+-- vigente em outro exame. Fecha o desvio "excluir o alterado/sem interpretação depois do ASO
+-- externo". Vale para o app_runtime (o papel da aplicação); o owner (migrations e manutenção) não
+-- passa por aqui. 23503 com a constraint health_exam_procedures_in_use: o app mapeia para IN_USE.
+CREATE OR REPLACE FUNCTION public.health_exam_procedures_delete_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF current_user <> 'app_runtime' THEN
+    RETURN OLD;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.aso_signed_documents s
+              WHERE s.org_id = OLD.org_id AND s.health_exam_id = OLD.health_exam_id) THEN
+    RAISE EXCEPTION 'O exame já tem ASO assinado: o complementar registrado não é excluído (o histórico do ASO é preservado). Corrija pela situação do resultado ou pela substituição do ASO.'
+      USING ERRCODE = '23503', CONSTRAINT = 'health_exam_procedures_in_use';
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.aso_procedure_reuses r
+              WHERE r.org_id = OLD.org_id AND r.source_procedure_id = OLD.id AND r.action = 'accepted'
+                AND NOT EXISTS (SELECT 1 FROM public.aso_procedure_reuses v
+                                 WHERE v.org_id = r.org_id AND v.revokes_id = r.id)) THEN
+    RAISE EXCEPTION 'Este complementar está aproveitado (aceite vigente) em outro exame: não é excluído enquanto o aceite valer. Peça ao médico responsável pelo PCMSO a revogação do aproveitamento.'
+      USING ERRCODE = '23503', CONSTRAINT = 'health_exam_procedures_in_use';
+  END IF;
+  RETURN OLD;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.health_exam_procedures_delete_guard() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER health_exam_procedures_delete_guard BEFORE DELETE ON public.health_exam_procedures
+  FOR EACH ROW EXECUTE FUNCTION public.health_exam_procedures_delete_guard();
+--> statement-breakpoint
+-- Custom (NOB-163, P4 revisado na 0101): a conferência de 6 campos do ASO externo numa função só,
+-- usada pelo gatilho de registro (aso_signed_external_conference_guard) e pelo de liberação
+-- (aso_external_releases_conference_guard): campos do documento presentes, exame clínico
+-- presencial, CPF, CNPJ, tipo, data, CRM/UF do examinador e conclusão = aptidão registrada. Devolve
+-- o problema (texto) ou NULL. SECURITY INVOKER: lê com a RLS de quem grava (mesmo tenant).
+CREATE OR REPLACE FUNCTION public.aso_external_conference_problem(
+  p_org text, p_exam uuid, p_company uuid, p_worker_name text, p_worker_cpf text,
+  p_company_cnpj text, p_exam_type text, p_exam_date date, p_signer_registration text,
+  p_signer_uf text, p_conclusion text
+) RETURNS text
+LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path = public, pg_temp AS $$
 DECLARE
   ex record;
   ex_crm text;
   ex_uf text;
 BEGIN
-  IF NEW.origin <> 'external_clinic' THEN
-    RETURN NEW;
-  END IF;
-  IF NEW.doc_worker_name IS NULL OR NEW.doc_worker_cpf IS NULL OR NEW.doc_company_cnpj IS NULL
-     OR NEW.doc_exam_type IS NULL OR NEW.doc_exam_date IS NULL THEN
-    RAISE EXCEPTION 'ASO de clínica externa exige a conferência de 6 campos (trabalhador, CPF, CNPJ, tipo, data, conclusão e examinador).'
-      USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
+  IF p_worker_name IS NULL OR p_worker_cpf IS NULL OR p_company_cnpj IS NULL
+     OR p_exam_type IS NULL OR p_exam_date IS NULL THEN
+    RETURN 'ASO de clínica externa exige a conferência de 6 campos (trabalhador, CPF, CNPJ, tipo, data, conclusão e examinador).';
   END IF;
   SELECT h.exam_type::text AS exam_type, h.performed_at, h.aptitude::text AS aptitude, h.doctor_id,
          h.clinical_exam_modality AS modality,
@@ -353,30 +413,63 @@ BEGIN
     INTO ex
     FROM public.health_exams h
     JOIN public.employees e ON e.id = h.employee_id AND e.org_id = h.org_id
-    JOIN public.companies c ON c.id = NEW.company_id AND c.org_id = NEW.org_id
-   WHERE h.id = NEW.health_exam_id AND h.org_id = NEW.org_id;
+    JOIN public.companies c ON c.id = p_company AND c.org_id = p_org
+   WHERE h.id = p_exam AND h.org_id = p_org;
   -- Exame clínico só por telemedicina (ou sem modalidade informada) não sustenta ASO externo.
   IF FOUND AND ex.modality IS DISTINCT FROM 'in_person' THEN
-    RAISE EXCEPTION 'ASO de clínica externa exige exame clínico presencial registrado no exame (CFM Res. 2.323/2022 art. 6º I).'
-      USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
+    RETURN 'ASO de clínica externa exige exame clínico presencial registrado no exame (CFM Res. 2.323/2022 art. 6º I).';
   END IF;
-  IF NOT FOUND OR ex.doctor_id IS NULL OR ex.cpf <> NEW.doc_worker_cpf OR ex.cnpj <> NEW.doc_company_cnpj
-     OR ex.exam_type <> NEW.doc_exam_type OR ex.performed_at <> NEW.doc_exam_date THEN
-    RAISE EXCEPTION 'O ASO da clínica externa não confere com o exame (CPF, CNPJ, tipo, data ou examinador).'
-      USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
+  IF NOT FOUND OR ex.doctor_id IS NULL OR ex.cpf <> p_worker_cpf OR ex.cnpj <> p_company_cnpj
+     OR ex.exam_type <> p_exam_type OR ex.performed_at <> p_exam_date THEN
+    RETURN 'O ASO da clínica externa não confere com o exame (CPF, CNPJ, tipo, data ou examinador).';
   END IF;
   SELECT regexp_replace(m.crm, '[-./[:space:]]', '', 'g'), upper(btrim(m.registration_uf))
     INTO ex_crm, ex_uf
     FROM public.medicos m
-   WHERE m.id = ex.doctor_id AND m.org_id = NEW.org_id;
+   WHERE m.id = ex.doctor_id AND m.org_id = p_org;
   IF ex_crm IS NULL OR ex_uf IS NULL
-     OR ex_crm <> regexp_replace(NEW.signer_registration, '[-./[:space:]]', '', 'g')
-     OR ex_uf <> NEW.signer_uf THEN
-    RAISE EXCEPTION 'O CRM/UF do signatário do ASO externo não é o do médico examinador do exame.'
+     OR ex_crm <> regexp_replace(p_signer_registration, '[-./[:space:]]', '', 'g')
+     OR ex_uf <> upper(btrim(p_signer_uf)) THEN
+    RETURN 'O CRM/UF do signatário do ASO externo não é o do médico examinador do exame.';
+  END IF;
+  IF ex.aptitude IS DISTINCT FROM p_conclusion THEN
+    RETURN 'A conclusão do ASO externo difere da aptidão registrada no exame: corrija o exame para refletir o documento, ou o documento está errado.';
+  END IF;
+  RETURN NULL;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.aso_external_conference_problem(text, uuid, uuid, text, text, text, text, date, text, text, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.aso_external_conference_problem(text, uuid, uuid, text, text, text, text, date, text, text, text) TO app_runtime;
+--> statement-breakpoint
+-- Custom (NOB-163, P4 revisado): substitui o gatilho da 0098. A conclusão do documento é um dos
+-- 6 campos (aso_external_conference_problem): diferente da aptidão registrada (inclusive "apto com
+-- restrição") recusa o registro, não é mais pendência liberável. Complementar com resultado
+-- pendente (no exame ou aproveitado) também recusa (aso_exam_has_pending_result). A única
+-- pendência clínica é complementar a revisar (aso_exam_needs_clinical_review: alterado ou sem
+-- interpretação, no exame ou aproveitado): exige a marcação de liberação. Mesmo quando o
+-- signatário é o coordenador do PCMSO em vigor, o registro fica pendente: a avaliação do próprio
+-- examinador é um ato da conta dele (aso_external_releases.kind = 'examiner_attestation'), nunca
+-- automático. O complementar previsto não registrado (plano aprovado, aproveitamento aceito, em dia
+-- e dispensa) é recusado no app. O legado (anterior a esta migration) não é lido nem alterado.
+CREATE OR REPLACE FUNCTION public.aso_signed_external_conference_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  problem text;
+BEGIN
+  IF NEW.origin <> 'external_clinic' THEN
+    RETURN NEW;
+  END IF;
+  problem := public.aso_external_conference_problem(
+    NEW.org_id, NEW.health_exam_id, NEW.company_id, NEW.doc_worker_name, NEW.doc_worker_cpf,
+    NEW.doc_company_cnpj, NEW.doc_exam_type, NEW.doc_exam_date, NEW.signer_registration,
+    NEW.signer_uf, NEW.conclusion);
+  IF problem IS NOT NULL THEN
+    RAISE EXCEPTION '%', problem
       USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
   END IF;
-  IF ex.aptitude IS DISTINCT FROM NEW.conclusion THEN
-    RAISE EXCEPTION 'A conclusão do ASO externo difere da aptidão registrada no exame: corrija o exame para refletir o documento, ou o documento está errado.'
+  IF public.aso_exam_has_pending_result(NEW.org_id, NEW.health_exam_id) THEN
+    RAISE EXCEPTION 'Há complementar com resultado pendente neste exame (ou no aproveitado): o ASO externo não é registrado até o resultado estar disponível.'
       USING ERRCODE = '23514', CONSTRAINT = 'aso_signed_external_conference';
   END IF;
   IF public.aso_exam_needs_clinical_review(NEW.org_id, NEW.health_exam_id)
@@ -386,3 +479,42 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+--> statement-breakpoint
+-- Custom (NOB-163, revisão 0101): a liberação (e a avaliação do próprio examinador) confere de novo,
+-- no banco, os 6 campos do documento contra o exame ATUAL (aso_external_conference_problem) e
+-- recusa com resultado pendente: SQL direto do coordenador não libera documento que não confere
+-- mais com o exame (por exemplo, aptidão editada depois do registro). A revogação não é conferida.
+-- 23514 com a constraint aso_external_releases_conference: o app mapeia para VALIDATION.
+CREATE OR REPLACE FUNCTION public.aso_external_releases_conference_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  doc record;
+  problem text;
+BEGIN
+  IF NEW.action <> 'released' THEN
+    RETURN NEW;
+  END IF;
+  SELECT s.* INTO doc FROM public.aso_signed_documents s
+   WHERE s.id = NEW.signed_aso_id AND s.org_id = NEW.org_id;
+  IF NOT FOUND THEN
+    RETURN NEW;
+  END IF;
+  problem := public.aso_external_conference_problem(
+    doc.org_id, doc.health_exam_id, doc.company_id, doc.doc_worker_name, doc.doc_worker_cpf,
+    doc.doc_company_cnpj, doc.doc_exam_type, doc.doc_exam_date, doc.signer_registration,
+    doc.signer_uf, doc.conclusion);
+  IF problem IS NOT NULL THEN
+    RAISE EXCEPTION 'o documento não confere com o exame atual. %', problem
+      USING ERRCODE = '23514', CONSTRAINT = 'aso_external_releases_conference';
+  END IF;
+  IF public.aso_exam_has_pending_result(doc.org_id, doc.health_exam_id) THEN
+    RAISE EXCEPTION 'há complementar com resultado pendente neste exame (ou no aproveitado).'
+      USING ERRCODE = '23514', CONSTRAINT = 'aso_external_releases_conference';
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.aso_external_releases_conference_guard() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER aso_external_releases_conference_guard BEFORE INSERT ON public.aso_external_releases
+  FOR EACH ROW EXECUTE FUNCTION public.aso_external_releases_conference_guard();

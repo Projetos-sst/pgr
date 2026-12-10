@@ -10,6 +10,7 @@ import {
   asoClinicalPrerequisiteBlocks,
   asoClinicalPrerequisiteMessage,
   alteredComplementary,
+  pendingComplementaryForExternalAso,
   asoReadiness,
   COMPLEMENTARY_REUSE_WINDOWS,
   composeAso,
@@ -595,6 +596,32 @@ describe("interpretação do resultado (normal/alterado; NOB-163, P4)", () => {
       alteredComplementary({ ...f, reuses: [] }).map((p) => p.procedureCode),
     ).toEqual(["1448"]);
     expect(JSON.stringify(composeAso(f))).not.toMatch(/altered|alterad|interpreta/i);
+  });
+
+  it("ASO externo: qualquer resultado pendente (previsto ou não, ou no aproveitado) entra nas pendências", () => {
+    const f = admissional({
+      procedures: [
+        {
+          procedureCode: "1448",
+          otherDescription: null,
+          performedAt: "2026-10-18",
+          resultStatus: "pending",
+        },
+      ],
+      priorProcedures: [prior({ resultStatus: "pending" })],
+      reuses: [reuse()],
+    });
+    const list = pendingComplementaryForExternalAso(f, plannedComplementaryStatus(f));
+    expect(list.map((p) => [p.procedureCode, p.state])).toEqual([
+      ["0281", "result_pending"],
+      ["1448", "result_pending"],
+    ]);
+    expect(
+      pendingComplementaryForExternalAso(
+        admissional({ plannedProcedures: [] }),
+        plannedComplementaryStatus(admissional({ plannedProcedures: [] })),
+      ),
+    ).toEqual([]);
   });
 
   it("sem interpretação (nula) com resultado disponível exige revisão; só “normal” dispensa", () => {

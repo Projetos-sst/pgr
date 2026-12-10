@@ -19,7 +19,9 @@ import { ForbiddenError } from "@/shared/auth/errors";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
   alteredComplementary,
-  pendingPlannedComplementary,
+  pendingComplementaryForExternalAso,
+  PROCEDURE_DELETE_REUSE_SOURCE_MESSAGE,
+  PROCEDURE_DELETE_SIGNED_MESSAGE,
   plannedComplementaryStatus,
   plannedProceduresForEmployee,
   reuseCandidateProblem,
@@ -72,6 +74,7 @@ import type {
   AsoEvidenceReviewInput,
 } from "@/shared/domains/medicine/aso-delivery";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { signedAsoInsertRejected } from "./aso-signed-errors";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -581,7 +584,15 @@ export async function removeExamProcedure(
 ): Promise<boolean> {
   return auditedTenantWrite(ctx.tenantId, "medicine.exam_procedures.write_rejected", () =>
     actorTx(ctx, async (tx) => {
-      const exam = await findExam(tx, ctx.tenantId, examId);
+      const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
+      const [anySigned] = await tx
+        .select({ id: signed.id })
+        .from(signed)
+        .where(and(eq(signed.orgId, ctx.tenantId), eq(signed.healthExamId, exam.id)))
+        .limit(1);
+      if (anySigned) throw new EntityInUseError(PROCEDURE_DELETE_SIGNED_MESSAGE);
+      if (await isActiveReuseSourceTx(tx, ctx.tenantId, [procedureId]))
+        throw new EntityInUseError(PROCEDURE_DELETE_REUSE_SOURCE_MESSAGE);
       const rows = await tx
         .delete(procedures)
         .where(
@@ -591,10 +602,53 @@ export async function removeExamProcedure(
             eq(procedures.id, procedureId),
           ),
         )
-        .returning({ id: procedures.id });
+        .returning({ id: procedures.id })
+        .catch(procedureDeleteRejected);
       return rows.length > 0;
     }),
   );
+}
+
+/** Algum destes complementares é fonte de aproveitamento com aceite vigente (não revogado)? */
+async function isActiveReuseSourceTx(
+  tx: TenantTransaction,
+  orgId: string,
+  procedureIds: string[],
+): Promise<boolean> {
+  if (!procedureIds.length) return false;
+  const revoking = alias(reuses, "revoking");
+  const rows = await tx
+    .select({ id: reuses.id })
+    .from(reuses)
+    .where(
+      and(
+        eq(reuses.orgId, orgId),
+        eq(reuses.action, "accepted"),
+        inArray(reuses.sourceProcedureId, procedureIds),
+        notExists(
+          tx
+            .select({ id: revoking.id })
+            .from(revoking)
+            .where(
+              and(eq(revoking.orgId, reuses.orgId), eq(revoking.revokesId, reuses.id)),
+            ),
+        ),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+}
+
+/** Gatilho `health_exam_procedures_delete_guard` (0101): exclusão barrada → IN_USE. */
+export function procedureDeleteRejected(error: unknown): never {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    const e = current as { code?: string; constraint_name?: string; message?: string };
+    if (e.code === "23503" && e.constraint_name === "health_exam_procedures_in_use")
+      throw new EntityInUseError(e.message ?? PROCEDURE_DELETE_SIGNED_MESSAGE);
+    current = (current as { cause?: unknown }).cause;
+  }
+  throw error;
 }
 
 // ── Prévias arquivadas ───────────────────────────────────────────────────────
@@ -703,7 +757,24 @@ export async function hasAsoDocumentsTx(
             .limit(1);
     if (rows.length > 0) return true;
   }
-  return false;
+  // Complementar deste exame (ou do funcionário) aproveitado com aceite vigente em outro exame.
+  const own = await tx
+    .select({ id: procedures.id })
+    .from(procedures)
+    .innerJoin(healthExams, eq(healthExams.id, procedures.healthExamId))
+    .where(
+      and(
+        eq(procedures.orgId, orgId),
+        "examId" in filter
+          ? eq(procedures.healthExamId, filter.examId)
+          : eq(healthExams.employeeId, filter.employeeId),
+      ),
+    );
+  return isActiveReuseSourceTx(
+    tx,
+    orgId,
+    own.map((p) => p.id),
+  );
 }
 
 // ── Empresa de origem (MED-07) ───────────────────────────────────────────────
@@ -1287,8 +1358,11 @@ function toSignedItem(
   row: AsoSignedDocument,
   all: AsoSignedDocument[],
   releaseRows: ReleaseRow[] = [],
-  /** Há HOJE complementar a revisar no exame (derivado na leitura; o documento não muda). */
-  reviewNeededNow = false,
+  /** Estado de HOJE do exame (derivado na leitura; o documento não muda). */
+  now: { reviewNeeded: boolean; resultPending: boolean } = {
+    reviewNeeded: false,
+    resultPending: false,
+  },
 ): AsoSignedItem {
   const active = activeExternalRelease(
     releaseRows.filter((r) => r.signedAsoId === row.id),
@@ -1297,7 +1371,8 @@ function toSignedItem(
   const externalStatus = externalConferenceStatus(
     row,
     active,
-    reviewNeededNow && replacedById === null,
+    now.reviewNeeded && replacedById === null,
+    now.resultPending && replacedById === null,
   );
   return {
     id: row.id,
@@ -1372,30 +1447,33 @@ async function releasesOfExamTx(
 }
 
 /**
- * O exame tem HOJE complementar a revisar pelo coordenador (alterado ou sem interpretação, no exame
- * ou aproveitado com aceite)? Lê a mesma função do banco que a policy de entrega e a de liberação
- * usam (`aso_exam_needs_clinical_review`, 0101): uma única regra para app e banco.
+ * ASOs assinados do exame com a situação DERIVADA do estado atual do exame (fluxo B conferido):
+ * complementar previsto não atendido ou qualquer resultado pendente → `pending_result`; a revisar
+ * (alterado ou sem interpretação) sem liberação → `pending_clinical_review`. Mesmas regras das
+ * funções `aso_exam_has_pending_result` e `aso_exam_needs_clinical_review` do banco, usadas pela
+ * policy de entrega (0101); o "previsto não registrado" depende do plano e é só do app.
  */
-async function examNeedsClinicalReviewTx(
+async function signedItemsOfExamTx(
   tx: TenantTransaction,
-  orgId: string,
-  examId: string,
-): Promise<boolean> {
-  const rows = (await tx.execute(
-    sql`select public.aso_exam_needs_clinical_review(${orgId}, ${examId}::uuid) as needs`,
-  )) as unknown as { needs: boolean }[];
-  return rows[0]?.needs === true;
-}
-
-async function signedItemsOfExamTx(tx: TenantTransaction, orgId: string, examId: string) {
-  const rows = await signedOfExamTx(tx, orgId, examId);
-  const releaseRows = await releasesOfExamTx(tx, orgId, examId);
-  const reviewNeededNow = rows.some((r) => r.origin === "external_clinic")
-    ? await examNeedsClinicalReviewTx(tx, orgId, examId)
-    : false;
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+) {
+  const rows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
+  const releaseRows = await releasesOfExamTx(tx, ctx.tenantId, exam.id);
+  const conferred = rows.some(
+    (r) => r.origin === "external_clinic" && r.docWorkerName !== null,
+  );
+  const state =
+    conferred && exam.companyId
+      ? await complementaryStateTx(tx, ctx, exam, exam.companyId)
+      : { pending: [], altered: [] };
+  const now = {
+    reviewNeeded: state.altered.length > 0,
+    resultPending: state.pending.length > 0,
+  };
   return {
     rows,
-    items: rows.map((row) => toSignedItem(row, rows, releaseRows, reviewNeededNow)),
+    items: rows.map((row) => toSignedItem(row, rows, releaseRows, now)),
   };
 }
 
@@ -1457,7 +1535,7 @@ export async function listSignedAsos(
 ): Promise<AsoSignedItem[]> {
   return actorTx(ctx, async (tx) => {
     const exam = await findExam(tx, ctx.tenantId, examId);
-    return (await signedItemsOfExamTx(tx, ctx.tenantId, exam.id)).items;
+    return (await signedItemsOfExamTx(tx, ctx, exam)).items;
   });
 }
 
@@ -1481,8 +1559,9 @@ export async function getSignedAso(
 /**
  * Complementares do exame na transação de quem chama (com o exame travado): os previstos não
  * atendidos (NOB-110: plano aprovado por tipo de exame, aproveitamento aceito, em dia e dispensa
- * normativa — mesma conta de `plannedComplementaryStatus` da conferência) e os com resultado
- * ALTERADO (NOB-163, P4).
+ * normativa — mesma conta de `plannedComplementaryStatus` da conferência), qualquer complementar com
+ * resultado PENDENTE (no exame ou aproveitado) e os a revisar: alterados ou sem interpretação
+ * (NOB-163, P4).
  */
 async function complementaryStateTx(
   tx: TenantTransaction,
@@ -1499,7 +1578,13 @@ async function complementaryStateTx(
     resultStatus: p.resultStatus,
     resultInterpretation: p.resultInterpretation,
   }));
-  const pending = pendingPlannedComplementary(
+  const reusedFacts = {
+    procedures: procedureFacts,
+    priorProcedures: data.priorProcedures,
+    reuses: data.reuses,
+  };
+  const pending = pendingComplementaryForExternalAso(
+    reusedFacts,
     plannedComplementaryStatus({
       exam: {
         examType: exam.examType,
@@ -1516,11 +1601,7 @@ async function complementaryStateTx(
       plannedProcedures: plannedProceduresForEmployee(planItems, data.employee),
     }),
   );
-  const altered = alteredComplementary({
-    procedures: procedureFacts,
-    priorProcedures: data.priorProcedures,
-    reuses: data.reuses,
-  });
+  const altered = alteredComplementary(reusedFacts);
   return { pending, altered };
 }
 
@@ -1862,7 +1943,12 @@ export async function listExternalReleases(
 }
 
 function releaseRejected(error: unknown): never {
-  const code = (error as { cause?: { code?: string } }).cause?.code;
+  const cause = (
+    error as { cause?: { code?: string; constraint_name?: string; message?: string } }
+  ).cause;
+  const code = cause?.code;
+  if (code === "23514" && cause?.constraint_name === "aso_external_releases_conference")
+    throw new ValidationError(`${EXTERNAL_RELEASE_STALE_MESSAGE}: ${cause.message}`);
   if (code === "42501") throw new ForbiddenError(EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
   if (code === "23505")
     throw new ValidationError(
@@ -1900,7 +1986,7 @@ export async function insertExternalRelease(
           throw new ValidationError(
             "Este ASO não tem pendência clínica a liberar: só ASO de clínica externa conferido (6 campos) com complementar a revisar é liberado pelo coordenador.",
           );
-        const { rows, items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
+        const { rows, items } = await signedItemsOfExamTx(tx, ctx, exam);
         if (rows.some((r) => r.replacesId === target.id))
           throw new ValidationError(
             "Este ASO foi substituído: só o ASO vigente do exame é liberado.",
@@ -2072,7 +2158,7 @@ export async function listAsoDeliveries(
         and(eq(deliveries.orgId, ctx.tenantId), eq(deliveries.healthExamId, exam.id)),
       )
       .orderBy(asc(deliveries.recordedAt));
-    const { items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
+    const { items } = await signedItemsOfExamTx(tx, ctx, exam);
     return { deliveries: rows.map(toDeliveryItem), signed: items };
   });
 }
@@ -2139,7 +2225,7 @@ export async function insertAsoDelivery(
       // NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo — nem entrega
       // nem pedido de via física (correções e revisões de evidência seguem por outros caminhos).
       if (input.kind === "made_available" || input.kind === "physical_copy_requested") {
-        const { items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
+        const { items } = await signedItemsOfExamTx(tx, ctx, exam);
         if (!items.find((i) => i.id === current.id)?.effective)
           throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
       }

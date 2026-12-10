@@ -921,6 +921,18 @@ describe("AsoPage", () => {
       expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
     });
 
+    it("resultado pendente hoje: pendente de resultado, sem entrega", async () => {
+      withSigned({
+        ...external,
+        clinicalPendencies: [],
+        externalStatus: "pending_result",
+        effective: false,
+      });
+      await renderPage();
+      expect(screen.getByText(/Pendente de resultado:/)).toBeInTheDocument();
+      expect(screen.queryByText("O que registrar")).not.toBeInTheDocument();
+    });
+
     it("interpretação mudou depois do registro: pendente de revisão clínica, sem entrega", async () => {
       withSigned({
         ...external,

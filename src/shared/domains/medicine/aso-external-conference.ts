@@ -355,6 +355,9 @@ export function externalAsoRefusalMessage(
  * - `conferred`: os 6 campos conferem e nenhum complementar exige revisão;
  * - `pending_clinical_release`: registrado com complementar a revisar (alterado ou sem
  *   interpretação) e sem liberação vigente — o ASO não é efetivo;
+ * - `pending_result`: HOJE há complementar previsto não atendido ou qualquer resultado pendente
+ *   (no exame ou aproveitado) — derivado na leitura; o ASO não é efetivo, mesmo com liberação
+ *   (o resultado pendente nunca sustenta o ASO);
  * - `pending_clinical_review`: registrado sem pendência, mas HOJE há complementar a revisar
  *   (interpretação mudou depois do registro) e não há liberação vigente — derivado na leitura, o
  *   documento não muda; o ASO deixa de ser efetivo;
@@ -368,6 +371,7 @@ export type ExternalConferenceStatus =
   | "conferred"
   | "pending_clinical_release"
   | "pending_clinical_review"
+  | "pending_result"
   | "clinically_released"
   | "examiner_attested";
 
@@ -382,9 +386,12 @@ export function externalConferenceStatus(
   activeRelease: { kind?: ExternalReleaseKind | null } | boolean | null,
   /** Complementar a revisar no estado ATUAL do exame (derivado na leitura). */
   reviewNeededNow = false,
+  /** Previsto não atendido ou resultado pendente no estado ATUAL do exame. */
+  resultPendingNow = false,
 ): ExternalConferenceStatus {
   if (row.origin !== "external_clinic") return "not_applicable";
   if (row.docWorkerName === null) return "legacy";
+  if (resultPendingNow) return "pending_result";
   if (activeRelease)
     return typeof activeRelease === "object" &&
       activeRelease.kind === "examiner_attestation"
@@ -396,7 +403,12 @@ export function externalConferenceStatus(
 
 /** ASO efetivo: vale como ASO oficial (pode ser disponibilizado ao trabalhador). */
 export const externalConferenceEffective = (status: ExternalConferenceStatus) =>
-  status !== "pending_clinical_release" && status !== "pending_clinical_review";
+  status !== "pending_clinical_release" &&
+  status !== "pending_clinical_review" &&
+  status !== "pending_result";
+
+export const EXTERNAL_ASO_RESULT_PENDING_MESSAGE =
+  "Pendente de resultado: há complementar previsto não registrado ou com resultado pendente neste exame (ou no aproveitado). O ASO da clínica externa não é efetivo nem pode ser disponibilizado até o resultado estar disponível — mesmo com liberação clínica.";
 
 export const EXTERNAL_ASO_ATTESTATION_LABEL =
   "Avaliação dos resultados pelo próprio médico examinador (coordenador do PCMSO)";

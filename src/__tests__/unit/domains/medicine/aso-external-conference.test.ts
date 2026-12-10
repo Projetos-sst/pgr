@@ -204,6 +204,16 @@ describe("situação e efetividade do ASO externo", () => {
         true,
       ),
     ).toBe("clinically_released");
+    // Resultado pendente hoje: não efetivo, mesmo com liberação.
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: true },
+        { kind: "coordinator_release" },
+        false,
+        true,
+      ),
+    ).toBe("pending_result");
+    expect(externalConferenceEffective("pending_result")).toBe(false);
     expect(externalConferenceEffective("examiner_attested")).toBe(true);
     expect(externalConferenceEffective("pending_clinical_review")).toBe(false);
     expect(externalConferenceEffective("pending_clinical_release")).toBe(false);
