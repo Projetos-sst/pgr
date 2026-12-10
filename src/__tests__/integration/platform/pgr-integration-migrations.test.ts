@@ -33,6 +33,8 @@ const newTables = [
   "employee_absence_events",
   "employee_absence_clinical_notes",
   "absence_clinical_access_events",
+  "employee_chronic_conditions",
+  "employee_chronic_condition_events",
 ];
 
 (enabled ? describe : describe.skip)(
