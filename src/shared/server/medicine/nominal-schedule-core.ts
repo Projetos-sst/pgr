@@ -72,6 +72,7 @@ export async function getLiveNominalSchedule(
       cycle,
       employees: plan ? sources.employees : [],
       lastExamsByEmployee: sources.examsByEmployee,
+      lastProceduresByEmployee: sources.proceduresByEmployee,
       planItems: plan ? schedulePlanItems(plan.items) : [],
     }),
   };

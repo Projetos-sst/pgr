@@ -270,6 +270,41 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect((await get(ownerB, "?format=csv")).status).toBe(404);
   });
 
+  it("cronograma: complementar conta do último do MESMO procedimento; retorno não o renova", async () => {
+    await admin`update employees set admission_date='2023-03-10' where id=${I.employeeA}`;
+    const exam = (type: string, date: string) =>
+      admin`insert into health_exams (org_id, employee_id, company_id, company_origin, exam_type, performed_at, aptitude)
+        values ('org_a', ${I.employeeA}, ${I.companyA}, 'registered', ${type}, ${date}, 'fit') returning id`;
+    const [periodic2024] = await exam("periodic", "2024-05-10");
+    await admin`insert into health_exam_procedures (org_id, company_id, health_exam_id, procedure_code, performed_at, result_status, created_by)
+      values ('org_a', ${I.companyA}, ${periodic2024.id}, '0281', '2024-05-10', 'pending', 'staff')`;
+    // Retorno ao trabalho em 2026 só com o exame clínico: renova o 0295, não a audiometria.
+    await exam("return_to_work", "2026-06-01");
+    await approvedPlan();
+    const res = await SCHEDULE(
+      new NextRequest(
+        `http://localhost/api/v1/companies/${I.companyA}/pcmso-schedule?type=periodic`,
+        {
+          headers: {
+            "x-dev-tenant": staff.tenantId,
+            "x-dev-user": staff.userId,
+            "x-dev-role": staff.role,
+          },
+        },
+      ),
+      { params: Promise.resolve({ id: I.companyA }) },
+    );
+    expect(res.status).toBe(200);
+    const rows = (await res.json()).rows as {
+      procedureCode: string;
+      dueOn: string;
+      status: string;
+    }[];
+    const first = (code: string) => rows.find((r) => r.procedureCode === code);
+    expect(first("0281")).toMatchObject({ dueOn: "2025-05-10", status: "overdue" });
+    expect(first("0295")).toMatchObject({ dueOn: "2027-06-01" });
+  });
+
   it("versões arquivadas são imutáveis e numeradas; RLS exige plano aprovado", async () => {
     const plan = await approvedPlan();
     const v1 = await generateDocument(staff, I.companyA, { cycleStart: "2026-11-01" });

@@ -10,6 +10,7 @@ import {
   freezeNominalSchedule,
   type NominalScheduleEmployee,
   type NominalScheduleExam,
+  type NominalScheduleProcedure,
 } from "./nominal-schedule";
 import { addDays, addMonths } from "./nr7-schedule-rules";
 import type { PcmsoReadinessItem } from "./pcmso-readiness";
@@ -129,6 +130,8 @@ export type PcmsoCompositionInput = {
     today: string;
     employees: readonly NominalScheduleEmployee[];
     examsByEmployee: Readonly<Record<string, readonly NominalScheduleExam[]>>;
+    /** Último de cada complementar por trabalhador; ausente = nenhum registrado. */
+    proceduresByEmployee?: Readonly<Record<string, readonly NominalScheduleProcedure[]>>;
   } | null;
   examiners: { name: string; registration: string }[];
   /**
@@ -217,6 +220,7 @@ export function composePcmso(input: PcmsoCompositionInput) {
           cycle: planningCycle,
           employees: sources.employees,
           lastExamsByEmployee: sources.examsByEmployee,
+          lastProceduresByEmployee: sources.proceduresByEmployee,
           planItems: input.plan.items.map((item) => ({
             exposureGroup: item.exposureGroup,
             jobRole: item.jobRole,

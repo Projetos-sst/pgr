@@ -1,7 +1,8 @@
 import { EXAM_TYPE_LABELS, EXAM_TYPES, type ExamType } from "../pgr/health-exams";
 import { ON_DEMAND_EXAM_TYPES, sortExamTypes } from "./exam-plan";
 import { addMonths } from "./nr7-schedule-rules";
-import { normalizeForSearch } from "./procedure-catalog";
+import { isClinicalExamProcedure } from "./exam-rules";
+import { normalizeForSearch, OTHER_PROCEDURE_CODE } from "./procedure-catalog";
 import { procedureLabel } from "./interpretation-criteria";
 
 /**
@@ -48,12 +49,27 @@ export type NominalScheduleEmployee = {
 
 export type NominalScheduleExam = { performedAt: string; companyId: string | null };
 
+/** Procedimento complementar realizado (só código e data; nunca o resultado). */
+export type NominalScheduleProcedure = {
+  procedureCode: string;
+  otherDescription: string | null;
+  performedAt: string;
+  companyId: string | null;
+};
+
 export type NominalScheduleInput = {
   companyId: string;
   planItems: readonly NominalSchedulePlanItem[];
   employees: readonly NominalScheduleEmployee[];
   /** Exames de cada trabalhador (qualquer empresa): só os da `companyId` contam. */
   lastExamsByEmployee: Readonly<Record<string, readonly NominalScheduleExam[]>>;
+  /**
+   * Procedimentos complementares de cada trabalhador (qualquer empresa): o periódico de um
+   * complementar parte do último do MESMO procedimento na `companyId`. Ausente = nenhum.
+   */
+  lastProceduresByEmployee?: Readonly<
+    Record<string, readonly NominalScheduleProcedure[]>
+  >;
   cycle: { start: string; end: string };
   today: string;
 };
@@ -156,6 +172,28 @@ function lastCompanyExam(
   );
 }
 
+/** Último procedimento igual (código e, no 9999, a descrição) na mesma empresa. */
+function lastCompanyProcedure(
+  procedures: readonly NominalScheduleProcedure[] | undefined,
+  companyId: string,
+  item: Pick<NominalSchedulePlanItem, "procedureCode" | "otherDescription">,
+): string | null {
+  const other = norm(item.otherDescription);
+  return (
+    (procedures ?? [])
+      .filter(
+        (p) =>
+          p.companyId === companyId &&
+          p.procedureCode === item.procedureCode &&
+          (item.procedureCode !== OTHER_PROCEDURE_CODE ||
+            norm(p.otherDescription) === other),
+      )
+      .map((p) => p.performedAt)
+      .sort()
+      .at(-1) ?? null
+  );
+}
+
 /** O item vale para o trabalhador? Pelo GES (id ou nome) e pela função (vazia = todas). */
 function matchItem(
   item: NominalSchedulePlanItem,
@@ -195,7 +233,11 @@ export function buildNominalSchedule(input: NominalScheduleInput): NominalSchedu
       key: `warning:${employee.id}`,
       kind: "warning",
       status: "warning",
-      functionAndGes: employee.gesId ? functionAndGes : "Sem GES/função",
+      functionAndGes: employee.gesId
+        ? functionAndGes
+        : employee.jobRoleTitle?.trim()
+          ? `${employee.jobRoleTitle.trim()} · sem GES`
+          : "Sem GES/função",
       gesName: employee.gesName,
       procedureCode: null,
       exam: message,
@@ -282,21 +324,44 @@ export function buildNominalSchedule(input: NominalScheduleInput): NominalSchedu
       }
       if (types.includes("periodic")) {
         const months = item.periodicityMonths;
-        const from = lastExam ?? employee.admissionDate;
+        // Exame clínico: último exame ocupacional na empresa. Complementar: último do MESMO
+        // procedimento na empresa (um retorno ao trabalho sem o complementar não o renova).
+        const last = isClinicalExamProcedure(item.procedureCode)
+          ? lastExam
+          : lastCompanyProcedure(
+              input.lastProceduresByEmployee?.[employee.id],
+              companyId,
+              item,
+            );
+        const from = last ?? employee.admissionDate;
         const dueOn = months && from ? addMonths(from, months) : null;
-        rows.push({
+        const periodicRow = (
+          on: string | null,
+          occurrence: number,
+        ): NominalScheduleRow => ({
           ...base,
-          key: `${employee.id}:${index}:periodic`,
-          kind: dueOn ? "planned" : "to_define",
-          status: dueOn ? statusOf(dueOn, cycle, today) : "to_define",
+          key: `${employee.id}:${index}:periodic${occurrence ? `:${occurrence}` : ""}`,
+          kind: on ? "planned" : "to_define",
+          status: on ? statusOf(on, cycle, today) : "to_define",
           examTypes: ["periodic"],
           typeLabel: EXAM_TYPE_LABELS.periodic,
           periodicity: months ? monthsLabel(months) : SCHEDULE_TO_DEFINE,
-          dueOn,
-          dueMonth: dueOn?.slice(0, 7) ?? null,
-          monthLabel: dueOn ? monthLabelOf(dueOn) : SCHEDULE_TO_DEFINE,
-          basis: dueOn ? (lastExam ? "last_exam" : "admission") : null,
+          dueOn: on,
+          dueMonth: on?.slice(0, 7) ?? null,
+          monthLabel: on ? monthLabelOf(on) : SCHEDULE_TO_DEFINE,
+          basis: on ? (last ? "last_exam" : "admission") : null,
         });
+        rows.push(periodicRow(dueOn, 0));
+        // Intervalo menor que o ciclo: recorrências dentro do ciclo, contadas da data prevista.
+        // Datas já passadas ficam representadas pela linha atrasada (sem repetir o atraso).
+        if (dueOn && months && months < 12) {
+          const notBefore = cycle.start > today ? cycle.start : today;
+          for (let k = 1; ; k += 1) {
+            const next = addMonths(dueOn, months * k);
+            if (next > cycle.end) break;
+            if (next >= notBefore) rows.push(periodicRow(next, k));
+          }
+        }
       }
       const demand = types.filter((type) => ON_DEMAND_EXAM_TYPES.includes(type));
       if (demand.length) {
@@ -437,8 +502,14 @@ export const NOMINAL_SCHEDULE_COLUMNS = [
   "Clínica/local",
 ] as const;
 
-const csvCell = (value: string) =>
-  /[";\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+/**
+ * Célula do CSV. Texto que começa com `= + - @`, tabulação ou retorno de carro vira texto puro
+ * (prefixo `'`): o Excel não o interpreta como fórmula (injeção de CSV por nome ou descrição).
+ */
+const csvCell = (raw: string) => {
+  const value = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
+  return /[";\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+};
 
 /**
  * CSV do cronograma (separador ";" e BOM UTF-8, para abrir direto no Excel em pt-BR): as 7

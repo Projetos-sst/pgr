@@ -58,14 +58,20 @@ function build(overrides: Partial<NominalScheduleInput> = {}) {
   });
 }
 
+/** Último exame clínico e audiometria (0281) no mesmo dia, na empresa. */
+const sameDay = (performedAt: string, companyId = COMPANY) => ({
+  lastExamsByEmployee: { e1: [{ performedAt, companyId }] },
+  lastProceduresByEmployee: {
+    e1: [{ procedureCode: "0281", otherDescription: null, performedAt, companyId }],
+  },
+});
+
 const planned = (schedule: ReturnType<typeof build>) =>
   schedule.rows.filter((r) => r.kind === "planned");
 
 describe("buildNominalSchedule", () => {
   it("casa pelo id do GES e calcula o periódico a partir do último exame na empresa", () => {
-    const schedule = build({
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-04-15", companyId: COMPANY }] },
-    });
+    const schedule = build(sameDay("2026-04-15"));
     const rows = planned(schedule);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
@@ -93,7 +99,7 @@ describe("buildNominalSchedule", () => {
   it("sem id no item (PGR externo) casa pelo nome normalizado e avisa", () => {
     const schedule = build({
       planItems: [item({ gesId: null, exposureGroup: "  PRODUÇÃO " })],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      ...sameDay("2026-06-01"),
     });
     expect(planned(schedule)[0]).toMatchObject({
       matchedBy: "name",
@@ -140,7 +146,7 @@ describe("buildNominalSchedule", () => {
   it("vencimento depois do ciclo fica fora do ciclo", () => {
     const schedule = build({
       planItems: [item({ periodicityMonths: 24 })],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      ...sameDay("2026-06-01"),
     });
     expect(planned(schedule)[0]).toMatchObject({
       dueOn: "2028-06-01",
@@ -194,12 +200,132 @@ describe("buildNominalSchedule", () => {
       ],
     });
     expect(schedule.rows).toHaveLength(1);
+    // A função do cadastro continua visível na linha de aviso.
     expect(schedule.rows[0]).toMatchObject({
       kind: "warning",
-      functionAndGes: "Sem GES/função",
+      functionAndGes: "Operadora · sem GES",
       worker: "Sem Grupo EXEMPLO",
     });
+    const noRole = build({
+      employees: [employee({ gesId: null, gesName: null, jobRoleTitle: null })],
+    });
+    expect(noRole.rows[0].functionAndGes).toBe("Sem GES/função");
     expect(schedule.summary).toMatchObject({ employees: 1, warnings: 1 });
+  });
+
+  it("complementar conta do último do MESMO procedimento: audiometria 2024 + clínico 2026 → atrasada", () => {
+    const schedule = build({
+      planItems: [item(), item({ procedureCode: "0295", examTypes: ["periodic"] })],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastProceduresByEmployee: {
+        e1: [
+          {
+            procedureCode: "0281",
+            otherDescription: null,
+            performedAt: "2024-05-10",
+            companyId: COMPANY,
+          },
+          // Audiometria em outra empresa não conta (MED-07).
+          {
+            procedureCode: "0281",
+            otherDescription: null,
+            performedAt: "2026-05-01",
+            companyId: OTHER_COMPANY,
+          },
+        ],
+      },
+    });
+    const byCode = Object.fromEntries(planned(schedule).map((r) => [r.procedureCode, r]));
+    expect(byCode["0281"]).toMatchObject({
+      dueOn: "2025-05-10",
+      status: "overdue",
+      basis: "last_exam",
+    });
+    expect(byCode["0295"]).toMatchObject({ dueOn: "2027-06-01", status: "in_cycle" });
+  });
+
+  it("retorno ao trabalho (exame sem o complementar) não renova o complementar", () => {
+    // O retorno de 2026-11 entra como último exame na empresa: renova o clínico, não a audiometria.
+    const schedule = build({
+      planItems: [item(), item({ procedureCode: "0295", examTypes: ["periodic"] })],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-11-20", companyId: COMPANY }] },
+      lastProceduresByEmployee: {
+        e1: [
+          {
+            procedureCode: "0281",
+            otherDescription: null,
+            performedAt: "2025-10-01",
+            companyId: COMPANY,
+          },
+        ],
+      },
+    });
+    const byCode = Object.fromEntries(planned(schedule).map((r) => [r.procedureCode, r]));
+    expect(byCode["0281"]).toMatchObject({ dueOn: "2026-10-01", status: "overdue" });
+    expect(byCode["0295"]).toMatchObject({ dueOn: "2027-11-20", status: "in_cycle" });
+  });
+
+  it("9999 casa também pela descrição; sem registro do complementar, conta da admissão", () => {
+    const other = item({ procedureCode: "9999", otherDescription: "Ácido hipúrico" });
+    const schedule = build({
+      planItems: [other],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastProceduresByEmployee: {
+        e1: [
+          {
+            procedureCode: "9999",
+            otherDescription: "Outro exame",
+            performedAt: "2026-06-01",
+            companyId: COMPANY,
+          },
+        ],
+      },
+    });
+    expect(planned(schedule)[0]).toMatchObject({
+      dueOn: "2026-03-10",
+      basis: "admission",
+    });
+    const matched = build({
+      planItems: [other],
+      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastProceduresByEmployee: {
+        e1: [
+          {
+            procedureCode: "9999",
+            otherDescription: " ácido HIPÚRICO ",
+            performedAt: "2026-06-01",
+            companyId: COMPANY,
+          },
+        ],
+      },
+    });
+    expect(planned(matched)[0]).toMatchObject({
+      dueOn: "2027-06-01",
+      basis: "last_exam",
+    });
+  });
+
+  it("periódico de 6 meses: todas as ocorrências no ciclo; atrasado seguido das recorrências", () => {
+    const six = build({
+      planItems: [item({ examTypes: ["periodic"], periodicityMonths: 6 })],
+      ...sameDay("2026-10-01"),
+    });
+    expect(planned(six).map((r) => [r.dueOn, r.status])).toEqual([
+      ["2027-04-01", "in_cycle"],
+      ["2027-10-01", "in_cycle"],
+    ]);
+    const late = build({
+      planItems: [item({ examTypes: ["periodic"], periodicityMonths: 6 })],
+      ...sameDay("2026-03-01"),
+    });
+    expect(planned(late).map((r) => [r.dueOn, r.status])).toEqual([
+      ["2026-09-01", "overdue"],
+      ["2027-03-01", "in_cycle"],
+      ["2027-09-01", "in_cycle"],
+    ]);
+    expect(new Set(planned(late).map((r) => r.key)).size).toBe(3);
+    // 12 meses ou mais: uma linha só.
+    expect(planned(build(sameDay("2026-03-01")))).toHaveLength(1);
   });
 
   it("sem admissão nem exame, o periódico fica com mês a definir", () => {
@@ -239,7 +365,7 @@ describe("buildNominalSchedule", () => {
 describe("filtros e CSV", () => {
   const schedule = build({
     planItems: [item(), item({ procedureCode: "0295", examTypes: ["periodic"] })],
-    lastExamsByEmployee: { e1: [{ performedAt: "2026-04-15", companyId: COMPANY }] },
+    ...sameDay("2026-04-15"),
   });
 
   it("filtra por mês, GES e tipo", () => {
@@ -303,5 +429,21 @@ describe("filtros e CSV", () => {
     expect(
       nominalScheduleCsv([{ ...schedule.rows[0], worker: 'Nome; "aspas"' }]),
     ).toContain('"Nome; ""aspas"""');
+  });
+
+  it("CSV neutraliza fórmula: célula iniciada por = + - @ tab ou CR ganha o prefixo '", () => {
+    const cells = (worker: string) =>
+      nominalScheduleCsv([{ ...schedule.rows[0], worker }])
+        .replace(/^﻿/, "")
+        .split("\r\n")[1];
+    expect(cells('=HYPERLINK("http://x","y")').split(";")[4]).toBe(
+      `"'=HYPERLINK(""http://x"",""y"")"`,
+    );
+    for (const evil of ["+1+1", "-2+3", "@SUM(A1)", "\tX"])
+      expect(cells(evil).split(";")[4]).toBe(`'${evil}`);
+    expect(cells("\r=1")).toContain(`"'\r=1"`);
+    // Texto comum e travessão não mudam.
+    expect(cells("Ana EXEMPLO").split(";")[4]).toBe("Ana EXEMPLO");
+    expect(cells("— nota").split(";")[4]).toBe("— nota");
   });
 });

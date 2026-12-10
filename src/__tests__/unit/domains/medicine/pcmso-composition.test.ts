@@ -406,6 +406,16 @@ describe("plano por tipo e cronograma nominal (v5)", () => {
             },
           ],
           examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+          proceduresByEmployee: {
+            e1: [
+              {
+                procedureCode: "0281",
+                otherDescription: null,
+                performedAt: "2026-02-20",
+                companyId: "c1",
+              },
+            ],
+          },
         },
       }),
     );
@@ -425,5 +435,49 @@ describe("plano por tipo e cronograma nominal (v5)", () => {
       }),
     ]);
     expect(composePcmso(input()).schedule).toBeNull();
+    // Congelado também traz as recorrências no ciclo de um periódico menor que 12 meses.
+    const semiannual = composePcmso(
+      input({
+        plan: {
+          ...input().plan,
+          items: items().map((i) =>
+            i.procedureCode === "0281" ? { ...i, periodicityMonths: 6 } : i,
+          ),
+        },
+        scheduleSources: content.schedule
+          ? {
+              companyId: "c1",
+              today: "2026-11-05",
+              employees: [
+                {
+                  id: "e1",
+                  name: "Ana EXEMPLO",
+                  status: "active",
+                  gesId: "g1",
+                  gesName: "Produção",
+                  jobRoleTitle: "Operadora",
+                  admissionDate: "2024-01-10",
+                },
+              ],
+              examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+              proceduresByEmployee: {
+                e1: [
+                  {
+                    procedureCode: "0281",
+                    otherDescription: null,
+                    performedAt: "2026-02-20",
+                    companyId: "c1",
+                  },
+                ],
+              },
+            }
+          : null,
+      }),
+    );
+    expect(
+      semiannual
+        .schedule!.rows.filter((r) => r.exam.startsWith("0281") && r.kind === "planned")
+        .map((r) => r.monthLabel),
+    ).toEqual(["08/2026", "02/2027", "08/2027"]);
   });
 });

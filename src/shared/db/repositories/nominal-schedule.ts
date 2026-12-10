@@ -6,6 +6,7 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type {
   NominalScheduleEmployee,
   NominalScheduleExam,
+  NominalScheduleProcedure,
 } from "@/shared/domains/medicine/nominal-schedule";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 
@@ -13,7 +14,7 @@ import { withOrg } from "../with-org";
 import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
 import { ges } from "../schema/ges";
-import { healthExams } from "../schema/health-exams";
+import { healthExamProcedures, healthExams } from "../schema/health-exams";
 import { jobRoles } from "../schema/job-roles";
 import { assertCompanyModuleTx } from "./company-modules";
 
@@ -29,6 +30,7 @@ export async function loadNominalScheduleSources(
 ): Promise<{
   employees: NominalScheduleEmployee[];
   examsByEmployee: Record<string, NominalScheduleExam[]>;
+  proceduresByEmployee: Record<string, NominalScheduleProcedure[]>;
 }> {
   return withOrg(ctx.tenantId, async (tx) => {
     const [company] = await tx
@@ -83,6 +85,48 @@ export async function loadNominalScheduleSources(
     for (const exam of exams)
       if (exam.performedAt)
         examsByEmployee[exam.employeeId] = [{ performedAt: exam.performedAt, companyId }];
-    return { employees: rows, examsByEmployee };
+    // Último de cada procedimento complementar por trabalhador NA EMPRESA (código e, no 9999, a
+    // descrição): o periódico do complementar parte dele. Só datas; a situação do resultado não
+    // importa e o resultado nunca é lido.
+    const procedures = ids.length
+      ? await tx
+          .select({
+            employeeId: healthExams.employeeId,
+            procedureCode: healthExamProcedures.procedureCode,
+            otherDescription: healthExamProcedures.otherDescription,
+            performedAt: max(healthExamProcedures.performedAt),
+          })
+          .from(healthExamProcedures)
+          .innerJoin(
+            healthExams,
+            and(
+              eq(healthExams.id, healthExamProcedures.healthExamId),
+              eq(healthExams.orgId, healthExamProcedures.orgId),
+              eq(healthExams.companyId, healthExamProcedures.companyId),
+            ),
+          )
+          .where(
+            and(
+              eq(healthExamProcedures.orgId, ctx.tenantId),
+              eq(healthExamProcedures.companyId, companyId),
+              inArray(healthExams.employeeId, ids),
+            ),
+          )
+          .groupBy(
+            healthExams.employeeId,
+            healthExamProcedures.procedureCode,
+            healthExamProcedures.otherDescription,
+          )
+      : [];
+    const proceduresByEmployee: Record<string, NominalScheduleProcedure[]> = {};
+    for (const p of procedures)
+      if (p.performedAt)
+        (proceduresByEmployee[p.employeeId] ??= []).push({
+          procedureCode: p.procedureCode,
+          otherDescription: p.otherDescription,
+          performedAt: p.performedAt,
+          companyId,
+        });
+    return { employees: rows, examsByEmployee, proceduresByEmployee };
   });
 }
