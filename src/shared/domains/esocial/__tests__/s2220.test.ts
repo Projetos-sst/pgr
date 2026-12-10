@@ -2,9 +2,13 @@ import {
   buildS2220FromSignedAso,
   isValidCpf,
   s2220EligibilityProblems,
+  s2220DtAsoOf,
   s2220EventId,
+  s2220ExamLockKey,
   s2220GenerateInputSchema,
   s2220ProblemFields,
+  s2220ResequenceEventId,
+  s2220WithEventId,
   TP_EXAME_OCUP,
   type S2220BuildResult,
   type S2220SignedAsoState,
@@ -103,6 +107,72 @@ describe("buildS2220FromSignedAso: mapeamento", () => {
     expect(id).toBe("ID1112223330000002026121010300500001");
     expect(id).toHaveLength(36);
     expect(id).toMatch(/^ID\d{1}[A-Z0-9]{12}\d{21}$/);
+  });
+});
+
+describe("buildS2220FromSignedAso: Id único e regras locais do leiaute", () => {
+  it("usa o sequencial sorteado; trocar o sequencial troca só as 5 últimas posições", () => {
+    const xml = xmlOf(buildS2220FromSignedAso(s2220Source({ eventSequence: 4271 })));
+    expect(xml).toContain('<evtMonit Id="ID1112223330000002026121010300004271">');
+    const from = "ID1112223330000002026121010300004271";
+    const to = s2220ResequenceEventId(from, 99999);
+    expect(to).toBe("ID1112223330000002026121010300099999");
+    expect(s2220WithEventId(xml, from, to)).toContain(`<evtMonit Id="${to}">`);
+    expect(s2220DtAsoOf(xml)).toBe("2026-12-03");
+    expect(s2220DtAsoOf("<eSocial/>")).toBeNull();
+  });
+
+  it("o lock da geração é por exame (não por ASO)", () => {
+    expect(s2220ExamLockKey("org_a", "exam-1")).toBe("esocial-s2220:org_a:exam-1");
+  });
+
+  it("admissional: recusa com outro S-2220 do funcionário com dtAso anterior", () => {
+    const admissional = (otherDtAsos: string[]) =>
+      buildS2220FromSignedAso(
+        s2220Source({
+          exam: { examType: "admissional", performedAt: "2026-12-02" },
+          otherDtAsos,
+        }),
+      );
+    expect(problemCodes(admissional(["2026-11-01"]))).toEqual(["aso.admissional_order"]);
+    // Mesma data ou posterior: o admissional continua sendo o primeiro.
+    expect(admissional(["2026-12-03", "2026-12-05"]).ok).toBe(true);
+    // Fora do admissional, a regra não se aplica.
+    expect(buildS2220FromSignedAso(s2220Source({ otherDtAsos: ["2026-11-01"] })).ok).toBe(
+      true,
+    );
+  });
+
+  it("fora do admissional, dtAso não pode ser anterior à admissão cadastrada", () => {
+    const withAdmission = (
+      admissionDate: string | null,
+      examType: ExamType = "periodic",
+    ) =>
+      buildS2220FromSignedAso(
+        s2220Source({
+          employee: { cpf: "529.982.247-25", registration: "MAT-0001", admissionDate },
+          exam: { examType, performedAt: "2026-12-02" },
+        }),
+      );
+    expect(problemCodes(withAdmission("2026-12-04"))).toEqual(["aso.before_admission"]);
+    expect(withAdmission("2026-12-03").ok).toBe(true);
+    expect(withAdmission(null).ok).toBe(true);
+    // O admissional é feito antes da admissão.
+    expect(withAdmission("2026-12-20", "admissional").ok).toBe(true);
+  });
+
+  it("caracteres de controle inválidos no XML 1.0 são removidos (tab, LF e CR ficam)", () => {
+    const xml = xmlOf(
+      buildS2220FromSignedAso(
+        s2220Source({
+          signedAso: {
+            ...s2220Source().signedAso,
+            signerName: "Ana\u0000 Exemplo\u0007\u001F\uFFFF Examinadora",
+          },
+        }),
+      ),
+    );
+    expect(xml).toContain("<nmMed>Ana Exemplo Examinadora</nmMed>");
   });
 });
 

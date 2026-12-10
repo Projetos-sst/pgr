@@ -344,8 +344,6 @@ describe("AsoPage", () => {
         eventId: "ev1",
         status: "draft",
         xml: "<eSocial/>",
-        schemaVersion: "S-1.3 (v_S_01_03_00), XSD de produção em 2026-12-01",
-        problems: [],
         createdAt: "2026-12-10T10:00:00.000Z",
         updatedAt: "2026-12-10T10:00:00.000Z",
       },
@@ -356,7 +354,10 @@ describe("AsoPage", () => {
     });
     await renderPage();
     expect(getS2220ForSignedAsoAction).toHaveBeenCalledWith(EXAM, "s1");
-    expect(screen.getByText(/Evento atual: Rascunho/)).toBeInTheDocument();
+    // Mostra o que está gravado (validado na geração), sem revalidar no XSD a cada render.
+    expect(screen.getByText(/Evento atual: Rascunho/)).toHaveTextContent(
+      /validado no XSD na geração/,
+    );
     const order = screen.getByLabelText(/Audiometria de 18\/10\/2026: ordem do exame/);
     fireEvent.change(order, { target: { value: "initial" } });
     fireEvent.click(

@@ -15,11 +15,10 @@ import { useActionFeedback } from "../../../_ui/use-action-feedback";
 
 export type S2220AudiometryOption = { procedureId: string; label: string };
 
+/** Evento gravado, como está (o XSD roda só na geração; a página não revalida). */
 export type S2220CurrentView = {
   eventId: string;
   status: string;
-  schemaVersion: string | null;
-  problems: S2220Problem[];
   updatedAt: string;
 } | null;
 
@@ -76,12 +75,9 @@ export function S2220Panel({
       </p>
       {current ? (
         <p className="text-text-subtle text-xs" role="status">
-          Evento atual: {eventStatusLabel(current.status)} · atualizado em{" "}
-          {new Date(current.updatedAt).toLocaleString("pt-BR")}
-          {current.schemaVersion ? ` · ${current.schemaVersion}` : ""}
-          {current.problems.length
-            ? ` · ${current.problems.length} erro(s) no XSD vigente`
-            : " · válido no XSD vigente"}
+          Evento atual: {eventStatusLabel(current.status)} · gerado em{" "}
+          {new Date(current.updatedAt).toLocaleString("pt-BR")} · validado no XSD na
+          geração (gere de novo para validar no esquema vigente hoje)
         </p>
       ) : null}
       <form onSubmit={onSubmit} className="flex flex-col gap-2">

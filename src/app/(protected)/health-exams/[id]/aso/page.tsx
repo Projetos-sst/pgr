@@ -862,8 +862,6 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 ? {
                     eventId: s2220.data.eventId,
                     status: s2220.data.status,
-                    schemaVersion: s2220.data.schemaVersion,
-                    problems: s2220.data.problems,
                     updatedAt: s2220.data.updatedAt,
                   }
                 : null

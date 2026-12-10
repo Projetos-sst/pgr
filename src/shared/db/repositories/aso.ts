@@ -98,6 +98,7 @@ import {
 } from "../schema/aso-documents";
 import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
+import { esocialEvents } from "../schema/esocial";
 import { ges } from "../schema/ges";
 import {
   healthExamProcedures as procedures,
@@ -1465,6 +1466,22 @@ async function releasesOfExamTx(
  * funções `aso_exam_has_pending_result` e `aso_exam_needs_clinical_review` do banco, usadas pela
  * policy de entrega (0101); o "previsto não registrado" depende do plano e é só do app.
  */
+/**
+ * NOB-140 (S-2220): os ASOs assinados do exame, com vigência e efetividade, lidos DENTRO da
+ * transação de quem grava o evento. O exame é lido com FOR SHARE: o registro de um ASO substituto
+ * (FOR UPDATE no exame) espera esta transação, ou esta espera ele, então a conferência vale até o
+ * commit.
+ */
+export async function signedAsosOfExamForS2220Tx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  examId: string,
+) {
+  const exam = await findExam(tx, ctx.tenantId, examId);
+  const { items } = await signedItemsOfExamTx(tx, ctx, exam);
+  return { exam, items };
+}
+
 async function signedItemsOfExamTx(
   tx: TenantTransaction,
   ctx: TenantContext,
@@ -1792,6 +1809,20 @@ export async function insertSignedAso(
         throw new ValidationError(
           "O documento a substituir não é o ASO vigente deste exame.",
         );
+      // NOB-140: o S-2220 em RASCUNHO do ASO substituído deixa de valer junto com ele (mesma
+      // transação). Evento fora de rascunho (pendente, enviado…) nunca é apagado: a geração do
+      // substituto é que recusa, porque seria retificação.
+      if (input.replacesId)
+        await tx
+          .delete(esocialEvents)
+          .where(
+            and(
+              eq(esocialEvents.orgId, ctx.tenantId),
+              eq(esocialEvents.eventType, "S-2220"),
+              eq(esocialEvents.status, "draft"),
+              eq(esocialEvents.referenceId, input.replacesId),
+            ),
+          );
 
       try {
         const [row] = await tx

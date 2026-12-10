@@ -144,8 +144,18 @@ export type S2220Coordinator =
 export type S2220Source = {
   environment: "production" | "homologation";
   employer: { cnpj: string | null };
-  employee: { cpf: string; registration: string | null };
+  employee: {
+    cpf: string;
+    registration: string | null;
+    /** Data de admissão cadastrada (opcional): o leiaute exige dtAso ≥ admissão fora do admissional. */
+    admissionDate?: string | null;
+  };
   exam: { examType: ExamType; performedAt: string };
+  /**
+   * `dtAso` dos outros S-2220 já gerados para o funcionário (outros exames). No admissional, o
+   * leiaute recusa se existir S-2220 com `dtAso` anterior no mesmo contrato.
+   */
+  otherDtAsos?: readonly string[];
   signedAso: {
     signedOn: string;
     conclusion: "fit" | "unfit";
@@ -159,6 +169,8 @@ export type S2220Source = {
   /** Instante da geração (Id do evento) e "hoje" em São Paulo (dtAso não pode ser futura). */
   generatedAt: Date;
   today: string;
+  /** Sequencial do Id do evento (1 a 99999); o repositório confere colisão ao gravar. */
+  eventSequence?: number;
 };
 
 export type S2220BuildResult =
@@ -358,6 +370,20 @@ export function buildS2220FromSignedAso(source: S2220Source): S2220BuildResult {
       message: "A data do ASO é futura; o eSocial exige data igual ou anterior a hoje.",
     });
 
+  // Regras do leiaute conferíveis com os dados locais (o eSocial confere de novo no envio).
+  if (tpExameOcup === "0") {
+    const earlier = (source.otherDtAsos ?? []).filter((d) => d < dtAso).sort();
+    if (earlier.length)
+      problems.push({
+        code: "aso.admissional_order",
+        message: `Exame admissional: já existe S-2220 deste funcionário com data de ASO anterior (${earlier[0]}). O eSocial recusa o admissional depois de outro S-2220 do mesmo contrato.`,
+      });
+  } else if (source.employee.admissionDate && dtAso < source.employee.admissionDate)
+    problems.push({
+      code: "aso.before_admission",
+      message: `A data do ASO (${dtAso}) é anterior à admissão do funcionário (${source.employee.admissionDate}); fora do admissional, o eSocial exige data igual ou posterior.`,
+    });
+
   const lines = examLines(source, problems);
 
   const examinerName = source.signedAso.signerName.trim();
@@ -413,7 +439,7 @@ export function buildS2220FromSignedAso(source: S2220Source): S2220BuildResult {
 
   if (problems.length) return { ok: false, problems };
 
-  const eventId = s2220EventId(cnpjRoot, source.generatedAt);
+  const eventId = s2220EventId(cnpjRoot, source.generatedAt, source.eventSequence ?? 1);
   const exames = lines
     .map(
       (l) =>
@@ -437,6 +463,37 @@ export function buildS2220FromSignedAso(source: S2220Source): S2220BuildResult {
     `</evtMonit></eSocial>`;
   return { ok: true, xml, eventId };
 }
+
+/** Mesmo Id com outro sequencial (últimas 5 posições), para desfazer colisão ao gravar. */
+export function s2220ResequenceEventId(eventId: string, sequence: number): string {
+  return `${eventId.slice(0, 31)}${String(sequence).padStart(5, "0")}`;
+}
+
+/** Troca o Id do evento no XML (aparece uma vez só, no atributo do `evtMonit`). */
+export function s2220WithEventId(xml: string, from: string, to: string): string {
+  return xml.replace(`<evtMonit Id="${from}">`, `<evtMonit Id="${to}">`);
+}
+
+/** `dtAso` de um XML de S-2220 guardado (`null` se não houver). */
+export function s2220DtAsoOf(xml: string): string | null {
+  return /<dtAso>(\d{4}-\d{2}-\d{2})<\/dtAso>/.exec(xml)?.[1] ?? null;
+}
+
+/**
+ * Chave do lock transacional da geração do S-2220: por EXAME (não por ASO), para serializar a
+ * geração com o registro de um ASO substituto do mesmo exame.
+ */
+export function s2220ExamLockKey(orgId: string, examId: string): string {
+  return `esocial-s2220:${orgId}:${examId}`;
+}
+
+/**
+ * Já há S-2220 fora de rascunho (pendente, enviado…) para um ASO substituído do exame. O correto
+ * seria retificar (`indRetif` 2 + `nrRecibo` do evento original), o que depende da transmissão e
+ * do recibo do governo, fora do escopo: o sistema recusa em vez de simular a retificação.
+ */
+export const S2220_RETIFICATION_MESSAGE =
+  "Já existe S-2220 enviado/pendente para o ASO substituído; a retificação (indRetif 2 + nrRecibo) depende da transmissão, fora do escopo.";
 
 // ── Elegibilidade do ASO assinado ────────────────────────────────────────────
 

@@ -1,5 +1,7 @@
 import "server-only";
 
+import { randomInt } from "node:crypto";
+
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as asoRepo from "@/shared/db/repositories/aso";
 import { getEsocialConfig } from "@/shared/db/repositories/esocial-config";
@@ -45,15 +47,17 @@ export type S2220Generation = {
   status: "draft" | null;
 };
 
+/**
+ * S-2220 guardado do ASO assinado, como está: o XSD roda só na geração (rascunho só é gravado
+ * quando o XML passou no esquema vigente naquele dia); a leitura não revalida.
+ */
 export type S2220Draft = {
   eventId: string;
   /** Situação do evento (o rascunho nunca é transmitido por aqui). */
   status: string;
   xml: string;
-  schemaVersion: string | null;
-  /** Revalidação do XML guardado contra o esquema vigente hoje. */
-  problems: S2220Problem[];
   createdAt: string;
+  /** Última geração (validação no XSD) do rascunho. */
   updatedAt: string;
 };
 
@@ -74,7 +78,7 @@ async function eligibleSignedAso(ctx: TenantContext, examId: string, signedId: s
     currentResolved: signedCurrentRows(items).length === 1,
   });
   if (problems.length) blocked(problems);
-  return { item, otherIds: items.filter((i) => i.id !== signedId).map((i) => i.id) };
+  return item;
 }
 
 /**
@@ -130,7 +134,8 @@ async function coordinatorOn(
 /**
  * Gera o S-2220 do ASO assinado vigente (NOB-140): elegibilidade → XML (pendências bloqueiam, 422)
  * → validação local no XSD do pacote vigente na data de geração → rascunho idempotente por ASO.
- * Sem assinatura e sem transmissão. XSD recusou: devolve o XML e os erros, sem gravar.
+ * Sem assinatura e sem transmissão. XSD recusou: 200 com o XML e os erros, `eventId: null`, sem
+ * gravar nada (nem apagar rascunho anterior).
  */
 export async function generateS2220FromSignedAso(
   ctx: TenantContext,
@@ -143,15 +148,16 @@ export async function generateS2220FromSignedAso(
   const body: S2220GenerateInput = s2220GenerateInputSchema.parse(
     input === undefined ? {} : input,
   );
-  const { otherIds } = await eligibleSignedAso(ctx, exam, signed);
+  await eligibleSignedAso(ctx, exam, signed);
 
   const [facts, row, config] = await Promise.all([
     asoRepo.loadAsoExamFacts(ctx, exam),
     asoRepo.getSignedAso(ctx, signed),
     getEsocialConfig(ctx.tenantId),
   ]);
-  const [registration, coordinator] = await Promise.all([
-    repo.loadEmployeeRegistration(ctx, facts.exam.employeeId),
+  const [employee, otherDtAsos, coordinator] = await Promise.all([
+    repo.loadEmployeeS2220Facts(ctx, facts.exam.employeeId),
+    repo.listOtherS2220DtAsos(ctx.tenantId, facts.exam.employeeId, exam),
     coordinatorOn(ctx, row.companyId, facts.exam.performedAt),
   ]);
   const today = todayInSaoPaulo();
@@ -159,7 +165,12 @@ export async function generateS2220FromSignedAso(
     // Sem configuração salva vale o padrão da tabela (homologação), nunca produção presumida.
     environment: config?.environment ?? "homologation",
     employer: { cnpj: facts.company.cnpj },
-    employee: { cpf: facts.employee.cpf, registration },
+    employee: {
+      cpf: facts.employee.cpf,
+      registration: employee.registration,
+      admissionDate: employee.admissionDate,
+    },
+    otherDtAsos,
     exam: { examType: facts.exam.examType, performedAt: facts.exam.performedAt },
     signedAso: {
       signedOn: row.signedOn,
@@ -173,6 +184,8 @@ export async function generateS2220FromSignedAso(
     audiometryOrders: body.audiometryOrders,
     generatedAt: new Date(),
     today,
+    // Sequencial sorteado; o repositório confere colisão na transação que grava.
+    eventSequence: randomInt(1, 100000),
   });
   if (!result.ok) blocked(result.problems);
 
@@ -182,13 +195,15 @@ export async function generateS2220FromSignedAso(
   const schemaVersion = s2220SchemaLabel(pkg);
   if (problems.length)
     return { xml: result.xml, schemaVersion, problems, eventId: null, status: null };
-  const saved = await repo.saveS2220Draft(ctx.tenantId, {
+  // Conferência refeita na transação travada pelo exame (ASO substituto registrado no meio).
+  const saved = await repo.saveS2220Draft(ctx, {
+    examId: exam,
     signedAsoId: signed,
-    staleSignedAsoIds: otherIds,
     payload: result.xml,
+    eventId: result.eventId,
   });
   return {
-    xml: result.xml,
+    xml: saved.xml,
     schemaVersion,
     problems: [],
     eventId: saved.id,
@@ -196,7 +211,10 @@ export async function generateS2220FromSignedAso(
   };
 }
 
-/** S-2220 atual do ASO assinado (o mais recente, em qualquer situação); `null` sem evento. */
+/**
+ * S-2220 atual do ASO assinado (o mais recente, em qualquer situação); `null` sem evento. Só lê o
+ * que está gravado: sem revalidar no XSD a cada leitura.
+ */
 export async function getS2220ForSignedAso(
   ctx: TenantContext,
   examId: string,
@@ -207,15 +225,10 @@ export async function getS2220ForSignedAso(
   if (row.healthExamId !== exam) throw new NotFoundError();
   const event = await repo.getS2220EventForSignedAso(ctx.tenantId, row.id);
   if (!event) return null;
-  const pkg = selectS2220Schema(todayInSaoPaulo());
   return {
     eventId: event.id,
     status: event.status,
     xml: event.payload,
-    schemaVersion: pkg ? s2220SchemaLabel(pkg) : null,
-    problems: pkg
-      ? await validateS2220Xml(event.payload, pkg)
-      : [{ code: "schema", message: S2220_NO_SCHEMA_MESSAGE }],
     createdAt: event.createdAt.toISOString(),
     updatedAt: event.updatedAt.toISOString(),
   };

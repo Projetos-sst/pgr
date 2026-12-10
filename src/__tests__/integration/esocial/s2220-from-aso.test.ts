@@ -4,10 +4,14 @@
  * - ASO assinado vigente e efetivo → XML válido no XSD + rascunho em `esocial_events` ligado ao
  *   documento assinado (o painel mostra o funcionário);
  * - dado obrigatório ausente (matrícula, ordem da audiometria) → 422 com a lista; nada gravado;
- * - ASO substituído e ASO desatualizado → 422; o rascunho do ASO substituído some ao gerar o novo;
+ * - ASO substituído e ASO desatualizado → 422; o registro do substituto (fluxos A e B) apaga, na
+ *   mesma transação, o RASCUNHO do S-2220 do substituído; evento fora de rascunho fica, e gerar o
+ *   do substituto recusa (seria retificação); a conferência é refeita na transação que grava;
  * - fluxo B com pendência de liberação clínica → 422;
  * - idempotência: gerar de novo substitui o rascunho (mesmo evento); fora de rascunho, recusa;
- * - REST: outro tenant 404, perfil cliente 403. Dados fictícios.
+ * - admissional depois de outro S-2220 do funcionário → 422;
+ * - XSD recusou → 200 com `eventId: null`, nada gravado;
+ * - REST: outro tenant 404, documento de outro exame 404, perfil cliente 403. Dados fictícios.
  */
 import type postgres from "postgres";
 import { NextRequest } from "next/server";
@@ -27,15 +31,22 @@ jest.mock("@/shared/integrations/storage/documents-storage", () => {
     getSignedDownloadUrl: jest.fn(),
   };
 });
+jest.mock("@/shared/integrations/esocial/s2220-xsd", () => {
+  const actual = jest.requireActual("@/shared/integrations/esocial/s2220-xsd");
+  return { ...actual, validateS2220Xml: jest.fn(actual.validateS2220Xml) };
+});
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
+import { validateS2220Xml } from "@/shared/integrations/esocial/s2220-xsd";
 import {
   putSignedAsoObject,
   removeDocumentObject,
 } from "@/shared/integrations/storage/documents-storage";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
 import { listEvents } from "@/shared/db/repositories/esocial-events";
+import { saveS2220Draft } from "@/shared/db/repositories/esocial-s2220";
 import { registerSignedAso } from "@/shared/server/medicine/aso-signed-core";
-import { addProcedure } from "@/shared/server/medicine/aso-core";
+import { addProcedure, generateDocument } from "@/shared/server/medicine/aso-core";
+import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import {
   generateS2220FromSignedAso,
   getS2220ForSignedAso,
@@ -58,6 +69,7 @@ const owner: TenantContext = {
 };
 const staff: TenantContext = { ...owner, userId: "staff", role: "collaborator" };
 const coordinator: TenantContext = { ...owner, userId: "doctor", role: "collaborator" };
+const examiner: TenantContext = { ...owner, userId: "examiner", role: "collaborator" };
 const client: TenantContext = { ...owner, userId: "client", role: "client" };
 const ownerB: TenantContext = {
   tenantId: "org_b",
@@ -67,6 +79,8 @@ const ownerB: TenantContext = {
 };
 const COORDINATOR = "aaaaaaaa-0000-4000-8000-000000000071";
 const EXTERNAL_EXAMINER = "aaaaaaaa-0000-4000-8000-000000000072";
+/** Examinador do fluxo A (prévia assinada pelo médico do exame, conta vinculada). */
+const EXAMINER = "aaaaaaaa-0000-4000-8000-000000000073";
 /** CPF fictício com dígitos verificadores válidos (o eSocial recusa CPF inválido). */
 const CPF = "52998224725";
 
@@ -124,11 +138,12 @@ const params = (id: string, signedId: string) => ({
     (putSignedAsoObject as jest.Mock).mockResolvedValue(undefined);
     (removeDocumentObject as jest.Mock).mockResolvedValue(undefined);
     await seedPgrBase(admin);
-    await admin`insert into users (id,email) values ('owner','o@example.test'),('staff','s@example.test'),('doctor','d@example.test'),('ext','x@example.test'),('client','c@example.test'),('owner-b','ob@example.test')`;
-    await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','owner','owner'),('org_a','staff','org:member'),('org_a','doctor','collaborator'),('org_a','ext','collaborator'),('org_a','client','org:client'),('org_b','owner-b','owner')`;
+    await admin`insert into users (id,email) values ('owner','o@example.test'),('staff','s@example.test'),('doctor','d@example.test'),('ext','x@example.test'),('client','c@example.test'),('examiner','e@example.test'),('owner-b','ob@example.test')`;
+    await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','owner','owner'),('org_a','staff','org:member'),('org_a','doctor','collaborator'),('org_a','ext','collaborator'),('org_a','client','org:client'),('org_a','examiner','collaborator'),('org_b','owner-b','owner')`;
     await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, rqe, affiliation, status) values
       (${COORDINATOR}, 'org_a', 'Dra. Coordenadora Fictícia', '70001', 'physician', 'MA', '961', 'internal', 'active'),
-      (${EXTERNAL_EXAMINER}, 'org_a', 'Dra. Clínica Externa Fictícia', '88001', 'physician', 'PI', null, 'external', 'active')`;
+      (${EXTERNAL_EXAMINER}, 'org_a', 'Dra. Clínica Externa Fictícia', '88001', 'physician', 'PI', null, 'external', 'active'),
+      (${EXAMINER}, 'org_a', 'Dr. Examinador Fictício', '70002', 'physician', 'MA', null, 'external', 'active')`;
     await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, created_by)
       values ('org_a', ${I.companyA}, ${COORDINATOR}, '2026-01-01', 'owner')`;
     await link(owner, COORDINATOR, {
@@ -161,6 +176,18 @@ const params = (id: string, signedId: string) => ({
   };
   const events = (signedId: string) =>
     admin`select id, status, payload, event_type, reference_id from esocial_events where org_id = 'org_a' and reference_id = ${signedId}`;
+  /** Evento S-2220 gravado direto no banco (situação qualquer), ligado ao ASO assinado. */
+  const seedEvent = (signedId: string, status: string, payload = "<eSocial/>") =>
+    admin`insert into esocial_events (org_id, event_type, reference_id, payload, status)
+      values ('org_a', 'S-2220', ${signedId}, ${payload}, ${status})`;
+  /** Substituto do ASO externo (fluxo B), conferindo com o mesmo exame. */
+  const replaceExternal = (examId: string, replacesId: string) =>
+    registerSignedAso(
+      staff,
+      examId,
+      doc({ replacesId, replaceReason: "Via corrigida pela clínica fictícia." }),
+      pdf("segunda via"),
+    );
 
   it("ASO assinado vigente e efetivo: XML válido no XSD e rascunho ligado ao documento", async () => {
     const { examId, signedId } = await signedAso();
@@ -198,13 +225,17 @@ const params = (id: string, signedId: string) => ({
     expect(listed.rows).toEqual([
       expect.objectContaining({ id: result.eventId, employeeName: "Func A" }),
     ]);
-    // GET: o evento atual, revalidado no XSD vigente.
-    await expect(getS2220ForSignedAso(staff, examId, signedId)).resolves.toMatchObject({
+    // GET: o evento atual como está gravado (o XSD roda só na geração, sem revalidar).
+    const current = await getS2220ForSignedAso(staff, examId, signedId);
+    expect(current).toMatchObject({
       eventId: result.eventId,
       status: "draft",
       xml: result.xml,
-      problems: [],
     });
+    expect(current).not.toHaveProperty("problems");
+    expect(validateS2220Xml).toHaveBeenCalledTimes(1);
+    // Id único: ID + tpInsc + raiz do CNPJ com zeros + data/hora + sequencial de 5 dígitos.
+    expect(result.xml).toMatch(/<evtMonit Id="ID111222333000000\d{19}">/);
   });
 
   it("complementares: audiometria exige a ordem informada; com ela, ordExame e exame no XML", async () => {
@@ -245,25 +276,146 @@ const params = (id: string, signedId: string) => ({
     expect(await events(signedId)).toHaveLength(0);
   });
 
-  it("ASO substituído → 422; o rascunho dele some ao gerar o do ASO vigente", async () => {
+  it("fluxo B: o registro do substituto apaga o rascunho do substituído; a conferência é refeita na gravação", async () => {
     const { examId, signedId: first } = await signedAso();
-    await generateS2220FromSignedAso(staff, examId, first, {});
+    const generated = await generateS2220FromSignedAso(staff, examId, first, {});
     expect(await events(first)).toHaveLength(1);
-    const second = await registerSignedAso(
-      staff,
-      examId,
-      doc({ replacesId: first, replaceReason: "Via corrigida pela clínica fictícia." }),
-      pdf("segunda via"),
-    );
+    const second = await replaceExternal(examId, first);
+    // Mesma transação do registro: o rascunho do substituído já não existe.
+    expect(await events(first)).toHaveLength(0);
     await expect(
       generateS2220FromSignedAso(staff, examId, first, {}),
     ).rejects.toMatchObject({
       code: "VALIDATION",
       fields: { "aso.replaced": expect.any(String) },
     });
-    await generateS2220FromSignedAso(staff, examId, second.id, {});
+    // Gravação com a conferência prévia já feita (substituto registrado no meio): a transação
+    // travada pelo exame confere de novo e recusa, sem gravar.
+    await expect(
+      saveS2220Draft(staff, {
+        examId,
+        signedAsoId: first,
+        payload: generated.xml,
+        eventId: generated.eventId!,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "aso.replaced": expect.any(String) },
+    });
     expect(await events(first)).toHaveLength(0);
+    await generateS2220FromSignedAso(staff, examId, second.id, {});
     expect(await events(second.id)).toHaveLength(1);
+  });
+
+  it("fluxo A: o registro do substituto apaga só o RASCUNHO do S-2220 do substituído", async () => {
+    await admin`update risks set noxious_agent_code='02.01.001' where id=${I.riskA}`;
+    const source = await registerMedicalRiskSource(owner, I.companyA, {
+      kind: "internal",
+      pgrId: I.pgrA,
+    });
+    await admin`update medical_risk_entries set status='validated', reviewed_by='prof', reviewed_at=now() where source_id=${source.id}`;
+    await link(owner, EXAMINER, { userId: "examiner", reason: "Examinador fictício." });
+    const e = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      doctorId: EXAMINER,
+      examType: "periodic",
+      performedAt: "2026-10-20",
+      aptitude: "unfit",
+      clinicalExamModality: "in_person",
+    } as Parameters<typeof createHealthExam>[1]);
+    const preview = await generateDocument(staff, e.id);
+    const fields = {
+      origin: "examiner",
+      previewDocumentId: preview.id,
+      signatureMethod: "icp_brasil",
+      verificationReference: "Verificador ITI, relatório fictício 001",
+      signerName: "Dr. Examinador Fictício",
+      signerRegistration: "70002",
+      signerUf: "MA",
+      conclusion: "unfit",
+      signedOn: "2026-10-21",
+    };
+    const first = await registerSignedAso(examiner, e.id, fields, pdf("A1"));
+    await seedEvent(first.id, "draft");
+    await registerSignedAso(
+      examiner,
+      e.id,
+      {
+        ...fields,
+        replacesId: first.id,
+        replaceReason: "Correção fictícia do documento.",
+      },
+      pdf("A2"),
+    );
+    expect(await events(first.id)).toHaveLength(0);
+  });
+
+  it("evento fora de rascunho do ASO substituído fica; gerar o do substituto recusa (retificação fora do escopo)", async () => {
+    const { examId, signedId: first } = await signedAso();
+    await seedEvent(first, "pending", "pendente");
+    await seedEvent(first, "draft");
+    const second = await replaceExternal(examId, first);
+    // Só o rascunho saiu; o pendente continua como estava.
+    const rows = await events(first);
+    expect(rows).toEqual([
+      expect.objectContaining({ status: "pending", payload: "pendente" }),
+    ]);
+    await expect(
+      generateS2220FromSignedAso(staff, examId, second.id, {}),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/retificação \(indRetif 2 \+ nrRecibo\)/),
+      fields: { "event.retification": expect.any(String) },
+    });
+    expect(await events(second.id)).toHaveLength(0);
+    expect(await events(first)).toHaveLength(1);
+  });
+
+  it("admissional depois de outro S-2220 do funcionário com dtAso anterior → 422", async () => {
+    const { examId, signedId } = await signedAso();
+    await generateS2220FromSignedAso(staff, examId, signedId, {});
+    const later = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      doctorId: EXTERNAL_EXAMINER,
+      examType: "admissional",
+      performedAt: "2026-11-03",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    } as Parameters<typeof createHealthExam>[1]);
+    const signed = await registerSignedAso(
+      staff,
+      later.id,
+      doc({ docExamDate: "2026-11-03", signedOn: "2026-11-04" }),
+      pdf("admissional 2"),
+    );
+    await expect(
+      generateS2220FromSignedAso(staff, later.id, signed.id, {}),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "aso.admissional_order": expect.stringMatching(/2026-10-21/) },
+    });
+    expect(await events(signed.id)).toHaveLength(0);
+  });
+
+  it("XSD recusou: 200 com os erros e eventId null; nada gravado nem apagado", async () => {
+    const { examId, signedId } = await signedAso();
+    const first = await generateS2220FromSignedAso(staff, examId, signedId, {});
+    (validateS2220Xml as jest.Mock).mockResolvedValueOnce([
+      { code: "xsd.1", message: "Erro fictício do esquema." },
+    ]);
+    const res = await S2220_POST(req(staff, "POST", {}), params(examId, signedId));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      eventId: null,
+      status: null,
+      problems: [{ code: "xsd.1", message: "Erro fictício do esquema." }],
+      xml: expect.stringContaining("<evtMonit"),
+    });
+    // O rascunho anterior segue intacto (o XML recusado não o substitui).
+    const rows = await events(signedId);
+    expect(rows).toEqual([
+      expect.objectContaining({ id: first.eventId, payload: first.xml }),
+    ]);
   });
 
   it("ASO desatualizado (o exame mudou depois da assinatura) → 422", async () => {
@@ -305,7 +457,7 @@ const params = (id: string, signedId: string) => ({
     const rows = await events(signedId);
     expect(rows).toHaveLength(1);
     expect(rows[0].payload).toBe(again.xml);
-    // Concorrência: duas gerações ao mesmo tempo continuam com um evento só (lock por ASO).
+    // Concorrência: duas gerações ao mesmo tempo continuam com um evento só (lock por exame).
     await Promise.all([
       generateS2220FromSignedAso(staff, examId, signedId, {}),
       generateS2220FromSignedAso(staff, examId, signedId, {}),
@@ -321,6 +473,16 @@ const params = (id: string, signedId: string) => ({
     });
     const [row] = await events(signedId);
     expect(row).toMatchObject({ status: "pending", payload: "pendente" });
+  });
+
+  it("REST: documento de outro exame do mesmo tenant → 404 no GET e no POST", async () => {
+    const { signedId } = await signedAso();
+    const other = await exam();
+    const post = await S2220_POST(req(staff, "POST", {}), params(other.id, signedId));
+    expect(post.status).toBe(404);
+    const get = await S2220_GET(req(staff, "GET"), params(other.id, signedId));
+    expect(get.status).toBe(404);
+    expect(await events(signedId)).toHaveLength(0);
   });
 
   it("REST: gera (200), lê o atual; outro tenant 404; cliente 403; JSON inválido 422", async () => {
