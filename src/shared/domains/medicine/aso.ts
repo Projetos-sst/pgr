@@ -383,6 +383,52 @@ export type PlannedComplementary = {
 };
 
 /**
+ * Complementares previstos para o trabalhador no plano aprovado: itens mantidos do grupo (GES) dele
+ * e da função dele (item sem função vale para o grupo). `null` sem plano aprovado.
+ */
+export function plannedProceduresForEmployee(
+  planItems:
+    | readonly {
+        decision: string | null;
+        exposureGroup: string | null;
+        jobRole: string | null;
+        procedureCode: string;
+        otherDescription: string | null;
+      }[]
+    | null,
+  employee: { gesName: string | null; jobRole: string | null },
+): { procedureCode: string; otherDescription: string | null }[] | null {
+  if (planItems === null) return null;
+  return planItems
+    .filter(
+      (item) =>
+        item.decision === "kept" &&
+        norm(item.exposureGroup) === norm(employee.gesName) &&
+        (!norm(item.jobRole) || norm(item.jobRole) === norm(employee.jobRole)),
+    )
+    .map((item) => ({
+      procedureCode: item.procedureCode,
+      otherDescription: item.otherDescription,
+    }));
+}
+
+/**
+ * Complementares previstos ainda não atendidos neste exame (não realizados ou com resultado
+ * pendente), para o ASO de clínica externa (NOB-163, P4): pendência clínica liberável.
+ */
+export function pendingPlannedComplementary(
+  planned: PlannedComplementary[] | null,
+): { procedureCode: string; label: string; state: "missing" | "result_pending" }[] {
+  return (planned ?? [])
+    .filter((p) => p.state === "missing" || p.state === "result_pending")
+    .map((p) => ({
+      procedureCode: p.procedureCode,
+      label: p.label,
+      state: p.state as "missing" | "result_pending",
+    }));
+}
+
+/**
  * Situação de cada complementar previsto no plano aprovado para o trabalhador; `null` sem plano.
  * Precedência: realizado neste exame com resultado disponível → aproveitado de exame anterior da
  * mesma empresa, na janela da ocasião, com resultado disponível → dispensa fundamentada vigente →

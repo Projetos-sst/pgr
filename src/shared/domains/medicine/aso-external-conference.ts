@@ -346,10 +346,13 @@ export const EXTERNAL_ASO_PENDING_MESSAGE =
   "Pendência clínica: o ASO da clínica externa não é efetivo até a liberação clínica pelo coordenador do PCMSO em vigor. Enquanto isso, não pode ser disponibilizado ao trabalhador.";
 
 export const EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE =
-  "O ASO assinado vigente tem pendência clínica sem liberação pelo coordenador do PCMSO: ele não é efetivo e não pode ser disponibilizado ao trabalhador.";
+  "O ASO assinado vigente tem pendência clínica sem liberação pelo coordenador do PCMSO: ele não é efetivo e não pode ser disponibilizado ao trabalhador nem ter pedido de via física registrado.";
 
 export const EXTERNAL_RELEASE_FORBIDDEN_MESSAGE =
   "Só o médico coordenador do PCMSO com designação em vigor hoje na empresa do exame, pela conta vinculada e com identidade verificada, libera a pendência clínica do ASO externo. Papel no escritório, psicólogo ou outro médico (inclusive o examinador) não liberam.";
+
+export const EXTERNAL_RELEASE_SELF_MESSAGE =
+  "O coordenador do PCMSO não libera a pendência clínica de um ASO em que ele mesmo é o médico examinador (no exame ou como signatário do documento): ninguém revisa a própria conclusão.";
 
 /** Texto da liberação: deixa explícito que a conclusão continua sendo do examinador. */
 export function externalReleaseWording(signer: {

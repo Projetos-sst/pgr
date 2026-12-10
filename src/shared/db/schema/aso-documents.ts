@@ -618,7 +618,7 @@ export const asoDeliveries = pgTable(
           and s.health_exam_id = ${t.healthExamId} and s.file_sha256 = ${t.documentSha256})
         and (${t.kind} = 'voided' or not exists (select 1 from public.aso_signed_documents r
           where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedDocumentId}))
-        and (${t.kind} <> 'made_available' or exists (select 1 from public.aso_signed_documents e
+        and (${t.kind} not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e
           where e.id = ${t.signedDocumentId} and e.org_id = ${t.orgId}
             and (not e.clinical_release_required or exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'
@@ -639,7 +639,8 @@ export type AsoExternalReleaseAction = "released" | "revoked";
  * autoria continuam sendo do médico examinador. Só o médico (CRM) com acesso clínico efetivo e
  * identidade verificada que é o coordenador do PCMSO em vigor hoje na empresa do exame registra;
  * owner, equipe, psicólogo e outros médicos (inclusive o examinador) não. Só inclusão: a revogação é
- * uma nova linha que aponta a liberação.
+ * uma nova linha que aponta a liberação. Sem autoliberação: o coordenador que é o examinador do
+ * exame (por `medico_id`) ou cujo CRM/UF é o do signatário do ASO externo não libera.
  */
 export const asoExternalReleases = pgTable(
   "aso_external_releases",
@@ -729,7 +730,14 @@ export const asoExternalReleases = pgTable(
           where s.id = ${t.signedAsoId} and s.org_id = ${t.orgId} and s.health_exam_id = ${t.healthExamId}
             and s.company_id = ${t.companyId} and s.origin = 'external_clinic' and s.clinical_release_required)
         and (${t.action} = 'revoked' or not exists (select 1 from public.aso_signed_documents r
-          where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedAsoId}))`,
+          where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedAsoId}))
+        and (${t.action} = 'revoked' or (not exists (select 1 from public.health_exams h
+          where h.id = ${t.healthExamId} and h.org_id = ${t.orgId} and h.doctor_id = ${t.releasedByMedicoId})
+          and not exists (select 1 from public.aso_signed_documents sd
+            join public.medicos cm on cm.id = ${t.releasedByMedicoId} and cm.org_id = sd.org_id
+            where sd.id = ${t.signedAsoId} and sd.org_id = ${t.orgId}
+              and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')
+              and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf)))))`,
     }),
   ],
 ).enableRLS();

@@ -91,6 +91,34 @@ async function logEvent(
   });
 }
 
+/**
+ * Itens do plano aprovado (versão mais recente aprovada) da empresa, dentro da transação de quem
+ * chama; `null` sem plano aprovado. Para releituras com o exame travado (ASO externo, NOB-163).
+ */
+export async function approvedPlanItemsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+): Promise<MedicalExamPlanItem[] | null> {
+  const [approved] = await tx
+    .select({ id: plans.id })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, orgId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .orderBy(desc(plans.version))
+    .limit(1);
+  if (!approved) return null;
+  return tx
+    .select()
+    .from(items)
+    .where(and(eq(items.orgId, orgId), eq(items.planId, approved.id)));
+}
+
 export async function listExamPlans(
   ctx: TenantContext,
   companyId: string,

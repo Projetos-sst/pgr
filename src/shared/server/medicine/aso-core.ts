@@ -12,7 +12,9 @@ import {
   composeAso,
   employeeRisks,
   examProcedureInputSchema,
+  pendingPlannedComplementary,
   plannedComplementaryStatus,
+  plannedProceduresForEmployee,
   procedureResultStatusInputSchema,
   procedureWaiverInputSchema,
   procedureWaiverRevokeSchema,
@@ -149,19 +151,7 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
     })),
     priorProcedures: data.priorProcedures,
     waivers: data.waivers,
-    plannedProcedures: plan
-      ? plan.items
-          .filter(
-            (item) =>
-              item.decision === "kept" &&
-              norm(item.exposureGroup) === norm(data.employee.gesName) &&
-              (!norm(item.jobRole) || norm(item.jobRole) === norm(data.employee.jobRole)),
-          )
-          .map((item) => ({
-            procedureCode: item.procedureCode,
-            otherDescription: item.otherDescription,
-          }))
-      : null,
+    plannedProcedures: plannedProceduresForEmployee(plan?.items ?? null, data.employee),
   };
 }
 
@@ -225,18 +215,16 @@ export async function currentAsoComposition(
  * Pré-requisitos clínicos do ASO de clínica externa (NOB-163, P4), pela mesma conta da NOB-110:
  * modalidade do exame clínico e complementares previstos no plano aprovado ainda não atendidos
  * (não registrados ou com resultado pendente; aproveitamento e dispensa vigente atendem). Sem plano
- * aprovado não há previsto a conferir. Só leitura; nada é gravado.
+ * aprovado não há previsto a conferir. Só leitura; nada é gravado. No registro, serve só de
+ * falha antecipada (antes do upload): a fonte da verdade é a releitura com o exame travado
+ * (`insertSignedAso`).
  */
 export async function externalAsoPrerequisites(ctx: TenantContext, examId: string) {
   const facts = await loadFacts(ctx, examUuid(examId));
-  const pendingComplementary = (plannedComplementaryStatus(facts) ?? [])
-    .filter((p) => p.state === "missing" || p.state === "result_pending")
-    .map((p) => ({
-      procedureCode: p.procedureCode,
-      label: p.label,
-      state: p.state as "missing" | "result_pending",
-    }));
-  return { modality: facts.exam.clinicalExamModality, pendingComplementary };
+  return {
+    modality: facts.exam.clinicalExamModality,
+    pendingComplementary: pendingPlannedComplementary(plannedComplementaryStatus(facts)),
+  };
 }
 
 export function listProcedures(ctx: TenantContext, examId: string) {

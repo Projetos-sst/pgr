@@ -60,7 +60,14 @@ CREATE POLICY "aso_external_releases_insert" ON "aso_external_releases" AS RESTR
           where s.id = "aso_external_releases"."signed_aso_id" and s.org_id = "aso_external_releases"."org_id" and s.health_exam_id = "aso_external_releases"."health_exam_id"
             and s.company_id = "aso_external_releases"."company_id" and s.origin = 'external_clinic' and s.clinical_release_required)
         and ("aso_external_releases"."action" = 'revoked' or not exists (select 1 from public.aso_signed_documents r
-          where r.org_id = "aso_external_releases"."org_id" and r.replaces_id = "aso_external_releases"."signed_aso_id")));--> statement-breakpoint
+          where r.org_id = "aso_external_releases"."org_id" and r.replaces_id = "aso_external_releases"."signed_aso_id"))
+        and ("aso_external_releases"."action" = 'revoked' or (not exists (select 1 from public.health_exams h
+          where h.id = "aso_external_releases"."health_exam_id" and h.org_id = "aso_external_releases"."org_id" and h.doctor_id = "aso_external_releases"."released_by_medico_id")
+          and not exists (select 1 from public.aso_signed_documents sd
+            join public.medicos cm on cm.id = "aso_external_releases"."released_by_medico_id" and cm.org_id = sd.org_id
+            where sd.id = "aso_external_releases"."signed_aso_id" and sd.org_id = "aso_external_releases"."org_id"
+              and regexp_replace(cm.crm, '[-./[:space:]]', '', 'g') = regexp_replace(sd.signer_registration, '[-./[:space:]]', '', 'g')
+              and upper(btrim(cm.registration_uf)) = upper(btrim(sd.signer_uf))))));--> statement-breakpoint
 ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHECK ("aso_deliveries"."recorded_by" = current_setting('app.current_actor', true)
         and exists (select 1 from public.org_memberships om where om.org_id = "aso_deliveries"."org_id"
           and om.user_id = current_setting('app.current_actor', true) and om.role in ('owner','collaborator','org:admin','org:member'))
@@ -70,7 +77,7 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
           and s.health_exam_id = "aso_deliveries"."health_exam_id" and s.file_sha256 = "aso_deliveries"."document_sha256")
         and ("aso_deliveries"."kind" = 'voided' or not exists (select 1 from public.aso_signed_documents r
           where r.org_id = "aso_deliveries"."org_id" and r.replaces_id = "aso_deliveries"."signed_document_id"))
-        and ("aso_deliveries"."kind" <> 'made_available' or exists (select 1 from public.aso_signed_documents e
+        and ("aso_deliveries"."kind" not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e
           where e.id = "aso_deliveries"."signed_document_id" and e.org_id = "aso_deliveries"."org_id"
             and (not e.clinical_release_required or exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'

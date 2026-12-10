@@ -102,9 +102,9 @@ export async function registerSignedAso(
   const composition =
     input.origin === "examiner" ? await currentAsoComposition(ctx, id) : null;
   const currentPreviewSha256 = composition?.contentSha256 ?? null;
-  // Fluxo B (NOB-163, P4): exame clínico remoto ou sem modalidade é recusado antes do upload (o
-  // repositório confere de novo, com o exame travado); complementares previstos não atendidos
-  // viram pendência clínica no instantâneo.
+  // Fluxo B (NOB-163, P4): falha antecipada, antes do upload, para exame clínico remoto ou sem
+  // modalidade. O repositório refaz tudo (modalidade, aptidão e complementares previstos) com o
+  // exame travado; é essa releitura que vai para o instantâneo.
   const external =
     input.origin === "external_clinic" ? await externalAsoPrerequisites(ctx, id) : null;
   const modalityProblem = external ? externalAsoModalityProblem(external.modality) : null;
@@ -121,7 +121,6 @@ export async function registerSignedAso(
       currentPreviewSha256,
       // NOB-110: ASO pendente (complementar previsto, exame clínico não presencial) não é assinado.
       composition?.prerequisiteProblem ?? null,
-      external?.pendingComplementary ?? [],
     );
   } catch (error) {
     try {
