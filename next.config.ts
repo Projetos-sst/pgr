@@ -60,15 +60,25 @@ const noStoreHeaders = [
   { key: "Expires", value: "0" },
 ];
 
+const S2220_TRACE = [
+  "./src/shared/domains/esocial/xsd/**/*.xsd",
+  "./node_modules/xmllint-wasm/**/*",
+];
+
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   // `@mastra/core` é Node puro (execa, ws, croner) e quebra se o bundler tentar
   // empacotá-lo; roda só no servidor, nos agentes de IA.
-  serverExternalPackages: ["zod", "@mastra/core"],
+  // `xmllint-wasm` (validação do S-2220 no XSD) sobe um worker pelo caminho do próprio pacote
+  // (`__dirname`): empacotado, o caminho quebraria.
+  serverExternalPackages: ["zod", "@mastra/core", "xmllint-wasm"],
   // O PGR em DOCX lê o template do disco (`fs.readFile`), que o trace não enxerga.
+  // O S-2220 lê os XSD oficiais do disco e o worker/WASM do xmllint pelo caminho (NOB-140).
   outputFileTracingIncludes: {
     "/api/v1/pgr/\\[id\\]/docx": ["./templates/pgr/pgr-template.docx"],
+    "/api/v1/health-exams/\\[id\\]/signed-asos/\\[signedId\\]/s2220": S2220_TRACE,
+    "/health-exams/\\[id\\]/aso": S2220_TRACE,
   },
   experimental: {
     authInterrupts: true,

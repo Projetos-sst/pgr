@@ -7,6 +7,7 @@ import {
   s2220ProblemFields,
   TP_EXAME_OCUP,
   type S2220BuildResult,
+  type S2220SignedAsoState,
 } from "../s2220";
 import {
   isMissingSignatureError,
@@ -329,7 +330,7 @@ describe("s2220GenerateInputSchema", () => {
 });
 
 describe("s2220EligibilityProblems", () => {
-  const ok = {
+  const ok: S2220SignedAsoState = {
     replacedById: null,
     outdated: false,
     outdatedComparable: true,

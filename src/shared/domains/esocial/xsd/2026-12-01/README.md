@@ -22,7 +22,7 @@ usa: `evtMonit.xsd` inclui `tipos.xsd` e importa `xmldsig-core-schema.xsd`.
 URL de cada pacote: `https://www.gov.br/esocial/pt-br/documentacao-tecnica/manuais/<arquivo>`.
 
 Os 3 arquivos do S-2220 são **idênticos nos 3 pacotes** (as diferenças entre eles estão em outros
-eventos: S-1000, S-1010, S-1200 e outros). Por isso fica uma cópia só, nesta pasta, e as três
+eventos: evtInfoEmpregador, evtTabRubrica, evtBasesTrab, evtCS, evtContProc e evtAnotJud). Por isso fica uma cópia só, nesta pasta, e as três
 datas de produção apontam para ela (`S2220_SCHEMA_PACKAGES` em `../../s2220-schema.ts`).
 
 | Arquivo                   | SHA-256                                                            |
