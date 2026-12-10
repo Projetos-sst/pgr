@@ -12,6 +12,7 @@ import {
   composePcmso,
   pcmsoContentHash,
   pcmsoGenerationSchema,
+  planningCycleFor,
 } from "@/shared/domains/medicine/pcmso-composition";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import {
@@ -31,6 +32,7 @@ import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 
 import { currentCriteria } from "./interpretation-criteria-core";
 import { getPcmsoReadinessOn } from "./pcmso-readiness-core";
+import { healthCampaignsInCycle } from "./health-campaigns-core";
 import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 const companyUuid = (id: string) => requiredUuid("Empresa inválida.").parse(id);
@@ -58,7 +60,7 @@ export async function generateDocument(
   const id = companyUuid(companyId);
   const { cycleStart } = pcmsoGenerationSchema.parse(input);
   const today = todayInSaoPaulo();
-  const readiness = await getPcmsoReadinessOn(ctx, id, today);
+  const readiness = await getPcmsoReadinessOn(ctx, id, today, { cycleStart });
   const blocking = readiness.items.filter((item) => item.severity === "blocking");
   if (blocking.length)
     throw new ValidationError(
@@ -78,6 +80,7 @@ export async function generateDocument(
     report,
     texts,
     scheduleSources,
+    campaigns,
   ] = await Promise.all([
     loadProposalSources(ctx, id),
     listCoordinatorAssignments(ctx, id),
@@ -89,6 +92,8 @@ export async function generateDocument(
     getLatestFinalizedAnalyticalReport(ctx, id),
     currentTextBlocks(ctx, id),
     loadNominalScheduleSources(ctx, id),
+    // Só as campanhas persistidas da empresa no ciclo (NOB-108); nunca o catálogo.
+    healthCampaignsInCycle(ctx, id, planningCycleFor(cycleStart)),
   ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
@@ -202,6 +207,15 @@ export async function generateDocument(
           finalizedOn: dateInSaoPaulo(report.finalizedAt),
         }
       : null,
+    healthCampaigns: campaigns.map((c) => ({
+      catalogCode: c.catalogCode,
+      theme: c.theme,
+      periodStart: c.periodStart,
+      periodEnd: c.periodEnd,
+      targetAudience: c.targetAudience,
+      responsibleName: c.responsibleName,
+      status: c.status,
+    })),
     pendingSections: readiness.items.filter((item) => item.severity === "not_available"),
   });
 

@@ -9,6 +9,7 @@ import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coord
 import { buildExamProposal } from "@/shared/domains/medicine/exam-proposal";
 import { criteriaCoverage } from "@/shared/domains/medicine/interpretation-criteria";
 import { itemScheduleProblem, planRiskIds } from "@/shared/domains/medicine/exam-plan";
+import { planningCycleFor } from "@/shared/domains/medicine/pcmso-composition";
 import { checkPcmsoReadiness } from "@/shared/domains/medicine/pcmso-readiness";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { canUseMedicalRisk } from "@/shared/domains/medicine/risk-sources";
@@ -28,6 +29,7 @@ import {
   approvedPlannedProcedures,
   currentCriteria,
 } from "./interpretation-criteria-core";
+import { healthCampaignsInCycle } from "./health-campaigns-core";
 import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 /**
@@ -49,11 +51,13 @@ export async function getPcmsoReadinessOn(
   ctx: TenantContext,
   companyId: string,
   referenceDay: string,
+  options: { cycleStart?: string } = {},
 ) {
   const id = requiredUuid("Empresa inválida.").parse(companyId);
   const company = await getCompanyById(ctx.tenantId, id);
   if (!company) throw new NotFoundError();
   const sources = await loadProposalSources(ctx, id);
+  const cycle = planningCycleFor(options.cycleStart ?? referenceDay);
   const [
     history,
     active,
@@ -65,6 +69,7 @@ export async function getPcmsoReadinessOn(
     report,
     finalized,
     texts,
+    campaigns,
   ] = await Promise.all([
     listCoordinatorAssignments(ctx, id),
     listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
@@ -76,6 +81,8 @@ export async function getPcmsoReadinessOn(
     getLatestAnalyticalReport(ctx, id),
     getLatestFinalizedAnalyticalReport(ctx, id),
     currentTextBlocks(ctx, id),
+    // Campanhas do ciclo (NOB-108): o da geração ou, na conferência, 12 meses a partir de hoje.
+    healthCampaignsInCycle(ctx, id, cycle),
   ]);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const draft = plans.find((plan) => plan.status === "draft") ?? null;
@@ -131,6 +138,11 @@ export async function getPcmsoReadinessOn(
       : null,
     analyticalReportCited: finalized ? { version: finalized.version } : null,
     textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
+    healthCampaigns: {
+      cycleStart: cycle.start,
+      cycleEnd: cycle.end,
+      planned: campaigns.length,
+    },
     interpretationCriteriaMissing: planned
       ? criteriaCoverage(planned.items, criteria).missing
       : null,

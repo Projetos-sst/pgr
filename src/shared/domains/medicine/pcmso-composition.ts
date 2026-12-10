@@ -172,6 +172,11 @@ export type PcmsoCompositionInput = {
 
 export type PcmsoContent = ReturnType<typeof composePcmso>;
 
+/** Ciclo de planejamento de 12 meses a partir da data-base (MED-14), limites inclusivos. */
+export function planningCycleFor(cycleStart: string): { start: string; end: string } {
+  return { start: cycleStart, end: addDays(addMonths(cycleStart, 12), -1) };
+}
+
 const groupKey = (group: string, role: string) => `${group}\u0000${role}`;
 
 export function composePcmso(input: PcmsoCompositionInput) {
@@ -219,10 +224,7 @@ export function composePcmso(input: PcmsoCompositionInput) {
       origin: item.origin,
     });
   }
-  const planningCycle = {
-    start: input.cycleStart,
-    end: addDays(addMonths(input.cycleStart, 12), -1),
-  };
+  const planningCycle = planningCycleFor(input.cycleStart);
   const sources = input.scheduleSources;
   const schedule = sources
     ? freezeNominalSchedule(
