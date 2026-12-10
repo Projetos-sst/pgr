@@ -2,8 +2,10 @@ import { z } from "zod";
 
 import { optionalIsoDate, optionalString, requiredString } from "../pgr/form-fields";
 import {
+  catalogPeriodForYear,
   getHealthCampaignCatalogEntry,
   HEALTH_CAMPAIGN_CATALOG,
+  HEALTH_CAMPAIGN_COMPANY_PERIOD_LABEL,
   HEALTH_CAMPAIGN_SOURCE_LABELS,
   HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL,
   suggestedPeriodForYear,
@@ -50,8 +52,80 @@ export const HEALTH_CAMPAIGN_DELETE_ONLY_PLANNED_MESSAGE =
 export const HEALTH_CAMPAIGN_DUPLICATE_MESSAGE =
   "A empresa já tem esta campanha do catálogo planejada neste ano.";
 
+/**
+ * Transições de situação permitidas (a trigger `trg_company_health_campaigns_status` repete no
+ * banco). Realizada é final: o registro da realização só é corrigido pelo registro da realização.
+ * Cancelada só volta a planejada; não vira realizada sem passar por planejada ou em andamento.
+ */
+export const HEALTH_CAMPAIGN_TRANSITIONS: Record<
+  HealthCampaignStatus,
+  readonly HealthCampaignStatus[]
+> = {
+  planned: ["in_progress", "done", "cancelled"],
+  in_progress: ["done", "cancelled", "planned"],
+  cancelled: ["planned"],
+  done: [],
+};
+
+/** Manter a mesma situação é sempre permitido; mudar segue `HEALTH_CAMPAIGN_TRANSITIONS`. */
+export function canChangeHealthCampaignStatus(
+  from: HealthCampaignStatus,
+  to: HealthCampaignStatus,
+): boolean {
+  return from === to || HEALTH_CAMPAIGN_TRANSITIONS[from].includes(to);
+}
+
+/** Situações oferecidas no formulário: a atual e as permitidas a partir dela. */
+export function healthCampaignStatusOptions(
+  current: HealthCampaignStatus,
+): HealthCampaignStatus[] {
+  return [current, ...HEALTH_CAMPAIGN_TRANSITIONS[current]];
+}
+
+export function healthCampaignTransitionMessage(
+  from: HealthCampaignStatus,
+  to: HealthCampaignStatus,
+): string {
+  if (from === "done")
+    return "Campanha realizada é final: a situação não muda. Para corrigir o registro, use o registro da realização.";
+  if (from === "cancelled" && to === "done")
+    return "Campanha cancelada não vira realizada direto: volte a situação para planejada antes.";
+  return `Mudança de situação não permitida: ${HEALTH_CAMPAIGN_STATUS_LABELS[from]} → ${HEALTH_CAMPAIGN_STATUS_LABELS[to]}.`;
+}
+
+export const HEALTH_CAMPAIGN_EXECUTION_LOCKED_MESSAGE =
+  "Campanha realizada: data, registro, participantes e evidência só mudam pelo registro da realização.";
+
+export const HEALTH_CAMPAIGN_RESPONSIBLE_MESSAGE =
+  "O responsável indicado precisa ser da equipe do escritório (administrador ou colaborador) com acesso a esta empresa.";
+
+/** Papéis de domínio da equipe do escritório que podem ser responsáveis por campanha. */
+const STAFF_ROLES = new Set(["owner", "collaborator"]);
+
+/**
+ * Membro do escritório elegível como responsável: administrador ou colaborador, sem restrição de
+ * empresa ou restrito a esta mesma empresa. `role` já normalizado (`toDomainRole`).
+ */
+export function isEligibleCampaignResponsible(
+  member: { role: string; scopedCompanyId: string | null },
+  companyId: string,
+): boolean {
+  return (
+    STAFF_ROLES.has(member.role) &&
+    (member.scopedCompanyId === null || member.scopedCompanyId === companyId)
+  );
+}
+
+/** `null` (GET → PUT) vale o mesmo que ausente: os opcionais aceitam o próprio retorno da API. */
+const nullAsAbsent = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => (value === null ? undefined : value), schema);
+
 const limited = (max: number) =>
-  optionalString.pipe(z.string().max(max, `Máximo de ${max} caracteres.`).optional());
+  nullAsAbsent(
+    optionalString.pipe(z.string().max(max, `Máximo de ${max} caracteres.`).optional()),
+  );
+
+const nullableDate = nullAsAbsent(optionalIsoDate);
 
 const requiredLimited = (message: string, max: number) =>
   requiredString(message).pipe(z.string().max(max, `Máximo de ${max} caracteres.`));
@@ -78,14 +152,19 @@ const optionalCount = z.preprocess(
     .optional(),
 );
 
+/**
+ * Código do catálogo, com três estados no PUT: chave ausente → mantém o vínculo atual; `null` ou
+ * texto vazio → desvincula de propósito (campanha própria); código → vincula ao catálogo.
+ */
 const catalogCodeSchema = z.preprocess(
-  (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
+  (value) => (typeof value === "string" && value.trim() === "" ? null : value),
   z
     .string()
     .trim()
     .refine((code) => getHealthCampaignCatalogEntry(code) !== null, {
       message: "Campanha do catálogo inexistente.",
     })
+    .nullable()
     .optional(),
 );
 
@@ -101,14 +180,16 @@ export const healthCampaignInputSchema = z
     targetAudience: requiredLimited("Informe o público-alvo.", 500),
     responsibleName: requiredLimited("Informe o responsável pela campanha.", 200),
     responsibleUserId: limited(200),
-    status: z
-      .enum(HEALTH_CAMPAIGN_STATUSES, { error: "Situação inválida." })
-      .default("planned"),
+    status: nullAsAbsent(
+      z
+        .enum(HEALTH_CAMPAIGN_STATUSES, { error: "Situação inválida." })
+        .default("planned"),
+    ),
     objective: limited(1000),
     goal: limited(1000),
     indicator: limited(1000),
     notes: limited(2000),
-    performedOn: optionalIsoDate,
+    performedOn: nullableDate,
     executionRecord: limited(4000),
     participantsCount: optionalCount,
     evidencePath: limited(500),
@@ -215,11 +296,16 @@ export const healthCampaignSuggestionSchema = z
         });
       seen.add(item.code);
       const explicit = item.periodStart || item.periodEnd;
-      if (entry.suggestedPeriod.kind === "variable" && !explicit)
+      const period = catalogPeriodForYear(entry, value.year);
+      if (period.needsPeriod && !explicit)
         ctx.addIssue({
           code: "custom",
           path: ["items", index, "periodStart"],
-          message: `${entry.theme}: ${HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL} para ${value.year}.`,
+          message:
+            entry.suggestedPeriod.kind === "variable" &&
+            entry.suggestedPeriod.referenceYear === value.year
+              ? `${entry.theme}: ${HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL} para ${value.year}.`
+              : `${entry.theme}: ${HEALTH_CAMPAIGN_COMPANY_PERIOD_LABEL} — informe o período de ${value.year}.`,
         });
       if (explicit) {
         if (!item.periodStart || !item.periodEnd) {

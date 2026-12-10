@@ -4,10 +4,16 @@ import { and, asc, count, desc, eq, gte, lte, ne, sql, type SQL } from "drizzle-
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
+  canChangeHealthCampaignStatus,
   HEALTH_CAMPAIGN_DELETE_ONLY_PLANNED_MESSAGE,
   HEALTH_CAMPAIGN_DUPLICATE_MESSAGE,
+  HEALTH_CAMPAIGN_EXECUTION_LOCKED_MESSAGE,
+  HEALTH_CAMPAIGN_RESPONSIBLE_MESSAGE,
+  healthCampaignTransitionMessage,
+  isEligibleCampaignResponsible,
   type HealthCampaignStatus,
 } from "@/shared/domains/medicine/health-campaigns";
+import { toDomainRole } from "@/shared/tenant/roles";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -48,9 +54,12 @@ async function assertCompany(tx: TenantTransaction, orgId: string, companyId: st
   await assertCompanyModuleTx(tx, orgId, companyId, "medicine");
 }
 
-/** Campos graváveis (o servidor completa tenant, empresa, ano, versão do catálogo e autoria). */
+/**
+ * Campos graváveis (o servidor completa tenant, empresa, ano, versão do catálogo e autoria).
+ * `catalogCode`: `undefined` mantém o vínculo atual (só na alteração); `null` desvincula.
+ */
 export type HealthCampaignWrite = {
-  catalogCode: string | null;
+  catalogCode: string | null | undefined;
   theme: string;
   periodStart: string;
   periodEnd: string;
@@ -114,23 +123,50 @@ async function recordEventTx(
   });
 }
 
-/** Conta do escritório indicada como responsável precisa ser membro do tenant. */
-async function assertMemberTx(
+/**
+ * Conta indicada como responsável: equipe do escritório (administrador ou colaborador) sem
+ * restrição de empresa ou restrita a esta mesma empresa. `null` (sem conta) é sempre aceito.
+ */
+async function assertResponsibleTx(
   tx: TenantTransaction,
   orgId: string,
+  companyId: string,
   userId: string | null,
 ) {
   if (!userId) return;
   const [member] = await tx
-    .select({ userId: orgMemberships.userId })
+    .select({
+      role: orgMemberships.role,
+      scopedCompanyId: orgMemberships.scopedCompanyId,
+    })
     .from(orgMemberships)
     .where(and(eq(orgMemberships.orgId, orgId), eq(orgMemberships.userId, userId)))
     .limit(1);
-  if (!member)
-    throw new ValidationError("O responsável indicado não é membro deste escritório.", {
-      responsibleUserId: "O responsável indicado não é membro deste escritório.",
+  if (
+    !member ||
+    !isEligibleCampaignResponsible(
+      { role: toDomainRole(member.role), scopedCompanyId: member.scopedCompanyId },
+      companyId,
+    )
+  )
+    throw new ValidationError(HEALTH_CAMPAIGN_RESPONSIBLE_MESSAGE, {
+      responsibleUserId: HEALTH_CAMPAIGN_RESPONSIBLE_MESSAGE,
     });
 }
+
+function assertTransition(from: HealthCampaignStatus, to: HealthCampaignStatus) {
+  if (!canChangeHealthCampaignStatus(from, to)) {
+    const message = healthCampaignTransitionMessage(from, to);
+    throw new ValidationError(message, { status: message });
+  }
+}
+
+const EXECUTION_FIELDS = [
+  "performedOn",
+  "executionRecord",
+  "participantsCount",
+  "evidencePath",
+] as const;
 
 function isCatalogYearConflict(error: unknown): boolean {
   let current: unknown = error;
@@ -166,7 +202,10 @@ export type ListHealthCampaignsParams = PageParams & {
   status?: HealthCampaignStatus;
 };
 
-/** Campanhas da empresa, por início do período e tema; filtros de ano e situação. */
+/**
+ * Campanhas da empresa, por início do período e tema. O filtro de ano traz as campanhas cujo
+ * período cruza o ano (ex.: dezembro a janeiro aparece nos dois anos); filtro de situação.
+ */
 export async function listHealthCampaigns(
   ctx: TenantContext,
   companyId: string,
@@ -176,7 +215,11 @@ export async function listHealthCampaigns(
   return actorTx(ctx, async (tx) => {
     await assertCompany(tx, ctx.tenantId, companyId);
     const filters: SQL[] = [scoped(ctx.tenantId, companyId)!];
-    if (params.year) filters.push(eq(campaigns.referenceYear, params.year));
+    if (params.year)
+      filters.push(
+        lte(campaigns.periodStart, `${params.year}-12-31`),
+        gte(campaigns.periodEnd, `${params.year}-01-01`),
+      );
     if (params.status) filters.push(eq(campaigns.status, params.status));
     const where = and(...filters);
     const [{ total }] = await tx.select({ total: count() }).from(campaigns).where(where);
@@ -241,11 +284,17 @@ export async function createHealthCampaign(
       mapConflict(() =>
         actorTx(ctx, async (tx) => {
           await assertCompany(tx, ctx.tenantId, companyId);
-          await assertMemberTx(tx, ctx.tenantId, values.responsibleUserId);
+          await assertResponsibleTx(
+            tx,
+            ctx.tenantId,
+            companyId,
+            values.responsibleUserId,
+          );
           const [created] = await tx
             .insert(campaigns)
             .values({
               ...values,
+              catalogCode: values.catalogCode ?? null,
               orgId: ctx.tenantId,
               companyId,
               catalogVersion: values.catalogCode ? catalogVersion : null,
@@ -312,14 +361,31 @@ export async function updateHealthCampaign(
         actorTx(ctx, async (tx) => {
           await assertCompany(tx, ctx.tenantId, companyId);
           const before = await findTx(tx, ctx.tenantId, companyId, id, { lock: true });
-          await assertMemberTx(tx, ctx.tenantId, values.responsibleUserId);
+          assertTransition(before.status, values.status);
+          // Realizada: o registro da realização só muda pelo registro da realização (PUT dele).
+          if (
+            before.status === "done" &&
+            EXECUTION_FIELDS.some((field) => (values[field] ?? null) !== before[field])
+          )
+            throw new ValidationError(HEALTH_CAMPAIGN_EXECUTION_LOCKED_MESSAGE);
+          // Só confere o responsável quando ele muda (membro antigo que perdeu acesso não trava a edição).
+          if (values.responsibleUserId !== before.responsibleUserId)
+            await assertResponsibleTx(
+              tx,
+              ctx.tenantId,
+              companyId,
+              values.responsibleUserId,
+            );
           return applyUpdateTx(tx, ctx, before, values, catalogVersion);
         }),
       ),
   );
 }
 
-/** Registro da realização (P5): conclui a campanha. Cancelada não recebe registro. */
+/**
+ * Registro da realização (P5): conclui a campanha planejada ou em andamento, ou corrige o registro
+ * de campanha já realizada (continua não vazio). Cancelada não recebe registro.
+ */
 export async function recordHealthCampaignExecution(
   ctx: TenantContext,
   companyId: string,

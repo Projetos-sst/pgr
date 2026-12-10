@@ -72,4 +72,23 @@ CREATE TRIGGER set_updated_at_company_health_campaigns BEFORE UPDATE ON public.c
   FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();--> statement-breakpoint
 -- Custom (NOB-108): histórico das campanhas é só inclusão (sem UPDATE/DELETE para o app_runtime).
 GRANT SELECT, INSERT ON public.company_health_campaign_events TO app_runtime;--> statement-breakpoint
-REVOKE UPDATE, DELETE ON public.company_health_campaign_events FROM app_runtime;
+REVOKE UPDATE, DELETE ON public.company_health_campaign_events FROM app_runtime;--> statement-breakpoint
+-- Custom (NOB-108): transições de situação permitidas, repetidas no banco (a aplicação confere
+-- antes com mensagem própria). Realizada é final; cancelada só volta a planejada.
+CREATE OR REPLACE FUNCTION public.company_health_campaigns_status_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
+       (OLD.status = 'planned' AND NEW.status IN ('in_progress', 'done', 'cancelled'))
+    OR (OLD.status = 'in_progress' AND NEW.status IN ('done', 'cancelled', 'planned'))
+    OR (OLD.status = 'cancelled' AND NEW.status = 'planned')
+  ) THEN
+    RAISE EXCEPTION 'Mudança de situação da campanha de saúde não permitida: % para %.', OLD.status, NEW.status
+      USING ERRCODE = '23514', CONSTRAINT = 'company_health_campaigns_status_transition';
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+DROP TRIGGER IF EXISTS trg_company_health_campaigns_status ON public.company_health_campaigns;--> statement-breakpoint
+CREATE TRIGGER trg_company_health_campaigns_status BEFORE UPDATE OF status ON public.company_health_campaigns
+  FOR EACH ROW EXECUTE FUNCTION public.company_health_campaigns_status_guard();

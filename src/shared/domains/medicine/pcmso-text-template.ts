@@ -318,3 +318,62 @@ export const PCMSO_TEXT_SOURCE_LABELS: Record<PcmsoTextSource, string> = {
     "Texto padrão adotado pelo médico responsável; o modelo foi atualizado desde a adoção",
   edited: "Texto do médico responsável",
 };
+
+/**
+ * Texto padrão do bloco `health_actions` até o modelo `pcmso-texto-2026.12-2`, quando ainda não
+ * havia cadastro de campanhas (dizia que a seção de campanhas constava como pendente).
+ */
+export const PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS =
+  "As ações de saúde do ciclo de planejamento, como campanhas, ações educativas e acompanhamentos coletivos, são definidas pelo médico responsável a partir dos riscos do PGR e dos resultados agregados do programa. O registro dessas ações no sistema ainda não está disponível: enquanto isso, a seção de campanhas consta como pendente neste documento.";
+
+/** Primeiro modelo de texto com a seção de campanhas de saúde (NOB-108). */
+export const PCMSO_TEXT_TEMPLATE_WITH_CAMPAIGNS = "pcmso-texto-2026.12-3";
+
+/** Ordem de versões `pcmso-texto-AAAA.MM-N` (N numérico); formato desconhecido → `null`. */
+function templateVersionOrder(version: string): [number, number, number] | null {
+  const match = /^pcmso-texto-(\d{4})\.(\d{2})-(\d+)$/.exec(version.trim());
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : null;
+}
+
+function templateBefore(version: string, reference: string): boolean {
+  const a = templateVersionOrder(version);
+  const b = templateVersionOrder(reference);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i += 1) if (a[i] !== b[i]) return a[i] < b[i];
+  return false;
+}
+
+/**
+ * O bloco `health_actions` vigente da empresa (editado ou adotado) foi gravado num modelo anterior
+ * às campanhas de saúde e ainda fala em "pendente": a conferência pede revisão (aviso, não
+ * bloqueia). O texto do médico nunca é reescrito.
+ */
+export function healthActionsTextPredatesCampaigns(
+  current: readonly CurrentPcmsoTextBlock[],
+): boolean {
+  const row = current.find((block) => block.key === "health_actions");
+  const body = row?.body?.trim();
+  return (
+    !!row &&
+    !!body &&
+    /pendente/i.test(body) &&
+    templateBefore(row.templateVersion, PCMSO_TEXT_TEMPLATE_WITH_CAMPAIGNS)
+  );
+}
+
+/**
+ * Conteúdo v6: se o texto efetivo de `health_actions` é EXATAMENTE o padrão antigo (que dizia
+ * "pendente"), usa o padrão atual, que remete à seção de campanhas. Texto editado pelo médico com
+ * qualquer diferença fica como está.
+ */
+export function withCurrentHealthActionsDefault<T extends { key: string; body: string }>(
+  blocks: readonly T[],
+): T[] {
+  const current = getPcmsoTextBlock("health_actions")!.defaultBody;
+  return blocks.map((block) =>
+    block.key === "health_actions" &&
+    block.body.trim() === PCMSO_HEALTH_ACTIONS_DEFAULT_BEFORE_CAMPAIGNS
+      ? { ...block, body: current }
+      : block,
+  );
+}

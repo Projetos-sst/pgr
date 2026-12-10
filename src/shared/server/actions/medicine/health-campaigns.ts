@@ -8,6 +8,7 @@ import {
   deleteHealthCampaign,
   getHealthCampaign,
   healthCampaignHistory,
+  healthCampaignResponsibleOptions,
   listHealthCampaigns,
   recordHealthCampaignExecution,
   suggestHealthCampaigns,
@@ -29,6 +30,13 @@ export async function listHealthCampaignsAction(
 ) {
   return officeAction("medicine.health_campaigns.list", (ctx) =>
     listHealthCampaigns(ctx, companyId, params),
+  );
+}
+
+/** Contas elegíveis como responsável (equipe do escritório com acesso à empresa). */
+export async function healthCampaignResponsibleOptionsAction(companyId: string) {
+  return officeAction("medicine.health_campaigns.responsible_options", (ctx) =>
+    healthCampaignResponsibleOptions(ctx, companyId),
   );
 }
 

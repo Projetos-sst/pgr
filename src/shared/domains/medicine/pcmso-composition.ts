@@ -25,6 +25,7 @@ import {
 import {
   PCMSO_TEXT_TEMPLATE_VERSION,
   resolvePcmsoTextBlocks,
+  withCurrentHealthActionsDefault,
   type CurrentPcmsoTextBlock,
 } from "./pcmso-text-template";
 
@@ -287,7 +288,10 @@ export function composePcmso(input: PcmsoCompositionInput) {
     company: { ...input.company, logo: input.companyLogo ?? null },
     textTemplate: {
       version: PCMSO_TEXT_TEMPLATE_VERSION,
-      blocks: resolvePcmsoTextBlocks(input.textBlocks ?? []),
+      // v6: o padrão antigo de health_actions ("pendente") vira o atual; texto editado fica.
+      blocks: withCurrentHealthActionsDefault(
+        resolvePcmsoTextBlocks(input.textBlocks ?? []),
+      ),
     },
     coordinator: { ...input.coordinator, reference: "NR-7 7.4.1 c; 7.5.2" },
     riskBasis: {

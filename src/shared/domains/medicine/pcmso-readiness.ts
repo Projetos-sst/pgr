@@ -90,6 +90,11 @@ export type PcmsoReadinessInput = {
    * canceladas. Ausente/`null` = não conferido.
    */
   healthCampaigns?: { cycleStart: string; cycleEnd: string; planned: number } | null;
+  /**
+   * O texto vigente do bloco "Ações de saúde" foi gravado antes da seção de campanhas (modelo
+   * anterior a `pcmso-texto-2026.12-3`) e ainda fala em "pendente" (NOB-108). Aviso, não bloqueia.
+   */
+  healthActionsTextOutdated?: boolean;
 };
 
 const brDate = (iso: string) =>
@@ -382,6 +387,14 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       `/companies/${input.companyId}/pcmso-text`,
     );
   }
+  if (input.healthActionsTextOutdated)
+    add(
+      "health_actions_text_outdated",
+      "warning",
+      "O texto do bloco Ações de saúde foi editado antes da seção de campanhas — revise. O PCMSO traz as campanhas da empresa em seção própria; o texto do médico não é alterado pelo sistema. Não impede a prévia.",
+      "Texto-base do PCMSO (NOB-109); NOB-108",
+      `/companies/${input.companyId}/pcmso-text`,
+    );
 
   const counts = { blocking: 0, warning: 0, not_available: 0 };
   for (const item of items) counts[item.severity] += 1;

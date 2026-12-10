@@ -2,6 +2,8 @@ import "server-only";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/health-campaigns";
+import { listMembershipsByOrg } from "@/shared/db/repositories/org-memberships";
+import { toDomainRole } from "@/shared/tenant/roles";
 import { todayInSaoPaulo } from "@/shared/dates";
 import {
   HEALTH_CAMPAIGN_CATALOG,
@@ -13,6 +15,7 @@ import {
   healthCampaignInputSchema,
   healthCampaignListFilterSchema,
   healthCampaignSuggestionSchema,
+  isEligibleCampaignResponsible,
   suggestionRows,
   type HealthCampaignValues,
 } from "@/shared/domains/medicine/health-campaigns";
@@ -40,7 +43,8 @@ function assertNotFuture(performedOn: string | null | undefined) {
 function toWrite(values: HealthCampaignValues): repo.HealthCampaignWrite {
   assertNotFuture(values.performedOn);
   return {
-    catalogCode: values.catalogCode ?? null,
+    // Ausente mantém o vínculo atual (alteração); `null`/vazio desvincula de propósito.
+    catalogCode: values.catalogCode,
     theme: values.theme,
     periodStart: values.periodStart,
     periodEnd: values.periodEnd,
@@ -164,6 +168,31 @@ export async function suggestHealthCampaigns(
     HEALTH_CAMPAIGN_CATALOG_VERSION,
   );
   return { year: values.year, ...result };
+}
+
+/**
+ * Contas que podem ser indicadas como responsáveis (equipe do escritório com acesso à empresa),
+ * pela mesma lista da tela de equipe. Só orienta o formulário: a gravação confere de novo.
+ */
+export async function healthCampaignResponsibleOptions(
+  ctx: TenantContext,
+  companyId: string,
+): Promise<{ userId: string; label: string }[]> {
+  const company = companyUuid(companyId);
+  await repo.listHealthCampaigns(ctx, company, { pageSize: 1 });
+  const { rows } = await listMembershipsByOrg(ctx.tenantId, { pageSize: 1000 });
+  return rows
+    .filter((row) =>
+      isEligibleCampaignResponsible(
+        { role: toDomainRole(row.role), scopedCompanyId: row.scopedCompanyId },
+        company,
+      ),
+    )
+    .map((row) => {
+      const name = [row.firstName, row.lastName].filter(Boolean).join(" ").trim();
+      return { userId: row.userId, label: name || row.email || row.userId };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label, "pt-BR"));
 }
 
 /** Campanhas não canceladas da empresa que cruzam o ciclo (conferência e composição do PCMSO). */

@@ -22,7 +22,11 @@ import {
   getLatestAnalyticalReport,
   getLatestFinalizedAnalyticalReport,
 } from "@/shared/db/repositories/pcmso-analytical-reports";
-import { pcmsoTextBlocksOnDefault } from "@/shared/domains/medicine/pcmso-text-template";
+import {
+  healthActionsTextPredatesCampaigns,
+  pcmsoTextBlocksOnDefault,
+} from "@/shared/domains/medicine/pcmso-text-template";
+import { listPcmsoDocuments } from "@/shared/db/repositories/pcmso-documents";
 
 import { loadProposalSources } from "./exam-proposal-core";
 import {
@@ -40,7 +44,25 @@ import { currentTextBlocks } from "./pcmso-text-blocks-core";
  * agendado não tira quem segue vigente até lá.
  */
 export async function getPcmsoReadiness(ctx: TenantContext, companyId: string) {
-  return getPcmsoReadinessOn(ctx, companyId, todayInSaoPaulo());
+  const id = requiredUuid("Empresa inválida.").parse(companyId);
+  const today = todayInSaoPaulo();
+  return getPcmsoReadinessOn(ctx, id, today, {
+    cycleStart: await cycleStartInForce(ctx, id, today),
+  });
+}
+
+/**
+ * Ciclo da conferência = o da geração (NOB-108): a empresa não tem data-base cadastrada; a
+ * data-base é a da prévia mais recente cujo ciclo contém hoje. Sem prévia no ciclo, 12 meses a
+ * partir de hoje (a mesma regra da geração quando a data-base informada é hoje).
+ */
+async function cycleStartInForce(
+  ctx: TenantContext,
+  companyId: string,
+  today: string,
+): Promise<string | undefined> {
+  const docs = await listPcmsoDocuments(ctx, companyId);
+  return docs.find((doc) => doc.cycleStart <= today && doc.cycleEnd >= today)?.cycleStart;
 }
 
 /**
@@ -81,7 +103,7 @@ export async function getPcmsoReadinessOn(
     getLatestAnalyticalReport(ctx, id),
     getLatestFinalizedAnalyticalReport(ctx, id),
     currentTextBlocks(ctx, id),
-    // Campanhas do ciclo (NOB-108): o da geração ou, na conferência, 12 meses a partir de hoje.
+    // Campanhas do ciclo (NOB-108): o da geração ou o da prévia vigente (ver cycleStartInForce).
     healthCampaignsInCycle(ctx, id, cycle),
   ]);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
@@ -138,6 +160,7 @@ export async function getPcmsoReadinessOn(
       : null,
     analyticalReportCited: finalized ? { version: finalized.version } : null,
     textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
+    healthActionsTextOutdated: healthActionsTextPredatesCampaigns(texts),
     healthCampaigns: {
       cycleStart: cycle.start,
       cycleEnd: cycle.end,

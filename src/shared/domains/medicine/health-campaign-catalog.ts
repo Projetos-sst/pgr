@@ -439,6 +439,28 @@ export function healthCampaignSourceLabel(entry: HealthCampaignCatalogEntry): st
 
 export const HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL = "data variável — confirme o período";
 
+/** Entrada de data variável fora do ano de referência: só o tema vem do catálogo. */
+export const HEALTH_CAMPAIGN_COMPANY_PERIOD_LABEL =
+  "tema do catálogo, período definido pela empresa";
+
+/**
+ * Como a entrada aparece na sugestão de um ano. Data variável só vale no ano de referência (com o
+ * período a confirmar); em outro ano, a empresa define o período. Período fixo: o sugerido.
+ */
+export function catalogPeriodForYear(
+  entry: HealthCampaignCatalogEntry,
+  year: number,
+): { label: string; needsPeriod: boolean } {
+  if (entry.suggestedPeriod.kind === "months")
+    return { label: entry.suggestedPeriod.label, needsPeriod: false };
+  return year === entry.suggestedPeriod.referenceYear
+    ? {
+        label: `${entry.suggestedPeriod.label} · ${HEALTH_CAMPAIGN_VARIABLE_PERIOD_LABEL}`,
+        needsPeriod: true,
+      }
+    : { label: HEALTH_CAMPAIGN_COMPANY_PERIOD_LABEL, needsPeriod: true };
+}
+
 const pad = (n: number) => String(n).padStart(2, "0");
 function lastDayOfMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
