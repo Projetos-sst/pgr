@@ -57,6 +57,7 @@ const VALID_INPUT = {
   performedAt: "2026-01-14",
   validUntil: "2027-01-14",
   aptitude: "fit",
+  clinicalExamModality: "in_person",
 };
 
 (shouldRun ? describe : describe.skip)("REST /api/v1/health-exams", () => {

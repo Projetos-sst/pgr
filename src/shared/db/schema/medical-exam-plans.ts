@@ -17,8 +17,10 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { appRuntimeRole } from "../roles";
+import { clinics } from "./clinics";
 import { companies } from "./companies";
 import { coordinatorAssignmentInForceToday } from "./coordinator-in-force";
+import type { examType } from "./health-exams";
 import { medicos } from "./medicos";
 import { companyModuleScope } from "./module-policy";
 import { orgs } from "./orgs";
@@ -190,6 +192,20 @@ export const medicalExamPlanItems = pgTable(
     decision: examPlanItemDecision("decision").notNull().default("kept"),
     justification: text("justification"),
     periodicity: text("periodicity").notNull(),
+    /**
+     * Tipos de exame ocupacional em que o procedimento é feito (valores do enum `exam_type` da
+     * saúde ocupacional; NR-7 7.5.6). Nulo/vazio = a definir (planos aprovados antes da 0100).
+     */
+    examTypes: text("exam_types").array().$type<(typeof examType.enumValues)[number][]>(),
+    /** Intervalo do periódico em meses (1 a 60); obrigatório quando `periodic` está nos tipos. */
+    periodicityMonths: integer("periodicity_months"),
+    /** Clínica/local que executa o exame (nulo = a definir). RESTRICT: clínica em uso não sai. */
+    clinicId: uuid("clinic_id"),
+    /**
+     * GES de origem no PGR interno (proveniência do rascunho, sem FK): o cronograma casa os
+     * trabalhadores pelo id quando há; senão, pelo nome do grupo (PGR externo).
+     */
+    gesId: uuid("ges_id"),
     createdBy: text("created_by").notNull(),
     updatedBy: text("updated_by").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -214,6 +230,24 @@ export const medicalExamPlanItems = pgTable(
         t.procedureCode,
       ),
       index("idx_exam_plan_items_plan").on(t.orgId, t.planId),
+      foreignKey({
+        name: "fk_exam_plan_items_clinic",
+        columns: [t.clinicId, t.orgId],
+        foreignColumns: [clinics.id, clinics.orgId],
+      }).onDelete("restrict"),
+      index("idx_exam_plan_items_clinic").on(t.orgId, t.clinicId),
+      check(
+        "ck_exam_plan_items_exam_types",
+        sql`${t.examTypes} is null or ${t.examTypes} <@ array['admissional','periodic','change_of_function','return_to_work','dismissal']::text[]`,
+      ),
+      check(
+        "ck_exam_plan_items_periodicity_months",
+        sql`${t.periodicityMonths} is null or ${t.periodicityMonths} between 1 and 60`,
+      ),
+      check(
+        "ck_exam_plan_items_periodic_months",
+        sql`${t.examTypes} is null or ${t.decision} = 'removed' or not ('periodic' = any(${t.examTypes})) or ${t.periodicityMonths} is not null`,
+      ),
       check("ck_exam_plan_items_code", sql`${t.procedureCode} ~ '^[0-9]{4}$'`),
       check(
         "ck_exam_plan_items_other",

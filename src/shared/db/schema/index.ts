@@ -286,6 +286,7 @@ export {
   type NewMedico,
   type PcmsoCoordinatorAssignment,
 } from "./medicos";
+export { clinics, clinicStatus, type Clinic, type NewClinic } from "./clinics";
 export {
   medicalExamPlans,
   medicalExamPlanItems,
@@ -310,6 +311,7 @@ export {
   pcmsoInterpretationCriteria,
   type PcmsoInterpretationCriterion,
 } from "./pcmso-interpretation-criteria";
+export { pcmsoTextBlocks, type PcmsoTextBlock } from "./pcmso-text-blocks";
 export {
   pcmsoAnalyticalReports,
   pcmsoAnalyticalReportEvents,
@@ -339,10 +341,17 @@ export {
 export {
   asoDocuments,
   asoExaminerConclusions,
+  asoProcedureWaivers,
+  asoProcedureReuses,
   asoSignedDocuments,
   asoDeliveries,
+  asoExternalReleases,
+  type AsoExternalRelease,
+  type AsoExternalReleaseAction,
   type AsoDocument,
   type AsoExaminerConclusion,
+  type AsoProcedureWaiver,
+  type AsoProcedureReuse,
   type AsoSignedDocument,
   type AsoSignatureMethod,
   type AsoSignedOrigin,
@@ -412,3 +421,18 @@ export {
   billingInvoiceItems,
   commercialReconciliations,
 } from "./billing";
+export {
+  companyHealthCampaigns,
+  companyHealthCampaignEvents,
+  healthCampaignStatus,
+  type CompanyHealthCampaign,
+  type CompanyHealthCampaignEvent,
+  type HealthCampaignEventType,
+} from "./health-campaigns";
+export {
+  employeeChronicConditions,
+  employeeChronicConditionEvents,
+  type EmployeeChronicCondition,
+  type EmployeeChronicConditionEvent,
+  type ChronicConditionEventKind,
+} from "./chronic-conditions";

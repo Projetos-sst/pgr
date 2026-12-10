@@ -6,11 +6,13 @@ import { listEmployees } from "@/shared/db/repositories/employees";
 import { getExamPlan, listExamPlans } from "@/shared/db/repositories/medical-exam-plans";
 import { getMedicoById, listMedicos } from "@/shared/db/repositories/medicos";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
+import { loadNominalScheduleSources } from "@/shared/db/repositories/nominal-schedule";
 import * as repo from "@/shared/db/repositories/pcmso-documents";
 import {
   composePcmso,
   pcmsoContentHash,
   pcmsoGenerationSchema,
+  planningCycleFor,
 } from "@/shared/domains/medicine/pcmso-composition";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import {
@@ -25,10 +27,13 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import { PAGE_SIZE_MAX } from "@/shared/pagination";
 
 import { loadProposalSources } from "./exam-proposal-core";
-import { getLatestAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
+import { getLatestFinalizedAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
+import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 
 import { currentCriteria } from "./interpretation-criteria-core";
 import { getPcmsoReadinessOn } from "./pcmso-readiness-core";
+import { healthCampaignsInCycle } from "./health-campaigns-core";
+import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 const companyUuid = (id: string) => requiredUuid("Empresa inválida.").parse(id);
 
@@ -55,7 +60,7 @@ export async function generateDocument(
   const id = companyUuid(companyId);
   const { cycleStart } = pcmsoGenerationSchema.parse(input);
   const today = todayInSaoPaulo();
-  const readiness = await getPcmsoReadinessOn(ctx, id, today);
+  const readiness = await getPcmsoReadinessOn(ctx, id, today, { cycleStart });
   const blocking = readiness.items.filter((item) => item.severity === "blocking");
   if (blocking.length)
     throw new ValidationError(
@@ -64,17 +69,32 @@ export async function generateDocument(
 
   const company = await getCompanyById(ctx.tenantId, id);
   if (!company) throw new NotFoundError();
-  const [sources, history, plans, active, onLeave, medicos, criteria, report] =
-    await Promise.all([
-      loadProposalSources(ctx, id),
-      listCoordinatorAssignments(ctx, id),
-      listExamPlans(ctx, id),
-      listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
-      listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
-      listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
-      currentCriteria(ctx, id),
-      getLatestAnalyticalReport(ctx, id),
-    ]);
+  const [
+    sources,
+    history,
+    plans,
+    active,
+    onLeave,
+    medicos,
+    criteria,
+    report,
+    texts,
+    scheduleSources,
+    campaigns,
+  ] = await Promise.all([
+    loadProposalSources(ctx, id),
+    listCoordinatorAssignments(ctx, id),
+    listExamPlans(ctx, id),
+    listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
+    listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
+    listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
+    currentCriteria(ctx, id),
+    getLatestFinalizedAnalyticalReport(ctx, id),
+    currentTextBlocks(ctx, id),
+    loadNominalScheduleSources(ctx, id),
+    // Só as campanhas persistidas da empresa no ciclo (NOB-108); nunca o catálogo.
+    healthCampaignsInCycle(ctx, id, planningCycleFor(cycleStart)),
+  ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
   const approved = plans.find((plan) => plan.status === "approved");
@@ -159,11 +179,23 @@ export async function generateDocument(
         decision: item.decision,
         periodicity: item.periodicity,
         origin: item.origin,
+        examTypes: item.examTypes,
+        periodicityMonths: item.periodicityMonths,
+        clinicName: item.clinicName,
+        gesId: item.gesId,
       })),
     },
+    // Cronograma nominal congelado na prévia (v5): trabalhadores ativos de hoje × plano aprovado.
+    scheduleSources: { companyId: id, today, ...scheduleSources },
     examiners: medicos.rows
       .filter((m) => m.profession === "physician")
       .map((m) => ({ name: m.name, registration: formatProfessionalRegistration(m) })),
+    // Só o caminho cadastrado no leiaute do upload deste tenant; o PDF lê o arquivo ao imprimir.
+    companyLogo:
+      company.logoPath && isTenantCompanyLogoPath(ctx.tenantId, company.logoPath)
+        ? { path: company.logoPath }
+        : null,
+    textBlocks: texts,
     interpretationCriteria: criteria,
     analyticalReport: report
       ? {
@@ -172,8 +204,18 @@ export async function generateDocument(
           periodStart: report.periodStart,
           periodEnd: report.periodEnd,
           contentSha256: report.contentSha256,
+          finalizedOn: dateInSaoPaulo(report.finalizedAt),
         }
       : null,
+    healthCampaigns: campaigns.map((c) => ({
+      catalogCode: c.catalogCode,
+      theme: c.theme,
+      periodStart: c.periodStart,
+      periodEnd: c.periodEnd,
+      targetAudience: c.targetAudience,
+      responsibleName: c.responsibleName,
+      status: c.status,
+    })),
     pendingSections: readiness.items.filter((item) => item.severity === "not_available"),
   });
 

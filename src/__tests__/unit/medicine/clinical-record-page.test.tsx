@@ -10,6 +10,7 @@ import {
   listWorkRestrictionsAction,
   readClinicalRecordAction,
 } from "@/shared/server/actions/medicine/clinical-record";
+import { listChronicConditionsAction } from "@/shared/server/actions/medicine/chronic-conditions";
 
 jest.mock("next/navigation", () => ({
   notFound: jest.fn(() => {
@@ -29,11 +30,23 @@ jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   addClinicalNoteAction: jest.fn(),
   recordWorkRestrictionAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/chronic-conditions", () => ({
+  listChronicConditionsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { basis: "examiner", conditions: [] } }),
+  createChronicConditionAction: jest.fn(),
+  updateChronicConditionAction: jest.fn(),
+  confirmChronicPeriodicityAction: jest.fn(),
+}));
 
 const EXAM = "e1111111-1111-4111-8111-111111111111";
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (listChronicConditionsAction as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: { basis: "examiner", conditions: [] },
+  });
   (getHealthExamAction as jest.Mock).mockResolvedValue({
     ok: true,
     data: { id: EXAM, examType: "periodic", performedAt: "2026-10-20" },
@@ -54,6 +67,8 @@ describe("ClinicalRecordPage", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Acesso restrito");
     expect(screen.queryByLabelText(/Nova observação clínica/)).not.toBeInTheDocument();
     expect(listWorkRestrictionsAction).not.toHaveBeenCalled();
+    expect(listChronicConditionsAction).not.toHaveBeenCalled();
+    expect(screen.queryByText("Condições crônicas")).not.toBeInTheDocument();
   });
 
   it("médico autorizado: observações com origem, restrição vigente e formulários", async () => {
@@ -122,5 +137,49 @@ describe("ClinicalRecordPage", () => {
     );
     expect(screen.queryByText("Nenhuma restrição comunicada.")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Restrição comunicada ao RH/)).not.toBeInTheDocument();
+  });
+
+  it("médico autorizado: condições crônicas com periodicidade sugerida ainda não confirmada", async () => {
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { basis: "coordinator", notes: [] },
+    });
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (listChronicConditionsAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        basis: "coordinator",
+        conditions: [
+          {
+            id: "c1",
+            description: "Condição crônica fictícia",
+            icd10Code: "I10",
+            diagnosedOn: "2020-05-10",
+            status: "active",
+            notes: null,
+            followUpPeriodicity: {
+              suggestedMonths: 6,
+              confirmed: false,
+              confirmedAt: null,
+              confirmedByName: null,
+              effectiveMonths: null,
+            },
+            createdByName: "Dra. Coordenadora Fictícia",
+            createdAt: "2026-10-21T10:00:00.000Z",
+            updatedByName: "Dra. Coordenadora Fictícia",
+            updatedAt: "2026-10-21T10:00:00.000Z",
+          },
+        ],
+      },
+    });
+    await renderPage();
+    expect(listChronicConditionsAction).toHaveBeenCalledWith(EXAM);
+    expect(
+      screen.getByText(/Condição crônica fictícia · CID-10 I10/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/ainda sem confirmação médica/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Confirmar a periodicidade de 6 mes/ }),
+    ).toBeInTheDocument();
   });
 });

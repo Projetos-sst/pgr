@@ -3,7 +3,10 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate, formatInstantDateTime } from "@/shared/dates";
+import { clinicLocation } from "@/shared/domains/medicine/clinics";
+import { examTypesLabel, itemScheduleProblem } from "@/shared/domains/medicine/exam-plan";
 import { getProcedure } from "@/shared/domains/medicine/procedure-catalog";
+import { listClinicOptionsAction } from "@/shared/server/actions/medicine/clinics";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
   getExamPlanAction,
@@ -56,6 +59,13 @@ export default async function ExamPlanPage({
   const detail = current ? await getExamPlanAction(current.id) : null;
   const plan = detail?.ok ? detail.data : null;
   const editable = plan?.status === "draft" && plan.canDecide;
+  const clinicOptions = editable ? await listClinicOptionsAction() : null;
+  const clinics = clinicOptions?.ok
+    ? clinicOptions.data.map((c) => ({
+        id: c.id,
+        label: clinicLocation(c) === "—" ? c.name : `${c.name} · ${clinicLocation(c)}`,
+      }))
+    : [];
   // Rascunho sobre riscos que já mudaram não se aprova; um novo rascunho o arquiva.
   const staleDraft =
     plan?.status === "draft" && (plan.basis === "outdated" || plan.basis === "legacy");
@@ -111,8 +121,8 @@ export default async function ExamPlanPage({
           ) : null}
           {plan.items.length === 0 ? (
             <p className="text-text-subtle text-sm">
-              Nenhum exame complementar sugerido pelos riscos validados. O exame clínico é
-              sempre obrigatório (NR-7, itens 7.5.6 e 7.5.7).
+              Nenhum exame no plano. O exame clínico é sempre obrigatório (NR-7, itens
+              7.5.6 e 7.5.7).
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -135,6 +145,20 @@ export default async function ExamPlanPage({
                       : "acrescentado pelo médico"}
                   </p>
                   <p className="text-text-subtle">Periodicidade: {item.periodicity}</p>
+                  <p className="text-text-subtle">
+                    Tipos: {examTypesLabel(item.examTypes) || "a definir"}
+                    {item.examTypes?.includes("periodic")
+                      ? ` · periódico a cada ${item.periodicityMonths ?? "?"} meses`
+                      : ""}
+                    {" · "}Clínica: {item.clinicName ?? "a definir"}
+                  </p>
+                  {itemScheduleProblem(item) ? (
+                    <p className="text-amber-900">
+                      {itemScheduleProblem(item) === "missing_types"
+                        ? "Defina os tipos de exame antes de aprovar."
+                        : "Informe o intervalo do periódico em meses antes de aprovar."}
+                    </p>
+                  ) : null}
                   {item.justification ? (
                     <p className="text-text-subtle">
                       Justificativa: {item.justification}
@@ -148,6 +172,11 @@ export default async function ExamPlanPage({
                       periodicity={item.periodicity}
                       justification={item.justification}
                       origin={item.origin}
+                      examTypes={item.examTypes}
+                      periodicityMonths={item.periodicityMonths}
+                      clinicId={item.clinicId}
+                      clinicName={item.clinicName}
+                      clinics={clinics}
                     />
                   ) : null}
                 </li>
@@ -157,7 +186,7 @@ export default async function ExamPlanPage({
           {editable ? (
             <>
               <h3 className="text-text text-sm font-semibold">Acrescentar exame</h3>
-              <AddItemForm planId={plan.id} />
+              <AddItemForm planId={plan.id} clinics={clinics} />
               {staleDraft ? null : (
                 <>
                   <h3 className="text-text text-sm font-semibold">Aprovação</h3>

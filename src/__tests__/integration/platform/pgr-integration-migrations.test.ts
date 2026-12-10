@@ -33,6 +33,8 @@ const newTables = [
   "employee_absence_events",
   "employee_absence_clinical_notes",
   "absence_clinical_access_events",
+  "employee_chronic_conditions",
+  "employee_chronic_condition_events",
 ];
 
 (enabled ? describe : describe.skip)(
@@ -152,6 +154,9 @@ const newTables = [
               "company_origin_confirmed_by",
               "company_origin_confirmed_at",
               "company_origin_note",
+              // NOB-110 (0097): modalidade do exame clínico; legado fica NULL (nada é presumido)
+              // e o ASO bloqueia até a equipe informar.
+              "clinical_exam_modality",
             ],
             // NOB-111 (0079): proveniência do PGR externo; legado fica vazio, nada é presumido.
             medical_risk_sources: ["document_date", "prepared_by", "review_due_on"],
