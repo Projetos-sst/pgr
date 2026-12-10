@@ -11,11 +11,15 @@ import {
   asoReadiness,
   composeAso,
   employeeRisks,
+  alteredComplementary,
   examProcedureInputSchema,
+  normativeExceptionProblem,
   pendingPlannedComplementary,
   plannedComplementaryStatus,
   plannedProceduresForEmployee,
   procedureResultStatusInputSchema,
+  procedureReuseInputSchema,
+  procedureReuseRevokeSchema,
   procedureWaiverInputSchema,
   procedureWaiverRevokeSchema,
   type AsoContent,
@@ -148,9 +152,11 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
       otherDescription: p.otherDescription,
       performedAt: p.performedAt,
       resultStatus: p.resultStatus,
+      resultInterpretation: p.resultInterpretation,
     })),
     priorProcedures: data.priorProcedures,
     waivers: data.waivers,
+    reuses: data.reuses,
     plannedProcedures: plannedProceduresForEmployee(plan?.items ?? null, data.employee),
   };
 }
@@ -213,10 +219,10 @@ export async function currentAsoComposition(
 
 /**
  * Pré-requisitos clínicos do ASO de clínica externa (NOB-163, P4), pela mesma conta da NOB-110:
- * modalidade do exame clínico e complementares previstos no plano aprovado ainda não atendidos
- * (não registrados ou com resultado pendente; aproveitamento e dispensa vigente atendem). Sem plano
- * aprovado não há previsto a conferir. Só leitura; nada é gravado. No registro, serve só de
- * falha antecipada (antes do upload): a fonte da verdade é a releitura com o exame travado
+ * modalidade do exame clínico, complementares previstos no plano aprovado ainda não atendidos
+ * (bloqueio de registro) e complementares com resultado alterado (pendência clínica). Sem plano
+ * aprovado não há previsto a conferir. Só leitura; nada é gravado. No registro, serve só de falha
+ * antecipada (antes do upload): a fonte da verdade é a releitura com o exame travado
  * (`insertSignedAso`).
  */
 export async function externalAsoPrerequisites(ctx: TenantContext, examId: string) {
@@ -224,6 +230,7 @@ export async function externalAsoPrerequisites(ctx: TenantContext, examId: strin
   return {
     modality: facts.exam.clinicalExamModality,
     pendingComplementary: pendingPlannedComplementary(plannedComplementaryStatus(facts)),
+    alteredComplementary: alteredComplementary(facts),
   };
 }
 
@@ -239,19 +246,22 @@ export function addProcedure(ctx: TenantContext, examId: string, input: unknown)
   );
 }
 
-/** Situação do resultado do complementar (disponível/pendente); nunca o resultado clínico. */
+/**
+ * Situação do resultado (disponível/pendente) e interpretação (normal/alterado) do complementar;
+ * nunca o resultado clínico em si.
+ */
 export async function setProcedureResultStatus(
   ctx: TenantContext,
   examId: string,
   procedureId: string,
   input: unknown,
 ) {
-  const { resultStatus } = procedureResultStatusInputSchema.parse(input);
-  const row = await repo.setExamProcedureResultStatus(
+  const update = procedureResultStatusInputSchema.parse(input);
+  const row = await repo.setExamProcedureResult(
     ctx,
     examUuid(examId),
     requiredUuid("Procedimento inválido.").parse(procedureId),
-    resultStatus,
+    update,
   );
   if (!row) throw new NotFoundError();
   return row;
@@ -340,15 +350,27 @@ export async function confirmExaminerConclusion(
   return repo.confirmExaminerConclusion(ctx, id, conclusion, problem);
 }
 
-// ── Dispensa fundamentada de complementar previsto (NOB-110) ─────────────────
+// ── Dispensa normativa de complementar previsto (NOB-110) ────────────────────
 
 export function listProcedureWaivers(ctx: TenantContext, examId: string) {
   return repo.listProcedureWaivers(ctx, examUuid(examId));
 }
 
+const planned = (
+  facts: AsoFacts,
+  code: string,
+  otherDescription: string | null | undefined,
+) =>
+  (plannedComplementaryStatus(facts) ?? []).find(
+    (p) =>
+      p.procedureCode === code && norm(p.otherDescription) === norm(otherDescription),
+  ) ?? null;
+
 /**
- * O médico examinador do exame ou o coordenador em vigor dispensa, com motivo e justificativa, um
- * complementar previsto no plano aprovado para o trabalhador. Equipe e owner não dispensam.
+ * O médico responsável pelo PCMSO em vigor dispensa, por exceção da NR-7 da lista fechada e com
+ * justificativa, um complementar previsto para ESTE exame e ainda não realizado. Examinador, equipe
+ * e owner não dispensam; resultado pendente nunca é dispensado. O problema apurado aqui só é
+ * aplicado pelo repositório depois da autorização (quem não pode recebe FORBIDDEN).
  */
 export async function recordProcedureWaiver(
   ctx: TenantContext,
@@ -358,12 +380,25 @@ export async function recordProcedureWaiver(
   const values = procedureWaiverInputSchema.parse(input);
   const id = examUuid(examId);
   const facts = await loadFacts(ctx, id);
-  const isPlanned = (facts.plannedProcedures ?? []).some(
-    (p) =>
-      p.procedureCode === values.code &&
-      norm(p.otherDescription) === norm(values.otherDescription),
-  );
-  return repo.insertProcedureWaiver(ctx, id, values, isPlanned);
+  const item = planned(facts, values.code, values.otherDescription);
+  const problem = !item
+    ? "Só um exame previsto no plano aprovado para este tipo de exame, o grupo e a função do trabalhador pode ser dispensado."
+    : item.state === "result_pending"
+      ? "O procedimento tem resultado pendente: resultado pendente não é dispensado. O ASO fica pendente até o resultado estar disponível."
+      : item.state === "waived"
+        ? "Já há dispensa vigente para este exame. Revogue-a antes de registrar outra."
+        : item.state !== "missing"
+          ? "Este exame previsto já está atendido (realizado, aproveitado ou em dia): não há o que dispensar."
+          : normativeExceptionProblem(values.normativeRef, {
+              examType: facts.exam.examType,
+              examPerformedAt: facts.exam.performedAt,
+              procedureCode: values.code,
+              otherDescription: values.otherDescription ?? null,
+              dismissalDate: facts.employee.dismissalDate ?? null,
+              priorProcedures: facts.priorProcedures,
+              companyId: facts.exam.companyId,
+            });
+  return repo.insertProcedureWaiver(ctx, id, values, problem);
 }
 
 export async function revokeProcedureWaiver(
@@ -377,6 +412,64 @@ export async function revokeProcedureWaiver(
     ctx,
     examUuid(examId),
     requiredUuid("Dispensa inválida.").parse(waiverId),
+    justification,
+  );
+}
+
+// ── Aproveitamento de complementar no admissional (NR-7 7.5.17) ──────────────
+
+/** A conta da sessão é o coordenador do PCMSO em vigor? Só orienta a UI; o servidor confere. */
+export function canActAsPcmsoCoordinator(ctx: TenantContext, examId: string) {
+  return repo.isCoordinatorInForce(ctx, examUuid(examId));
+}
+
+export function listProcedureReuses(ctx: TenantContext, examId: string) {
+  return repo.listProcedureReuses(ctx, examUuid(examId));
+}
+
+/**
+ * O médico responsável pelo PCMSO em vigor aceita, com justificativa, o aproveitamento de um
+ * complementar anterior (candidato "disponível para aproveitamento") para um previsto deste
+ * admissional ainda não realizado. Nunca automático (NR-7 7.5.17); mesma empresa (MED-07).
+ */
+export async function recordProcedureReuse(
+  ctx: TenantContext,
+  examId: string,
+  input: unknown,
+) {
+  const values = procedureReuseInputSchema.parse(input);
+  const id = examUuid(examId);
+  const facts = await loadFacts(ctx, id);
+  const source = (facts.priorProcedures ?? []).find(
+    (p) => p.id === values.sourceProcedureId,
+  );
+  const item = source
+    ? planned(facts, source.procedureCode, source.otherDescription)
+    : null;
+  // Origem fora do trabalhador/empresa: o repositório responde (depois da autorização).
+  const problem = !source
+    ? null
+    : !item
+      ? "Só um exame previsto no plano aprovado para este exame pode ser atendido por aproveitamento."
+      : item.state === "performed" || item.state === "reused"
+        ? "Este exame previsto já está atendido neste exame: não há o que aproveitar."
+        : item.state === "result_pending" && !item.pendingInPreviousExam
+          ? "O procedimento foi registrado neste exame com resultado pendente: o resultado pendente sempre bloqueia; atualize-o ou remova o registro antes de aproveitar outro."
+          : null;
+  return repo.insertProcedureReuse(ctx, id, values, problem);
+}
+
+export async function revokeProcedureReuse(
+  ctx: TenantContext,
+  examId: string,
+  reuseId: string,
+  input: unknown,
+) {
+  const { justification } = procedureReuseRevokeSchema.parse(input);
+  return repo.revokeProcedureReuse(
+    ctx,
+    examUuid(examId),
+    requiredUuid("Aproveitamento inválido.").parse(reuseId),
     justification,
   );
 }

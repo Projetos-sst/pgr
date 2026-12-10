@@ -18,8 +18,10 @@ export function GET(req: NextRequest, context: Context) {
   );
 }
 
-// Dispensa fundamentada ({ code*, otherDescription?, reasonCategory*, justification* }): só o
-// médico examinador do exame ou o coordenador do PCMSO em vigor, pela conta vinculada.
+// Dispensa por exceção da NR-7 ({ code*, otherDescription?, reasonCategory*: "normative_exception",
+// normativeRef*, justification* }): só o médico responsável pelo PCMSO em vigor, pela conta
+// vinculada; referência da lista fechada, compatível com o tipo de exame e o procedimento, e nunca
+// com resultado pendente. O examinador não dispensa (NR-7 7.5.4 d).
 export function POST(req: NextRequest, context: Context) {
   return restHandler(
     req,

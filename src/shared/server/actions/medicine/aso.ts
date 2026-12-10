@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { officeAction } from "@/shared/server/office-action";
 import {
   addProcedure,
+  canActAsPcmsoCoordinator,
   confirmCompanyOrigin,
   confirmExaminerConclusion,
   listExaminerConclusions,
@@ -12,9 +13,12 @@ import {
   getDocument,
   listDocuments,
   listProcedures,
+  listProcedureReuses,
   listProcedureWaivers,
+  recordProcedureReuse,
   recordProcedureWaiver,
   removeProcedure,
+  revokeProcedureReuse,
   revokeProcedureWaiver,
   setProcedureResultStatus,
 } from "@/shared/server/medicine/aso-core";
@@ -169,6 +173,48 @@ export async function revokeProcedureWaiverAction(
     "medicine.aso_waivers.revoke",
     async (ctx) => {
       const row = await revokeProcedureWaiver(ctx, examId, waiverId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+// ── Aproveitamento de complementar no admissional (NR-7 7.5.17) ──────────────
+
+export async function canActAsPcmsoCoordinatorAction(examId: string) {
+  return officeAction("medicine.aso_coordinator.eligibility", (ctx) =>
+    canActAsPcmsoCoordinator(ctx, examId),
+  );
+}
+
+export async function listProcedureReusesAction(examId: string) {
+  return officeAction("medicine.aso_reuses.list", (ctx) =>
+    listProcedureReuses(ctx, examId),
+  );
+}
+
+export async function recordProcedureReuseAction(examId: string, input: unknown) {
+  return officeAction(
+    "medicine.aso_reuses.record",
+    async (ctx) => {
+      const row = await recordProcedureReuse(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function revokeProcedureReuseAction(
+  examId: string,
+  reuseId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.aso_reuses.revoke",
+    async (ctx) => {
+      const row = await revokeProcedureReuse(ctx, examId, reuseId, input);
       revalidatePath(asoPath(examId));
       return row;
     },

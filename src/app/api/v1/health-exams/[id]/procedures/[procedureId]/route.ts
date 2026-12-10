@@ -11,7 +11,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string; procedureId: string }> };
 
-// Atualiza só a situação do resultado ({ resultStatus: "available" | "pending" }) (NOB-110).
+// Atualiza a situação do resultado e/ou a interpretação ({ resultStatus?: "available" | "pending",
+// resultInterpretation?: "normal" | "altered" | null }) (NOB-110/NOB-163). Interpretação é dado
+// clínico (nunca para o perfil cliente nem no ASO); resultado pendente não tem interpretação.
 export function PUT(req: NextRequest, context: Context) {
   return restHandler(req, async (ctx) => {
     const { id, procedureId } = await context.params;

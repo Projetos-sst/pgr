@@ -4,7 +4,6 @@ import { useState, type FormEvent } from "react";
 
 import {
   describeDivergence,
-  EXTERNAL_ASO_FIELD_LABELS,
   type ExternalAsoDivergence,
   type ExternalConferenceExamView,
 } from "@/shared/domains/medicine/aso-external-conference";
@@ -76,6 +75,8 @@ type ConferenceResult = {
   modalityProblem?: string | null;
   canRegister: boolean;
   clinicalReleaseRequired: boolean;
+  /** Resultado alterado, mas o signatário é o coordenador em vigor: efetivo sem liberação. */
+  clinicalSelfReviewed?: boolean;
 };
 
 /** Campos da conferência prévia, lidos do formulário (o que a equipe digitou do documento). */
@@ -97,7 +98,10 @@ function conferencePayload(data: FormData) {
   };
 }
 
-/** Resultado da conferência de 6 campos: cadastro bloqueia; pendência clínica exige liberação. */
+/**
+ * Resultado da conferência de 6 campos: cadastro (inclusive a conclusão e complementar previsto
+ * pendente) bloqueia; resultado alterado é pendência clínica que exige liberação do coordenador.
+ */
 function ConferencePanel({ result }: { result: ConferenceResult }) {
   const warnings = result.warnings ?? [];
   const warningList = warnings.length ? (
@@ -145,15 +149,13 @@ function ConferencePanel({ result }: { result: ConferenceResult }) {
       {clinical.length ? (
         <div className="rounded-lg bg-amber-50 p-3 text-amber-900">
           <p className="font-semibold">
-            Pendência clínica: o registro é aceito, mas o ASO só vale depois da liberação
-            clínica pelo coordenador do PCMSO.
+            {result.clinicalSelfReviewed
+              ? "Resultado alterado avaliado pelo próprio examinador (coordenador do PCMSO em vigor): o registro é aceito e o ASO é efetivo sem liberação."
+              : "Pendência clínica (resultado alterado): o registro é aceito, mas o ASO só vale depois da análise e da liberação pelo coordenador do PCMSO em vigor."}
           </p>
           <ul className="list-disc pl-5">
             {clinical.map((d) => (
-              <li key={`${d.field}-${d.expected}`}>
-                {EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame &quot;{d.expected}&quot;;
-                no documento &quot;{d.found}&quot;.
-              </li>
+              <li key={`${d.field}-${d.expected}`}>{describeDivergence(d)}</li>
             ))}
           </ul>
         </div>

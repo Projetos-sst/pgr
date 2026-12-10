@@ -235,8 +235,10 @@ export async function externalConferenceExam(ctx: TenantContext, examId: string)
 }
 
 /**
- * Conferência prévia (sem gravar) do ASO externo: devolve as divergências dos 6 campos e a
- * pendência clínica, para a equipe corrigir antes de enviar. O registro confere de novo.
+ * Conferência prévia (sem gravar) do ASO externo: devolve as divergências dos 6 campos (inclusive
+ * a conclusão), os complementares previstos pendentes (bloqueio) e a pendência clínica (resultado
+ * alterado), para a equipe corrigir antes de enviar. O registro confere de novo (e decide, com o
+ * exame travado, se o signatário é o coordenador em vigor — caso em que não há liberação).
  */
 export async function previewExternalConference(
   ctx: TenantContext,
@@ -263,18 +265,28 @@ export async function previewExternalConference(
   const divergences = externalAsoDivergences(docFacts, {
     ...facts,
     pendingComplementary: prerequisites.pendingComplementary,
+    alteredComplementary: prerequisites.alteredComplementary,
   });
   const registration = registrationDivergences(divergences);
   const clinical = clinicalDivergences(divergences);
   // Modalidade remota ou ausente: recusa não liberável (independe do documento).
   const modalityProblem = externalAsoModalityProblem(prerequisites.modality);
   const canRegister = registration.length === 0 && !modalityProblem;
+  // Signatário = coordenador em vigor: resultado alterado avaliado por ele, sem liberação.
+  const selfReviewed =
+    canRegister &&
+    clinical.length > 0 &&
+    (await repo.externalSignerIsCoordinator(ctx, id, {
+      registration: doc.signerRegistration,
+      uf: doc.signerUf,
+    }));
   return {
     divergences,
     warnings: externalAsoWarnings(docFacts, facts),
     modalityProblem,
     canRegister,
-    clinicalReleaseRequired: canRegister && clinical.length > 0,
+    clinicalReleaseRequired: canRegister && clinical.length > 0 && !selfReviewed,
+    clinicalSelfReviewed: selfReviewed,
     exam: examFactsView(facts),
   };
 }

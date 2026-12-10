@@ -6,12 +6,19 @@ import { alias } from "drizzle-orm/pg-core";
 import { ForbiddenError } from "@/shared/auth/errors";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
+  alteredComplementary,
   pendingPlannedComplementary,
   plannedComplementaryStatus,
   plannedProceduresForEmployee,
+  reuseCandidateProblem,
+  RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE,
+  type AsoActiveReuse,
   type AsoActiveWaiver,
   type ExamProcedureValues,
+  type ProcedureResultInterpretation,
   type ProcedureResultStatus,
+  type ProcedureResultUpdate,
+  type ProcedureReuseValues,
   type ProcedureWaiverValues,
 } from "@/shared/domains/medicine/aso";
 import {
@@ -32,6 +39,7 @@ import {
   EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
   EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
   EXTERNAL_RELEASE_SELF_MESSAGE,
+  EXTERNAL_RELEASE_STALE_MESSAGE,
   maskCpf,
   registrationDivergences,
   type ExternalAsoDivergence,
@@ -57,6 +65,7 @@ import {
   asoDocuments as docs,
   asoExaminerConclusions as conclusions,
   asoProcedureWaivers as waivers,
+  asoProcedureReuses as reuses,
   asoSignedDocuments as signed,
   asoDeliveries as deliveries,
   asoExternalReleases as releases,
@@ -65,6 +74,7 @@ import {
   type AsoDocument,
   type AsoExaminerConclusion,
   type AsoProcedureWaiver,
+  type AsoProcedureReuse,
   type AsoSignedDocument,
 } from "../schema/aso-documents";
 import { companies } from "../schema/companies";
@@ -145,23 +155,29 @@ export type AsoExamFacts = {
     jobRole: string | null;
     /** Função cadastrada (id estável): a declaração de inexistência de riscos casa por ele. */
     jobRoleId: string | null;
+    /** Data de desligamento (referência da exceção do Anexo II 4.1.1). */
+    dismissalDate: string | null;
   };
   company: { razaoSocial: string; cnpj: string | null; logoPath: string | null };
   examiner: Medico | null;
   procedures: HealthExamProcedure[];
   /** Complementares de outros exames do mesmo trabalhador na mesma empresa do exame (MED-07). */
   priorProcedures: {
+    id: string;
     procedureCode: string;
     otherDescription: string | null;
     performedAt: string;
     resultStatus: ProcedureResultStatus;
+    resultInterpretation: ProcedureResultInterpretation | null;
     companyId: string;
     /** Exame anterior onde o complementar foi registrado (onde se corrige o resultado). */
     healthExamId: string;
     examPerformedAt: string;
   }[];
-  /** Dispensas fundamentadas vigentes (não revogadas) do exame. */
+  /** Dispensas vigentes (não revogadas) do exame; o efeito é decidido no domínio. */
   waivers: AsoActiveWaiver[];
+  /** Aceites de aproveitamento vigentes (não revogados) do exame (NR-7 7.5.17). */
+  reuses: AsoActiveReuse[];
   /** Confirmação vigente: a mais recente do examinador atual sobre o registro atual do exame. */
   examinerConclusion: AsoExaminerConclusion | null;
 };
@@ -192,6 +208,7 @@ async function examFactsTx(
       gesName: ges.name,
       jobRole: jobRoles.title,
       jobRoleId: jobRoles.id,
+      dismissalDate: employees.dismissalDate,
     })
     .from(employees)
     .leftJoin(ges, and(eq(ges.id, employees.gesId), eq(ges.orgId, employees.orgId)))
@@ -229,15 +246,18 @@ async function examFactsTx(
     .from(procedures)
     .where(and(eq(procedures.orgId, ctx.tenantId), eq(procedures.healthExamId, exam.id)))
     .orderBy(asc(procedures.performedAt), asc(procedures.procedureCode));
-  // Aproveitamento (NR-7 7.5.17): só complementares de outros exames do mesmo trabalhador feitos
-  // na MESMA empresa do exame (MED-07); exame sem origem comprovada não aproveita nada.
+  // Complementares de outros exames do mesmo trabalhador feitos na MESMA empresa do exame
+  // (MED-07): base do "em dia" do periódico e candidatos ao aproveitamento do admissional (NR-7
+  // 7.5.17, só com aceite do coordenador). Exame sem origem comprovada não usa nenhum.
   const priorRows = exam.companyId
     ? await tx
         .select({
+          id: procedures.id,
           procedureCode: procedures.procedureCode,
           otherDescription: procedures.otherDescription,
           performedAt: procedures.performedAt,
           resultStatus: procedures.resultStatus,
+          resultInterpretation: procedures.resultInterpretation,
           companyId: procedures.companyId,
           healthExamId: procedures.healthExamId,
           examPerformedAt: healthExams.performedAt,
@@ -260,6 +280,7 @@ async function examFactsTx(
         )
     : [];
   const activeWaivers = await activeWaiversTx(tx, ctx.tenantId, exam);
+  const activeReuses = await activeReusesTx(tx, ctx.tenantId, exam.id);
   const [conclusion] = exam.doctorId
     ? await tx
         .select()
@@ -283,6 +304,7 @@ async function examFactsTx(
     procedures: rows,
     priorProcedures: priorRows,
     waivers: activeWaivers,
+    reuses: activeReuses,
     examinerConclusion: conclusion ?? null,
   };
 }
@@ -308,6 +330,7 @@ async function activeWaiversTx(
       procedureCode: waivers.procedureCode,
       otherDescription: waivers.otherDescription,
       reasonCategory: waivers.reasonCategory,
+      normativeRef: waivers.normativeRef,
       authorBasis: waivers.authorBasis,
       recordedAt: waivers.recordedAt,
     })
@@ -332,9 +355,43 @@ async function activeWaiversTx(
     procedureCode: row.procedureCode,
     otherDescription: row.otherDescription,
     reasonCategory: row.reasonCategory!,
+    normativeRef: row.normativeRef,
     authorBasis: row.authorBasis,
     recordedAt: row.recordedAt.toISOString(),
   }));
+}
+
+/** Aceites de aproveitamento do exame ainda não revogados (a revogação é outra linha). */
+async function activeReusesTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<AsoActiveReuse[]> {
+  const revoking = alias(reuses, "revoking");
+  const revocations = tx
+    .select({ one: sql`1` })
+    .from(revoking)
+    .where(and(eq(revoking.orgId, reuses.orgId), eq(revoking.revokesId, reuses.id)));
+  const rows = await tx
+    .select({
+      id: reuses.id,
+      procedureCode: reuses.procedureCode,
+      otherDescription: reuses.otherDescription,
+      sourceProcedureId: reuses.sourceProcedureId,
+      authorMedicoId: reuses.authorMedicoId,
+      recordedAt: reuses.recordedAt,
+    })
+    .from(reuses)
+    .where(
+      and(
+        eq(reuses.orgId, orgId),
+        eq(reuses.healthExamId, examId),
+        eq(reuses.action, "accepted"),
+        notExists(revocations),
+      ),
+    )
+    .orderBy(asc(reuses.recordedAt));
+  return rows.map((row) => ({ ...row, recordedAt: row.recordedAt.toISOString() }));
 }
 
 // ── Procedimentos realizados ─────────────────────────────────────────────────
@@ -374,6 +431,10 @@ export async function addExamProcedure(
           otherDescription: input.otherDescription ?? null,
           performedAt: input.performedAt,
           resultStatus: input.resultStatus,
+          resultInterpretation:
+            input.resultStatus === "available"
+              ? (input.resultInterpretation ?? null)
+              : null,
           createdBy: ctx.userId,
         })
         .returning();
@@ -383,28 +444,47 @@ export async function addExamProcedure(
 }
 
 /**
- * Atualiza só a situação do resultado do complementar (pendente → disponível ou o inverso). A
- * coluna é a única com UPDATE para o `app_runtime`; o resultado clínico nunca é gravado aqui.
+ * Atualiza a situação do resultado e/ou a interpretação (normal/alterado) do complementar. São as
+ * únicas colunas com UPDATE para o `app_runtime`; o resultado clínico nunca é gravado aqui.
+ * Resultado pendente não tem interpretação: marcar pendente limpa a interpretação.
  */
-export async function setExamProcedureResultStatus(
+export async function setExamProcedureResult(
   ctx: TenantContext,
   examId: string,
   procedureId: string,
-  resultStatus: ProcedureResultStatus,
+  update: ProcedureResultUpdate,
 ): Promise<HealthExamProcedure | null> {
   return auditedTenantWrite(ctx.tenantId, "medicine.exam_procedures.write_rejected", () =>
     actorTx(ctx, async (tx) => {
       const exam = await findExam(tx, ctx.tenantId, examId);
+      const where = and(
+        eq(procedures.orgId, ctx.tenantId),
+        eq(procedures.healthExamId, exam.id),
+        eq(procedures.id, procedureId),
+      );
+      const [current] = await tx
+        .select({
+          resultStatus: procedures.resultStatus,
+          resultInterpretation: procedures.resultInterpretation,
+        })
+        .from(procedures)
+        .where(where)
+        .limit(1)
+        .for("update");
+      if (!current) return null;
+      const resultStatus = update.resultStatus ?? current.resultStatus;
+      const resultInterpretation =
+        resultStatus === "pending"
+          ? null
+          : update.resultInterpretation !== undefined
+            ? update.resultInterpretation
+            : current.resultInterpretation;
+      if (resultStatus === "pending" && update.resultInterpretation)
+        throw new ValidationError(RESULT_INTERPRETATION_NEEDS_AVAILABLE_MESSAGE);
       const [row] = await tx
         .update(procedures)
-        .set({ resultStatus })
-        .where(
-          and(
-            eq(procedures.orgId, ctx.tenantId),
-            eq(procedures.healthExamId, exam.id),
-            eq(procedures.id, procedureId),
-          ),
-        )
+        .set({ resultStatus, resultInterpretation })
+        .where(where)
         .returning();
       return row ?? null;
     }),
@@ -514,8 +594,8 @@ export async function insertAsoDocument(
 }
 
 /**
- * Exame com prévia, ASO assinado arquivado ou dispensa médica de complementar (NOB-110, ato
- * clínico)? Bloqueia a exclusão do exame e do funcionário: o histórico é preservado (MED-11,
+ * Exame com prévia, ASO assinado arquivado, dispensa médica ou aceite de aproveitamento de
+ * complementar (NOB-110, atos clínicos)? Bloqueia a exclusão do exame e do funcionário: o histórico é preservado (MED-11,
  * MED-18).
  */
 export async function hasAsoDocumentsTx(
@@ -523,7 +603,7 @@ export async function hasAsoDocumentsTx(
   orgId: string,
   filter: { examId: string } | { employeeId: string },
 ): Promise<boolean> {
-  for (const table of [docs, signed, waivers]) {
+  for (const table of [docs, signed, waivers, reuses]) {
     const rows =
       "examId" in filter
         ? await tx
@@ -713,14 +793,16 @@ export async function listProcedureWaivers(
 }
 
 const WAIVER_FORBIDDEN =
-  "Só o médico examinador deste exame ou o médico responsável pelo PCMSO em vigor, pela conta vinculada e com identidade verificada, dispensa um exame previsto. Papel no escritório não substitui.";
+  "Só o médico responsável pelo PCMSO em vigor hoje na empresa do exame, pela conta vinculada e com identidade verificada, dispensa um exame previsto, e só por exceção prevista na NR-7. O médico examinador segue o PCMSO e não dispensa (NR-7 7.5.4 d); papel no escritório não substitui.";
+const WAIVER_REVOKE_FORBIDDEN =
+  "Só o médico examinador deste exame ou o médico responsável pelo PCMSO em vigor, pela conta vinculada e com identidade verificada, revoga uma dispensa. Papel no escritório não substitui.";
 
 /**
- * Quem pode dispensar (ou revogar a dispensa) no exame: médico (CRM) com acesso clínico efetivo
- * (NOB-158), examinador do exame ou coordenador com designação em vigor hoje na empresa do exame.
- * Mesma regra da policy `aso_procedure_waivers_insert`.
+ * Quem pode REVOGAR uma dispensa no exame (regra anterior, mantida): médico (CRM) com acesso clínico
+ * efetivo (NOB-158), examinador do exame ou coordenador com designação em vigor hoje na empresa do
+ * exame. Mesma regra da policy `aso_procedure_waivers_insert` para `revoked`.
  */
-async function waiverAuthorTx(
+async function waiverRevokerTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   exam: { doctorId: string | null; companyId: string | null },
@@ -743,43 +825,105 @@ async function waiverAuthorTx(
     // Psicólogo (CRP) não dispensa exame médico, nem como examinador cadastrado por engano.
     if (medico?.profession === "physician") return candidate;
   }
-  throw new ForbiddenError(WAIVER_FORBIDDEN);
-}
-
-function waiverRejected(error: unknown): never {
-  const code = (error as { cause?: { code?: string } }).cause?.code;
-  if (code === "42501") throw new ForbiddenError(WAIVER_FORBIDDEN);
-  if (code === "23505") throw new ValidationError("Esta dispensa já foi revogada.");
-  throw error;
+  throw new ForbiddenError(WAIVER_REVOKE_FORBIDDEN);
 }
 
 /**
- * Registra a dispensa fundamentada de um complementar previsto (`isPlanned` conferido pelo núcleo
- * contra o plano aprovado). Uma dispensa vigente por procedimento; a RLS confere o autor de novo.
+ * Médico responsável pelo PCMSO em vigor hoje na empresa, pela conta da sessão: médico (CRM) com
+ * acesso clínico efetivo (NOB-158) e designação vigente sem sobreposição. Único autor da dispensa
+ * normativa, do aceite de aproveitamento (NR-7 7.5.17) e da liberação clínica do ASO externo.
+ */
+async function coordinatorInForceAuthorTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  companyId: string,
+  forbidden: string,
+): Promise<{ medicoId: string; crm: string | null; registrationUf: string | null }> {
+  const clinical = await actorClinicalMedicoIdsTx(tx, ctx.tenantId);
+  if (clinical.length) {
+    const assignment = await assignmentInForceTodayTx(tx, ctx.tenantId, companyId);
+    if (assignment && clinical.includes(assignment.medicoId)) {
+      const [medico] = await tx
+        .select({
+          profession: medicos.profession,
+          crm: medicos.crm,
+          registrationUf: medicos.registrationUf,
+        })
+        .from(medicos)
+        .where(and(eq(medicos.orgId, ctx.tenantId), eq(medicos.id, assignment.medicoId)))
+        .limit(1);
+      if (medico?.profession === "physician")
+        return {
+          medicoId: assignment.medicoId,
+          crm: medico.crm,
+          registrationUf: medico.registrationUf,
+        };
+    }
+  }
+  throw new ForbiddenError(forbidden);
+}
+
+function waiverRejected(error: unknown, forbidden = WAIVER_FORBIDDEN): never {
+  const code = (error as { cause?: { code?: string } }).cause?.code;
+  const message = (error as { cause?: { message?: string } }).cause?.message;
+  if (code === "42501") throw new ForbiddenError(forbidden);
+  if (code === "23505") throw new ValidationError("Esta dispensa já foi revogada.");
+  if (code === "23514" && message && !/violates/.test(message))
+    throw new ValidationError(message);
+  throw error;
+}
+
+const sameDescription = (a: string | null | undefined, b: string | null | undefined) =>
+  (a ?? "").trim().toLocaleLowerCase("pt-BR") ===
+  (b ?? "").trim().toLocaleLowerCase("pt-BR");
+
+/**
+ * Registra a dispensa de um complementar previsto por exceção da NR-7 (lista fechada). `problem`
+ * vem do núcleo (previsto neste exame, situação e exceção normativa, conferidos contra o plano
+ * aprovado) e só é aplicado depois da autorização. Uma dispensa normativa vigente por
+ * procedimento; resultado pendente nunca é dispensado. A RLS e o gatilho conferem de novo.
  */
 export async function insertProcedureWaiver(
   ctx: TenantContext,
   examId: string,
   input: ProcedureWaiverValues,
-  isPlanned: boolean,
+  problem: string | null,
 ): Promise<AsoProcedureWaiver> {
   return auditedTenantWrite(ctx.tenantId, "medicine.aso_waivers.write_rejected", () =>
     actorTx(ctx, async (tx) => {
       const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
       const companyId = originCompany(exam);
-      const author = await waiverAuthorTx(tx, ctx, exam);
-      if (!isPlanned)
-        throw new ValidationError(
-          "Só um exame previsto no plano aprovado para o grupo e a função do trabalhador pode ser dispensado.",
-        );
+      const author = await coordinatorInForceAuthorTx(
+        tx,
+        ctx,
+        companyId,
+        WAIVER_FORBIDDEN,
+      );
+      if (problem) throw new ValidationError(problem);
       const otherDescription = input.otherDescription ?? null;
+      const pending = await tx
+        .select({ id: procedures.id, otherDescription: procedures.otherDescription })
+        .from(procedures)
+        .where(
+          and(
+            eq(procedures.orgId, ctx.tenantId),
+            eq(procedures.healthExamId, exam.id),
+            eq(procedures.procedureCode, input.code),
+            eq(procedures.resultStatus, "pending"),
+          ),
+        );
+      if (pending.some((p) => sameDescription(p.otherDescription, otherDescription)))
+        throw new ValidationError(
+          "O procedimento tem resultado pendente neste exame: resultado pendente não é dispensado. O ASO fica pendente até o resultado estar disponível.",
+        );
       const active = await activeWaiversTx(tx, ctx.tenantId, exam);
+      // Dispensa anterior à revisão clínica (sem referência normativa) não tem efeito e não impede.
       if (
         active.some(
           (w) =>
+            w.normativeRef &&
             w.procedureCode === input.code &&
-            (w.otherDescription ?? "").trim().toLocaleLowerCase("pt-BR") ===
-              (otherDescription ?? "").trim().toLocaleLowerCase("pt-BR"),
+            sameDescription(w.otherDescription, otherDescription),
         )
       )
         throw new ValidationError(
@@ -796,9 +940,10 @@ export async function insertProcedureWaiver(
             procedureCode: input.code,
             otherDescription,
             reasonCategory: input.reasonCategory,
+            normativeRef: input.normativeRef,
             justification: input.justification,
             authorMedicoId: author.medicoId,
-            authorBasis: author.basis,
+            authorBasis: "coordinator",
             recordedBy: ctx.userId,
           })
           .returning();
@@ -821,7 +966,7 @@ export async function revokeProcedureWaiver(
     actorTx(ctx, async (tx) => {
       const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
       const companyId = originCompany(exam);
-      const author = await waiverAuthorTx(tx, ctx, exam);
+      const author = await waiverRevokerTx(tx, ctx, exam);
       const [target] = await tx
         .select()
         .from(waivers)
@@ -856,7 +1001,197 @@ export async function revokeProcedureWaiver(
           .returning();
         return row;
       } catch (error) {
-        waiverRejected(error);
+        waiverRejected(error, WAIVER_REVOKE_FORBIDDEN);
+      }
+    }),
+  );
+}
+
+// ── Aproveitamento de complementar no admissional (NR-7 7.5.17) ──────────────
+
+const REUSE_FORBIDDEN =
+  "Só o médico responsável pelo PCMSO em vigor hoje na empresa do exame, pela conta vinculada e com identidade verificada, aceita o aproveitamento de complementar anterior (NR-7 7.5.17, a critério do médico responsável). Examinador, psicólogo, owner e equipe não aceitam.";
+
+export type AsoProcedureReuseItem = Omit<AsoProcedureReuse, "recordedAt"> & {
+  recordedAt: string;
+  authorName: string | null;
+  /** Aceite revogado por outra linha. */
+  revokedById: string | null;
+};
+
+/** Histórico de aceites e revogações de aproveitamento do exame, do mais antigo ao mais recente. */
+export async function listProcedureReuses(
+  ctx: TenantContext,
+  examId: string,
+): Promise<AsoProcedureReuseItem[]> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    const rows = await tx
+      .select({ reuse: reuses, authorName: medicos.name })
+      .from(reuses)
+      .leftJoin(
+        medicos,
+        and(eq(medicos.id, reuses.authorMedicoId), eq(medicos.orgId, reuses.orgId)),
+      )
+      .where(and(eq(reuses.orgId, ctx.tenantId), eq(reuses.healthExamId, exam.id)))
+      .orderBy(asc(reuses.recordedAt));
+    return rows.map(({ reuse, authorName }) => ({
+      ...reuse,
+      recordedAt: reuse.recordedAt.toISOString(),
+      authorName: authorName ?? null,
+      revokedById: rows.find((r) => r.reuse.revokesId === reuse.id)?.reuse.id ?? null,
+    }));
+  });
+}
+
+function reuseRejected(error: unknown): never {
+  const code = (error as { cause?: { code?: string } }).cause?.code;
+  const message = (error as { cause?: { message?: string } }).cause?.message;
+  if (code === "42501") throw new ForbiddenError(REUSE_FORBIDDEN);
+  if (code === "23505")
+    throw new ValidationError(
+      "Este aceite já foi revogado, ou já há aproveitamento vigente deste procedimento neste exame.",
+    );
+  if (code === "23514" && message && !/violates/.test(message))
+    throw new ValidationError(message);
+  throw error;
+}
+
+/**
+ * Aceite explícito do aproveitamento de complementar anterior no admissional (NR-7 7.5.17) pelo
+ * médico responsável pelo PCMSO em vigor. O complementar de origem é lido aqui (nunca do cliente):
+ * outro exame do MESMO trabalhador, na MESMA empresa (MED-07, decisão do produto), resultado
+ * disponível, nos 90 dias anteriores. `problem` vem do núcleo (previsto neste exame e ainda não
+ * atendido) e só é aplicado depois da autorização. A RLS confere de novo.
+ */
+export async function insertProcedureReuse(
+  ctx: TenantContext,
+  examId: string,
+  input: ProcedureReuseValues,
+  problem: string | null,
+): Promise<AsoProcedureReuse> {
+  return auditedTenantWrite(ctx.tenantId, "medicine.aso_reuses.write_rejected", () =>
+    actorTx(ctx, async (tx) => {
+      const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
+      const companyId = originCompany(exam);
+      const author = await coordinatorInForceAuthorTx(
+        tx,
+        ctx,
+        companyId,
+        REUSE_FORBIDDEN,
+      );
+      if (problem) throw new ValidationError(problem);
+      const [source] = await tx
+        .select({
+          id: procedures.id,
+          procedureCode: procedures.procedureCode,
+          otherDescription: procedures.otherDescription,
+          performedAt: procedures.performedAt,
+          resultStatus: procedures.resultStatus,
+          companyId: procedures.companyId,
+          healthExamId: procedures.healthExamId,
+          employeeId: healthExams.employeeId,
+        })
+        .from(procedures)
+        .innerJoin(
+          healthExams,
+          and(
+            eq(healthExams.id, procedures.healthExamId),
+            eq(healthExams.orgId, procedures.orgId),
+          ),
+        )
+        .where(
+          and(
+            eq(procedures.orgId, ctx.tenantId),
+            eq(procedures.id, input.sourceProcedureId),
+          ),
+        )
+        .limit(1);
+      if (
+        !source ||
+        source.employeeId !== exam.employeeId ||
+        source.healthExamId === exam.id
+      )
+        throw new ValidationError(
+          "O complementar a aproveitar precisa ser de outro exame deste mesmo trabalhador.",
+        );
+      const sourceProblem = reuseCandidateProblem(exam, source);
+      if (sourceProblem) throw new ValidationError(sourceProblem);
+      try {
+        const [row] = await tx
+          .insert(reuses)
+          .values({
+            orgId: ctx.tenantId,
+            companyId,
+            healthExamId: exam.id,
+            action: "accepted",
+            sourceProcedureId: source.id,
+            procedureCode: source.procedureCode,
+            otherDescription: source.otherDescription,
+            justification: input.justification,
+            authorMedicoId: author.medicoId,
+            recordedBy: ctx.userId,
+          })
+          .returning();
+        return row;
+      } catch (error) {
+        reuseRejected(error);
+      }
+    }),
+  );
+}
+
+/** Revoga um aceite vigente: nova linha `revoked` com justificativa; o aceite original fica. */
+export async function revokeProcedureReuse(
+  ctx: TenantContext,
+  examId: string,
+  reuseId: string,
+  justification: string,
+): Promise<AsoProcedureReuse> {
+  return auditedTenantWrite(ctx.tenantId, "medicine.aso_reuses.write_rejected", () =>
+    actorTx(ctx, async (tx) => {
+      const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
+      const companyId = originCompany(exam);
+      const author = await coordinatorInForceAuthorTx(
+        tx,
+        ctx,
+        companyId,
+        REUSE_FORBIDDEN,
+      );
+      const [target] = await tx
+        .select()
+        .from(reuses)
+        .where(
+          and(
+            eq(reuses.orgId, ctx.tenantId),
+            eq(reuses.healthExamId, exam.id),
+            eq(reuses.id, reuseId),
+          ),
+        )
+        .limit(1);
+      if (!target) throw new NotFoundError();
+      if (target.action !== "accepted")
+        throw new ValidationError("Só um aceite de aproveitamento pode ser revogado.");
+      try {
+        const [row] = await tx
+          .insert(reuses)
+          .values({
+            orgId: ctx.tenantId,
+            companyId,
+            healthExamId: exam.id,
+            action: "revoked",
+            sourceProcedureId: target.sourceProcedureId,
+            procedureCode: target.procedureCode,
+            otherDescription: target.otherDescription,
+            justification,
+            revokesId: target.id,
+            authorMedicoId: author.medicoId,
+            recordedBy: ctx.userId,
+          })
+          .returning();
+        return row;
+      } catch (error) {
+        reuseRejected(error);
       }
     }),
   );
@@ -1032,11 +1367,12 @@ export async function getSignedAso(
 }
 
 /**
- * Complementares previstos não atendidos (NOB-110: plano aprovado, aproveitamento na mesma empresa
- * e dispensa vigente), lidos na transação de quem chama — no registro do ASO externo, com o exame
- * travado. Mesma conta de `plannedComplementaryStatus` usada na conferência.
+ * Complementares do exame na transação de quem chama (com o exame travado): os previstos não
+ * atendidos (NOB-110: plano aprovado por tipo de exame, aproveitamento aceito, em dia e dispensa
+ * normativa — mesma conta de `plannedComplementaryStatus` da conferência) e os com resultado
+ * ALTERADO (NOB-163, P4).
  */
-async function pendingComplementaryTx(
+async function complementaryStateTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   exam: Awaited<ReturnType<typeof findExam>>,
@@ -1044,7 +1380,14 @@ async function pendingComplementaryTx(
 ) {
   const data = await examFactsTx(tx, ctx, exam);
   const planItems = await approvedPlanItemsTx(tx, ctx.tenantId, companyId);
-  return pendingPlannedComplementary(
+  const procedureFacts = data.procedures.map((p) => ({
+    procedureCode: p.procedureCode,
+    otherDescription: p.otherDescription,
+    performedAt: p.performedAt,
+    resultStatus: p.resultStatus,
+    resultInterpretation: p.resultInterpretation,
+  }));
+  const pending = pendingPlannedComplementary(
     plannedComplementaryStatus({
       exam: {
         examType: exam.examType,
@@ -1053,17 +1396,63 @@ async function pendingComplementaryTx(
         companyId: exam.companyId,
         clinicalExamModality: exam.clinicalExamModality ?? null,
       },
-      procedures: data.procedures.map((p) => ({
-        procedureCode: p.procedureCode,
-        otherDescription: p.otherDescription,
-        performedAt: p.performedAt,
-        resultStatus: p.resultStatus,
-      })),
+      employee: data.employee,
+      procedures: procedureFacts,
       priorProcedures: data.priorProcedures,
       waivers: data.waivers,
+      reuses: data.reuses,
       plannedProcedures: plannedProceduresForEmployee(planItems, data.employee),
     }),
   );
+  const altered = alteredComplementary({
+    procedures: procedureFacts,
+    priorProcedures: data.priorProcedures,
+    reuses: data.reuses,
+  });
+  return { pending, altered };
+}
+
+/**
+ * O signatário do ASO externo é o coordenador do PCMSO em vigor hoje na empresa (mesmo médico do
+ * exame, ou mesmo CRM/UF)? Nesse caso o resultado alterado já foi avaliado por ele: o ASO é
+ * efetivo sem liberação (não é autoliberação). Mesma regra do gatilho da 0101.
+ */
+async function coordinatorIsSignerTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+  exam: { doctorId: string | null },
+  signer: { registration: string; uf: string },
+): Promise<boolean> {
+  const assignment = await assignmentInForceTodayTx(tx, orgId, companyId);
+  if (!assignment) return false;
+  if (exam.doctorId && assignment.medicoId === exam.doctorId) return true;
+  const [coordinator] = await tx
+    .select({ crm: medicos.crm, uf: medicos.registrationUf })
+    .from(medicos)
+    .where(and(eq(medicos.orgId, orgId), eq(medicos.id, assignment.medicoId)))
+    .limit(1);
+  const number = (value: string | null) => (value ?? "").replace(/[-./\s]/g, "");
+  const uf = (value: string | null) => (value ?? "").trim().toUpperCase();
+  return (
+    !!coordinator &&
+    number(coordinator.crm) !== "" &&
+    number(coordinator.crm) === number(signer.registration) &&
+    uf(coordinator.uf) === uf(signer.uf)
+  );
+}
+
+/** O signatário informado é o coordenador do PCMSO em vigor (conferência prévia do fluxo B)? */
+export async function externalSignerIsCoordinator(
+  ctx: TenantContext,
+  examId: string,
+  signer: { registration: string; uf: string },
+): Promise<boolean> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    if (!exam.companyId) return false;
+    return coordinatorIsSignerTx(tx, ctx.tenantId, exam.companyId, exam, signer);
+  });
 }
 
 export type SignedAsoFile = {
@@ -1100,19 +1489,24 @@ export async function insertSignedAso(
 
       // Fluxo B: o signatário como consta no documento da clínica externa.
       let signer = { registration: input.signerRegistration, uf: input.signerUf };
-      // Fluxo B (NOB-163, P4): conferência de 6 campos com o exame travado. Divergência de cadastro
-      // recusa o registro; pendência clínica é aceita, mas o ASO só é efetivo após a liberação.
+      // Fluxo B (NOB-163, P4): conferência de 6 campos (inclusive a conclusão) e dos complementares
+      // previstos com o exame travado. Divergência ou complementar previsto pendente recusa o
+      // registro; resultado alterado é a única pendência clínica (liberável pelo coordenador).
       let clinical: ExternalAsoDivergence[] = [];
+      let selfReviewed = false;
       if (input.origin === "external_clinic") {
         // Exame clínico remoto: recusado, não liberável; sem modalidade: informar antes.
         const modalityProblem = externalAsoModalityProblem(exam.clinicalExamModality);
         if (modalityProblem) throw new ValidationError(modalityProblem);
         // Fonte da verdade: releitura com o exame travado (FOR UPDATE) — complementares previstos
-        // (plano aprovado, aproveitamento e dispensa vigente), aptidão e modalidade. A leitura do
-        // núcleo antes do upload é só falha antecipada.
+        // (plano aprovado, aproveitamento aceito, em dia e dispensa normativa), interpretação dos
+        // resultados, aptidão e modalidade. A leitura do núcleo antes do upload é só falha
+        // antecipada.
+        const state = await complementaryStateTx(tx, ctx, exam, companyId);
         const facts = {
           ...(await externalExamFactsTx(tx, ctx.tenantId, exam)),
-          pendingComplementary: await pendingComplementaryTx(tx, ctx, exam, companyId),
+          pendingComplementary: state.pending,
+          alteredComplementary: state.altered,
         };
         const divergences = externalAsoDivergences(
           {
@@ -1131,6 +1525,14 @@ export async function insertSignedAso(
         if (registrationDivergences(divergences).length)
           throw new ValidationError(externalAsoRefusalMessage(divergences));
         clinical = clinicalDivergences(divergences);
+        // Signatário é o coordenador em vigor: ele mesmo avaliou os resultados alterados.
+        if (
+          clinical.length &&
+          (await coordinatorIsSignerTx(tx, ctx.tenantId, companyId, exam, signer))
+        ) {
+          clinical = [];
+          selfReviewed = true;
+        }
       }
       if (input.origin === "examiner") {
         if (!exam.doctorId)
@@ -1248,6 +1650,7 @@ export async function insertSignedAso(
             docExamDate: input.docExamDate,
             clinicalReleaseRequired: clinical.length > 0,
             clinicalPendencies: clinical.length ? clinical : null,
+            clinicalSelfReviewed: selfReviewed,
           })
           .returning();
         return toSignedItem(row, [...existing, row]);
@@ -1272,34 +1675,11 @@ export type AsoExternalReleaseItem = Omit<AsoExternalRelease, "recordedAt"> & {
  * (NOB-158) que é o coordenador do PCMSO em vigor hoje na empresa do exame. O examinador do exame,
  * outros médicos, psicólogo, owner e equipe não. Mesma regra da policy `aso_external_releases_insert`.
  */
-async function externalReleaseAuthorTx(
+const externalReleaseAuthorTx = (
   tx: TenantTransaction,
   ctx: TenantContext,
   companyId: string,
-): Promise<{ medicoId: string; crm: string | null; registrationUf: string | null }> {
-  const clinical = await actorClinicalMedicoIdsTx(tx, ctx.tenantId);
-  if (clinical.length) {
-    const assignment = await assignmentInForceTodayTx(tx, ctx.tenantId, companyId);
-    if (assignment && clinical.includes(assignment.medicoId)) {
-      const [medico] = await tx
-        .select({
-          profession: medicos.profession,
-          crm: medicos.crm,
-          registrationUf: medicos.registrationUf,
-        })
-        .from(medicos)
-        .where(and(eq(medicos.orgId, ctx.tenantId), eq(medicos.id, assignment.medicoId)))
-        .limit(1);
-      if (medico?.profession === "physician")
-        return {
-          medicoId: assignment.medicoId,
-          crm: medico.crm,
-          registrationUf: medico.registrationUf,
-        };
-    }
-  }
-  throw new ForbiddenError(EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
-}
+) => coordinatorInForceAuthorTx(tx, ctx, companyId, EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
 
 /**
  * Autoliberação (NOB-163): o coordenador não libera a conclusão de um exame em que ele é o
@@ -1323,6 +1703,27 @@ function assertNotSelfRelease(
     uf(author.registrationUf) === uf(signer.signerUf)
   )
     throw new ForbiddenError(EXTERNAL_RELEASE_SELF_MESSAGE);
+}
+
+/**
+ * A conta da sessão é o médico responsável pelo PCMSO em vigor hoje na empresa do exame? Só orienta
+ * a UI (dispensa normativa e aceite de aproveitamento); o servidor e a RLS conferem de novo.
+ */
+export async function isCoordinatorInForce(
+  ctx: TenantContext,
+  examId: string,
+): Promise<boolean> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    if (!exam.companyId) return false;
+    try {
+      await coordinatorInForceAuthorTx(tx, ctx, exam.companyId, REUSE_FORBIDDEN);
+      return true;
+    } catch (error) {
+      if (error instanceof ForbiddenError) return false;
+      throw error;
+    }
+  });
 }
 
 /** A conta da sessão pode liberar pendência clínica de ASO externo neste exame? (só para a UI) */
@@ -1423,7 +1824,7 @@ export async function insertExternalRelease(
         assertNotSelfRelease(author, exam, target);
         if (target.origin !== "external_clinic" || !target.clinicalReleaseRequired)
           throw new ValidationError(
-            "Este ASO não tem pendência clínica a liberar: só ASO de clínica externa conferido com pendência clínica é liberado pelo coordenador.",
+            "Este ASO não tem pendência clínica a liberar: só ASO de clínica externa conferido com resultado alterado é liberado pelo coordenador.",
           );
         const { rows, items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
         if (rows.some((r) => r.replacesId === target.id))
@@ -1433,6 +1834,30 @@ export async function insertExternalRelease(
         if (items.find((i) => i.id === target.id)?.activeRelease)
           throw new ValidationError(
             "Já há liberação clínica vigente para este ASO. Revogue-a antes de registrar outra.",
+          );
+        // Releitura com o exame travado (P3/P4): exame clínico presencial, nenhum complementar
+        // previsto faltando ou com resultado pendente, e o resultado alterado ainda existe. Fora
+        // disso não há o que liberar (a pendência mudou: corrija o exame ou substitua o ASO).
+        const modalityProblem = externalAsoModalityProblem(exam.clinicalExamModality);
+        if (modalityProblem)
+          throw new ValidationError(
+            `${EXTERNAL_RELEASE_STALE_MESSAGE}: ${modalityProblem}`,
+          );
+        const state = await complementaryStateTx(tx, ctx, exam, companyId);
+        if (state.pending.length)
+          throw new ValidationError(
+            `${EXTERNAL_RELEASE_STALE_MESSAGE}: complementar previsto ${state.pending
+              .map(
+                (p) =>
+                  `${p.procedureCode} ${p.label} (${p.state === "missing" ? "não registrado" : "resultado pendente"})`,
+              )
+              .join(
+                ", ",
+              )}. O ASO fica pendente até o exame ser realizado, com resultado disponível.`,
+          );
+        if (!state.altered.length)
+          throw new ValidationError(
+            `${EXTERNAL_RELEASE_STALE_MESSAGE}: não há mais complementar com resultado alterado neste exame. Pendência registrada antes da revisão clínica (por exemplo, conclusão diferente da aptidão) não é liberável: corrija o exame e substitua o ASO.`,
           );
         try {
           const [row] = await tx

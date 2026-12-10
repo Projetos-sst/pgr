@@ -233,7 +233,7 @@ export async function deleteEmployee(orgId: string, id: string): Promise<boolean
         // Prévias de ASO são histórico médico (NR-7 7.6.1.1): o funcionário não é apagado com elas.
         if (await hasAsoDocumentsTx(tx, orgId, { employeeId: id }))
           throw new EntityInUseError(
-            "Funcionário com prévia de ASO arquivada, ASO assinado ou dispensa médica de exame complementar não pode ser excluído; altere a situação para desligado.",
+            "Funcionário com prévia de ASO arquivada, ASO assinado, dispensa médica ou aproveitamento de exame complementar não pode ser excluído; altere a situação para desligado.",
           );
         const rows = await tx
           .delete(employees)

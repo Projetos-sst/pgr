@@ -3,10 +3,11 @@
 import { useId, type FormEvent } from "react";
 
 import {
-  ASO_WAIVER_REASON_CATEGORIES,
-  ASO_WAIVER_REASON_LABELS,
+  PROCEDURE_RESULT_INTERPRETATION_LABELS,
+  PROCEDURE_RESULT_INTERPRETATIONS,
   PROCEDURE_RESULT_STATUS_LABELS,
   PROCEDURE_RESULT_STATUSES,
+  type ProcedureResultInterpretation,
   type ProcedureResultStatus,
 } from "@/shared/domains/medicine/aso";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
@@ -15,8 +16,10 @@ import {
   confirmExamCompanyOriginAction,
   confirmExaminerConclusionAction,
   generateAsoDocumentAction,
+  recordProcedureReuseAction,
   recordProcedureWaiverAction,
   removeExamProcedureAction,
+  revokeProcedureReuseAction,
   revokeProcedureWaiverAction,
   setExamProcedureResultStatusAction,
 } from "@/shared/server/actions/medicine/aso";
@@ -37,7 +40,10 @@ const describeAsoPath = pathDescriber({
     otherDescription: "Descrição do procedimento",
     performedAt: "Data de realização",
     resultStatus: "Situação do resultado",
+    resultInterpretation: "Interpretação do resultado",
     reasonCategory: "Motivo da dispensa",
+    normativeRef: "Exceção da NR-7",
+    sourceProcedureId: "Complementar anterior",
     justification: "Justificativa",
     conclusion: "Conclusão para o ASO",
   },
@@ -49,14 +55,18 @@ const RESULT_STATUS_OPTIONS = PROCEDURE_RESULT_STATUSES.map((value) => ({
   value,
   label: PROCEDURE_RESULT_STATUS_LABELS[value],
 }));
-const WAIVER_REASON_OPTIONS = ASO_WAIVER_REASON_CATEGORIES.map((value) => ({
-  value,
-  label: ASO_WAIVER_REASON_LABELS[value],
-}));
+const INTERPRETATION_OPTIONS = [
+  { value: "", label: "Não informada" },
+  ...PROCEDURE_RESULT_INTERPRETATIONS.map((value) => ({
+    value,
+    label: PROCEDURE_RESULT_INTERPRETATION_LABELS[value],
+  })),
+];
 
 /**
- * Registra um exame complementar realizado: código da Tabela 27, data e se o resultado já está
- * disponível (NOB-110). Sem resultado clínico.
+ * Registra um exame complementar realizado: código da Tabela 27, data, se o resultado já está
+ * disponível (NOB-110) e, com resultado disponível, a interpretação normal/alterado (dado clínico,
+ * fora do ASO). Sem o resultado clínico em si.
  */
 export function ProcedureForm({ examId }: { examId: string }) {
   const { pending, feedback, run } = useSubmit();
@@ -71,9 +81,16 @@ export function ProcedureForm({ examId }: { examId: string }) {
           otherDescription: (fd.get("otherDescription") as string) || undefined,
           performedAt: fd.get("performedAt"),
           resultStatus: fd.get("resultStatus") || "available",
+          resultInterpretation: fd.get("resultInterpretation") || null,
         }),
       {
-        slots: ["code", "otherDescription", "performedAt", "resultStatus"],
+        slots: [
+          "code",
+          "otherDescription",
+          "performedAt",
+          "resultStatus",
+          "resultInterpretation",
+        ],
         onOk: () => form.reset(),
       },
     );
@@ -108,6 +125,13 @@ export function ProcedureForm({ examId }: { examId: string }) {
         defaultValue="available"
         options={RESULT_STATUS_OPTIONS}
         error={feedback.fields.resultStatus}
+      />
+      <SelectField
+        label="Interpretação do resultado (só com resultado disponível; dado clínico, fora do ASO)"
+        name="resultInterpretation"
+        defaultValue=""
+        options={INTERPRETATION_OPTIONS}
+        error={feedback.fields.resultInterpretation}
       />
       <SubmitButton pending={pending} label="Registrar exame realizado" />
     </form>
@@ -178,6 +202,51 @@ export function ProcedureResultStatusButton({
   );
 }
 
+/**
+ * Interpretação do resultado disponível (normal/alterado), dado clínico que nunca vai para o ASO.
+ * Alterado vira a única pendência clínica liberável do ASO de clínica externa (NOB-163, P4).
+ */
+export function ProcedureInterpretationButtons({
+  examId,
+  procedureId,
+  current,
+}: {
+  examId: string;
+  procedureId: string;
+  current: ProcedureResultInterpretation | null;
+}) {
+  const { pending, feedback, run } = useSubmit();
+  const options: { value: ProcedureResultInterpretation | null; label: string }[] = [
+    { value: "normal", label: "Marcar normal" },
+    { value: "altered", label: "Marcar alterado" },
+    { value: null, label: "Limpar interpretação" },
+  ];
+  return (
+    <span className="inline-flex items-center gap-2">
+      <FormError message={feedback.formError} details={feedback.details} />
+      {options
+        .filter((o) => o.value !== current)
+        .map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            disabled={pending}
+            className="text-xs underline disabled:opacity-50"
+            onClick={() =>
+              run(() =>
+                setExamProcedureResultStatusAction(examId, procedureId, {
+                  resultInterpretation: o.value,
+                }),
+              )
+            }
+          >
+            {o.label}
+          </button>
+        ))}
+    </span>
+  );
+}
+
 export type WaivableProcedure = {
   procedureCode: string;
   otherDescription: string | null;
@@ -185,15 +254,18 @@ export type WaivableProcedure = {
 };
 
 /**
- * Dispensa fundamentada de complementar previsto (NOB-110): só o médico examinador do exame ou o
- * coordenador do PCMSO em vigor, pela conta vinculada (o servidor e o banco conferem).
+ * Dispensa de complementar previsto por EXCEÇÃO DA NR-7 (lista fechada): só o médico responsável
+ * pelo PCMSO em vigor, pela conta vinculada (o servidor e o banco conferem). O examinador não
+ * dispensa (NR-7 7.5.4 d).
  */
 export function ProcedureWaiverForm({
   examId,
   procedures,
+  exceptions,
 }: {
   examId: string;
   procedures: WaivableProcedure[];
+  exceptions: { id: string; label: string; guidance: string }[];
 }) {
   const { pending, feedback, run } = useSubmit();
   const options = procedures.map((p, index) => ({
@@ -210,10 +282,11 @@ export function ProcedureWaiverForm({
         recordProcedureWaiverAction(examId, {
           code: chosen?.procedureCode ?? "",
           otherDescription: chosen?.otherDescription ?? undefined,
-          reasonCategory: fd.get("reasonCategory"),
+          reasonCategory: "normative_exception",
+          normativeRef: fd.get("normativeRef"),
           justification: fd.get("justification"),
         }),
-      { slots: ["reasonCategory", "justification"], onOk: () => form.reset() },
+      { slots: ["normativeRef", "justification"], onOk: () => form.reset() },
     );
   }
   return (
@@ -226,12 +299,17 @@ export function ProcedureWaiverForm({
         options={options}
       />
       <SelectField
-        label="Motivo da dispensa"
-        name="reasonCategory"
+        label="Exceção prevista na NR-7"
+        name="normativeRef"
         required
-        options={WAIVER_REASON_OPTIONS}
-        error={feedback.fields.reasonCategory}
+        options={exceptions.map((e) => ({ value: e.id, label: e.label }))}
+        error={feedback.fields.normativeRef}
       />
+      <ul className="text-text-subtle list-disc pl-5 text-xs">
+        {exceptions.map((e) => (
+          <li key={e.id}>{e.guidance}</li>
+        ))}
+      </ul>
       <TextAreaField
         label="Justificativa técnica (mínimo de 15 caracteres; sem resultado, diagnóstico ou CID)"
         name="justification"
@@ -239,7 +317,97 @@ export function ProcedureWaiverForm({
         rows={3}
         error={feedback.fields.justification}
       />
-      <SubmitButton pending={pending} label="Registrar dispensa como médico" />
+      <SubmitButton
+        pending={pending}
+        label="Registrar dispensa como médico responsável pelo PCMSO"
+      />
+    </form>
+  );
+}
+
+export type ReuseCandidateOption = { sourceProcedureId: string; label: string };
+
+/**
+ * Aceite do aproveitamento de complementar anterior no admissional (NR-7 7.5.17, a critério do
+ * médico responsável): só o médico responsável pelo PCMSO em vigor, pela conta vinculada. Nunca
+ * automático; "mesma empresa" é decisão do produto (MED-07).
+ */
+export function ProcedureReuseForm({
+  examId,
+  candidates,
+}: {
+  examId: string;
+  candidates: ReuseCandidateOption[];
+}) {
+  const { pending, feedback, run } = useSubmit();
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    run(
+      () =>
+        recordProcedureReuseAction(examId, {
+          sourceProcedureId: fd.get("sourceProcedureId"),
+          justification: fd.get("justification"),
+        }),
+      { slots: ["sourceProcedureId", "justification"], onOk: () => form.reset() },
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-3">
+      <FormError message={feedback.formError} details={feedback.details} />
+      <SelectField
+        label="Complementar anterior a aproveitar"
+        name="sourceProcedureId"
+        required
+        options={candidates.map((c) => ({ value: c.sourceProcedureId, label: c.label }))}
+        error={feedback.fields.sourceProcedureId}
+      />
+      <TextAreaField
+        label="Justificativa do aceite (mínimo de 15 caracteres; sem resultado, diagnóstico ou CID)"
+        name="justification"
+        required
+        rows={3}
+        error={feedback.fields.justification}
+      />
+      <SubmitButton
+        pending={pending}
+        label="Aceitar aproveitamento como médico responsável pelo PCMSO"
+      />
+    </form>
+  );
+}
+
+/** Revoga um aceite de aproveitamento (nova linha com justificativa; o aceite fica no histórico). */
+export function RevokeReuseForm({
+  examId,
+  reuseId,
+}: {
+  examId: string;
+  reuseId: string;
+}) {
+  const { pending, feedback, run } = useSubmit();
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const fd = new FormData(event.currentTarget);
+    run(
+      () =>
+        revokeProcedureReuseAction(examId, reuseId, {
+          justification: fd.get("justification"),
+        }),
+      { slots: ["justification"] },
+    );
+  }
+  return (
+    <form onSubmit={onSubmit} className="flex flex-col gap-2">
+      <FormError message={feedback.formError} details={feedback.details} />
+      <TextField
+        label="Motivo da revogação (mínimo de 15 caracteres)"
+        name="justification"
+        required
+        error={feedback.fields.justification}
+      />
+      <SubmitButton pending={pending} label="Revogar aproveitamento" />
     </form>
   );
 }

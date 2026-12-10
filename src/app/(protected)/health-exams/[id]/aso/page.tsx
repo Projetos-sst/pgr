@@ -1,12 +1,19 @@
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import { formatInstantDate } from "@/shared/dates";
+import { formatCivilDate, formatInstantDate } from "@/shared/dates";
 import {
   ASO_WAIVER_BASIS_LABELS,
   ASO_WAIVER_REASON_LABELS,
+  ASO_WAIVER_WITHOUT_EFFECT_LABEL,
+  getNormativeException,
+  NORMATIVE_EXCEPTIONS,
+  PROCEDURE_RESULT_INTERPRETATION_LABELS,
+  PROCEDURE_RESULT_INTERPRETATION_NOT_INFORMED,
   PROCEDURE_RESULT_STATUS_LABELS,
   procedureLabel,
+  REUSE_CANDIDATE_LABEL,
+  REUSE_SAME_COMPANY_SOURCE,
   type AsoContent,
   type PlannedComplementaryState,
 } from "@/shared/domains/medicine/aso";
@@ -30,6 +37,7 @@ import {
   EXTERNAL_ASO_LEGACY_MESSAGE,
   EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
   EXTERNAL_ASO_PENDING_MESSAGE,
+  EXTERNAL_ASO_SELF_REVIEWED_NOTE,
   externalReleaseWording,
   formatCnpj,
 } from "@/shared/domains/medicine/aso-external-conference";
@@ -42,8 +50,10 @@ import {
   listExaminerConclusionsAction,
   listAsoDeliveriesAction,
   listExamProceduresAction,
+  listProcedureReusesAction,
   listProcedureWaiversAction,
   listSignedAsosAction,
+  canActAsPcmsoCoordinatorAction,
   canReleaseExternalAsoAction,
   getExternalConferenceExamAction,
 } from "@/shared/server/actions/medicine/aso";
@@ -55,9 +65,12 @@ import {
   ExaminerConclusionForm,
   GenerateAsoButton,
   ProcedureForm,
+  ProcedureInterpretationButtons,
   ProcedureResultStatusButton,
+  ProcedureReuseForm,
   ProcedureWaiverForm,
   RemoveProcedureButton,
+  RevokeReuseForm,
   RevokeWaiverForm,
 } from "./aso-controls";
 import {
@@ -79,8 +92,9 @@ const STATUS_LABELS = { ok: "OK", warning: "Atenção", missing: "Pendente" } as
 
 const PLANNED_STATE_LABELS: Record<PlannedComplementaryState, string> = {
   performed: "Realizado neste exame",
-  reused: "Aproveitado de exame anterior nesta empresa",
-  waived: "Dispensado pelo médico (fundamentado)",
+  reused: "Aproveitado de exame anterior nesta empresa, com aceite do médico responsável",
+  up_to_date: "Em dia",
+  waived: "Dispensado por exceção da NR-7 (médico responsável pelo PCMSO)",
   result_pending: "Realizado, resultado pendente — ASO pendente",
   missing: "Não realizado — ASO pendente",
 };
@@ -244,6 +258,8 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     waivers,
     externalExam,
     releaseEligibility,
+    reuses,
+    coordinatorEligibility,
   ] = await Promise.all([
     getAsoReadinessAction(id),
     listExamProceduresAction(id),
@@ -254,9 +270,14 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     listProcedureWaiversAction(id),
     getExternalConferenceExamAction(id),
     canReleaseExternalAsoAction(id),
+    listProcedureReusesAction(id),
+    canActAsPcmsoCoordinatorAction(id),
   ]);
   // Só orienta a tela: o servidor e a RLS conferem o coordenador em vigor de novo.
   const viewerIsCoordinator = releaseEligibility?.ok ? releaseEligibility.data : false;
+  const viewerIsPcmsoCoordinator = coordinatorEligibility?.ok
+    ? coordinatorEligibility.data
+    : false;
   if (!readiness.ok)
     return (
       <div className="flex flex-col gap-3 p-6">
@@ -265,10 +286,23 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
     );
   const procedureRows = procedures.ok ? procedures.data : [];
   const planned = readiness.data.planned ?? null;
-  const waivable = (planned ?? []).filter(
-    (p) => p.state === "missing" || p.state === "result_pending",
+  // Resultado pendente nunca é dispensado: só o não realizado.
+  const waivable = (planned ?? []).filter((p) => p.state === "missing");
+  const exceptions = NORMATIVE_EXCEPTIONS.filter((e) =>
+    e.examTypes.includes(exam.data.examType),
+  ).map((e) => ({
+    id: e.id,
+    label: `${e.item} — ${e.description}`,
+    guidance: `${e.item}: ${e.guidance}`,
+  }));
+  const reuseCandidates = (planned ?? []).flatMap((p) =>
+    p.reuseCandidates.map((c) => ({
+      sourceProcedureId: c.sourceProcedureId,
+      label: `${p.procedureCode} ${p.label} — realizado em ${formatCivilDate(c.performedAt, "br")}`,
+    })),
   );
   const waiverRows = waivers.ok ? waivers.data : [];
+  const reuseRows = reuses.ok ? reuses.data : [];
   const docRows = docs.ok ? docs.data : [];
   const latest = docRows[0] ? await getAsoDocumentAction(docRows[0].id) : null;
   const blocking = readiness.data.items.filter((item) => item.severity === "blocking");
@@ -335,10 +369,12 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             Exames previstos no plano aprovado
           </h2>
           <p className="text-text-subtle">
-            O ASO fica pendente até cada exame previsto ser realizado (com resultado
-            disponível), aproveitado quando a NR-7 permite ou dispensado de forma
-            fundamentada pelo médico examinador ou pelo médico responsável pelo PCMSO.
-            Dispensa administrativa não existe.
+            Só aparecem os exames que o plano aprovado exige neste tipo de exame. O ASO
+            fica pendente até cada um ser realizado (com resultado disponível), estar em
+            dia pelo intervalo do plano (periódico), ser aproveitado com aceite do médico
+            responsável pelo PCMSO (admissional, NR-7 7.5.17) ou ser dispensado por
+            exceção prevista na NR-7, também pelo médico responsável pelo PCMSO. Dispensa
+            administrativa não existe.
           </p>
           <ul className="flex flex-col gap-1">
             {planned.map((p) => (
@@ -347,7 +383,21 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                   {p.procedureCode} {p.label}
                 </span>{" "}
                 — {PLANNED_STATE_LABELS[p.state]}
-                {p.performedAt ? ` · ${p.performedAt}` : ""}
+                {p.state === "up_to_date" && p.periodicity
+                  ? ` (realizado em ${formatCivilDate(p.performedAt, "br")}; próximo em ${formatCivilDate(p.periodicity.nextDueOn, "br")})`
+                  : p.performedAt
+                    ? ` · ${p.performedAt}`
+                    : ""}
+                {p.typesUndefined
+                  ? " · plano sem os tipos de exame deste item: exigido em todo exame até o médico responsável definir"
+                  : ""}
+                {p.reuseCandidates.length
+                  ? ` · ${REUSE_CANDIDATE_LABEL} (${p.reuseCandidates
+                      .map((c) => formatCivilDate(c.performedAt, "br"))
+                      .join(
+                        ", ",
+                      )}; NR-7 7.5.17; mesma empresa: ${REUSE_SAME_COMPANY_SOURCE})`
+                  : ""}
                 {p.pendingInPreviousExam ? (
                   <>
                     {" "}
@@ -380,12 +430,17 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                     {w.authorName ?? "médico"} ({ASO_WAIVER_BASIS_LABELS[w.authorBasis]})
                     · {formatInstantDate(w.recordedAt)}
                     {w.revokedById ? " · revogada" : ""}
-                    {!w.revokedById && w.supersededByExaminerChange
-                      ? " · sem efeito: o examinador do exame foi trocado"
+                    {w.action === "waived" && !w.revokedById && !w.normativeRef
+                      ? ` · ${ASO_WAIVER_WITHOUT_EFFECT_LABEL}`
                       : ""}
                   </span>
                   {w.reasonCategory ? (
-                    <span>Motivo: {ASO_WAIVER_REASON_LABELS[w.reasonCategory]}</span>
+                    <span>
+                      Motivo: {ASO_WAIVER_REASON_LABELS[w.reasonCategory]}
+                      {w.normativeRef
+                        ? ` · ${getNormativeException(w.normativeRef)?.item ?? w.normativeRef}`
+                        : ""}
+                    </span>
                   ) : null}
                   <span>Justificativa: {w.justification}</span>
                   {w.action === "waived" && !w.revokedById ? (
@@ -395,17 +450,55 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               ))}
             </ul>
           ) : null}
-          {waivable.length ? (
+          {!reuses.ok ? (
+            <SectionLoadError what="os aproveitamentos" retryHref={retryHref} />
+          ) : null}
+          {reuseRows.length ? (
+            <ul className="text-text-subtle flex flex-col gap-2">
+              {reuseRows.map((r) => (
+                <li key={r.id} className="flex flex-col gap-1">
+                  <span className="text-text font-semibold">
+                    {r.action === "accepted" ? "Aproveitamento aceito" : "Revogação"} ·{" "}
+                    {procedureLabel(r.procedureCode, r.otherDescription)} ·{" "}
+                    {r.authorName ?? "médico"} (médico responsável pelo PCMSO) ·{" "}
+                    {formatInstantDate(r.recordedAt)}
+                    {r.revokedById ? " · revogado" : ""}
+                  </span>
+                  <span>Justificativa: {r.justification}</span>
+                  {viewerIsPcmsoCoordinator &&
+                  r.action === "accepted" &&
+                  !r.revokedById ? (
+                    <RevokeReuseForm examId={id} reuseId={r.id} />
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {reuseCandidates.length && viewerIsPcmsoCoordinator ? (
             <>
               <h3 className="text-text font-semibold">
-                Dispensa fundamentada (só médico examinador ou médico responsável pelo
-                PCMSO)
+                Aproveitamento de complementar anterior (NR-7 7.5.17)
               </h3>
               <p className="text-text-subtle text-xs">
-                Registrada pela conta vinculada ao médico, com identidade verificada.
-                Equipe do escritório e responsável sem vínculo médico não dispensam. A
-                justificativa fica visível à equipe: não registre resultado, diagnóstico
-                ou CID.
+                A critério do médico responsável pelo PCMSO: complementar do mesmo
+                trabalhador nos 90 dias anteriores ao admissional (NR-7 7.5.17), feito
+                nesta mesma empresa ({REUSE_SAME_COMPANY_SOURCE}), com resultado
+                disponível. Nunca é automático.
+              </p>
+              <ProcedureReuseForm examId={id} candidates={reuseCandidates} />
+            </>
+          ) : null}
+          {waivable.length && exceptions.length && viewerIsPcmsoCoordinator ? (
+            <>
+              <h3 className="text-text font-semibold">
+                Dispensa por exceção da NR-7 (só o médico responsável pelo PCMSO)
+              </h3>
+              <p className="text-text-subtle text-xs">
+                Registrada pela conta vinculada ao médico responsável pelo PCMSO em vigor,
+                com identidade verificada, citando a exceção da norma. O médico examinador
+                segue o PCMSO e não dispensa (NR-7 7.5.4 d); resultado pendente não é
+                dispensado. A justificativa fica visível à equipe: não registre resultado,
+                diagnóstico ou CID.
               </p>
               <ProcedureWaiverForm
                 examId={id}
@@ -414,6 +507,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                   otherDescription: p.otherDescription,
                   label: p.label,
                 }))}
+                exceptions={exceptions}
               />
             </>
           ) : null}
@@ -479,12 +573,26 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               <span>
                 {p.procedureCode} {procedureLabel(p.procedureCode, p.otherDescription)} —{" "}
                 {p.performedAt} · {PROCEDURE_RESULT_STATUS_LABELS[p.resultStatus]}
+                {p.resultStatus === "available"
+                  ? ` · ${
+                      p.resultInterpretation
+                        ? PROCEDURE_RESULT_INTERPRETATION_LABELS[p.resultInterpretation]
+                        : PROCEDURE_RESULT_INTERPRETATION_NOT_INFORMED
+                    }`
+                  : ""}
               </span>
               <ProcedureResultStatusButton
                 examId={id}
                 procedureId={p.id}
                 current={p.resultStatus}
               />
+              {p.resultStatus === "available" ? (
+                <ProcedureInterpretationButtons
+                  examId={id}
+                  procedureId={p.id}
+                  current={p.resultInterpretation ?? null}
+                />
+              ) : null}
               <RemoveProcedureButton examId={id} procedureId={p.id} />
             </li>
           ))}
@@ -565,6 +673,11 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                         Pendência clínica — {describeDivergence(p)}
                       </span>
                     ))}
+                  </span>
+                ) : null}
+                {doc.externalStatus === "self_reviewed" ? (
+                  <span className="rounded-lg bg-emerald-50 p-2 text-emerald-900">
+                    {EXTERNAL_ASO_SELF_REVIEWED_NOTE}
                   </span>
                 ) : null}
                 {doc.externalStatus === "pending_clinical_release" ? (
