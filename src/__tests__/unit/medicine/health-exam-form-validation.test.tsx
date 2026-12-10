@@ -39,6 +39,7 @@ const INITIAL = {
   performedAt: "2026-01-14",
   validUntil: "2027-01-14",
   aptitude: "fit",
+  clinicalExamModality: "in_person",
   certificatePath: null,
 };
 

@@ -8,7 +8,7 @@ import { listMedicos } from "@/shared/db/repositories/medicos";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
 import { buildExamProposal } from "@/shared/domains/medicine/exam-proposal";
 import { criteriaCoverage } from "@/shared/domains/medicine/interpretation-criteria";
-import { planRiskIds } from "@/shared/domains/medicine/exam-plan";
+import { itemScheduleProblem, planRiskIds } from "@/shared/domains/medicine/exam-plan";
 import { checkPcmsoReadiness } from "@/shared/domains/medicine/pcmso-readiness";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { canUseMedicalRisk } from "@/shared/domains/medicine/risk-sources";
@@ -17,13 +17,18 @@ import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { PAGE_SIZE_MAX } from "@/shared/pagination";
 
-import { getLatestAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
+import {
+  getLatestAnalyticalReport,
+  getLatestFinalizedAnalyticalReport,
+} from "@/shared/db/repositories/pcmso-analytical-reports";
+import { pcmsoTextBlocksOnDefault } from "@/shared/domains/medicine/pcmso-text-template";
 
 import { loadProposalSources } from "./exam-proposal-core";
 import {
   approvedPlannedProcedures,
   currentCriteria,
 } from "./interpretation-criteria-core";
+import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 /**
  * Conferência do PCMSO (NOB-148). As leituras sensíveis passam pelos repositórios de cada
@@ -49,17 +54,29 @@ export async function getPcmsoReadinessOn(
   const company = await getCompanyById(ctx.tenantId, id);
   if (!company) throw new NotFoundError();
   const sources = await loadProposalSources(ctx, id);
-  const [history, active, onLeave, medicos, plans, planned, criteria, report] =
-    await Promise.all([
-      listCoordinatorAssignments(ctx, id),
-      listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
-      listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
-      listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
-      listExamPlans(ctx, id),
-      approvedPlannedProcedures(ctx, id),
-      currentCriteria(ctx, id),
-      getLatestAnalyticalReport(ctx, id),
-    ]);
+  const [
+    history,
+    active,
+    onLeave,
+    medicos,
+    plans,
+    planned,
+    criteria,
+    report,
+    finalized,
+    texts,
+  ] = await Promise.all([
+    listCoordinatorAssignments(ctx, id),
+    listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
+    listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
+    listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
+    listExamPlans(ctx, id),
+    approvedPlannedProcedures(ctx, id),
+    currentCriteria(ctx, id),
+    getLatestAnalyticalReport(ctx, id),
+    getLatestFinalizedAnalyticalReport(ctx, id),
+    currentTextBlocks(ctx, id),
+  ]);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const draft = plans.find((plan) => plan.status === "draft") ?? null;
   const inForce = coordinatorInForceOn(history, referenceDay);
@@ -112,8 +129,18 @@ export async function getPcmsoReadinessOn(
           periodEnd: report.periodEnd,
         }
       : null,
+    analyticalReportCited: finalized ? { version: finalized.version } : null,
+    textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
     interpretationCriteriaMissing: planned
       ? criteriaCoverage(planned.items, criteria).missing
+      : null,
+    examPlanSchedule: planned
+      ? {
+          missingTypes: planned.items.filter(
+            (item) => itemScheduleProblem({ ...item, decision: "kept" }) !== null,
+          ).length,
+          withoutClinic: planned.items.filter((item) => !item.clinicId).length,
+        }
       : null,
   });
 }

@@ -28,10 +28,14 @@ export const examTypeSchema = z.enum(EXAM_TYPES, { error: "Tipo de exame inváli
 
 export type ExamType = (typeof EXAM_TYPES)[number];
 
+/**
+ * Rótulos pt-BR. `change_of_function` mantém o valor do enum, mas o rótulo segue a NR-7 (7.5.6 e
+ * 7.5.10): o gatilho é a mudança de riscos ocupacionais, não a troca de função em si.
+ */
 export const EXAM_TYPE_LABELS: Record<ExamType, string> = {
   admissional: "Admissional",
   periodic: "Periódico",
-  change_of_function: "Mudança de Função",
+  change_of_function: "Mudança de riscos ocupacionais",
   return_to_work: "Retorno ao Trabalho",
   dismissal: "Demissional",
 };
@@ -49,6 +53,25 @@ export const EXAM_APTITUDE_LABELS: Record<ExamAptitude, string> = {
   fit_with_restrictions: "Apto c/ restrição",
   unfit: "Inapto",
 };
+
+// ── Modalidade do exame clínico (NOB-110) ───────────────────────────────────
+
+export const CLINICAL_EXAM_MODALITIES = ["in_person", "remote"] as const;
+
+export type ClinicalExamModality = (typeof CLINICAL_EXAM_MODALITIES)[number];
+
+export const CLINICAL_EXAM_MODALITY_LABELS: Record<ClinicalExamModality, string> = {
+  in_person: "Presencial",
+  remote: "Remoto (telemedicina)",
+};
+
+/**
+ * Obrigatória em exame novo ou editado. Exames anteriores à 0097 ficam sem modalidade (nada é
+ * presumido) e o ASO fica pendente até a equipe informar, editando o exame.
+ */
+export const clinicalExamModalitySchema = z.enum(CLINICAL_EXAM_MODALITIES, {
+  error: "Informe se o exame clínico foi presencial ou remoto.",
+});
 
 // ── Janela de vencimento ─────────────────────────────────────────────────────
 
@@ -132,6 +155,7 @@ export const healthExamInputSchema = z
     performedAt: performedAtSchema,
     validUntil: optionalIsoDate,
     aptitude: examAptitudeSchema,
+    clinicalExamModality: clinicalExamModalitySchema,
     // NOB-155: observações clínicas saíram do cadastro (prontuário segregado). Recusa em vez de
     // descartar em silêncio, para quem envia saber que o texto não foi gravado aqui.
     notes: z

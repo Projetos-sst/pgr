@@ -18,7 +18,8 @@ export function GET(req: NextRequest, context: Context) {
 
 // Registro multipart: `file` (PDF assinado) + origin, previewDocumentId?, signatureMethod,
 // verificationReference, signerName, signerRegistration, signerUf, conclusion, signedOn,
-// replacesId?, replaceReason?.
+// replacesId?, replaceReason?; fluxo B (clínica externa) também docWorkerName, docWorkerCpf,
+// docCompanyCnpj, docExamType, docExamDate (como impressos no documento; conferência de 6 campos).
 export function POST(req: NextRequest, context: Context) {
   return restHandler(
     req,

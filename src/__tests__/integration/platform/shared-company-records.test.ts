@@ -53,6 +53,7 @@ const enabled =
           examType: "admissional",
           performedAt: "2026-01-01",
           aptitude: "fit",
+          clinicalExamModality: "in_person",
         })
       ).ok,
     ).toBe(true);
