@@ -69,6 +69,8 @@ const ownerB: TenantContext = {
   plan: "pro",
 };
 const EMPLOYEE_A2 = "aaaaaaaa-0000-4000-8000-0000000000e2";
+/** Examinador da clínica externa, registrado no exame (conferência de 6 campos, NOB-163 P4). */
+const EXTERNAL_EXAMINER = "aaaaaaaa-0000-4000-8000-0000000000d8";
 
 const file = (body: string, name: string, type: string) =>
   new File([body], name, { type });
@@ -92,6 +94,12 @@ const external = (overrides: Record<string, string> = {}) => ({
   signerUf: "PI",
   conclusion: "fit",
   signedOn: "2026-10-21",
+  // NOB-163 (P4): os 6 campos como impressos no documento externo.
+  docWorkerName: "Func A",
+  docWorkerCpf: "123.456.789-01",
+  docCompanyCnpj: "11.222.333/0001-81",
+  docExamType: "admissional",
+  docExamDate: "2026-10-20",
   ...overrides,
 });
 const delivery = (overrides: Record<string, string | undefined> = {}) => ({
@@ -148,6 +156,8 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData | string) =
     await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','owner','owner'),('org_a','staff','org:member'),('org_a','client','org:client'),('org_b','owner-b','owner')`;
     await admin`insert into employees (id, org_id, company_id, ges_id, job_role_id, full_name, cpf)
       values (${EMPLOYEE_A2}, 'org_a', ${I.companyA}, ${I.gesA}, ${I.jobRoleA}, 'Func A2', '11122233344')`;
+    await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, status)
+      values (${EXTERNAL_EXAMINER}, 'org_a', 'Dra. Clínica Externa Fictícia', '88001', 'physician', 'PI', 'active')`;
     process.env.APP_ENV = "local";
     process.env.DEV_API_AUTH_BYPASS = "true";
   });
@@ -155,6 +165,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData | string) =
   const exam = (employeeId = I.employeeA) =>
     createHealthExam("org_a", {
       employeeId,
+      doctorId: EXTERNAL_EXAMINER,
       examType: "admissional",
       performedAt: "2026-10-20",
       aptitude: "fit",

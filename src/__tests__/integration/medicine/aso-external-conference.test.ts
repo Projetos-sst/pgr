@@ -1,0 +1,555 @@
+/**
+ * ASO de clínica externa: conferência de 6 campos e liberação clínica pelo coordenador do PCMSO
+ * (NOB-163, questionário P4) contra Postgres efêmero. O storage é simulado; banco, RLS e gatilhos
+ * são reais:
+ * - qualquer um dos 6 campos divergente (trabalhador, CPF, CNPJ, tipo, data, examinador) recusa o
+ *   registro, com a lista e o CPF mascarado; tudo conferindo, o ASO é efetivo;
+ * - conclusão × aptidão do exame é pendência clínica: registrado, mas não efetivo nem entregue;
+ * - só o coordenador do PCMSO em vigor (médico, vinculado e verificado) libera; owner, equipe,
+ *   psicólogo e outros médicos (inclusive o examinador) não; a liberação não altera o documento;
+ * - revogação volta a pendente; legado sem os 6 campos segue valendo, com aviso;
+ * - SQL direto (gatilho e policies), REST, outro tenant 404 e perfil cliente 403. Dados fictícios.
+ */
+import type postgres from "postgres";
+import { NextRequest } from "next/server";
+jest.mock("@/shared/db/env", () => ({
+  getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
+}));
+jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/shared/integrations/storage/documents-storage", () => {
+  const actual = jest.requireActual("@/shared/integrations/storage/documents-storage");
+  return {
+    signedAsoPath: actual.signedAsoPath,
+    asoDeliveryEvidencePath: actual.asoDeliveryEvidencePath,
+    SIGNED_DOWNLOAD_URL_TTL_SECONDS: actual.SIGNED_DOWNLOAD_URL_TTL_SECONDS,
+    putSignedAsoObject: jest.fn(),
+    putAsoDeliveryEvidence: jest.fn(),
+    removeDocumentObject: jest.fn(),
+    getSignedDownloadUrl: jest.fn(),
+  };
+});
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
+import {
+  putSignedAsoObject,
+  removeDocumentObject,
+} from "@/shared/integrations/storage/documents-storage";
+import { createHealthExam } from "@/shared/db/repositories/health-exams";
+import {
+  canReleaseExternalAso,
+  listExternalReleases,
+  listSignedAsos,
+  previewExternalConference,
+  recordExternalRelease,
+  registerSignedAso,
+  revokeExternalRelease,
+} from "@/shared/server/medicine/aso-signed-core";
+import { registerDelivery } from "@/shared/server/medicine/aso-delivery-core";
+import { POST as CONFERENCE } from "@/app/api/v1/health-exams/[id]/signed-asos/external-conference/route";
+import {
+  GET as LIST_RELEASES,
+  POST as RELEASE,
+} from "@/app/api/v1/health-exams/[id]/signed-asos/[signedId]/external-releases/route";
+import { POST as REVOKE } from "@/app/api/v1/health-exams/[id]/signed-asos/[signedId]/external-releases/[releaseId]/revoke/route";
+import { linkByInvitation as link } from "../_helpers/professional-link";
+import { adminClient, applyMigrations } from "../_helpers/db";
+import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
+
+const enabled =
+  !!process.env.INTEGRATION_APP_RUNTIME_URL && !!process.env.INTEGRATION_DATABASE_URL;
+const owner: TenantContext = {
+  tenantId: "org_a",
+  userId: "owner",
+  role: "owner",
+  plan: "free",
+};
+const staff: TenantContext = { ...owner, userId: "staff", role: "collaborator" };
+const coordinator: TenantContext = { ...owner, userId: "doctor", role: "collaborator" };
+const otherDoctor: TenantContext = { ...owner, userId: "examiner", role: "collaborator" };
+const externalDoctor: TenantContext = { ...owner, userId: "ext", role: "collaborator" };
+const psychologist: TenantContext = { ...owner, userId: "psy", role: "collaborator" };
+const ownerB: TenantContext = {
+  tenantId: "org_b",
+  userId: "owner-b",
+  role: "owner",
+  plan: "pro",
+};
+const COORDINATOR = "aaaaaaaa-0000-4000-8000-000000000061";
+const OTHER_DOCTOR = "aaaaaaaa-0000-4000-8000-000000000062";
+const EXTERNAL_EXAMINER = "aaaaaaaa-0000-4000-8000-000000000063";
+const PSYCHOLOGIST = "aaaaaaaa-0000-4000-8000-000000000064";
+
+const pdf = (text = "ASO externo fictício") =>
+  new File([`%PDF-1.7\n${text}\n%%EOF`], "aso.pdf", { type: "application/pdf" });
+
+/** Documento externo que confere com o exame padrão (admissional, 2026-10-20, apto). */
+const doc = (overrides: Record<string, string> = {}) => ({
+  origin: "external_clinic",
+  signatureMethod: "handwritten",
+  verificationReference: "Original físico na pasta fictícia 7",
+  signerName: "Dra. Clínica Externa Fictícia",
+  signerRegistration: "88.001",
+  signerUf: "pi",
+  conclusion: "fit",
+  signedOn: "2026-10-21",
+  docWorkerName: "  FUNC   a ",
+  docWorkerCpf: "123.456.789-01",
+  docCompanyCnpj: "11.222.333/0001-81",
+  docExamType: "admissional",
+  docExamDate: "2026-10-20",
+  ...overrides,
+});
+const justification = {
+  justification: "Restrição compatível com a função, conferida no PCMSO.",
+};
+const delivery = {
+  kind: "made_available",
+  method: "physical_copy",
+  occurredAt: "2026-10-22T10:30",
+  evidenceReference: "Entregue em mãos pela técnica fictícia",
+};
+
+const jsonReq = (ctx: TenantContext, body?: unknown) =>
+  new NextRequest("http://localhost/api/v1/health-exams", {
+    method: body === undefined ? "GET" : "POST",
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: {
+      "content-type": "application/json",
+      "x-dev-tenant": ctx.tenantId,
+      "x-dev-user": ctx.userId,
+      "x-dev-role": ctx.role,
+    },
+  });
+
+(enabled ? describe : describe.skip)(
+  "ASO externo: conferência de 6 campos e liberação clínica (NOB-163, P4)",
+  () => {
+    let admin: ReturnType<typeof postgres>;
+    let runtime: ReturnType<typeof postgres>;
+    const originalEnv = { ...process.env };
+    beforeAll(async () => {
+      admin = adminClient();
+      await admin`set client_min_messages = warning`;
+      await applyMigrations(admin);
+      runtime = (await import("postgres")).default(
+        process.env.INTEGRATION_APP_RUNTIME_URL!,
+        { max: 1, prepare: false },
+      );
+    });
+    afterAll(async () => {
+      process.env = originalEnv;
+      await runtime?.end({ timeout: 5 });
+      await admin?.end({ timeout: 5 });
+    });
+
+    beforeEach(async () => {
+      jest.clearAllMocks();
+      (putSignedAsoObject as jest.Mock).mockResolvedValue(undefined);
+      (removeDocumentObject as jest.Mock).mockResolvedValue(undefined);
+      await seedPgrBase(admin);
+      await admin`insert into users (id,email) values ('owner','o@example.test'),('staff','s@example.test'),('doctor','d@example.test'),('examiner','e@example.test'),('ext','x@example.test'),('psy','p@example.test'),('client','c@example.test'),('owner-b','ob@example.test')`;
+      await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','owner','owner'),('org_a','staff','org:member'),('org_a','doctor','collaborator'),('org_a','examiner','collaborator'),('org_a','ext','collaborator'),('org_a','psy','collaborator'),('org_a','client','org:client'),('org_b','owner-b','owner')`;
+      await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, rqe, affiliation, status) values
+        (${COORDINATOR}, 'org_a', 'Dra. Coordenadora Fictícia', '70001', 'physician', 'MA', '961', 'internal', 'active'),
+        (${OTHER_DOCTOR}, 'org_a', 'Dr. Outro Médico Fictício', '70002', 'physician', 'MA', null, 'external', 'active'),
+        (${EXTERNAL_EXAMINER}, 'org_a', 'Dra. Clínica Externa Fictícia', '88001', 'physician', 'PI', null, 'external', 'active'),
+        (${PSYCHOLOGIST}, 'org_a', 'Psicóloga Fictícia', '61003', 'psychologist', 'MA', null, 'external', 'active')`;
+      await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, created_by)
+        values ('org_a', ${I.companyA}, ${COORDINATOR}, '2026-01-01', 'owner')`;
+      await link(owner, COORDINATOR, {
+        userId: "doctor",
+        reason: "Coordenadora fictícia.",
+      });
+      await link(owner, OTHER_DOCTOR, {
+        userId: "examiner",
+        reason: "Outro médico fictício.",
+      });
+      await link(owner, EXTERNAL_EXAMINER, {
+        userId: "ext",
+        reason: "Examinadora fictícia.",
+      });
+      await link(owner, PSYCHOLOGIST, { userId: "psy", reason: "Psicóloga fictícia." });
+      process.env.APP_ENV = "local";
+      process.env.DEV_API_AUTH_BYPASS = "true";
+    });
+
+    const exam = (overrides: Record<string, unknown> = {}) =>
+      createHealthExam("org_a", {
+        employeeId: I.employeeA,
+        doctorId: EXTERNAL_EXAMINER,
+        examType: "admissional",
+        performedAt: "2026-10-20",
+        aptitude: "fit",
+        clinicalExamModality: "in_person",
+        ...overrides,
+      } as Parameters<typeof createHealthExam>[1]);
+    const count = async (examId: string) =>
+      Number(
+        (
+          await admin`select count(*)::int as n from aso_signed_documents where health_exam_id=${examId}`
+        )[0].n,
+      );
+    /** Exame "apto com restrição" com ASO externo "apto": pendência clínica. */
+    const pendingAso = async () => {
+      const e = await exam({ aptitude: "fit_with_restrictions" });
+      const signed = await registerSignedAso(staff, e.id, doc(), pdf());
+      return { exam: e, signed };
+    };
+    const current = async (examId: string) =>
+      (await listSignedAsos(staff, examId)).find((d) => d.replacedById === null)!;
+
+    it("cada um dos 6 campos divergente recusa o registro, com a lista; nada é gravado", async () => {
+      const e = await exam();
+      const cases: [Record<string, string>, RegExp][] = [
+        [{ docWorkerName: "Fulano Fictício" }, /Nome do trabalhador: no exame "Func A"/],
+        [
+          { docWorkerCpf: "987.654.321-00" },
+          /CPF do trabalhador: no exame "\*\*\*\.\*\*\*\.\*\*\*-01"; no documento "\*\*\*\.\*\*\*\.\*\*\*-00"/,
+        ],
+        [
+          { docCompanyCnpj: "22.222.222/0001-22" },
+          /CNPJ da empresa: no exame "11\.222\.333\/0001-81"/,
+        ],
+        [
+          { docExamType: "periodic" },
+          /Tipo de exame: no exame "Admissional"; no documento "Periódico"/,
+        ],
+        [
+          { docExamDate: "2026-10-19" },
+          /Data do exame: no exame "2026-10-20"; no documento "2026-10-19"/,
+        ],
+        [{ signerRegistration: "88002" }, /Médico examinador \(CRM\/UF\)/],
+      ];
+      for (const [patch, message] of cases) {
+        const error = await registerSignedAso(staff, e.id, doc(patch), pdf()).catch(
+          (err: unknown) => err as { code: string; message: string },
+        );
+        expect(error).toMatchObject({
+          code: "VALIDATION",
+          message: expect.stringMatching(message),
+        });
+        // CPF nunca aparece por inteiro.
+        expect((error as { message: string }).message).not.toMatch(
+          /12345678901|98765432100/,
+        );
+      }
+      // Exame sem examinador registrado: também recusa.
+      const noDoctor = await exam({ doctorId: null });
+      await expect(
+        registerSignedAso(staff, noDoctor.id, doc(), pdf()),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/examinador não registrado no exame/),
+      });
+      // Campos do documento ausentes: recusa antes do arquivo.
+      jest.clearAllMocks();
+      await expect(
+        registerSignedAso(staff, e.id, doc({ docWorkerCpf: "", docExamDate: "" }), pdf()),
+      ).rejects.toThrow(/CPF do trabalhador no documento/);
+      expect(putSignedAsoObject).not.toHaveBeenCalled();
+      expect(await count(e.id)).toBe(0);
+      expect(await count(noDoctor.id)).toBe(0);
+    });
+
+    it("tudo confere (acentos, maiúsculas e formatação tolerados): conferido e efetivo", async () => {
+      const e = await exam();
+      const created = await registerSignedAso(staff, e.id, doc(), pdf());
+      expect(created).toMatchObject({
+        externalStatus: "conferred",
+        effective: true,
+        clinicalPendencies: [],
+        docFacts: {
+          workerName: "FUNC   a",
+          workerCpfMasked: "***.***.***-01",
+          companyCnpj: "11222333000181",
+          examType: "admissional",
+          examDate: "2026-10-20",
+        },
+      });
+      const [row] =
+        await admin`select doc_worker_cpf, doc_company_cnpj, clinical_release_required, clinical_pendencies from aso_signed_documents where id=${created.id}`;
+      expect(row).toEqual({
+        doc_worker_cpf: "12345678901",
+        doc_company_cnpj: "11222333000181",
+        clinical_release_required: false,
+        clinical_pendencies: null,
+      });
+      expect(await current(e.id)).toMatchObject({ outdated: false, effective: true });
+      await expect(registerDelivery(staff, e.id, delivery, null)).resolves.toMatchObject({
+        kind: "made_available",
+      });
+    });
+
+    it("pendência clínica: registrado, não efetivo, não pode ser disponibilizado (app e SQL direto)", async () => {
+      const { exam: e, signed } = await pendingAso();
+      expect(signed).toMatchObject({
+        externalStatus: "pending_clinical_release",
+        effective: false,
+        clinicalPendencies: [
+          expect.objectContaining({
+            field: "conclusion",
+            kind: "clinical",
+            found: "Apto",
+          }),
+        ],
+      });
+      // Conclusão diferente da aptidão registrada também é pendência (não recusa).
+      const unfit = await exam();
+      expect(
+        await registerSignedAso(staff, unfit.id, doc({ conclusion: "unfit" }), pdf()),
+      ).toMatchObject({ externalStatus: "pending_clinical_release", effective: false });
+      expect(await current(e.id)).toMatchObject({ outdated: false });
+      await expect(registerDelivery(staff, e.id, delivery, null)).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/não é efetivo/),
+      });
+      await expect(
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+          await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+            document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${e.id}, ${I.employeeA}, ${signed.id},
+            ${signed.fileSha256}, 'made_available', 'physical_copy', now(), 'Forjado fictício', 'staff')`;
+        }),
+      ).rejects.toMatchObject({ code: "42501" });
+    });
+
+    it("coordenador em vigor libera: efetivo; o documento assinado fica idêntico", async () => {
+      const { exam: e, signed } = await pendingAso();
+      const before =
+        await admin`select * from aso_signed_documents where id=${signed.id}`;
+      expect(await canReleaseExternalAso(coordinator, e.id)).toBe(true);
+      expect(await canReleaseExternalAso(staff, e.id)).toBe(false);
+      const release = await recordExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        justification,
+      );
+      expect(release).toMatchObject({
+        action: "released",
+        releasedByMedicoId: COORDINATOR,
+        recordedBy: "doctor",
+      });
+      const after = await admin`select * from aso_signed_documents where id=${signed.id}`;
+      expect(after).toEqual(before);
+      expect(after[0]).toMatchObject({
+        signer_name: "Dra. Clínica Externa Fictícia",
+        conclusion: "fit",
+        registered_by: "staff",
+      });
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "clinically_released",
+        effective: true,
+        activeRelease: { id: release.id, releasedByName: "Dra. Coordenadora Fictícia" },
+      });
+      // Segunda liberação com uma vigente: recusada.
+      await expect(
+        recordExternalRelease(coordinator, e.id, signed.id, justification),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+      await expect(registerDelivery(staff, e.id, delivery, null)).resolves.toMatchObject({
+        kind: "made_available",
+      });
+      // ASO sem pendência clínica não tem o que liberar.
+      const plain = await exam();
+      const conferred = await registerSignedAso(staff, plain.id, doc(), pdf("p"));
+      await expect(
+        recordExternalRelease(coordinator, plain.id, conferred.id, justification),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+    });
+
+    it("owner, equipe, psicólogo e outros médicos (inclusive o examinador) não liberam (app e SQL direto)", async () => {
+      const { exam: e, signed } = await pendingAso();
+      for (const ctx of [owner, staff, psychologist, otherDoctor, externalDoctor])
+        await expect(
+          recordExternalRelease(ctx, e.id, signed.id, justification),
+        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      const forge = (actor: string, medicoId: string) =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', ${actor}, true)`;
+          await tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action,
+            justification, released_by_medico_id, recorded_by)
+          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'Forjado fictício por SQL direto.', ${medicoId}, ${actor})`;
+        });
+      await expect(forge("staff", COORDINATOR)).rejects.toMatchObject({ code: "42501" });
+      await expect(forge("ext", EXTERNAL_EXAMINER)).rejects.toMatchObject({
+        code: "42501",
+      });
+      await expect(forge("examiner", OTHER_DOCTOR)).rejects.toMatchObject({
+        code: "42501",
+      });
+      await expect(forge("psy", PSYCHOLOGIST)).rejects.toMatchObject({ code: "42501" });
+      expect(await current(e.id)).toMatchObject({
+        effective: false,
+        activeRelease: null,
+      });
+    });
+
+    it("revogação volta a pendente; revogar de novo é recusado; só inclusão", async () => {
+      const { exam: e, signed } = await pendingAso();
+      const release = await recordExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        justification,
+      );
+      await expect(
+        revokeExternalRelease(staff, e.id, signed.id, release.id, justification),
+      ).rejects.toMatchObject({ code: "FORBIDDEN" });
+      const revoked = await revokeExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        release.id,
+        {
+          justification: "Restrição precisa ser reavaliada pelo examinador.",
+        },
+      );
+      expect(revoked).toMatchObject({ action: "revoked", revokesId: release.id });
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_clinical_release",
+        effective: false,
+      });
+      await expect(registerDelivery(staff, e.id, delivery, null)).rejects.toMatchObject({
+        code: "VALIDATION",
+      });
+      await expect(
+        revokeExternalRelease(coordinator, e.id, signed.id, release.id, justification),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+      await expect(
+        revokeExternalRelease(coordinator, e.id, signed.id, revoked.id, justification),
+      ).rejects.toMatchObject({ code: "VALIDATION" });
+      const history = await listExternalReleases(staff, e.id, signed.id);
+      expect(history.map((r) => [r.action, r.revokedById])).toEqual([
+        ["released", revoked.id],
+        ["revoked", null],
+      ]);
+      // Nova liberação depois da revogação: vale de novo.
+      await recordExternalRelease(coordinator, e.id, signed.id, justification);
+      expect(await current(e.id)).toMatchObject({ effective: true });
+      const as = (sqlText: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+          return sqlText(tx);
+        });
+      await expect(
+        as(
+          (tx) =>
+            tx`update aso_external_releases set justification='Alterado por SQL direto.'`,
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        as((tx) => tx`delete from aso_external_releases`),
+      ).rejects.toMatchObject({
+        code: "42501",
+      });
+    });
+
+    it("SQL direto: ASO externo sem os 6 campos, divergente ou sem a pendência clínica é recusado pelo gatilho", async () => {
+      const e = await exam({ aptitude: "fit_with_restrictions" });
+      const insert = (o: { cpf?: string | null; required?: boolean } = {}) =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+          await tx`insert into aso_signed_documents (id, org_id, company_id, health_exam_id, origin, signature_method,
+            verification_reference, signer_name, signer_registration, signer_uf, conclusion, signed_on, storage_path,
+            file_sha256, size_bytes, registered_by, doc_worker_name, doc_worker_cpf, doc_company_cnpj, doc_exam_type,
+            doc_exam_date, clinical_release_required, clinical_pendencies)
+          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${e.id}, 'external_clinic', 'handwritten', 'Forjado fictício',
+            'Dra. Clínica Externa Fictícia', '88001', 'PI', 'fit', '2026-10-21', ${"org_a/x/" + Math.random()},
+            ${"d".repeat(64)}, 10, 'staff', ${o.cpf === null ? null : "Func A"}, ${o.cpf === undefined ? "12345678901" : o.cpf},
+            ${o.cpf === null ? null : "11222333000181"}, ${o.cpf === null ? null : "admissional"},
+            ${o.cpf === null ? null : "2026-10-20"}, ${o.required ?? false},
+            ${o.required ? tx.json([{ field: "conclusion" }]) : null})`;
+        });
+      await expect(insert({ cpf: null })).rejects.toMatchObject({ code: "23514" });
+      await expect(insert({ cpf: "98765432100", required: true })).rejects.toMatchObject({
+        code: "23514",
+      });
+      await expect(insert({ required: false })).rejects.toMatchObject({ code: "23514" });
+      await expect(insert({ required: true })).resolves.toBeUndefined();
+      expect(await count(e.id)).toBe(1);
+    });
+
+    it("legado do fluxo B (sem os 6 campos) segue valendo, com aviso de registro anterior à conferência", async () => {
+      const e = await exam();
+      await admin.unsafe(
+        "alter table public.aso_signed_documents disable trigger aso_signed_external_conference_guard",
+      );
+      try {
+        await admin`insert into aso_signed_documents (id, org_id, company_id, health_exam_id, origin, signature_method,
+          verification_reference, signer_name, signer_registration, signer_uf, conclusion, signed_on, storage_path,
+          file_sha256, size_bytes, registered_by)
+        values (gen_random_uuid(), 'org_a', ${I.companyA}, ${e.id}, 'external_clinic', 'handwritten', 'Legado fictício',
+          'Dra. Legado Fictícia', '80001', 'MA', 'fit', '2026-10-21', ${"org_a/legado/" + Math.random()},
+          ${"e".repeat(64)}, 10, 'staff')`;
+      } finally {
+        await admin.unsafe(
+          "alter table public.aso_signed_documents enable trigger aso_signed_external_conference_guard",
+        );
+      }
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "legacy",
+        effective: true,
+        docFacts: null,
+        outdated: false,
+      });
+      await expect(registerDelivery(staff, e.id, delivery, null)).resolves.toMatchObject({
+        kind: "made_available",
+      });
+    });
+
+    it("REST: conferência prévia sem gravar; liberação 201, lista, revogação 201; outro tenant 404; cliente 403", async () => {
+      const { exam: e, signed } = await pendingAso();
+      const params = { params: Promise.resolve({ id: e.id }) };
+      const res = await CONFERENCE(
+        jsonReq(staff, { ...doc({ docExamDate: "2026-10-18" }) }),
+        params,
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        canRegister: false,
+        divergences: expect.arrayContaining([
+          expect.objectContaining({ field: "examDate", kind: "registration" }),
+          expect.objectContaining({ field: "conclusion", kind: "clinical" }),
+        ]),
+        exam: { workerCpfMasked: "***.***.***-01" },
+      });
+      expect(JSON.stringify(body)).not.toMatch(/12345678901/);
+      await expect(previewExternalConference(staff, e.id, doc())).resolves.toMatchObject({
+        canRegister: true,
+        clinicalReleaseRequired: true,
+      });
+
+      const releaseParams = {
+        params: Promise.resolve({ id: e.id, signedId: signed.id }),
+      };
+      expect((await RELEASE(jsonReq(staff, justification), releaseParams)).status).toBe(
+        403,
+      );
+      const created = await RELEASE(jsonReq(coordinator, justification), releaseParams);
+      expect(created.status).toBe(201);
+      const { id: releaseId } = await created.json();
+      const listed = await LIST_RELEASES(jsonReq(staff), releaseParams);
+      expect(listed.status).toBe(200);
+      expect(await listed.json()).toHaveLength(1);
+      const revoke = await REVOKE(jsonReq(coordinator, justification), {
+        params: Promise.resolve({ id: e.id, signedId: signed.id, releaseId }),
+      });
+      expect(revoke.status).toBe(201);
+
+      expect((await CONFERENCE(jsonReq(ownerB, doc()), params)).status).toBe(404);
+      expect((await LIST_RELEASES(jsonReq(ownerB), releaseParams)).status).toBe(404);
+      expect((await RELEASE(jsonReq(ownerB, justification), releaseParams)).status).toBe(
+        404,
+      );
+      const client: TenantContext = { ...owner, userId: "client", role: "client" };
+      expect((await CONFERENCE(jsonReq(client, doc()), params)).status).toBe(403);
+      expect((await RELEASE(jsonReq(client, justification), releaseParams)).status).toBe(
+        403,
+      );
+      await expect(listExternalReleases(ownerB, e.id, signed.id)).rejects.toMatchObject({
+        code: "NOT_FOUND",
+      });
+    });
+  },
+);

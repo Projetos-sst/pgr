@@ -43,13 +43,41 @@ describe("asoSignedInputSchema", () => {
     expect(() =>
       asoSignedInputSchema.parse({ ...base, origin: "external_clinic" }),
     ).toThrow(/não usa prévia/);
-    expect(
-      asoSignedInputSchema.parse({
-        ...base,
-        origin: "external_clinic",
-        previewDocumentId: undefined,
-      }).previewDocumentId,
-    ).toBeNull();
+    const doc = {
+      docWorkerName: "Func A",
+      docWorkerCpf: "123.456.789-01",
+      docCompanyCnpj: "11.222.333/0001-81",
+      docExamType: "periodic",
+      docExamDate: "2026-10-20",
+    };
+    const external = asoSignedInputSchema.parse({
+      ...base,
+      ...doc,
+      origin: "external_clinic",
+      previewDocumentId: undefined,
+    });
+    expect(external.previewDocumentId).toBeNull();
+    // CPF e CNPJ guardados só com dígitos.
+    expect(external).toMatchObject({
+      docWorkerCpf: "12345678901",
+      docCompanyCnpj: "11222333000181",
+    });
+    // NOB-163 (P4): no fluxo B os 6 campos do documento são obrigatórios.
+    const missing = asoSignedInputSchema.safeParse({
+      ...base,
+      origin: "external_clinic",
+      previewDocumentId: undefined,
+    });
+    expect(missing.success).toBe(false);
+    expect(missing.error?.issues.map((i) => i.path[0]).sort()).toEqual([
+      "docCompanyCnpj",
+      "docExamDate",
+      "docExamType",
+      "docWorkerCpf",
+      "docWorkerName",
+    ]);
+    // No fluxo A os campos do documento externo são descartados.
+    expect(asoSignedInputSchema.parse({ ...base, ...doc }).docWorkerCpf).toBeNull();
   });
   it("conferência obrigatória; só apto ou inapto; método conhecido", () => {
     expect(() =>

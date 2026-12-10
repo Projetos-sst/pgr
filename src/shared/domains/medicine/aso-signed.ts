@@ -2,6 +2,14 @@ import { z } from "zod";
 
 import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
 
+import {
+  EXTERNAL_DOC_FIELD_KEYS,
+  EXTERNAL_DOC_FIELD_LABELS,
+  externalDocFieldsSchema,
+  type ExternalAsoDivergence,
+  type ExternalConferenceStatus,
+} from "./aso-external-conference";
+
 /**
  * ASO assinado arquivado (NOB-163; MED-01, MED-11, MED-12; NR-7 7.5.19.1 "g").
  *
@@ -10,7 +18,9 @@ import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
  * - Fluxo A (`examiner`): o examinador do exame, com identidade verificada, registra o PDF assinado
  *   a partir de uma prévia do sistema; signatário e conclusão precisam bater com o exame e a prévia.
  * - Fluxo B (`external_clinic`): a equipe do escritório arquiva o ASO assinado entregue pela clínica
- *   externa, com o signatário como consta no documento.
+ *   externa, com o signatário e os 6 campos como constam no documento (conferência de 6 campos,
+ *   `aso-external-conference.ts`): divergência de cadastro bloqueia; pendência clínica exige a
+ *   liberação pelo coordenador do PCMSO antes de o ASO ser efetivo.
  * - Correção = nova versão que substitui a anterior, com motivo; a anterior é preservada.
  */
 
@@ -99,8 +109,18 @@ export const asoSignedInputSchema = z
       .max(1000, "Máximo de 1.000 caracteres.")
       .optional()
       .default(""),
+    // Fluxo B: os 6 campos como impressos no documento externo (NOB-163, P4).
+    ...externalDocFieldsSchema.shape,
   })
   .superRefine((v, ctx) => {
+    if (v.origin === "external_clinic")
+      for (const key of EXTERNAL_DOC_FIELD_KEYS)
+        if (v[key] === null)
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `Informe: ${EXTERNAL_DOC_FIELD_LABELS[key]} (como impresso no ASO externo).`,
+          });
     if (v.origin === "examiner" && !v.previewDocumentId)
       ctx.addIssue({
         code: "custom",
@@ -127,7 +147,19 @@ export const asoSignedInputSchema = z
         message: "Motivo só vale para substituição.",
       });
   })
-  .transform((v) => ({ ...v, replaceReason: v.replacesId ? v.replaceReason : null }));
+  .transform((v) => {
+    const external = v.origin === "external_clinic";
+    return {
+      ...v,
+      replaceReason: v.replacesId ? v.replaceReason : null,
+      // Fluxo A não usa os campos do documento externo.
+      docWorkerName: external ? v.docWorkerName : null,
+      docWorkerCpf: external ? v.docWorkerCpf : null,
+      docCompanyCnpj: external ? v.docCompanyCnpj : null,
+      docExamType: external ? v.docExamType : null,
+      docExamDate: external ? v.docExamDate : null,
+    };
+  });
 
 export type AsoSignedInput = z.output<typeof asoSignedInputSchema>;
 
@@ -181,6 +213,28 @@ export type AsoSignedItem = {
   outdated?: boolean;
   /** Só no vigente: `false` quando a comparação não foi possível (ver `signedAsoOutdated`). */
   outdatedComparable?: boolean;
+  /** Fluxo B: os 6 campos como impressos no documento (`null` no fluxo A e no legado). */
+  docFacts: {
+    workerName: string;
+    workerCpfMasked: string;
+    companyCnpj: string;
+    examType: string;
+    examDate: string;
+  } | null;
+  /** Fluxo B: pendências clínicas apuradas no registro (instantâneo); vazio sem pendência. */
+  clinicalPendencies: ExternalAsoDivergence[];
+  /** Situação da conferência do ASO externo (ver `externalConferenceStatus`). */
+  externalStatus: ExternalConferenceStatus;
+  /** Vale como ASO oficial (pode ser disponibilizado). Pendência clínica sem liberação: `false`. */
+  effective: boolean;
+  /** Liberação clínica vigente do coordenador (não revogada), quando há. */
+  activeRelease: {
+    id: string;
+    releasedByMedicoId: string;
+    releasedByName: string | null;
+    justification: string;
+    recordedAt: string;
+  } | null;
 };
 
 /** Conteúdo arquivado de qualquer versão (1 a 4): só os campos estáveis são lidos. */

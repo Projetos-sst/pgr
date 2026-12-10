@@ -1,5 +1,6 @@
 import { sql, type InferSelectModel } from "drizzle-orm";
 import {
+  boolean,
   check,
   date,
   foreignKey,
@@ -304,6 +305,21 @@ export const asoSignedDocuments = pgTable(
     registeredAt: timestamp("registered_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Fluxo B (NOB-163, P4): os 6 campos como impressos no documento externo, conferidos com o
+    // exame no registro (o examinador são as colunas `signer_*`). CPF e CNPJ só dígitos. Nulos no
+    // fluxo A e no legado do fluxo B (registrado antes da 0098); obrigatórios no fluxo B novo
+    // (gatilho da 0098).
+    docWorkerName: text("doc_worker_name"),
+    docWorkerCpf: text("doc_worker_cpf"),
+    docCompanyCnpj: text("doc_company_cnpj"),
+    docExamType: text("doc_exam_type"),
+    docExamDate: date("doc_exam_date"),
+    // Pendência clínica (conclusão × aptidão do exame) apurada no registro: o ASO só é efetivo
+    // depois da liberação clínica pelo coordenador do PCMSO (`aso_external_releases`).
+    clinicalReleaseRequired: boolean("clinical_release_required")
+      .notNull()
+      .default(false),
+    clinicalPendencies: jsonb("clinical_pendencies"),
   },
   (t) => [
     foreignKey({
@@ -359,6 +375,26 @@ export const asoSignedDocuments = pgTable(
     check(
       "ck_aso_signed_not_self",
       sql`${t.replacesId} is null or ${t.replacesId} <> ${t.id}`,
+    ),
+    // Campos do documento externo: só no fluxo B, todos ou nenhum (legado), CPF/CNPJ em dígitos.
+    check(
+      "ck_aso_signed_external_doc",
+      sql`(${t.origin} = 'external_clinic' or ${t.docWorkerName} is null)
+        and (${t.docWorkerName} is null) = (${t.docWorkerCpf} is null)
+        and (${t.docWorkerName} is null) = (${t.docCompanyCnpj} is null)
+        and (${t.docWorkerName} is null) = (${t.docExamType} is null)
+        and (${t.docWorkerName} is null) = (${t.docExamDate} is null)
+        and (${t.docWorkerName} is null or char_length(btrim(${t.docWorkerName})) > 0)
+        and (${t.docWorkerCpf} is null or ${t.docWorkerCpf} ~ '^[0-9]{11}$')
+        and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[0-9]{14}$')
+        and (${t.docExamType} is null or ${t.docExamType} in ('admissional','periodic','change_of_function','return_to_work','dismissal'))`,
+    ),
+    // Pendência clínica só em ASO externo conferido, sempre com a lista apurada.
+    check(
+      "ck_aso_signed_clinical_release",
+      sql`${t.clinicalReleaseRequired} = (${t.clinicalPendencies} is not null)
+        and (not ${t.clinicalReleaseRequired} or (${t.docWorkerName} is not null
+          and jsonb_typeof(${t.clinicalPendencies}) = 'array' and jsonb_array_length(${t.clinicalPendencies}) > 0))`,
     ),
     pgPolicy("aso_signed_documents_isolation", {
       for: "all",
@@ -567,7 +603,8 @@ export const asoDeliveries = pgTable(
       withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
     }),
     // Equipe do escritório, como ator; trabalhador do exame; documento assinado do exame com o
-    // mesmo hash; entrega e pedido só para o documento vigente (não substituído).
+    // mesmo hash; entrega e pedido só para o documento vigente (não substituído); entrega só de
+    // ASO efetivo (pendência clínica do ASO externo liberada pelo coordenador, NOB-163 P4).
     pgPolicy("aso_deliveries_insert", {
       as: "restrictive",
       for: "insert",
@@ -580,9 +617,121 @@ export const asoDeliveries = pgTable(
         and exists (select 1 from public.aso_signed_documents s where s.id = ${t.signedDocumentId} and s.org_id = ${t.orgId}
           and s.health_exam_id = ${t.healthExamId} and s.file_sha256 = ${t.documentSha256})
         and (${t.kind} = 'voided' or not exists (select 1 from public.aso_signed_documents r
-          where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedDocumentId}))`,
+          where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedDocumentId}))
+        and (${t.kind} <> 'made_available' or exists (select 1 from public.aso_signed_documents e
+          where e.id = ${t.signedDocumentId} and e.org_id = ${t.orgId}
+            and (not e.clinical_release_required or exists (select 1 from public.aso_external_releases rl
+              where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'
+                and not exists (select 1 from public.aso_external_releases rv
+                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id)))))`,
     }),
   ],
 ).enableRLS();
 
 export type AsoDelivery = InferSelectModel<typeof asoDeliveries>;
+
+export type AsoExternalReleaseAction = "released" | "revoked";
+
+/**
+ * Liberação clínica do ASO de clínica externa pelo coordenador do PCMSO (NOB-163, questionário P4).
+ * Só para ASO externo conferido com pendência clínica (conclusão do documento × aptidão do exame).
+ * A liberação torna o ASO efetivo, mas NUNCA altera o documento assinado: signatário, conclusão e
+ * autoria continuam sendo do médico examinador. Só o médico (CRM) com acesso clínico efetivo e
+ * identidade verificada que é o coordenador do PCMSO em vigor hoje na empresa do exame registra;
+ * owner, equipe, psicólogo e outros médicos (inclusive o examinador) não. Só inclusão: a revogação é
+ * uma nova linha que aponta a liberação.
+ */
+export const asoExternalReleases = pgTable(
+  "aso_external_releases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    healthExamId: uuid("health_exam_id").notNull(),
+    signedAsoId: uuid("signed_aso_id").notNull(),
+    action: text("action").$type<AsoExternalReleaseAction>().notNull(),
+    justification: text("justification").notNull(),
+    revokesId: uuid("revokes_id"),
+    // Proveniência: sem FK, para a autoria sobreviver a mudanças no cadastro do médico.
+    releasedByMedicoId: uuid("released_by_medico_id").notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_aso_external_releases_company",
+      columns: [t.companyId, t.orgId],
+      foreignColumns: [companies.id, companies.orgId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_aso_external_releases_exam",
+      columns: [t.healthExamId, t.orgId, t.companyId],
+      foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
+    }),
+    foreignKey({
+      name: "fk_aso_external_releases_signed",
+      columns: [t.signedAsoId, t.orgId, t.healthExamId],
+      foreignColumns: [
+        asoSignedDocuments.id,
+        asoSignedDocuments.orgId,
+        asoSignedDocuments.healthExamId,
+      ],
+    }),
+    // Revogação só dentro do mesmo ASO assinado e tenant (FK composta), uma vez por liberação.
+    uniqueIndex("uq_aso_external_releases_id_scope").on(t.id, t.orgId, t.signedAsoId),
+    foreignKey({
+      name: "fk_aso_external_releases_revokes",
+      columns: [t.revokesId, t.orgId, t.signedAsoId],
+      foreignColumns: [t.id, t.orgId, t.signedAsoId],
+    }),
+    uniqueIndex("uq_aso_external_releases_revokes").on(t.revokesId),
+    index("idx_aso_external_releases_signed").on(t.orgId, t.signedAsoId, t.recordedAt),
+    check("ck_aso_external_releases_action", sql`${t.action} in ('released','revoked')`),
+    check(
+      "ck_aso_external_releases_revokes",
+      sql`(${t.action} = 'released') = (${t.revokesId} is null)
+        and (${t.revokesId} is null or ${t.revokesId} <> ${t.id})`,
+    ),
+    check(
+      "ck_aso_external_releases_justification",
+      sql`char_length(btrim(${t.justification})) >= 15`,
+    ),
+    pgPolicy("aso_external_releases_isolation", {
+      for: "all",
+      to: appRuntimeRole,
+      using: tenantScope,
+      withCheck: tenantScope,
+    }),
+    pgPolicy("aso_external_releases_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: companyModuleScope(t.orgId, t.companyId, "medicine"),
+      withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
+    }),
+    // Só médico (CRM) com acesso clínico efetivo (identidade verificada, NOB-158) que é o
+    // coordenador do PCMSO em vigor hoje na empresa do exame; o ASO é externo, conferido, com
+    // pendência clínica; liberação só do ASO vigente (não substituído). A revogação aponta uma
+    // liberação do mesmo ASO (FK composta + gatilho da 0098: a policy não consulta a própria tabela).
+    pgPolicy("aso_external_releases_insert", {
+      as: "restrictive",
+      for: "insert",
+      to: appRuntimeRole,
+      withCheck: sql`${t.recordedBy} = current_setting('app.current_actor', true)
+        and exists (select 1 from public.medicos m where m.id = ${t.releasedByMedicoId} and m.org_id = ${t.orgId} and m.profession = 'physician')
+        and ${t.releasedByMedicoId} in (select public.actor_clinical_medico_ids(${t.orgId}))
+        and exists (select 1 from public.pcmso_coordinator_assignments a
+          where a.org_id = ${t.orgId} and a.company_id = ${t.companyId} and a.medico_id = ${t.releasedByMedicoId}
+            and ${coordinatorAssignmentInForceToday("a")})
+        and exists (select 1 from public.aso_signed_documents s
+          where s.id = ${t.signedAsoId} and s.org_id = ${t.orgId} and s.health_exam_id = ${t.healthExamId}
+            and s.company_id = ${t.companyId} and s.origin = 'external_clinic' and s.clinical_release_required)
+        and (${t.action} = 'revoked' or not exists (select 1 from public.aso_signed_documents r
+          where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedAsoId}))`,
+    }),
+  ],
+).enableRLS();
+
+export type AsoExternalRelease = InferSelectModel<typeof asoExternalReleases>;

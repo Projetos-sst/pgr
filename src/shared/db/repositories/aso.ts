@@ -19,6 +19,20 @@ import {
   SIGNED_CURRENT_AMBIGUOUS_MESSAGE,
 } from "@/shared/domains/medicine/aso-signed";
 import {
+  activeExternalRelease,
+  clinicalDivergences,
+  externalAsoDivergences,
+  externalAsoRefusalMessage,
+  externalConferenceEffective,
+  externalConferenceStatus,
+  EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
+  EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
+  maskCpf,
+  registrationDivergences,
+  type ExternalAsoDivergence,
+  type ExternalAsoExamFacts,
+} from "@/shared/domains/medicine/aso-external-conference";
+import {
   compareProfessionalRegistration,
   registeredNotCanonicalMessage,
 } from "@/shared/domains/pgr/medicos";
@@ -40,7 +54,9 @@ import {
   asoProcedureWaivers as waivers,
   asoSignedDocuments as signed,
   asoDeliveries as deliveries,
+  asoExternalReleases as releases,
   type AsoDelivery,
+  type AsoExternalRelease,
   type AsoDocument,
   type AsoExaminerConclusion,
   type AsoProcedureWaiver,
@@ -835,7 +851,17 @@ export async function revokeProcedureWaiver(
 
 // ── ASO assinado arquivado (NOB-163) ─────────────────────────────────────────
 
-function toSignedItem(row: AsoSignedDocument, all: AsoSignedDocument[]): AsoSignedItem {
+type ReleaseRow = AsoExternalRelease & { authorName: string | null };
+
+function toSignedItem(
+  row: AsoSignedDocument,
+  all: AsoSignedDocument[],
+  releaseRows: ReleaseRow[] = [],
+): AsoSignedItem {
+  const active = activeExternalRelease(
+    releaseRows.filter((r) => r.signedAsoId === row.id),
+  );
+  const externalStatus = externalConferenceStatus(row, active !== null);
   return {
     id: row.id,
     origin: row.origin,
@@ -854,6 +880,28 @@ function toSignedItem(row: AsoSignedDocument, all: AsoSignedDocument[]): AsoSign
     registeredBy: row.registeredBy,
     registeredAt: row.registeredAt.toISOString(),
     replacedById: all.find((other) => other.replacesId === row.id)?.id ?? null,
+    docFacts:
+      row.docWorkerName !== null
+        ? {
+            workerName: row.docWorkerName,
+            workerCpfMasked: maskCpf(row.docWorkerCpf),
+            companyCnpj: row.docCompanyCnpj ?? "",
+            examType: row.docExamType ?? "",
+            examDate: row.docExamDate ?? "",
+          }
+        : null,
+    clinicalPendencies: (row.clinicalPendencies as ExternalAsoDivergence[] | null) ?? [],
+    externalStatus,
+    effective: externalConferenceEffective(externalStatus),
+    activeRelease: active
+      ? {
+          id: active.id,
+          releasedByMedicoId: active.releasedByMedicoId,
+          releasedByName: active.authorName,
+          justification: active.justification,
+          recordedAt: active.recordedAt.toISOString(),
+        }
+      : null,
   };
 }
 
@@ -865,6 +913,83 @@ async function signedOfExamTx(tx: TenantTransaction, orgId: string, examId: stri
     .orderBy(asc(signed.registeredAt));
 }
 
+async function releasesOfExamTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<ReleaseRow[]> {
+  const rows = await tx
+    .select({ release: releases, authorName: medicos.name })
+    .from(releases)
+    .leftJoin(
+      medicos,
+      and(eq(medicos.id, releases.releasedByMedicoId), eq(medicos.orgId, releases.orgId)),
+    )
+    .where(and(eq(releases.orgId, orgId), eq(releases.healthExamId, examId)))
+    .orderBy(asc(releases.recordedAt));
+  return rows.map(({ release, authorName }) => ({
+    ...release,
+    authorName: authorName ?? null,
+  }));
+}
+
+async function signedItemsOfExamTx(tx: TenantTransaction, orgId: string, examId: string) {
+  const rows = await signedOfExamTx(tx, orgId, examId);
+  const releaseRows = await releasesOfExamTx(tx, orgId, examId);
+  return { rows, items: rows.map((row) => toSignedItem(row, rows, releaseRows)) };
+}
+
+/**
+ * Dados cadastrados do exame que o ASO externo precisa reproduzir (conferência de 6 campos,
+ * NOB-163 P4): trabalhador (nome e CPF), CNPJ da empresa do exame, tipo, data, aptidão registrada
+ * e o médico examinador. Nunca lê observações clínicas.
+ */
+async function externalExamFactsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  exam: Awaited<ReturnType<typeof findExam>>,
+): Promise<ExternalAsoExamFacts> {
+  const [employee] = await tx
+    .select({ fullName: employees.fullName, cpf: employees.cpf })
+    .from(employees)
+    .where(and(eq(employees.orgId, orgId), eq(employees.id, exam.employeeId)))
+    .limit(1);
+  const [company] = exam.companyId
+    ? await tx
+        .select({ cnpj: companies.cnpj })
+        .from(companies)
+        .where(and(eq(companies.orgId, orgId), eq(companies.id, exam.companyId)))
+        .limit(1)
+    : [];
+  const [examiner] = exam.doctorId
+    ? await tx
+        .select({ name: medicos.name, crm: medicos.crm, uf: medicos.registrationUf })
+        .from(medicos)
+        .where(and(eq(medicos.orgId, orgId), eq(medicos.id, exam.doctorId)))
+        .limit(1)
+    : [];
+  return {
+    workerName: employee?.fullName ?? "",
+    workerCpf: employee?.cpf ?? "",
+    companyCnpj: company?.cnpj ?? null,
+    examType: exam.examType,
+    performedAt: exam.performedAt,
+    aptitude: exam.aptitude,
+    examiner: examiner ?? null,
+  };
+}
+
+/** Dados do exame para a conferência do ASO externo (prévia sem gravar e aviso de desatualização). */
+export async function loadExternalExamFacts(
+  ctx: TenantContext,
+  examId: string,
+): Promise<ExternalAsoExamFacts> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    return externalExamFactsTx(tx, ctx.tenantId, exam);
+  });
+}
+
 /** ASOs assinados do exame, do mais antigo ao mais recente, com a cadeia de substituição. */
 export async function listSignedAsos(
   ctx: TenantContext,
@@ -872,8 +997,7 @@ export async function listSignedAsos(
 ): Promise<AsoSignedItem[]> {
   return actorTx(ctx, async (tx) => {
     const exam = await findExam(tx, ctx.tenantId, examId);
-    const rows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
-    return rows.map((row) => toSignedItem(row, rows));
+    return (await signedItemsOfExamTx(tx, ctx.tenantId, exam.id)).items;
   });
 }
 
@@ -928,6 +1052,29 @@ export async function insertSignedAso(
 
       // Fluxo B: o signatário como consta no documento da clínica externa.
       let signer = { registration: input.signerRegistration, uf: input.signerUf };
+      // Fluxo B (NOB-163, P4): conferência de 6 campos com o exame travado. Divergência de cadastro
+      // recusa o registro; pendência clínica é aceita, mas o ASO só é efetivo após a liberação.
+      let clinical: ExternalAsoDivergence[] = [];
+      if (input.origin === "external_clinic") {
+        const facts = await externalExamFactsTx(tx, ctx.tenantId, exam);
+        const divergences = externalAsoDivergences(
+          {
+            workerName: input.docWorkerName!,
+            workerCpf: input.docWorkerCpf!,
+            companyCnpj: input.docCompanyCnpj!,
+            examType: input.docExamType!,
+            examDate: input.docExamDate!,
+            signerName: input.signerName,
+            signerRegistration: input.signerRegistration,
+            signerUf: input.signerUf,
+            conclusion: input.conclusion,
+          },
+          facts,
+        );
+        if (registrationDivergences(divergences).length)
+          throw new ValidationError(externalAsoRefusalMessage(divergences));
+        clinical = clinicalDivergences(divergences);
+      }
       if (input.origin === "examiner") {
         if (!exam.doctorId)
           throw new ValidationError("O exame não tem médico examinador informado.");
@@ -1037,6 +1184,13 @@ export async function insertSignedAso(
             replacesId: input.replacesId ?? null,
             replaceReason: input.replaceReason,
             registeredBy: ctx.userId,
+            docWorkerName: input.docWorkerName,
+            docWorkerCpf: input.docWorkerCpf,
+            docCompanyCnpj: input.docCompanyCnpj,
+            docExamType: input.docExamType,
+            docExamDate: input.docExamDate,
+            clinicalReleaseRequired: clinical.length > 0,
+            clinicalPendencies: clinical.length ? clinical : null,
           })
           .returning();
         return toSignedItem(row, [...existing, row]);
@@ -1050,9 +1204,231 @@ export async function insertSignedAso(
         if (currentConflict) throw currentConflict;
         if (code === "23505")
           throw new ValidationError("Este documento já foi substituído.");
+        // Gatilho da conferência de 6 campos (0098): o app recusa antes, com a lista.
+        if (code === "23514")
+          throw new ValidationError(
+            "Registro recusado pelo banco: o ASO da clínica externa não confere com o exame.",
+          );
         throw error;
       }
     }),
+  );
+}
+
+// ── Liberação clínica do ASO externo pelo coordenador (NOB-163, P4) ──────────
+
+export type AsoExternalReleaseItem = Omit<AsoExternalRelease, "recordedAt"> & {
+  recordedAt: string;
+  authorName: string | null;
+  /** Liberação revogada por outra linha. */
+  revokedById: string | null;
+};
+
+/**
+ * Quem libera a pendência clínica do ASO externo: só o médico (CRM) com acesso clínico efetivo
+ * (NOB-158) que é o coordenador do PCMSO em vigor hoje na empresa do exame. O examinador do exame,
+ * outros médicos, psicólogo, owner e equipe não. Mesma regra da policy `aso_external_releases_insert`.
+ */
+async function externalReleaseAuthorTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  companyId: string,
+): Promise<string> {
+  const clinical = await actorClinicalMedicoIdsTx(tx, ctx.tenantId);
+  if (clinical.length) {
+    const assignment = await assignmentInForceTodayTx(tx, ctx.tenantId, companyId);
+    if (assignment && clinical.includes(assignment.medicoId)) {
+      const [medico] = await tx
+        .select({ profession: medicos.profession })
+        .from(medicos)
+        .where(and(eq(medicos.orgId, ctx.tenantId), eq(medicos.id, assignment.medicoId)))
+        .limit(1);
+      if (medico?.profession === "physician") return assignment.medicoId;
+    }
+  }
+  throw new ForbiddenError(EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
+}
+
+/** A conta da sessão pode liberar pendência clínica de ASO externo neste exame? (só para a UI) */
+export async function canReleaseExternalAso(
+  ctx: TenantContext,
+  examId: string,
+): Promise<boolean> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    if (!exam.companyId) return false;
+    try {
+      await externalReleaseAuthorTx(tx, ctx, exam.companyId);
+      return true;
+    } catch (error) {
+      if (error instanceof ForbiddenError) return false;
+      throw error;
+    }
+  });
+}
+
+function toReleaseItem(row: ReleaseRow, all: ReleaseRow[]): AsoExternalReleaseItem {
+  return {
+    ...row,
+    recordedAt: row.recordedAt.toISOString(),
+    revokedById: all.find((other) => other.revokesId === row.id)?.id ?? null,
+  };
+}
+
+async function signedOfExamByIdTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+  signedId: string,
+) {
+  const [row] = await tx
+    .select()
+    .from(signed)
+    .where(
+      and(
+        eq(signed.orgId, orgId),
+        eq(signed.healthExamId, examId),
+        eq(signed.id, signedId),
+      ),
+    )
+    .limit(1);
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+/** Histórico de liberações e revogações de um ASO assinado do exame, do mais antigo ao mais recente. */
+export async function listExternalReleases(
+  ctx: TenantContext,
+  examId: string,
+  signedId: string,
+): Promise<AsoExternalReleaseItem[]> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    await signedOfExamByIdTx(tx, ctx.tenantId, exam.id, signedId);
+    const rows = (await releasesOfExamTx(tx, ctx.tenantId, exam.id)).filter(
+      (r) => r.signedAsoId === signedId,
+    );
+    return rows.map((row) => toReleaseItem(row, rows));
+  });
+}
+
+function releaseRejected(error: unknown): never {
+  const code = (error as { cause?: { code?: string } }).cause?.code;
+  if (code === "42501") throw new ForbiddenError(EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
+  if (code === "23505")
+    throw new ValidationError(
+      "Esta liberação já foi revogada, ou já há liberação vigente para este ASO.",
+    );
+  if (code === "23514")
+    throw new ValidationError("A revogação precisa apontar uma liberação deste ASO.");
+  throw error;
+}
+
+/**
+ * Liberação clínica do ASO externo com pendência (conclusão × aptidão do exame). Só inclusão; o
+ * documento assinado NÃO é alterado (signatário, conclusão e autoria continuam do examinador).
+ */
+export async function insertExternalRelease(
+  ctx: TenantContext,
+  examId: string,
+  signedId: string,
+  justification: string,
+): Promise<AsoExternalReleaseItem> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.aso_external_release.write_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
+        const companyId = originCompany(exam);
+        const author = await externalReleaseAuthorTx(tx, ctx, companyId);
+        const target = await signedOfExamByIdTx(tx, ctx.tenantId, exam.id, signedId);
+        if (target.origin !== "external_clinic" || !target.clinicalReleaseRequired)
+          throw new ValidationError(
+            "Este ASO não tem pendência clínica a liberar: só ASO de clínica externa conferido com pendência clínica é liberado pelo coordenador.",
+          );
+        const { rows, items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
+        if (rows.some((r) => r.replacesId === target.id))
+          throw new ValidationError(
+            "Este ASO foi substituído: só o ASO vigente do exame é liberado.",
+          );
+        if (items.find((i) => i.id === target.id)?.activeRelease)
+          throw new ValidationError(
+            "Já há liberação clínica vigente para este ASO. Revogue-a antes de registrar outra.",
+          );
+        try {
+          const [row] = await tx
+            .insert(releases)
+            .values({
+              orgId: ctx.tenantId,
+              companyId,
+              healthExamId: exam.id,
+              signedAsoId: target.id,
+              action: "released",
+              justification,
+              releasedByMedicoId: author,
+              recordedBy: ctx.userId,
+            })
+            .returning();
+          return toReleaseItem({ ...row, authorName: null }, []);
+        } catch (error) {
+          releaseRejected(error);
+        }
+      }),
+  );
+}
+
+/** Revoga a liberação vigente: nova linha `revoked` com justificativa; o ASO volta a ficar pendente. */
+export async function revokeExternalRelease(
+  ctx: TenantContext,
+  examId: string,
+  signedId: string,
+  releaseId: string,
+  justification: string,
+): Promise<AsoExternalReleaseItem> {
+  return auditedTenantWrite(
+    ctx.tenantId,
+    "medicine.aso_external_release.write_rejected",
+    () =>
+      actorTx(ctx, async (tx) => {
+        const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
+        const companyId = originCompany(exam);
+        const author = await externalReleaseAuthorTx(tx, ctx, companyId);
+        const target = await signedOfExamByIdTx(tx, ctx.tenantId, exam.id, signedId);
+        const [release] = await tx
+          .select()
+          .from(releases)
+          .where(
+            and(
+              eq(releases.orgId, ctx.tenantId),
+              eq(releases.signedAsoId, target.id),
+              eq(releases.id, releaseId),
+            ),
+          )
+          .limit(1);
+        if (!release) throw new NotFoundError();
+        if (release.action !== "released")
+          throw new ValidationError("Só uma liberação pode ser revogada.");
+        try {
+          const [row] = await tx
+            .insert(releases)
+            .values({
+              orgId: ctx.tenantId,
+              companyId,
+              healthExamId: exam.id,
+              signedAsoId: target.id,
+              action: "revoked",
+              justification,
+              revokesId: release.id,
+              releasedByMedicoId: author,
+              recordedBy: ctx.userId,
+            })
+            .returning();
+          return toReleaseItem({ ...row, authorName: null }, []);
+        } catch (error) {
+          releaseRejected(error);
+        }
+      }),
   );
 }
 
@@ -1092,11 +1468,8 @@ export async function listAsoDeliveries(
         and(eq(deliveries.orgId, ctx.tenantId), eq(deliveries.healthExamId, exam.id)),
       )
       .orderBy(asc(deliveries.recordedAt));
-    const signedRows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
-    return {
-      deliveries: rows.map(toDeliveryItem),
-      signed: signedRows.map((row) => toSignedItem(row, signedRows)),
-    };
+    const { items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
+    return { deliveries: rows.map(toDeliveryItem), signed: items };
   });
 }
 
@@ -1159,6 +1532,12 @@ export async function insertAsoDelivery(
         throw new ValidationError(
           "O exame não tem ASO assinado registrado. A prévia não é ASO e não pode ser entregue.",
         );
+      // NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo.
+      if (input.kind === "made_available") {
+        const { items } = await signedItemsOfExamTx(tx, ctx.tenantId, exam.id);
+        if (!items.find((i) => i.id === current.id)?.effective)
+          throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
+      }
       const problem = checkOccurredAt(current.signedOn);
       if (problem) throw new ValidationError(problem);
       try {

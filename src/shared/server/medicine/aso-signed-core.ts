@@ -13,6 +13,22 @@ import {
   signedOnProblem,
 } from "@/shared/domains/medicine/aso-signed";
 import { ASO_CONTENT_SCHEMA_VERSION } from "@/shared/domains/medicine/aso";
+import {
+  clinicalDivergences,
+  externalAsoDivergences,
+  externalAsoOutdated,
+  externalConferenceInputSchema,
+  externalReleaseInputSchema,
+  formatCnpj,
+  maskCpf,
+  registrationDivergences,
+  type ExternalAsoExamFacts,
+  type ExternalConferenceExamView,
+} from "@/shared/domains/medicine/aso-external-conference";
+import {
+  EXAM_APTITUDE_LABELS,
+  EXAM_TYPE_LABELS,
+} from "@/shared/domains/pgr/health-exams";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -46,6 +62,12 @@ export function signedAsoFields(form: FormData) {
     signedOn: text("signedOn"),
     replacesId: text("replacesId"),
     replaceReason: text("replaceReason"),
+    // Fluxo B (NOB-163, P4): os 6 campos como impressos no documento externo.
+    docWorkerName: text("docWorkerName"),
+    docWorkerCpf: text("docWorkerCpf"),
+    docCompanyCnpj: text("docCompanyCnpj"),
+    docExamType: text("docExamType"),
+    docExamDate: text("docExamDate"),
   };
 }
 
@@ -112,6 +134,31 @@ export async function listSignedAsos(ctx: TenantContext, examId: string) {
   const items = await repo.listSignedAsos(ctx, id);
   const current = currentSignedAso(items);
   if (!current) return items;
+  // Fluxo B conferido (NOB-163, P4): refaz a conferência de 6 campos com os dados de hoje.
+  if (current.origin === "external_clinic" && current.docFacts) {
+    const [row, examNow] = await Promise.all([
+      repo.getSignedAso(ctx, current.id),
+      repo.loadExternalExamFacts(ctx, id),
+    ]);
+    const outdated = externalAsoOutdated(
+      {
+        workerName: row.docWorkerName!,
+        workerCpf: row.docWorkerCpf!,
+        companyCnpj: row.docCompanyCnpj!,
+        examType: row.docExamType as ExternalAsoExamFacts["examType"],
+        examDate: row.docExamDate!,
+        signerName: row.signerName,
+        signerRegistration: row.signerRegistration,
+        signerUf: row.signerUf,
+        conclusion: row.conclusion,
+      },
+      current.clinicalPendencies,
+      examNow,
+    );
+    return items.map((item) =>
+      item.id === current.id ? { ...item, outdated, outdatedComparable: true } : item,
+    );
+  }
   const composition = await currentAsoComposition(ctx, id);
   const signedPreview = current.previewDocumentId
     ? await repo
@@ -152,4 +199,111 @@ export async function signedAsoDownload(ctx: TenantContext, id: string) {
     expiresInSeconds: SIGNED_DOWNLOAD_URL_TTL_SECONDS,
     sha256: row.fileSha256,
   };
+}
+
+// ── Conferência de 6 campos e liberação clínica do ASO externo (NOB-163, P4) ─
+
+/** Dados do exame para comparar lado a lado com o documento (CPF mascarado; nada clínico além da aptidão). */
+function examFactsView(facts: ExternalAsoExamFacts): ExternalConferenceExamView {
+  return {
+    workerName: facts.workerName,
+    workerCpfMasked: maskCpf(facts.workerCpf),
+    companyCnpj: facts.companyCnpj ? formatCnpj(facts.companyCnpj) : null,
+    examType: facts.examType,
+    examTypeLabel: EXAM_TYPE_LABELS[facts.examType],
+    examDate: facts.performedAt,
+    aptitude: facts.aptitude,
+    aptitudeLabel: EXAM_APTITUDE_LABELS[facts.aptitude],
+    examiner: facts.examiner
+      ? { name: facts.examiner.name, crm: facts.examiner.crm, uf: facts.examiner.uf }
+      : null,
+  };
+}
+
+/** Dados do exame para o formulário do fluxo B (só para comparação; não preenchem o documento). */
+export async function externalConferenceExam(ctx: TenantContext, examId: string) {
+  return examFactsView(await repo.loadExternalExamFacts(ctx, examUuid(examId)));
+}
+
+/**
+ * Conferência prévia (sem gravar) do ASO externo: devolve as divergências dos 6 campos e a
+ * pendência clínica, para a equipe corrigir antes de enviar. O registro confere de novo.
+ */
+export async function previewExternalConference(
+  ctx: TenantContext,
+  examId: string,
+  input: unknown,
+) {
+  const doc = externalConferenceInputSchema.parse(input);
+  const facts = await repo.loadExternalExamFacts(ctx, examUuid(examId));
+  const divergences = externalAsoDivergences(
+    {
+      workerName: doc.docWorkerName!,
+      workerCpf: doc.docWorkerCpf!,
+      companyCnpj: doc.docCompanyCnpj!,
+      examType: doc.docExamType!,
+      examDate: doc.docExamDate!,
+      signerName: doc.signerName,
+      signerRegistration: doc.signerRegistration,
+      signerUf: doc.signerUf,
+      conclusion: doc.conclusion,
+    },
+    facts,
+  );
+  const registration = registrationDivergences(divergences);
+  const clinical = clinicalDivergences(divergences);
+  return {
+    divergences,
+    canRegister: registration.length === 0,
+    clinicalReleaseRequired: registration.length === 0 && clinical.length > 0,
+    exam: examFactsView(facts),
+  };
+}
+
+const signedUuid = (id: string) => requiredUuid("Documento inválido.").parse(id);
+
+export function listExternalReleases(
+  ctx: TenantContext,
+  examId: string,
+  signedId: string,
+) {
+  return repo.listExternalReleases(ctx, examUuid(examId), signedUuid(signedId));
+}
+
+/** Liberação clínica pelo coordenador do PCMSO em vigor; a conclusão continua do examinador. */
+export function recordExternalRelease(
+  ctx: TenantContext,
+  examId: string,
+  signedId: string,
+  input: unknown,
+) {
+  const { justification } = externalReleaseInputSchema.parse(input);
+  return repo.insertExternalRelease(
+    ctx,
+    examUuid(examId),
+    signedUuid(signedId),
+    justification,
+  );
+}
+
+export function revokeExternalRelease(
+  ctx: TenantContext,
+  examId: string,
+  signedId: string,
+  releaseId: string,
+  input: unknown,
+) {
+  const { justification } = externalReleaseInputSchema.parse(input);
+  return repo.revokeExternalRelease(
+    ctx,
+    examUuid(examId),
+    signedUuid(signedId),
+    requiredUuid("Liberação inválida.").parse(releaseId),
+    justification,
+  );
+}
+
+/** A conta da sessão é o coordenador em vigor que pode liberar? Só orienta a UI; o servidor confere. */
+export function canReleaseExternalAso(ctx: TenantContext, examId: string) {
+  return repo.canReleaseExternalAso(ctx, examUuid(examId));
 }

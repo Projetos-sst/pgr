@@ -25,6 +25,14 @@ import {
   ASO_SIGNED_ORIGIN_LABELS,
   currentSignedAso,
 } from "@/shared/domains/medicine/aso-signed";
+import {
+  describeDivergence,
+  EXTERNAL_ASO_LEGACY_MESSAGE,
+  EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
+  EXTERNAL_ASO_PENDING_MESSAGE,
+  externalReleaseWording,
+  formatCnpj,
+} from "@/shared/domains/medicine/aso-external-conference";
 import { EXAM_TYPE_LABELS } from "@/shared/domains/pgr/health-exams";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
@@ -36,6 +44,8 @@ import {
   listExamProceduresAction,
   listProcedureWaiversAction,
   listSignedAsosAction,
+  canReleaseExternalAsoAction,
+  getExternalConferenceExamAction,
 } from "@/shared/server/actions/medicine/aso";
 
 import { PageHeader } from "../../../_ui/list";
@@ -56,7 +66,12 @@ import {
   ReviewAsoEvidenceForm,
   VoidAsoDeliveryForm,
 } from "./aso-delivery-controls";
-import { DownloadSignedAsoButton, SignedAsoForm } from "./signed-aso-controls";
+import {
+  DownloadSignedAsoButton,
+  ExternalReleaseForm,
+  RevokeExternalReleaseForm,
+  SignedAsoForm,
+} from "./signed-aso-controls";
 
 export const dynamic = "force-dynamic";
 
@@ -219,16 +234,29 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
   const { id } = await params;
   const exam = await getHealthExamAction(id);
   if (!exam.ok) notFound();
-  const [readiness, procedures, docs, conclusions, signedDocs, deliveries, waivers] =
-    await Promise.all([
-      getAsoReadinessAction(id),
-      listExamProceduresAction(id),
-      listAsoDocumentsAction(id),
-      listExaminerConclusionsAction(id),
-      listSignedAsosAction(id),
-      listAsoDeliveriesAction(id),
-      listProcedureWaiversAction(id),
-    ]);
+  const [
+    readiness,
+    procedures,
+    docs,
+    conclusions,
+    signedDocs,
+    deliveries,
+    waivers,
+    externalExam,
+    releaseEligibility,
+  ] = await Promise.all([
+    getAsoReadinessAction(id),
+    listExamProceduresAction(id),
+    listAsoDocumentsAction(id),
+    listExaminerConclusionsAction(id),
+    listSignedAsosAction(id),
+    listAsoDeliveriesAction(id),
+    listProcedureWaiversAction(id),
+    getExternalConferenceExamAction(id),
+    canReleaseExternalAsoAction(id),
+  ]);
+  // Só orienta a tela: o servidor e a RLS conferem o coordenador em vigor de novo.
+  const viewerIsCoordinator = releaseEligibility?.ok ? releaseEligibility.data : false;
   if (!readiness.ok)
     return (
       <div className="flex flex-col gap-3 p-6">
@@ -516,6 +544,58 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 </span>
                 <span>Conferência: {doc.verificationReference}</span>
                 {doc.replaceReason ? <span>Motivo: {doc.replaceReason}</span> : null}
+                {doc.docFacts ? (
+                  <span className="text-xs">
+                    No documento: {doc.docFacts.workerName} · CPF{" "}
+                    {doc.docFacts.workerCpfMasked} · CNPJ{" "}
+                    {formatCnpj(doc.docFacts.companyCnpj)} ·{" "}
+                    {EXAM_TYPE_LABELS[
+                      doc.docFacts.examType as keyof typeof EXAM_TYPE_LABELS
+                    ] ?? doc.docFacts.examType}{" "}
+                    · {doc.docFacts.examDate}
+                  </span>
+                ) : null}
+                {doc.externalStatus === "legacy" ? (
+                  <span className="text-amber-900">{EXTERNAL_ASO_LEGACY_MESSAGE}</span>
+                ) : null}
+                {doc.clinicalPendencies?.length ? (
+                  <span className="flex flex-col gap-1">
+                    {doc.clinicalPendencies.map((p) => (
+                      <span key={p.field}>
+                        Pendência clínica — {describeDivergence(p)}
+                      </span>
+                    ))}
+                  </span>
+                ) : null}
+                {doc.externalStatus === "pending_clinical_release" ? (
+                  <span className="rounded-lg bg-amber-50 p-2 font-semibold text-amber-900">
+                    {EXTERNAL_ASO_PENDING_MESSAGE}
+                  </span>
+                ) : null}
+                {doc.activeRelease ? (
+                  <span className="rounded-lg bg-emerald-50 p-2 text-emerald-900">
+                    {externalReleaseWording(doc)} Liberado por{" "}
+                    {doc.activeRelease.releasedByName ?? "coordenador do PCMSO"} em{" "}
+                    {formatInstantDate(doc.activeRelease.recordedAt)}:{" "}
+                    {doc.activeRelease.justification}
+                  </span>
+                ) : null}
+                {viewerIsCoordinator &&
+                doc.id === currentSigned?.id &&
+                doc.externalStatus === "pending_clinical_release" ? (
+                  <ExternalReleaseForm
+                    examId={id}
+                    signedId={doc.id}
+                    wording={externalReleaseWording(doc)}
+                  />
+                ) : null}
+                {viewerIsCoordinator && doc.activeRelease ? (
+                  <RevokeExternalReleaseForm
+                    examId={id}
+                    signedId={doc.id}
+                    releaseId={doc.activeRelease.id}
+                  />
+                ) : null}
                 <span className="text-xs">
                   SHA-256 {doc.fileSha256.slice(0, 16)}… · registrado em{" "}
                   {formatInstantDate(doc.registeredAt)}{" "}
@@ -536,6 +616,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               .slice(0, 1)
               .map((doc) => ({ id: doc.id, version: doc.version }))}
             currentId={currentSigned?.id ?? null}
+            examFacts={externalExam?.ok ? externalExam.data : null}
           />
         ) : null}
       </section>
@@ -641,7 +722,12 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             ))}
           </ul>
         ) : null}
-        {currentSigned && deliveryData ? <AsoDeliveryForm examId={id} /> : null}
+        {currentSigned && deliveryData && currentSigned.effective === false ? (
+          <p className="text-amber-900">{EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE}</p>
+        ) : null}
+        {currentSigned && deliveryData && currentSigned.effective !== false ? (
+          <AsoDeliveryForm examId={id} />
+        ) : null}
       </section>
       {latest && !latest.ok ? (
         <SectionLoadError what="a última prévia" retryHref={retryHref} />
