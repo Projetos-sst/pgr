@@ -1,10 +1,13 @@
 /**
- * Conferência de 6 campos do ASO de clínica externa (NOB-163, questionário P4): cada campo,
- * normalização, CPF mascarado nas mensagens, pendência clínica e situação/efetividade. Fictício.
+ * Conferência de 6 campos do ASO de clínica externa (NOB-163, questionário P4): cada campo
+ * (inclusive a conclusão) bloqueia o registro, complementar previsto pendente bloqueia, resultado
+ * alterado é a única pendência clínica, normalização, CPF mascarado e situação/efetividade
+ * (inclusive o coordenador signatário). Fictício.
  */
 import {
   activeExternalRelease,
   clinicalDivergences,
+  describeDivergence,
   externalAsoDivergences,
   externalAsoModalityProblem,
   externalAsoOutdated,
@@ -96,17 +99,27 @@ describe("externalAsoDivergences", () => {
     expect(d).toMatchObject({ field: "companyCnpj", kind: "registration" });
   });
 
-  it("conclusão diferente da aptidão ou exame 'apto com restrição': pendência clínica", () => {
+  it("conclusão diferente da aptidão ou exame 'apto com restrição': bloqueia o registro (P4)", () => {
     const unfit = externalAsoDivergences({ ...doc, conclusion: "unfit" }, exam);
     expect(unfit).toEqual([
-      expect.objectContaining({ field: "conclusion", kind: "clinical", found: "Inapto" }),
+      expect.objectContaining({
+        field: "conclusion",
+        kind: "registration",
+        found: "Inapto",
+        note: expect.stringMatching(/Corrija a aptidão do exame/),
+      }),
     ]);
     const restricted = externalAsoDivergences(doc, {
       ...exam,
       aptitude: "fit_with_restrictions",
     });
-    expect(clinicalDivergences(restricted)).toHaveLength(1);
-    expect(registrationDivergences(restricted)).toHaveLength(0);
+    expect(clinicalDivergences(restricted)).toHaveLength(0);
+    expect(registrationDivergences(restricted)).toEqual([
+      expect.objectContaining({
+        field: "conclusion",
+        note: expect.stringMatching(/apto com restrição/),
+      }),
+    ]);
   });
 
   it("CPF sai mascarado (só os 2 últimos dígitos) na divergência e na mensagem", () => {
@@ -127,15 +140,15 @@ describe("externalAsoDivergences", () => {
       exam,
     );
     const message = externalAsoRefusalMessage(list);
-    expect(message).toMatch(/2 campos divergentes/);
+    expect(message).toMatch(/3 campos divergentes/);
     expect(message).toContain(
       'Tipo de exame: no exame "Periódico"; no documento "Demissional".',
     );
     expect(message).toContain(
       'Data do exame: no exame "2026-10-20"; no documento "2026-10-01".',
     );
-    // A pendência clínica não entra na recusa.
-    expect(message).not.toContain("Conclusão");
+    // A conclusão divergente também bloqueia (P4).
+    expect(message).toContain('Conclusão: no exame "Apto (registro do exame)"');
   });
 });
 
@@ -163,6 +176,14 @@ describe("situação e efetividade do ASO externo", () => {
     expect(
       externalConferenceStatus({ ...external, clinicalReleaseRequired: true }, true),
     ).toBe("clinically_released");
+    // Coordenador signatário: resultado alterado avaliado por ele, efetivo sem liberação.
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: false, clinicalSelfReviewed: true },
+        false,
+      ),
+    ).toBe("self_reviewed");
+    expect(externalConferenceEffective("self_reviewed")).toBe(true);
     expect(externalConferenceEffective("pending_clinical_release")).toBe(false);
     expect(externalConferenceEffective("legacy")).toBe(true);
     expect(externalConferenceEffective("clinically_released")).toBe(true);
@@ -189,16 +210,17 @@ describe("situação e efetividade do ASO externo", () => {
     );
   });
 
-  it("desatualização: exame mudou depois do registro (cadastro ou pendência clínica)", () => {
-    const snapshot = externalAsoDivergences({ ...doc, conclusion: "unfit" }, exam);
-    const unfitDoc = { ...doc, conclusion: "unfit" as const };
-    expect(externalAsoOutdated(unfitDoc, snapshot, exam)).toBe(false);
-    expect(externalAsoOutdated(unfitDoc, snapshot, { ...exam, aptitude: "unfit" })).toBe(
-      true,
-    );
+  it("desatualização: o exame atual deixou de conferir com o documento (inclusive a conclusão)", () => {
+    expect(externalAsoOutdated(doc, [], exam)).toBe(false);
+    expect(externalAsoOutdated(doc, [], { ...exam, aptitude: "unfit" })).toBe(true);
     expect(externalAsoOutdated(doc, [], { ...exam, performedAt: "2026-10-19" })).toBe(
       true,
     );
+    // Registro legado com conclusão divergente (regra anterior à revisão clínica): desatualizado.
+    const unfitDoc = { ...doc, conclusion: "unfit" as const };
+    expect(
+      externalAsoOutdated(unfitDoc, externalAsoDivergences(unfitDoc, exam), exam),
+    ).toBe(true);
   });
 });
 
@@ -237,13 +259,13 @@ describe("follow-up P4: complementares, modalidade e nome do examinador", () => 
     { procedureCode: "0295", label: "Espirometria", state: "result_pending" as const },
   ];
 
-  it("complementar previsto não atendido é pendência CLÍNICA (não bloqueia o registro)", () => {
+  it("complementar previsto faltando ou com resultado pendente BLOQUEIA o registro (P3)", () => {
     const list = externalAsoDivergences(doc, { ...exam, pendingComplementary: pending });
-    expect(registrationDivergences(list)).toEqual([]);
-    expect(clinicalDivergences(list)).toEqual([
+    expect(clinicalDivergences(list)).toEqual([]);
+    expect(registrationDivergences(list)).toEqual([
       expect.objectContaining({
         field: "complementary",
-        kind: "clinical",
+        kind: "registration",
         expected: "0281 Audiometria: previsto no plano aprovado",
         found: "não registrado neste exame",
       }),
@@ -252,14 +274,35 @@ describe("follow-up P4: complementares, modalidade e nome do examinador", () => 
         found: "registrado com resultado pendente",
       }),
     ]);
+    const message = externalAsoRefusalMessage(list);
+    expect(message).toMatch(/0281 Audiometria/);
+    expect(message).toMatch(/o ASO fica pendente até o exame ser realizado/);
   });
 
-  it("complementar resolvido depois não desatualiza o ASO externo (só a conclusão conta)", () => {
-    const snapshot = externalAsoDivergences(doc, {
+  it("resultado alterado é a única pendência clínica (liberável pelo coordenador)", () => {
+    const list = externalAsoDivergences(doc, {
       ...exam,
-      pendingComplementary: pending,
+      alteredComplementary: [{ procedureCode: "0281", label: "Audiometria" }],
     });
-    expect(externalAsoOutdated(doc, snapshot, exam)).toBe(false);
+    expect(registrationDivergences(list)).toEqual([]);
+    expect(clinicalDivergences(list)).toEqual([
+      expect.objectContaining({
+        field: "alteredResult",
+        kind: "clinical",
+        expected: "0281 Audiometria",
+      }),
+    ]);
+    expect(describeDivergence(list[0])).toMatch(/médico responsável pelo PCMSO em vigor/);
+  });
+
+  it("complementar resolvido ou alterado depois não desatualiza o ASO externo", () => {
+    expect(
+      externalAsoOutdated(doc, [], {
+        ...exam,
+        pendingComplementary: pending,
+        alteredComplementary: [{ procedureCode: "0281", label: "Audiometria" }],
+      }),
+    ).toBe(false);
   });
 
   it("modalidade: remoto recusa sem liberação; sem modalidade pede o preenchimento; presencial ok", () => {

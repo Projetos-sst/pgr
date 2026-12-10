@@ -70,7 +70,14 @@ function facts(overrides: Partial<AsoFacts> = {}): AsoFacts {
     procedures: [
       { procedureCode: "0281", otherDescription: null, performedAt: "2026-10-18" },
     ],
-    plannedProcedures: [{ procedureCode: "0281", otherDescription: null }],
+    plannedProcedures: [
+      {
+        procedureCode: "0281",
+        otherDescription: null,
+        examTypes: ["admissional", "periodic", "dismissal"],
+        periodicityMonths: 12,
+      },
+    ],
     riskAbsence: null,
     ...overrides,
   };

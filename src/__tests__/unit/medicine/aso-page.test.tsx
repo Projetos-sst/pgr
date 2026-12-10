@@ -15,6 +15,7 @@ import {
 } from "@/shared/domains/medicine/aso";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
 import {
+  canActAsPcmsoCoordinatorAction,
   canReleaseExternalAsoAction,
   getAsoDocumentAction,
   getAsoReadinessAction,
@@ -56,6 +57,10 @@ jest.mock("@/shared/server/actions/medicine/aso", () => ({
   listProcedureWaiversAction: jest.fn().mockResolvedValue({ ok: true, data: [] }),
   recordProcedureWaiverAction: jest.fn(),
   revokeProcedureWaiverAction: jest.fn(),
+  listProcedureReusesAction: jest.fn().mockResolvedValue({ ok: true, data: [] }),
+  recordProcedureReuseAction: jest.fn(),
+  revokeProcedureReuseAction: jest.fn(),
+  canActAsPcmsoCoordinatorAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
   setExamProcedureResultStatusAction: jest.fn(),
   getExternalConferenceExamAction: jest.fn().mockResolvedValue({ ok: true, data: null }),
   canReleaseExternalAsoAction: jest.fn().mockResolvedValue({ ok: true, data: false }),
@@ -656,32 +661,39 @@ describe("AsoPage", () => {
       expect(article.getByText(/Exame clínico \(Presencial\)/)).toBeInTheDocument();
     });
 
-    it("complementar previsto não realizado: bloqueio exato, situação e dispensa só médica", async () => {
-      const facts: AsoFacts = {
-        exam: {
-          examType: "periodic",
-          performedAt: "2026-10-20",
-          aptitude: "fit",
-          companyId: "c1",
-          clinicalExamModality: "in_person",
+    const plannedFacts = (examType: AsoFacts["exam"]["examType"]): AsoFacts => ({
+      exam: {
+        examType,
+        performedAt: "2026-10-20",
+        aptitude: "fit",
+        companyId: "c1",
+        clinicalExamModality: "in_person",
+      },
+      examinerConclusion: null,
+      employee: {
+        fullName: "Pessoa Fictícia",
+        cpf: "00000000191",
+        companyId: "c1",
+        jobRole: "Soldador",
+        gesId: "g1",
+        gesName: "Produção",
+      },
+      company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+      examiner: null,
+      coordinator: null,
+      risks: { validated: [], pending: 0, usableSources: 1 },
+      procedures: [],
+      plannedProcedures: [
+        {
+          procedureCode: "0281",
+          otherDescription: null,
+          examTypes: ["admissional", "periodic", "dismissal"],
+          periodicityMonths: 12,
         },
-        examinerConclusion: null,
-        employee: {
-          fullName: "Pessoa Fictícia",
-          cpf: "00000000191",
-          companyId: "c1",
-          jobRole: "Soldador",
-          gesId: "g1",
-          gesName: "Produção",
-        },
-        company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
-        examiner: null,
-        coordinator: null,
-        risks: { validated: [], pending: 0, usableSources: 1 },
-        procedures: [],
-        plannedProcedures: [{ procedureCode: "0281", otherDescription: null }],
-        riskAbsence: null,
-      };
+      ],
+      riskAbsence: null,
+    });
+    const mockReadiness = (facts: AsoFacts) => {
       const items = asoReadiness(facts);
       (getAsoReadinessAction as jest.Mock).mockResolvedValue({
         ok: true,
@@ -692,18 +704,61 @@ describe("AsoPage", () => {
         },
       });
       (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    };
+
+    it("complementar previsto não realizado: bloqueio exato e situação; periódico sem exceção da NR-7 não oferece dispensa nem ao coordenador", async () => {
+      mockReadiness(plannedFacts("periodic"));
+      (canActAsPcmsoCoordinatorAction as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        data: true,
+      });
       await renderPage();
       expect(
         screen.getByText(
-          /0281 Audiometria tonal ocupacional: previsto no plano aprovado e não realizado/,
+          /0281 Audiometria tonal ocupacional: previsto no plano aprovado para o exame Periódico e não realizado/,
         ),
       ).toBeInTheDocument();
       expect(screen.getByText(/Não realizado — ASO pendente/)).toBeInTheDocument();
       expect(
-        screen.getByRole("button", { name: "Registrar dispensa como médico" }),
-      ).toBeInTheDocument();
+        screen.queryByRole("button", {
+          name: "Registrar dispensa como médico responsável pelo PCMSO",
+        }),
+      ).not.toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Gerar prévia do ASO" }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("demissional: só o coordenador em vigor vê a dispensa, com a exceção da NR-7 a citar", async () => {
+      mockReadiness(plannedFacts("dismissal"));
+      (getHealthExamAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: { id: EXAM, examType: "dismissal", performedAt: "2026-10-20", notes: "" },
+      });
+      const { unmount } = render(
+        await AsoPage({ params: Promise.resolve({ id: EXAM }) }),
+      );
+      expect(
+        screen.queryByRole("button", {
+          name: "Registrar dispensa como médico responsável pelo PCMSO",
+        }),
+      ).not.toBeInTheDocument();
+      unmount();
+      (canActAsPcmsoCoordinatorAction as jest.Mock).mockResolvedValueOnce({
+        ok: true,
+        data: true,
+      });
+      await renderPage();
+      expect(
+        screen.getByRole("button", {
+          name: "Registrar dispensa como médico responsável pelo PCMSO",
+        }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("option", { name: /NR-7 Anexo II, 4\.1\.1/ }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("option", { name: /Não exigido nesta ocasião/ }),
       ).not.toBeInTheDocument();
     });
   });
@@ -721,10 +776,10 @@ describe("AsoPage", () => {
       },
       clinicalPendencies: [
         {
-          field: "conclusion",
+          field: "alteredResult",
           kind: "clinical",
-          expected: "Apto c/ restrição (registro do exame)",
-          found: "Inapto",
+          expected: "0281 Audiometria tonal ocupacional",
+          found: "resultado alterado",
         },
       ],
       externalStatus: "pending_clinical_release",
@@ -756,9 +811,13 @@ describe("AsoPage", () => {
       withSigned(external);
       await renderPage();
       expect(
-        screen.getByText(/Pendência clínica: o ASO da clínica externa não é efetivo/),
+        screen.getByText(
+          /Pendência clínica \(resultado alterado\): o ASO da clínica externa não é efetivo/,
+        ),
       ).toBeInTheDocument();
-      expect(screen.getByText(/no exame "Apto c\/ restrição/)).toBeInTheDocument();
+      expect(
+        screen.getByText(/Complementar com resultado alterado: 0281 Audiometria/),
+      ).toBeInTheDocument();
       expect(screen.getByText(/CPF \*\*\*\.\*\*\*\.\*\*\*-01/)).toBeInTheDocument();
       expect(
         screen.getByText(/não é efetivo e não pode ser disponibilizado/),
@@ -806,6 +865,25 @@ describe("AsoPage", () => {
       ).toBeInTheDocument();
       expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
       expect(screen.getByText("O que registrar")).toBeInTheDocument();
+    });
+
+    it("signatário coordenador com resultado alterado: efetivo sem liberação, com a observação", async () => {
+      withSigned({
+        ...external,
+        clinicalPendencies: [],
+        externalStatus: "self_reviewed",
+        effective: true,
+      });
+      await renderPage();
+      expect(
+        screen.getByText(
+          /Resultado alterado avaliado pelo próprio examinador \(coordenador/,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole("button", { name: "Liberar pendência clínica" }),
+      ).not.toBeInTheDocument();
     });
 
     it("legado sem os 6 campos: aviso de registro anterior à conferência", async () => {
