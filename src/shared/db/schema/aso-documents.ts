@@ -17,6 +17,7 @@ import {
 
 import { appRuntimeRole } from "../roles";
 import { companies } from "./companies";
+import { coordinatorAssignmentInForceToday } from "./coordinator-in-force";
 import { healthExams } from "./health-exams";
 import { companyModuleScope } from "./module-policy";
 import { orgs } from "./orgs";
@@ -153,6 +154,116 @@ export const asoExaminerConclusions = pgTable(
 ).enableRLS();
 
 export type AsoExaminerConclusion = InferSelectModel<typeof asoExaminerConclusions>;
+
+/** Motivo da dispensa de complementar previsto (NOB-110, questionário 2026 P3). */
+export type AsoWaiverReasonCategory = "not_required_on_occasion" | "normative_exception";
+/** Quem dispensou: o médico examinador do exame ou o coordenador do PCMSO em vigor hoje. */
+export type AsoWaiverAuthorBasis = "examiner" | "coordinator";
+
+/**
+ * Dispensa fundamentada de exame complementar previsto no plano aprovado (NOB-110). Sem ela (ou
+ * realização/aproveitamento), o ASO fica pendente. Só médico (CRM) com acesso clínico efetivo e
+ * identidade verificada: o examinador do exame ou o coordenador do PCMSO com designação em vigor
+ * hoje na empresa do exame. Papel no escritório não substitui (psicólogo, owner e equipe não
+ * dispensam). Só inclusão: a revogação é uma nova linha (`revoked`) que aponta a dispensa; nada é
+ * alterado ou apagado. A justificativa não vai para o ASO.
+ */
+export const asoProcedureWaivers = pgTable(
+  "aso_procedure_waivers",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    healthExamId: uuid("health_exam_id").notNull(),
+    action: text("action").$type<"waived" | "revoked">().notNull(),
+    procedureCode: text("procedure_code").notNull(),
+    otherDescription: text("other_description"),
+    reasonCategory: text("reason_category").$type<AsoWaiverReasonCategory>(),
+    justification: text("justification").notNull(),
+    revokesId: uuid("revokes_id"),
+    // Proveniência: sem FK, para a autoria sobreviver a mudanças no cadastro do médico.
+    authorMedicoId: uuid("author_medico_id").notNull(),
+    authorBasis: text("author_basis").$type<AsoWaiverAuthorBasis>().notNull(),
+    recordedBy: text("recorded_by").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_aso_procedure_waivers_company",
+      columns: [t.companyId, t.orgId],
+      foreignColumns: [companies.id, companies.orgId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "fk_aso_procedure_waivers_exam",
+      columns: [t.healthExamId, t.orgId, t.companyId],
+      foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
+    }),
+    // Revogação só dentro do mesmo exame e tenant (FK composta), uma vez por dispensa.
+    uniqueIndex("uq_aso_procedure_waivers_id_scope").on(t.id, t.orgId, t.healthExamId),
+    foreignKey({
+      name: "fk_aso_procedure_waivers_revokes",
+      columns: [t.revokesId, t.orgId, t.healthExamId],
+      foreignColumns: [t.id, t.orgId, t.healthExamId],
+    }),
+    uniqueIndex("uq_aso_procedure_waivers_revokes").on(t.revokesId),
+    index("idx_aso_procedure_waivers_exam").on(t.orgId, t.healthExamId, t.recordedAt),
+    check("ck_aso_procedure_waivers_action", sql`${t.action} in ('waived','revoked')`),
+    check("ck_aso_procedure_waivers_code", sql`${t.procedureCode} ~ '^[0-9]{4}$'`),
+    check(
+      "ck_aso_procedure_waivers_other",
+      sql`(${t.procedureCode} = '9999') = (${t.otherDescription} is not null)`,
+    ),
+    check(
+      "ck_aso_procedure_waivers_reason",
+      sql`(${t.action} = 'waived') = (${t.revokesId} is null)
+        and (${t.action} = 'waived') = (${t.reasonCategory} is not null)
+        and (${t.reasonCategory} is null or ${t.reasonCategory} in ('not_required_on_occasion','normative_exception'))
+        and (${t.revokesId} is null or ${t.revokesId} <> ${t.id})`,
+    ),
+    check(
+      "ck_aso_procedure_waivers_justification",
+      sql`char_length(btrim(${t.justification})) >= 15`,
+    ),
+    check(
+      "ck_aso_procedure_waivers_basis",
+      sql`${t.authorBasis} in ('examiner','coordinator')`,
+    ),
+    pgPolicy("aso_procedure_waivers_isolation", {
+      for: "all",
+      to: appRuntimeRole,
+      using: tenantScope,
+      withCheck: tenantScope,
+    }),
+    pgPolicy("aso_procedure_waivers_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: companyModuleScope(t.orgId, t.companyId, "medicine"),
+      withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
+    }),
+    // Só médico (CRM) com acesso clínico efetivo (identidade verificada, NOB-158), examinador do
+    // exame ou coordenador em vigor hoje na empresa do exame. A revogação aponta uma dispensa do
+    // mesmo exame (FK composta) e do mesmo procedimento (gatilho da 0097: a policy não pode
+    // consultar a própria tabela, o Postgres recusa por recursão).
+    pgPolicy("aso_procedure_waivers_insert", {
+      as: "restrictive",
+      for: "insert",
+      to: appRuntimeRole,
+      withCheck: sql`${t.recordedBy} = current_setting('app.current_actor', true)
+        and exists (select 1 from public.medicos m where m.id = ${t.authorMedicoId} and m.org_id = ${t.orgId} and m.profession = 'physician')
+        and ${t.authorMedicoId} in (select public.actor_clinical_medico_ids(${t.orgId}))
+        and exists (select 1 from public.health_exams h where h.id = ${t.healthExamId} and h.org_id = ${t.orgId} and h.company_id = ${t.companyId}
+          and ((${t.authorBasis} = 'examiner' and h.doctor_id = ${t.authorMedicoId})
+            or (${t.authorBasis} = 'coordinator' and exists (select 1 from public.pcmso_coordinator_assignments a
+              where a.org_id = h.org_id and a.company_id = h.company_id and a.medico_id = ${t.authorMedicoId}
+                and ${coordinatorAssignmentInForceToday("a")}))))`,
+    }),
+  ],
+).enableRLS();
+
+export type AsoProcedureWaiver = InferSelectModel<typeof asoProcedureWaivers>;
 
 /** Método de assinatura do ASO arquivado (MED-12). O sistema não assina: registra como foi assinado. */
 export type AsoSignatureMethod = "icp_brasil" | "electronic" | "handwritten";

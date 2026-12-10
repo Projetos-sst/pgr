@@ -3,7 +3,13 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { dateInSaoPaulo, todayInSaoPaulo } from "@/shared/dates";
-import { EXAM_TYPE_LABELS, type ExamAptitude, type ExamType } from "../pgr/health-exams";
+import {
+  CLINICAL_EXAM_MODALITY_LABELS,
+  EXAM_TYPE_LABELS,
+  type ClinicalExamModality,
+  type ExamAptitude,
+  type ExamType,
+} from "../pgr/health-exams";
 import { stableStringify } from "./pcmso-composition";
 import {
   getProcedure,
@@ -32,14 +38,36 @@ import {
  *   (MED-09, DT-12): só a declaração de inexistência do profissional autorizado, na versão vigente
  *   da fonte (NOB-156), leva "inexistência de riscos" ao item c;
  * - só exames da empresa onde foram realizados (MED-07); origem não comprovada bloqueia;
- * - sem assinatura verificável (MED-12) o documento é prévia, nunca ASO emitido.
+ * - sem assinatura verificável (MED-12) o documento é prévia, nunca ASO emitido;
+ * - NOB-110: complementar previsto no plano aprovado e não realizado (ou com resultado pendente)
+ *   deixa o ASO PENDENTE (questionário 2026, P3), salvo aproveitamento permitido pela NR-7 ou
+ *   dispensa fundamentada do médico examinador/coordenador; exame clínico remoto ou sem
+ *   modalidade informada também bloqueia.
  */
 // v2 (NOB-156): `risksAbsence` com a declaração de inexistência vigente.
-export const ASO_CONTENT_SCHEMA_VERSION = 3;
+// v4 (NOB-110): logo da empresa (caminho + SHA-256), RQE do examinador, modalidade do exame
+// clínico, riscos agrupados por categoria (`riskGroups`) e origem de cada complementar. `risks`
+// continua plano, como nas versões anteriores. Prévias v1–v3 arquivadas não mudam.
+export const ASO_CONTENT_SCHEMA_VERSION = 4;
 export const ASO_PREVIEW_NOTICE =
   "PRÉVIA — sem assinatura do médico examinador; não é ASO emitido e não tem validade legal (MED-12).";
 
 // ── Procedimentos realizados (7.5.19.1 d) ────────────────────────────────────
+
+export const PROCEDURE_RESULT_STATUSES = ["available", "pending"] as const;
+export type ProcedureResultStatus = (typeof PROCEDURE_RESULT_STATUSES)[number];
+export const PROCEDURE_RESULT_STATUS_LABELS: Record<ProcedureResultStatus, string> = {
+  available: "Resultado disponível",
+  pending: "Resultado pendente",
+};
+const resultStatusSchema = z.enum(PROCEDURE_RESULT_STATUSES, {
+  error: "Situação do resultado inválida.",
+});
+
+/** Troca só a situação do resultado do complementar registrado (nunca o resultado clínico). */
+export const procedureResultStatusInputSchema = z
+  .object({ resultStatus: resultStatusSchema })
+  .strict();
 
 export const examProcedureInputSchema = z
   .object({
@@ -55,6 +83,7 @@ export const examProcedureInputSchema = z
       .refine((value) => value <= todayInSaoPaulo(), {
         message: "Data de realização não pode ser no futuro",
       }),
+    resultStatus: resultStatusSchema.default("available"),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -159,6 +188,8 @@ export type AsoFacts = {
     aptitude: ExamAptitude;
     /** `null` = exame anterior ao controle da empresa de origem, sem comprovação. */
     companyId: string | null;
+    /** `null` = exame anterior à 0097, sem modalidade informada (nada é presumido). */
+    clinicalExamModality: ClinicalExamModality | null;
   };
   /** Confirmação vigente do examinador para "apto com restrição" (conta vinculada). */
   examinerConclusion: {
@@ -173,12 +204,18 @@ export type AsoFacts = {
     gesId: string | null;
     gesName: string | null;
   };
-  company: { razaoSocial: string; cnpj: string | null };
+  company: {
+    razaoSocial: string;
+    cnpj: string | null;
+    /** Logo cadastrado (v4): caminho no storage e SHA-256 dos bytes lidos, se lidos. */
+    logo?: AsoLogoReference | null;
+  };
   examiner: {
     name: string;
     profession: string;
     registration: string;
     registrationUf: string | null;
+    rqe?: string | null;
   } | null;
   coordinator: { name: string; registration: string; rqe: string | null } | null;
   /**
@@ -205,10 +242,234 @@ export type AsoFacts = {
     procedureCode: string;
     otherDescription: string | null;
     performedAt: string;
+    /** Ausente = `available` (registros anteriores à 0097). */
+    resultStatus?: ProcedureResultStatus;
   }[];
   /** Exames mantidos no plano aprovado para o grupo/função; `null` sem plano aprovado. */
   plannedProcedures: { procedureCode: string; otherDescription: string | null }[] | null;
+  /**
+   * Complementares de OUTROS exames do mesmo trabalhador na MESMA empresa (MED-07), candidatos a
+   * aproveitamento pela janela da ocasião (`COMPLEMENTARY_REUSE_WINDOWS`).
+   */
+  priorProcedures?: {
+    procedureCode: string;
+    otherDescription: string | null;
+    performedAt: string;
+    resultStatus: ProcedureResultStatus;
+    companyId: string;
+  }[];
+  /** Dispensas fundamentadas vigentes (não revogadas) deste exame. */
+  waivers?: AsoActiveWaiver[];
 };
+
+export type AsoLogoReference = { path: string; sha256: string | null };
+
+export const ASO_WAIVER_REASON_CATEGORIES = [
+  "not_required_on_occasion",
+  "normative_exception",
+] as const;
+export type AsoWaiverReasonCategory = (typeof ASO_WAIVER_REASON_CATEGORIES)[number];
+export const ASO_WAIVER_REASON_LABELS: Record<AsoWaiverReasonCategory, string> = {
+  not_required_on_occasion: "Não exigido nesta ocasião",
+  normative_exception: "Exceção prevista na norma",
+};
+export const ASO_WAIVER_BASIS_LABELS = {
+  examiner: "médico examinador",
+  coordinator: "médico responsável pelo PCMSO",
+} as const;
+
+export type AsoActiveWaiver = {
+  id: string;
+  procedureCode: string;
+  otherDescription: string | null;
+  reasonCategory: AsoWaiverReasonCategory;
+  authorBasis: keyof typeof ASO_WAIVER_BASIS_LABELS;
+  recordedAt: string;
+};
+
+const waiverJustification = z
+  .string({ error: "Informe a justificativa." })
+  .trim()
+  .min(15, "Justifique em pelo menos 15 caracteres.")
+  .max(1000, "Máximo de 1.000 caracteres.");
+
+/**
+ * Dispensa fundamentada de um complementar previsto (NOB-110): só o médico examinador do exame ou
+ * o coordenador do PCMSO em vigor, com motivo e justificativa. Não é dispensa administrativa.
+ */
+export const procedureWaiverInputSchema = z
+  .object({
+    code: procedureSelectionSchema.shape.code,
+    otherDescription: z
+      .string()
+      .trim()
+      .max(500, "Máximo de 500 caracteres.")
+      .transform((v) => (v === "" ? undefined : v))
+      .optional(),
+    reasonCategory: z.enum(ASO_WAIVER_REASON_CATEGORIES, {
+      error: "Escolha o motivo da dispensa.",
+    }),
+    justification: waiverJustification,
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    const parsed = procedureSelectionSchema.safeParse({
+      code: value.code,
+      otherDescription: value.otherDescription,
+    });
+    if (!parsed.success)
+      for (const issue of parsed.error.issues)
+        if (issue.path[0] === "otherDescription")
+          ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+  });
+export type ProcedureWaiverValues = z.output<typeof procedureWaiverInputSchema>;
+
+/** Revogação de dispensa: nova linha com justificativa; a dispensa original é preservada. */
+export const procedureWaiverRevokeSchema = z
+  .object({ justification: waiverJustification })
+  .strict();
+
+// ── Aproveitamento de complementares (NR-7) ─────────────────────────────────
+
+/**
+ * Janelas em que um complementar de exame ANTERIOR do mesmo trabalhador, na MESMA empresa (MED-07),
+ * atende ao previsto no plano, por ocasião. Fora daqui não há aproveitamento: o sistema não inventa
+ * janela (a decisão é do médico, pela dispensa fundamentada).
+ */
+export const COMPLEMENTARY_REUSE_WINDOWS: Partial<
+  Record<ExamType, { days: number; source: string }>
+> = {
+  // NR-7 7.5.17: no admissional, aceitam-se complementares realizados nos 90 dias anteriores, a
+  // critério do médico responsável, salvo prazo diferente nos Anexos (texto conferido em
+  // docs/planning, questionário final 2026; anexos com prazo próprio não são tratados aqui).
+  admissional: { days: 90, source: "NR-7 7.5.17" },
+};
+
+function isoDaysBefore(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+}
+
+const procedureKey = (code: string, otherDescription: string | null | undefined) =>
+  `${code}\u0000${norm(otherDescription)}`;
+
+export type PlannedComplementaryState =
+  | "performed"
+  | "reused"
+  | "waived"
+  | "result_pending"
+  | "missing";
+
+export type PlannedComplementary = {
+  procedureCode: string;
+  otherDescription: string | null;
+  label: string;
+  state: PlannedComplementaryState;
+  /** Data do complementar que atende ao previsto (realizado ou aproveitado). */
+  performedAt: string | null;
+  waiver: AsoActiveWaiver | null;
+};
+
+/**
+ * Situação de cada complementar previsto no plano aprovado para o trabalhador; `null` sem plano.
+ * Precedência: realizado neste exame com resultado disponível → aproveitado de exame anterior da
+ * mesma empresa, na janela da ocasião, com resultado disponível → dispensa fundamentada vigente →
+ * resultado pendente → não realizado.
+ */
+export function plannedComplementaryStatus(
+  facts: Pick<
+    AsoFacts,
+    "exam" | "procedures" | "plannedProcedures" | "priorProcedures" | "waivers"
+  >,
+): PlannedComplementary[] | null {
+  if (facts.plannedProcedures === null) return null;
+  const window = COMPLEMENTARY_REUSE_WINDOWS[facts.exam.examType];
+  const from = window ? isoDaysBefore(facts.exam.performedAt, window.days) : null;
+  const reusable = (facts.priorProcedures ?? []).filter(
+    (p) =>
+      from !== null &&
+      facts.exam.companyId !== null &&
+      p.companyId === facts.exam.companyId &&
+      p.performedAt >= from &&
+      p.performedAt <= facts.exam.performedAt,
+  );
+  const seen = new Set<string>();
+  const result: PlannedComplementary[] = [];
+  for (const planned of facts.plannedProcedures) {
+    const key = procedureKey(planned.procedureCode, planned.otherDescription);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const here = facts.procedures.filter(
+      (p) => procedureKey(p.procedureCode, p.otherDescription) === key,
+    );
+    const prior = reusable.filter(
+      (p) => procedureKey(p.procedureCode, p.otherDescription) === key,
+    );
+    const latest = (rows: { performedAt: string }[]) =>
+      rows
+        .map((r) => r.performedAt)
+        .sort()
+        .at(-1) ?? null;
+    const done = here.filter((p) => (p.resultStatus ?? "available") === "available");
+    const reused = prior.filter((p) => p.resultStatus === "available");
+    const waiver =
+      (facts.waivers ?? []).find(
+        (w) => procedureKey(w.procedureCode, w.otherDescription) === key,
+      ) ?? null;
+    const base = {
+      procedureCode: planned.procedureCode,
+      otherDescription: planned.otherDescription,
+      label: procedureLabel(planned.procedureCode, planned.otherDescription),
+    };
+    if (done.length)
+      result.push({
+        ...base,
+        state: "performed",
+        performedAt: latest(done),
+        waiver: null,
+      });
+    else if (reused.length)
+      result.push({
+        ...base,
+        state: "reused",
+        performedAt: latest(reused),
+        waiver: null,
+      });
+    else if (waiver) result.push({ ...base, state: "waived", performedAt: null, waiver });
+    else if (here.length || prior.length)
+      result.push({
+        ...base,
+        state: "result_pending",
+        performedAt: latest([...here, ...prior]),
+        waiver: null,
+      });
+    else result.push({ ...base, state: "missing", performedAt: null, waiver: null });
+  }
+  return result;
+}
+
+/**
+ * Pré-requisitos clínicos do ASO (NOB-110): complementares previstos pendentes e exame clínico
+ * remoto ou sem modalidade. Além de bloquear a prévia, impedem a confirmação de apto/inapto pelo
+ * examinador e o registro do ASO assinado a partir da prévia (fluxo A).
+ */
+const CLINICAL_PREREQUISITE_CODE =
+  /^(planned_not_done_|planned_result_pending_|clinical_exam_)/;
+
+export function asoClinicalPrerequisiteBlocks(items: AsoReadinessItem[]) {
+  return items.filter(
+    (item) => item.severity === "blocking" && CLINICAL_PREREQUISITE_CODE.test(item.code),
+  );
+}
+
+/** Mensagem única dos pré-requisitos clínicos pendentes, ou `null` sem pendência. */
+export function asoClinicalPrerequisiteMessage(items: AsoReadinessItem[]): string | null {
+  const blocks = asoClinicalPrerequisiteBlocks(items);
+  return blocks.length
+    ? `O ASO está pendente: ${blocks.map((b) => b.message).join(" ")}`
+    : null;
+}
 
 const REF = "NR-7 7.5.19.1";
 
@@ -310,7 +571,24 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
       "DT-12",
     );
 
-  if (facts.plannedProcedures === null)
+  // Exame clínico (NOB-110): o ASO ocupacional exige exame clínico presencial.
+  if (facts.exam.clinicalExamModality === null)
+    block(
+      "clinical_exam_modality_missing",
+      "d",
+      "O exame não informa se o exame clínico foi presencial ou remoto (exame registrado antes desse controle). O sistema não presume: informe a modalidade em Exames > Editar exame.",
+      "NR-7 7.5.19.1 d; CFM Res. 2.323/2022 art. 6º I",
+    );
+  else if (facts.exam.clinicalExamModality === "remote")
+    block(
+      "clinical_exam_remote",
+      "d",
+      "O exame clínico foi registrado como remoto (telemedicina). O ASO ocupacional exige exame clínico presencial: registre o exame clínico presencial para emitir o ASO.",
+      "CFM Res. 2.323/2022 art. 6º I; nota técnica ANAMT 2026",
+    );
+
+  const planned = plannedComplementaryStatus(facts);
+  if (planned === null)
     warn(
       "exam_plan_missing",
       "d",
@@ -318,17 +596,48 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
       "NOB-150",
     );
   else {
-    const done = new Set(
-      facts.procedures.map((p) => `${p.procedureCode}\u0000${norm(p.otherDescription)}`),
-    );
-    for (const planned of facts.plannedProcedures)
-      if (!done.has(`${planned.procedureCode}\u0000${norm(planned.otherDescription)}`))
-        warn(
-          `planned_not_done_${planned.procedureCode}`,
+    const reuse = COMPLEMENTARY_REUSE_WINDOWS[facts.exam.examType];
+    const codeCount = new Map<string, number>();
+    const codeFor = (prefix: string, procedureCode: string) => {
+      const n = (codeCount.get(`${prefix}${procedureCode}`) ?? 0) + 1;
+      codeCount.set(`${prefix}${procedureCode}`, n);
+      return `${prefix}${procedureCode}${n > 1 ? `_${n}` : ""}`;
+    };
+    for (const p of planned) {
+      const name = `${p.procedureCode} ${p.label}`;
+      if (p.state === "missing")
+        block(
+          codeFor("planned_not_done_", p.procedureCode),
           "d",
-          `Exame previsto no plano aprovado sem registro de realização: ${planned.procedureCode} ${procedureLabel(planned.procedureCode, planned.otherDescription)}. A indicação para este tipo de exame é do médico.`,
-          "NR-7 7.5.19.1 d",
+          `${name}: previsto no plano aprovado e não realizado neste exame. Registre o procedimento em Exames realizados (nesta página) ou peça ao médico examinador a dispensa fundamentada.${
+            reuse
+              ? ` Complementar feito nesta mesma empresa nos ${reuse.days} dias anteriores também vale (${reuse.source}).`
+              : ""
+          } O ASO fica pendente até lá.`,
+          "NR-7 7.5.19.1 d; questionário 2026 (P3)",
         );
+      else if (p.state === "result_pending")
+        block(
+          codeFor("planned_result_pending_", p.procedureCode),
+          "d",
+          `${name}: realizado, mas com resultado pendente. O ASO fica pendente até o resultado estar disponível: atualize a situação do resultado em Exames realizados (nesta página).`,
+          "NR-7 7.5.19.1 d; questionário 2026 (P3)",
+        );
+      else if (p.state === "reused")
+        warn(
+          codeFor("planned_reused_", p.procedureCode),
+          "d",
+          `${name}: aproveitado de exame anterior nesta empresa, realizado em ${p.performedAt}${reuse ? ` (${reuse.source})` : ""}.`,
+          reuse?.source ?? "NR-7",
+        );
+      else if (p.state === "waived" && p.waiver)
+        warn(
+          codeFor("planned_waived_", p.procedureCode),
+          "d",
+          `${name}: dispensa fundamentada registrada pelo ${ASO_WAIVER_BASIS_LABELS[p.waiver.authorBasis]} (${ASO_WAIVER_REASON_LABELS[p.waiver.reasonCategory]}).`,
+          "questionário 2026 (P3)",
+        );
+    }
   }
 
   if (!facts.examiner)
@@ -403,6 +712,54 @@ export function asoChecklist(items: AsoReadinessItem[]) {
 
 // ── Composição da prévia ─────────────────────────────────────────────────────
 
+/**
+ * Grupos de risco do item c (v4). Fatores psicossociais aparecem JUNTO com os ergonômicos
+ * ("Ergonômicos e psicossociais"), como pedido no questionário 2026 (P1). Tipo desconhecido vai
+ * para "Outros", nunca some.
+ */
+export const ASO_RISK_GROUPS = [
+  { key: "physical", label: "Físicos", agentTypes: ["physical"] },
+  { key: "chemical", label: "Químicos", agentTypes: ["chemical"] },
+  { key: "biological", label: "Biológicos", agentTypes: ["biological"] },
+  {
+    key: "ergonomic_psychosocial",
+    label: "Ergonômicos e psicossociais",
+    agentTypes: ["ergonomic", "psychosocial"],
+  },
+  {
+    key: "accident",
+    label: "De acidentes (mecânicos)",
+    agentTypes: ["accident", "mechanical"],
+  },
+] as const;
+
+export type AsoRiskGroup = {
+  key: string;
+  label: string;
+  risks: { description: string; agentType: string }[];
+};
+
+export function groupAsoRisks(
+  risks: { description: string; agentType: string }[],
+): AsoRiskGroup[] {
+  const known = new Set<string>(ASO_RISK_GROUPS.flatMap((g) => [...g.agentTypes]));
+  const groups: AsoRiskGroup[] = ASO_RISK_GROUPS.map((g) => ({
+    key: g.key,
+    label: g.label,
+    risks: risks
+      .filter((r) => (g.agentTypes as readonly string[]).includes(r.agentType))
+      .map((r) => ({ description: r.description, agentType: r.agentType })),
+  }));
+  groups.push({
+    key: "other",
+    label: "Outros",
+    risks: risks
+      .filter((r) => !known.has(r.agentType))
+      .map((r) => ({ description: r.description, agentType: r.agentType })),
+  });
+  return groups.filter((g) => g.risks.length > 0);
+}
+
 const CONCLUSION_LABELS = { fit: "Apto para a função", unfit: "Inapto para a função" };
 
 /**
@@ -441,6 +798,33 @@ function asoConclusion(facts: AsoFacts) {
   };
 }
 
+/**
+ * Complementares do item d (v4): os deste exame e os aproveitados de exame anterior da mesma
+ * empresa para atender ao plano (com a data em que foram feitos). Só indicação e data; nunca
+ * resultado, situação do resultado ou justificativa de dispensa.
+ */
+function asoComplementaryLines(facts: AsoFacts) {
+  const own = facts.procedures.map((p) => ({
+    procedureCode: p.procedureCode,
+    description: procedureLabel(p.procedureCode, p.otherDescription),
+    performedAt: p.performedAt,
+    origin: "this_exam" as "this_exam" | "previous_exam",
+  }));
+  const reused = (plannedComplementaryStatus(facts) ?? [])
+    .filter((p) => p.state === "reused" && p.performedAt)
+    .map((p) => ({
+      procedureCode: p.procedureCode,
+      description: p.label,
+      performedAt: p.performedAt!,
+      origin: "previous_exam" as "this_exam" | "previous_exam",
+    }));
+  return [...own, ...reused].sort(
+    (a, b) =>
+      a.performedAt.localeCompare(b.performedAt) ||
+      a.procedureCode.localeCompare(b.procedureCode),
+  );
+}
+
 export function composeAso(facts: AsoFacts) {
   const readiness = asoReadiness(facts);
   return {
@@ -449,7 +833,11 @@ export function composeAso(facts: AsoFacts) {
     notice: ASO_PREVIEW_NOTICE,
     reference: REF,
     examType: { code: facts.exam.examType, label: EXAM_TYPE_LABELS[facts.exam.examType] },
-    company: { razaoSocial: facts.company.razaoSocial, cnpj: facts.company.cnpj ?? "" },
+    company: {
+      razaoSocial: facts.company.razaoSocial,
+      cnpj: facts.company.cnpj ?? "",
+      logo: facts.company.logo ?? null,
+    },
     employee: {
       fullName: facts.employee.fullName,
       cpf: facts.employee.cpf,
@@ -459,6 +847,7 @@ export function composeAso(facts: AsoFacts) {
       description: r.description,
       agentType: r.agentType,
     })),
+    riskGroups: groupAsoRisks(facts.risks.validated),
     risksAbsence:
       facts.risks.validated.length === 0 && facts.risks.pending === 0 && facts.riskAbsence
         ? {
@@ -474,24 +863,21 @@ export function composeAso(facts: AsoFacts) {
           }
         : null,
     procedures: {
-      clinical: { performedAt: facts.exam.performedAt },
-      complementary: [...facts.procedures]
-        .sort(
-          (a, b) =>
-            a.performedAt.localeCompare(b.performedAt) ||
-            a.procedureCode.localeCompare(b.procedureCode),
-        )
-        .map((p) => ({
-          procedureCode: p.procedureCode,
-          description: procedureLabel(p.procedureCode, p.otherDescription),
-          performedAt: p.performedAt,
-        })),
+      clinical: {
+        performedAt: facts.exam.performedAt,
+        modality: facts.exam.clinicalExamModality,
+        modalityLabel: facts.exam.clinicalExamModality
+          ? CLINICAL_EXAM_MODALITY_LABELS[facts.exam.clinicalExamModality]
+          : null,
+      },
+      complementary: asoComplementaryLines(facts),
     },
     conclusion: asoConclusion(facts),
     coordinator: facts.coordinator,
     examiner: {
       name: facts.examiner?.name ?? "",
       registration: facts.examiner?.registration ?? "",
+      rqe: facts.examiner?.rqe ?? null,
       examDate: facts.exam.performedAt,
       signature: {
         status: "pending" as const,

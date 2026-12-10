@@ -339,10 +339,12 @@ export {
 export {
   asoDocuments,
   asoExaminerConclusions,
+  asoProcedureWaivers,
   asoSignedDocuments,
   asoDeliveries,
   type AsoDocument,
   type AsoExaminerConclusion,
+  type AsoProcedureWaiver,
   type AsoSignedDocument,
   type AsoSignatureMethod,
   type AsoSignedOrigin,

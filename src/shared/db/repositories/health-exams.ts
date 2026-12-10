@@ -79,6 +79,7 @@ const examColumns = {
   performedAt: healthExams.performedAt,
   validUntil: healthExams.validUntil,
   aptitude: healthExams.aptitude,
+  clinicalExamModality: healthExams.clinicalExamModality,
   certificatePath: healthExams.certificatePath,
   createdAt: healthExams.createdAt,
   updatedAt: healthExams.updatedAt,
@@ -249,6 +250,7 @@ export async function createHealthExam(
           performedAt: input.performedAt,
           validUntil: input.validUntil ?? null,
           aptitude: input.aptitude,
+          clinicalExamModality: input.clinicalExamModality,
           certificatePath: input.certificatePath ?? null,
         })
         .returning(examColumns);
@@ -294,6 +296,7 @@ export async function updateHealthExam(
           performedAt: input.performedAt,
           validUntil: input.validUntil ?? null,
           aptitude: input.aptitude,
+          clinicalExamModality: input.clinicalExamModality,
           certificatePath: input.certificatePath ?? null,
           updatedAt: new Date(),
         })

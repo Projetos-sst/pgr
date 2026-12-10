@@ -73,10 +73,9 @@ export async function registerSignedAso(
   // A conferência roda no registro, com o exame travado e DEPOIS da autorização do examinador
   // (quem não pode registrar recebe FORBIDDEN, não um erro de validação); se falhar, o arquivo
   // enviado é removido pela compensação abaixo.
-  const currentPreviewSha256 =
-    input.origin === "examiner"
-      ? (await currentAsoComposition(ctx, id)).contentSha256
-      : null;
+  const composition =
+    input.origin === "examiner" ? await currentAsoComposition(ctx, id) : null;
+  const currentPreviewSha256 = composition?.contentSha256 ?? null;
 
   await putSignedAsoObject(storagePath, bytes);
   try {
@@ -87,6 +86,8 @@ export async function registerSignedAso(
       { id: recordId, storagePath, sha256, sizeBytes: bytes.byteLength },
       (performedAt) => signedOnProblem(input.signedOn, performedAt, today),
       currentPreviewSha256,
+      // NOB-110: ASO pendente (complementar previsto, exame clínico não presencial) não é assinado.
+      composition?.prerequisiteProblem ?? null,
     );
   } catch (error) {
     try {

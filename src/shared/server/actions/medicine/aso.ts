@@ -12,7 +12,11 @@ import {
   getDocument,
   listDocuments,
   listProcedures,
+  listProcedureWaivers,
+  recordProcedureWaiver,
   removeProcedure,
+  revokeProcedureWaiver,
+  setProcedureResultStatus,
 } from "@/shared/server/medicine/aso-core";
 import {
   listSignedAsos,
@@ -46,6 +50,22 @@ export async function addExamProcedureAction(examId: string, input: unknown) {
     "medicine.exam_procedures.add",
     async (ctx) => {
       const row = await addProcedure(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function setExamProcedureResultStatusAction(
+  examId: string,
+  procedureId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.exam_procedures.result_status",
+    async (ctx) => {
+      const row = await setProcedureResultStatus(ctx, examId, procedureId, input);
       revalidatePath(asoPath(examId));
       return row;
     },
@@ -107,6 +127,42 @@ export async function confirmExaminerConclusionAction(examId: string, input: unk
     "medicine.aso_examiner_conclusions.confirm",
     async (ctx) => {
       const row = await confirmExaminerConclusion(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+// ── Dispensa fundamentada de complementar previsto (NOB-110) ─────────────────
+
+export async function listProcedureWaiversAction(examId: string) {
+  return officeAction("medicine.aso_waivers.list", (ctx) =>
+    listProcedureWaivers(ctx, examId),
+  );
+}
+
+export async function recordProcedureWaiverAction(examId: string, input: unknown) {
+  return officeAction(
+    "medicine.aso_waivers.record",
+    async (ctx) => {
+      const row = await recordProcedureWaiver(ctx, examId, input);
+      revalidatePath(asoPath(examId));
+      return row;
+    },
+    { audit: true },
+  );
+}
+
+export async function revokeProcedureWaiverAction(
+  examId: string,
+  waiverId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.aso_waivers.revoke",
+    async (ctx) => {
+      const row = await revokeProcedureWaiver(ctx, examId, waiverId, input);
       revalidatePath(asoPath(examId));
       return row;
     },

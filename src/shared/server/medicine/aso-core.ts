@@ -1,18 +1,27 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/aso";
 import { getExamPlan, listExamPlans } from "@/shared/db/repositories/medical-exam-plans";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
 import {
   asoChecklist,
+  asoClinicalPrerequisiteMessage,
   asoContentHash,
   asoReadiness,
   composeAso,
   employeeRisks,
   examProcedureInputSchema,
+  plannedComplementaryStatus,
+  procedureResultStatusInputSchema,
+  procedureWaiverInputSchema,
+  procedureWaiverRevokeSchema,
   type AsoFacts,
+  type AsoLogoReference,
 } from "@/shared/domains/medicine/aso";
+import { downloadCompanyLogo } from "@/shared/integrations/storage/company-logo-storage";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { formatProfessionalRegistration } from "@/shared/domains/pgr/medicos";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
@@ -35,10 +44,33 @@ const norm = (value: string | null | undefined) =>
   (value ?? "").trim().toLocaleLowerCase("pt-BR");
 
 /**
- * Reúne os fatos do ASO: dados do exame (empresa onde foi realizado, MED-07), riscos validados
- * do GES/função, coordenador vigente na data do exame e exames mantidos no plano aprovado.
+ * Referência do logo da empresa para a prévia (v4): o caminho cadastrado e o SHA-256 dos bytes
+ * lidos agora (`null` se o storage não devolveu o arquivo). O PDF só embute o logo se os bytes
+ * lidos no momento da impressão tiverem esse mesmo hash.
  */
-async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> {
+async function logoReference(
+  ctx: TenantContext,
+  logoPath: string | null,
+): Promise<AsoLogoReference | null> {
+  // O caminho veio da leitura `withOrg` do tenant; confere o prefixo do tenant mesmo assim.
+  if (!logoPath || !logoPath.startsWith(`${ctx.tenantId}/`)) return null;
+  const bytes = await downloadCompanyLogo(logoPath);
+  return {
+    path: logoPath,
+    sha256: bytes ? createHash("sha256").update(bytes).digest("hex") : null,
+  };
+}
+
+/**
+ * Reúne os fatos do ASO: dados do exame (empresa onde foi realizado, MED-07), riscos validados
+ * do GES/função, coordenador vigente na data do exame e exames mantidos no plano aprovado. O logo
+ * só é lido quando a prévia é composta (`withLogo`), não na conferência.
+ */
+async function loadFacts(
+  ctx: TenantContext,
+  examId: string,
+  { withLogo = false }: { withLogo?: boolean } = {},
+): Promise<AsoFacts> {
   const data = await repo.loadAsoExamFacts(ctx, examUuid(examId));
   // Sem origem comprovada, a referência é a empresa atual do funcionário; a conferência bloqueia.
   const companyId = data.exam.companyId ?? data.employee.companyId;
@@ -78,6 +110,7 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
       performedAt,
       aptitude: data.exam.aptitude,
       companyId: data.exam.companyId,
+      clinicalExamModality: data.exam.clinicalExamModality ?? null,
     },
     examinerConclusion: data.examinerConclusion
       ? {
@@ -86,13 +119,18 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
         }
       : null,
     employee: data.employee,
-    company: data.company,
+    company: {
+      razaoSocial: data.company.razaoSocial,
+      cnpj: data.company.cnpj,
+      ...(withLogo ? { logo: await logoReference(ctx, data.company.logoPath) } : {}),
+    },
     examiner: examiner
       ? {
           name: examiner.name,
           profession: examiner.profession,
           registration: formatProfessionalRegistration(examiner),
           registrationUf: examiner.registrationUf,
+          rqe: examiner.rqe ?? null,
         }
       : null,
     coordinatorOverlap: inForce.kind === "overlap",
@@ -117,7 +155,10 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
       procedureCode: p.procedureCode,
       otherDescription: p.otherDescription,
       performedAt: p.performedAt,
+      resultStatus: p.resultStatus,
     })),
+    priorProcedures: data.priorProcedures,
+    waivers: data.waivers,
     plannedProcedures: plan
       ? plan.items
           .filter(
@@ -136,8 +177,14 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
 
 /** Conferência do ASO (7.5.19.1 a–g) para o exame, sem gravar nada. */
 export async function getAsoReadiness(ctx: TenantContext, examId: string) {
-  const items = asoReadiness(await loadFacts(ctx, examId));
-  return { items, checklist: asoChecklist(items) };
+  const facts = await loadFacts(ctx, examId);
+  const items = asoReadiness(facts);
+  return {
+    items,
+    checklist: asoChecklist(items),
+    // Situação de cada complementar previsto no plano aprovado (NOB-110); `null` sem plano.
+    planned: plannedComplementaryStatus(facts),
+  };
 }
 
 export type AsoCurrentComposition = {
@@ -151,6 +198,11 @@ export type AsoCurrentComposition = {
    * com restrição"; `null` quando ainda não há conclusão apto/inapto. O sistema não conclui nada.
    */
   conclusion: "fit" | "unfit" | null;
+  /**
+   * Pré-requisitos clínicos pendentes (NOB-110: complementar previsto, resultado pendente, exame
+   * clínico remoto ou sem modalidade), em uma mensagem; `null` sem pendência.
+   */
+  prerequisiteProblem: string | null;
 };
 
 /**
@@ -161,8 +213,9 @@ export async function currentAsoComposition(
   ctx: TenantContext,
   examId: string,
 ): Promise<AsoCurrentComposition> {
-  const facts = await loadFacts(ctx, examId);
-  const blocked = asoReadiness(facts).some((item) => item.severity === "blocking");
+  const facts = await loadFacts(ctx, examId, { withLogo: true });
+  const items = asoReadiness(facts);
+  const blocked = items.some((item) => item.severity === "blocking");
   const conclusion =
     facts.exam.aptitude === "fit_with_restrictions"
       ? (facts.examinerConclusion?.conclusion ?? null)
@@ -170,6 +223,7 @@ export async function currentAsoComposition(
   return {
     contentSha256: blocked ? null : asoContentHash(composeAso(facts)),
     conclusion,
+    prerequisiteProblem: asoClinicalPrerequisiteMessage(items),
   };
 }
 
@@ -183,6 +237,24 @@ export function addProcedure(ctx: TenantContext, examId: string, input: unknown)
     examUuid(examId),
     examProcedureInputSchema.parse(input),
   );
+}
+
+/** Situação do resultado do complementar (disponível/pendente); nunca o resultado clínico. */
+export async function setProcedureResultStatus(
+  ctx: TenantContext,
+  examId: string,
+  procedureId: string,
+  input: unknown,
+) {
+  const { resultStatus } = procedureResultStatusInputSchema.parse(input);
+  const row = await repo.setExamProcedureResultStatus(
+    ctx,
+    examUuid(examId),
+    requiredUuid("Procedimento inválido.").parse(procedureId),
+    resultStatus,
+  );
+  if (!row) throw new NotFoundError();
+  return row;
 }
 
 export async function removeProcedure(
@@ -211,7 +283,7 @@ export function getDocument(ctx: TenantContext, id: string) {
  * aptidão, não assina e não emite: a prévia repete a conclusão registrada do examinador.
  */
 export async function generateDocument(ctx: TenantContext, examId: string) {
-  const facts = await loadFacts(ctx, examId);
+  const facts = await loadFacts(ctx, examId, { withLogo: true });
   const blocking = asoReadiness(facts).filter((item) => item.severity === "blocking");
   if (blocking.length)
     throw new ValidationError(
@@ -261,5 +333,50 @@ export async function confirmExaminerConclusion(
   input: unknown,
 ) {
   const { conclusion } = examinerConclusionSchema.parse(input);
-  return repo.confirmExaminerConclusion(ctx, examUuid(examId), conclusion);
+  const id = examUuid(examId);
+  // NOB-110: a pendência clínica é conferida no repositório DEPOIS da autorização (quem não pode
+  // confirmar recebe FORBIDDEN, não a pendência).
+  const problem = asoClinicalPrerequisiteMessage(asoReadiness(await loadFacts(ctx, id)));
+  return repo.confirmExaminerConclusion(ctx, id, conclusion, problem);
+}
+
+// ── Dispensa fundamentada de complementar previsto (NOB-110) ─────────────────
+
+export function listProcedureWaivers(ctx: TenantContext, examId: string) {
+  return repo.listProcedureWaivers(ctx, examUuid(examId));
+}
+
+/**
+ * O médico examinador do exame ou o coordenador em vigor dispensa, com motivo e justificativa, um
+ * complementar previsto no plano aprovado para o trabalhador. Equipe e owner não dispensam.
+ */
+export async function recordProcedureWaiver(
+  ctx: TenantContext,
+  examId: string,
+  input: unknown,
+) {
+  const values = procedureWaiverInputSchema.parse(input);
+  const id = examUuid(examId);
+  const facts = await loadFacts(ctx, id);
+  const isPlanned = (facts.plannedProcedures ?? []).some(
+    (p) =>
+      p.procedureCode === values.code &&
+      norm(p.otherDescription) === norm(values.otherDescription),
+  );
+  return repo.insertProcedureWaiver(ctx, id, values, isPlanned);
+}
+
+export async function revokeProcedureWaiver(
+  ctx: TenantContext,
+  examId: string,
+  waiverId: string,
+  input: unknown,
+) {
+  const { justification } = procedureWaiverRevokeSchema.parse(input);
+  return repo.revokeProcedureWaiver(
+    ctx,
+    examUuid(examId),
+    requiredUuid("Dispensa inválida.").parse(waiverId),
+    justification,
+  );
 }

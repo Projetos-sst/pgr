@@ -178,9 +178,11 @@ entre local/homolog/prod. (Mantemos só **um** arquivo Postman de propósito.)
 | `/companies/{id}/interpretation-criteria` · `/companies/{id}/interpretation-criteria/{code}`                                                                   | GET exames do plano aprovado com o critério vigente e os que faltam, POST nova versão (`201`, `{ code*, otherDescription?, criteria*, conduct* }`; só o coordenador vinculado, demais → `403`) · GET histórico do procedimento (código inválido → `422`) — só inclusão; NR-7 7.5.4 c — NOB-153                                                                                                                                                                                                                                                                                                                                                              |
 | `/companies/{id}/analytical-reports` · `/companies/{id}/analytical-reports/context` · `/analytical-reports/{id}`                                               | GET versões, POST elaborar (`201`, `{ periodStart*, periodEnd*, simplified?, variationDiscussion?, insufficiencyNote? }`; só o coordenador vinculado, demais → `403`; período/simplificação/discussão inválidos → `422`) · GET contexto (período sugerido, anterior, 7.6.6, totais; `?periodStart&periodEnd`) · GET versão arquivada — só `preview`, sem UPDATE/DELETE; NR-7 7.6.2–7.6.6 — NOB-154                                                                                                                                                                                                                                                          |
 | `/companies/{id}/analytical-report-events` · `/analytical-reports/{id}/events` · `/analytical-report-events/{id}/void`                                         | GET eventos + versão vigente + situação · POST `{ kind: finalized \| presented \| discussed, ... }` (`201`; finalizar só o médico responsável autor; apresentar só versão finalizada; discutir só depois de apresentar; versão vigente) · POST correção (`{ reason* }`, `201`) — NR-7 7.6.5 — NOB-168                                                                                                                                                                                                                                                                                                                                                       |
-| `/health-exams` · `/health-exams/{id}`                                                                                                                         | GET (`?search=` funcionário ou tipo de exame, `?examType=`, `?employeeId=`, `?companyId=` = empresa **atual** do funcionário; ID malformado ou tipo inválido → `422 VALIDATION`), POST (`201`) · GET, PUT, DELETE (`204`) — exames ocupacionais/ASO; validade **derivada** na leitura; `validUntil < performedAt` e troca de `employeeId` no PUT → `422 VALIDATION`; funcionário/médico cross-tenant → `422 FK_NOT_FOUND`; sem `/dependents`                                                                                                                                                                                                                |
-| `/health-exams/{id}/procedures` · `/health-exams/{id}/procedures/{procedureId}`                                                                                | GET, POST (`201`, `{ code*, otherDescription?, performedAt* }`; Tabela 27; data não futura; duplicado → `409`) · DELETE (`204`) — exames complementares realizados (NR-7 7.5.19.1 d), sem resultado clínico — NOB-152                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `/health-exams` · `/health-exams/{id}`                                                                                                                         | GET (`?search=` funcionário ou tipo de exame, `?examType=`, `?employeeId=`, `?companyId=` = empresa **atual** do funcionário; ID malformado ou tipo inválido → `422 VALIDATION`), POST (`201`) · GET, PUT, DELETE (`204`) — exames ocupacionais/ASO; validade **derivada** na leitura; `validUntil < performedAt` e troca de `employeeId` no PUT → `422 VALIDATION`; funcionário/médico cross-tenant → `422 FK_NOT_FOUND`; `clinicalExamModality*` (`in_person`\|`remote`, NOB-110); sem `/dependents`                                                                                                                                                      |
+| `/health-exams/{id}/procedures` · `/health-exams/{id}/procedures/{procedureId}`                                                                                | GET, POST (`201`, `{ code*, otherDescription?, performedAt*, resultStatus? }`; Tabela 27; data não futura; duplicado → `409`) · PUT situação do resultado (`{ resultStatus* }` = `available`\|`pending`, NOB-110) · DELETE (`204`) — exames complementares realizados (NR-7 7.5.19.1 d), sem resultado clínico — NOB-152                                                                                                                                                                                                                                                                                                                                    |
 | `/health-exams/{id}/aso-readiness` · `/health-exams/{id}/aso-documents` · `/aso-documents/{id}`                                                                | GET conferência 7.5.19.1 a–g · GET prévias, POST gerar (`201`, sem corpo; só sem bloqueio) · GET prévia arquivada — sem PUT/DELETE; só `preview` (sem assinatura do examinador não há ASO emitido) — NOB-152                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| `/health-exams/{id}/aso-documents/{docId}/pdf`                                                                                                                 | GET PDF da prévia arquivada (`application/pdf`, anexo `aso-previa-v{n}.pdf`), gerado do conteúdo **arquivado** pelo Gotenberg; marca "PRÉVIA — sem validade como ASO assinado"; hash divergente → `422`; cliente → `403`; outro tenant/exame → `404`; Gotenberg fora → `503` — NOB-110                                                                                                                                                                                                                                                                                                                                                                      |
+| `/health-exams/{id}/procedure-waivers` · `/health-exams/{id}/procedure-waivers/{waiverId}/revoke`                                                              | GET histórico de dispensas · POST dispensa de complementar previsto (`201`, `{ code*, otherDescription?, reasonCategory* (not_required_on_occasion\|normative_exception), justification* ≥ 15 }`) · POST revogação (`201`, `{ justification* }`) — só médico examinador do exame ou coordenador do PCMSO em vigor, pela conta vinculada (demais → `403`, também na RLS); só inclusão — NOB-110                                                                                                                                                                                                                                                              |
 | `/health-exams/{id}/company-origin` · `/health-exams/{id}/examiner-conclusions`                                                                                | POST confirma origem de exame antigo (`{ justification* }`, owner, `200`) · GET confirmações, POST apto/inapto para “apto com restrição” (`{ conclusion* }`, só o examinador vinculado, `201`) — NOB-152                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `/health-exams/{id}/signed-asos` · `/signed-asos/{id}/download`                                                                                                | GET ASOs assinados (cadeia de substituição) · POST multipart (`201`; `file` PDF ≤ 25 MB + `{ origin*, previewDocumentId?, signatureMethod*, verificationReference*, signerName*, signerRegistration*, signerUf*, conclusion*, signedOn*, replacesId?, replaceReason? }`) · GET URL assinada curta (`{ url, expiresInSeconds, sha256 }`) — sem PUT/DELETE; o sistema não assina — NOB-163                                                                                                                                                                                                                                                                    |
 | `/health-exams/{id}/aso-deliveries` · `/health-exams/{id}/aso-deliveries/{deliveryId}/void` · `/aso-deliveries/{id}/evidence`                                  | GET entregas + situação do ASO vigente · POST multipart (`201`; `{ kind*, method?, channelDescription?, occurredAt*, evidenceReference?, evidenceKind? }` + `evidence?` PDF/JPEG/PNG ≤ 10 MB) · POST correção (`{ reason* }`, `201`) · GET URL assinada curta do comprovante — sem PUT/DELETE; só ASO assinado vigente; recebimento só com recibo assinado — NOB-165                                                                                                                                                                                                                                                                                        |
@@ -1432,8 +1434,8 @@ Primeira entrega do ASO (NOB-152, filha da NOB-110), em `domains/medicine/aso.ts
 **Exames complementares realizados (`health_exam_procedures`).**
 
 - Cada registro tem o código da Tabela 27 e a data, que não pode ser futura. O código 9999 exige descrição.
-- O resultado clínico não é registrado.
-- Herdam a empresa do exame. `app_runtime` tem SELECT, INSERT e DELETE; não tem UPDATE.
+- O resultado clínico não é registrado. Só a **situação** do resultado (`result_status`: `available`, padrão, ou `pending`), desde a NOB-110 (0097).
+- Herdam a empresa do exame. `app_runtime` tem SELECT, INSERT e DELETE; de UPDATE, só a coluna `result_status`.
 
 **Conferência (NR-7 7.5.19.1).** Cada bloqueio ou aviso aponta para um item de a a g:
 
@@ -1443,7 +1445,7 @@ Primeira entrega do ASO (NOB-152, filha da NOB-110), em `domains/medicine/aso.ts
   - riscos pendentes bloqueiam (`risks_pending`);
   - sem fonte utilizável bloqueia (`risk_source`);
   - sem risco validado para o grupo bloqueia (`risks_absence_not_declared`). A ausência de cadastro não comprova ausência de risco; a declaração de inexistência (DT-12) ainda não existe;
-- d) exame clínico e complementares com data. Exame do plano aprovado sem registro gera aviso; a indicação é do médico;
+- d) exame clínico e complementares com data. Desde a NOB-110 os previstos **bloqueiam** (ver "Pendências do ASO" abaixo), e o exame clínico precisa ser presencial;
 - e) apto ou inapto. Sem examinador, bloqueia (MED-01).
   - "Apto" e "inapto" registrados valem como estão.
   - "Apto com restrição" **não é convertido**: bloqueia (`aptitude_confirmation_required`) até o médico examinador do exame confirmar apto ou inapto pela conta vinculada a ele (NOB-149). Ver `aso_examiner_conclusions` abaixo.
@@ -1466,18 +1468,22 @@ Primeira entrega do ASO (NOB-152, filha da NOB-110), em `domains/medicine/aso.ts
 - Só vale para exame registrado como "apto com restrição" (`CHECK recorded_aptitude`); outros → `422`.
 - A confirmação vigente é a mais recente do examinador atual sobre o registro atual. Trocar o examinador ou a aptidão a invalida.
 
-| Action                            | Entrada                                              | Retorno (`data`)                                          |
-| --------------------------------- | ---------------------------------------------------- | --------------------------------------------------------- |
-| `getAsoReadinessAction`           | `examId`                                             | `{ items, checklist }`                                    |
-| `listExamProceduresAction`        | `examId`                                             | procedimentos realizados                                  |
-| `addExamProcedureAction`          | `examId, { code*, otherDescription?, performedAt* }` | procedimento (`DUPLICATE` se repetido)                    |
-| `removeExamProcedureAction`       | `examId, procedureId`                                | —                                                         |
-| `listAsoDocumentsAction`          | `examId`                                             | versões sem conteúdo                                      |
-| `getAsoDocumentAction`            | `id`                                                 | versão com `content` e `contentSha256`                    |
-| `generateAsoDocumentAction`       | `examId`                                             | versão arquivada (`preview`); com bloqueio → `VALIDATION` |
-| `confirmExamCompanyOriginAction`  | `examId, { justification* }`                         | `{ id, companyId, companyOrigin: "confirmed" }` (owner)   |
-| `listExaminerConclusionsAction`   | `examId`                                             | confirmações, da mais recente à mais antiga               |
-| `confirmExaminerConclusionAction` | `examId, { conclusion* }` (`fit` \| `unfit`)         | confirmação (só o examinador vinculado)                   |
+| Action                               | Entrada                                                                 | Retorno (`data`)                                          |
+| ------------------------------------ | ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| `getAsoReadinessAction`              | `examId`                                                                | `{ items, checklist }`                                    |
+| `listExamProceduresAction`           | `examId`                                                                | procedimentos realizados                                  |
+| `addExamProcedureAction`             | `examId, { code*, otherDescription?, performedAt* }`                    | procedimento (`DUPLICATE` se repetido)                    |
+| `removeExamProcedureAction`          | `examId, procedureId`                                                   | —                                                         |
+| `listAsoDocumentsAction`             | `examId`                                                                | versões sem conteúdo                                      |
+| `getAsoDocumentAction`               | `id`                                                                    | versão com `content` e `contentSha256`                    |
+| `generateAsoDocumentAction`          | `examId`                                                                | versão arquivada (`preview`); com bloqueio → `VALIDATION` |
+| `confirmExamCompanyOriginAction`     | `examId, { justification* }`                                            | `{ id, companyId, companyOrigin: "confirmed" }` (owner)   |
+| `listExaminerConclusionsAction`      | `examId`                                                                | confirmações, da mais recente à mais antiga               |
+| `confirmExaminerConclusionAction`    | `examId, { conclusion* }` (`fit` \| `unfit`)                            | confirmação (só o examinador vinculado)                   |
+| `setExamProcedureResultStatusAction` | `examId, procedureId, { resultStatus* }`                                | procedimento com a nova situação do resultado             |
+| `listProcedureWaiversAction`         | `examId`                                                                | dispensas e revogações, com autor e `revokedById`         |
+| `recordProcedureWaiverAction`        | `examId, { code*, otherDescription?, reasonCategory*, justification* }` | dispensa (só médico examinador ou coordenador em vigor)   |
+| `revokeProcedureWaiverAction`        | `examId, waiverId, { justification* }`                                  | revogação (mesma regra de autoria)                        |
 
 REST:
 
@@ -1485,13 +1491,39 @@ REST:
 - `GET /api/v1/health-exams/{id}/aso-readiness`;
 - `POST /api/v1/health-exams/{id}/company-origin` (`200`, owner);
 - `GET|POST /api/v1/health-exams/{id}/examiner-conclusions` (`201`, examinador vinculado);
-- `GET|POST /api/v1/health-exams/{id}/aso-documents` · `GET /api/v1/aso-documents/{id}`.
+- `GET|POST /api/v1/health-exams/{id}/aso-documents` · `GET /api/v1/aso-documents/{id}`;
+- `PUT /api/v1/health-exams/{id}/procedures/{procedureId}` (situação do resultado, NOB-110);
+- `GET|POST /api/v1/health-exams/{id}/procedure-waivers` · `POST /api/v1/health-exams/{id}/procedure-waivers/{waiverId}/revoke` (`201`, NOB-110);
+- `GET /api/v1/health-exams/{id}/aso-documents/{docId}/pdf` (PDF da prévia arquivada, NOB-110).
 
 Tela: `/health-exams/{id}/aso`.
 
+**Pendências do ASO (NOB-110, migration `0097_aso_pendencias_e_documento`).** Questionário 2026, P3: o
+complementar previsto no plano aprovado **bloqueia** (antes era aviso) a prévia, a confirmação do
+examinador e o fluxo A do ASO assinado. A mensagem diz o item exato e onde corrigir.
+
+- `planned_not_done_<código>`: previsto para o GES/função e não realizado neste exame;
+- `planned_result_pending_<código>`: realizado com resultado pendente;
+- exceções:
+  - **aproveitamento**: só no admissional, complementar do mesmo trabalhador **na mesma empresa** nos 90 dias anteriores (NR-7 7.5.17; `COMPLEMENTARY_REUSE_WINDOWS` em `domains/medicine/aso.ts`). Exame de outra empresa não vale (MED-07). Gera aviso e entra no ASO com a data original;
+  - **dispensa médica** (`aso_procedure_waivers`): médico examinador do exame ou coordenador do PCMSO em vigor, pela conta vinculada com identidade verificada (`actor_clinical_medico_ids`) e profissão médico. Owner, equipe e psicólogo não dispensam (servidor e RLS). Motivo (`not_required_on_occasion` | `normative_exception`) e justificativa de 15 a 1.000 caracteres. Só inclusão; revogar é um novo registro (`revokes_id`, único), que volta a bloquear. A justificativa não entra no ASO;
+- `clinical_exam_modality` (`in_person` | `remote`) é obrigatória na entrada do exame. Remoto bloqueia (`clinical_exam_remote`, CFM Res. 2.323/2022 art. 6º I e nota técnica ANAMT 2026). Exame legado sem modalidade (NULL) bloqueia (`clinical_exam_modality_missing`) até a equipe informar na edição.
+
+**Conteúdo v4 e PDF da prévia.** `ASO_CONTENT_SCHEMA_VERSION = 4` acrescenta a referência do logo
+da empresa (`path` + `sha256`), o RQE do examinador, a modalidade do exame clínico e os riscos por
+grupo (psicossociais junto com ergonômicos: "Ergonômicos e psicossociais"). Sem dado clínico. As
+prévias v1–v3 continuam abrindo e gerando PDF como foram arquivadas. O PDF
+(`domains/medicine/aso-pdf-template.ts`) é montado do conteúdo **arquivado** (hash conferido), com a
+marca "PRÉVIA — sem validade como ASO assinado", cabeçalho com razão social, CNPJ e logo (só se o
+SHA-256 do arquivo confere), seções a)–g) e rodapé `ASO_FOOTER_LAYOUT`: à esquerda o coordenador
+(nome, CRM/UF, RQE) e a linha de assinatura do trabalhador; à direita a data do exame, o examinador
+(nome, CRM/UF, RQE) e a linha de assinatura. Decisão editorial reversível (questionário 2026, P1);
+nunca imprime assinatura.
+
 Ficam fora (NOB-110):
 
-- leiaute final (MED-08);
+- aprovação médica do leiaute final (MED-08; o PDF da NOB-110 é prévia);
+- assinatura no PDF (o sistema não assina; MED-12);
 - entrega digital pelo portal do trabalhador (NOB-122).
 
 ### ASO assinado (documento oficial) — NOB-163

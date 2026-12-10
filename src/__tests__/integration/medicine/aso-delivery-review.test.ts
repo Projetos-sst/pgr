@@ -145,6 +145,7 @@ const reviewReq = (ctx: TenantContext, body: unknown) =>
         examType: "admissional",
         performedAt: "2026-10-20",
         aptitude: "fit",
+        clinicalExamModality: "in_person",
       } as Parameters<typeof createHealthExam>[1]);
       const doc = await registerSignedAso(staff, e.id, external, pdf("aso v1"));
       return { exam: e, doc };
