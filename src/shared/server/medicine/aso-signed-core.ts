@@ -215,7 +215,7 @@ export async function listSignedAsos(ctx: TenantContext, examId: string) {
           throw error;
         })
     : null;
-  const { outdated, comparable } = signedAsoOutdated(current, {
+  const { outdated, comparable, reason } = signedAsoOutdated(current, {
     preview:
       signedPreview && signedPreview.healthExamId === id
         ? { sha256: signedPreview.contentSha256, content: signedPreview.content }
@@ -232,7 +232,14 @@ export async function listSignedAsos(ctx: TenantContext, examId: string) {
     specificAptitudes: composition.specificAptitudes,
   });
   return items.map((item) =>
-    item.id === current.id ? { ...item, outdated, outdatedComparable: comparable } : item,
+    item.id === current.id
+      ? {
+          ...item,
+          outdated,
+          outdatedComparable: comparable,
+          ...(reason ? { notComparableReason: reason } : {}),
+        }
+      : item,
   );
 }
 

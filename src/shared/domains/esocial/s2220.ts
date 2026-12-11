@@ -502,6 +502,7 @@ export type S2220SignedAsoState = {
   replacedById: string | null;
   outdated?: boolean;
   outdatedComparable?: boolean;
+  notComparableReason?: "conference_blocked" | "reuse_after_preview";
   effective: boolean;
   externalStatus: string;
 };
@@ -546,7 +547,9 @@ export function s2220EligibilityProblems(
     problems.push({
       code: "aso.not_comparable",
       message:
-        "Não foi possível conferir se o ASO assinado ainda corresponde ao exame (a conferência do ASO tem pendências).",
+        signed.notComparableReason === "reuse_after_preview"
+          ? "Não foi possível conferir se o ASO assinado ainda corresponde ao exame (a prévia assinada é anterior ao aproveitamento de exame complementar aceito hoje). Registre a substituição do ASO antes de gerar o S-2220."
+          : "Não foi possível conferir se o ASO assinado ainda corresponde ao exame (a conferência do ASO tem pendências).",
     });
   if (!signed.effective)
     problems.push({

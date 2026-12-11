@@ -220,7 +220,7 @@ describe("signedAsoOutdated (MED-11)", () => {
         current: null,
         conclusion: "fit",
       }),
-    ).toEqual({ outdated: false, comparable: false });
+    ).toEqual({ outdated: false, comparable: false, reason: "conference_blocked" });
   });
 
   it("prévia de versão anterior: compara só os fatos estáveis, não o hash", () => {
@@ -229,7 +229,8 @@ describe("signedAsoOutdated (MED-11)", () => {
     expect(
       signedAsoOutdated(signedA, { preview, current: current(v4), conclusion: "fit" }),
     ).toEqual({ outdated: false, comparable: true });
-    // Aproveitamento de exame anterior (só existe na v4) não conta como mudança.
+    // A6: prévia v1–v3 não registrava aproveitamento; com aproveitamento vigente hoje a comparação
+    // não é possível (lado seguro: não comparável, bloqueia entrega e S-2220).
     const withReuse = {
       ...v4,
       procedures: {
@@ -250,8 +251,16 @@ describe("signedAsoOutdated (MED-11)", () => {
         preview,
         current: current(withReuse),
         conclusion: "fit",
-      }).outdated,
-    ).toBe(false);
+      }),
+    ).toEqual({ outdated: false, comparable: false, reason: "reuse_after_preview" });
+    // ...salvo se outro fato estável já mudou: aí é desatualizado.
+    expect(
+      signedAsoOutdated(signedA, {
+        preview,
+        current: current({ ...withReuse, conclusion: { result: "unfit" } }),
+        conclusion: "fit",
+      }),
+    ).toEqual({ outdated: true, comparable: true });
     // Mudança real: conclusão, risco, complementar, data, examinador, trabalhador.
     for (const changed of [
       { ...v4, conclusion: { result: "unfit" } },
@@ -280,6 +289,50 @@ describe("signedAsoOutdated (MED-11)", () => {
         conclusion: "fit",
       }).outdated,
     ).toBe(false);
+  });
+
+  it("A6: prévia v4 × composição v5 compara também o aproveitamento (aceite, revogação, outra origem)", () => {
+    const reused = {
+      procedureCode: "0693",
+      description: "Hemograma",
+      performedAt: "2026-09-01",
+      origin: "previous_exam",
+    };
+    const withReuse = (content: typeof v4, item = reused) => ({
+      ...content,
+      procedures: {
+        ...content.procedures,
+        complementary: [...content.procedures.complementary, item],
+      },
+    });
+    const v5 = { ...v4, schemaVersion: 5, specificAptitudes: [] };
+    const v5Current = (content: unknown) => ({
+      sha256: "e".repeat(64),
+      content,
+      schemaVersion: 5,
+    });
+    const compare = (signedContent: unknown, currentContent: unknown) =>
+      signedAsoOutdated(signedA, {
+        preview: { sha256: "f".repeat(64), content: signedContent },
+        current: v5Current(currentContent),
+        conclusion: "fit",
+      });
+    // Mesmo aproveitamento dos dois lados: em dia.
+    expect(compare(withReuse(v4), withReuse(v5))).toEqual({
+      outdated: false,
+      comparable: true,
+    });
+    // Aproveitamento aceito depois da assinatura, revogado depois dela, ou com outra origem (data):
+    // desatualizado.
+    expect(compare(v4, withReuse(v5))).toEqual({ outdated: true, comparable: true });
+    expect(compare(withReuse(v4), v5)).toEqual({ outdated: true, comparable: true });
+    expect(
+      compare(withReuse(v4), withReuse(v5, { ...reused, performedAt: "2026-08-15" })),
+    ).toEqual({ outdated: true, comparable: true });
+    // O mesmo procedimento feito neste exame não é o mesmo que o aproveitado.
+    expect(
+      compare(withReuse(v4), withReuse(v5, { ...reused, origin: "this_exam" })),
+    ).toEqual({ outdated: true, comparable: true });
   });
 
   it("fluxo A sem a prévia assinada: divergente", () => {

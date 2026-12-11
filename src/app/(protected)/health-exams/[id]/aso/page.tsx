@@ -28,6 +28,7 @@ import {
   ASO_SIGNATURE_METHOD_LABELS,
   ASO_SIGNED_CONCLUSION_LABELS,
   ASO_SIGNED_NOT_COMPARABLE_MESSAGE,
+  ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE,
   ASO_SIGNED_OUTDATED_MESSAGE,
   ASO_SIGNED_ORIGIN_LABELS,
   currentSignedAso,
@@ -744,7 +745,9 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
         ) : null}
         {currentSigned?.outdatedComparable === false ? (
           <p className="text-text-subtle rounded-lg bg-slate-50 p-3">
-            {ASO_SIGNED_NOT_COMPARABLE_MESSAGE}
+            {currentSigned.notComparableReason === "reuse_after_preview"
+              ? ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE
+              : ASO_SIGNED_NOT_COMPARABLE_MESSAGE}
           </p>
         ) : null}
         {!signedDocs.ok ? (

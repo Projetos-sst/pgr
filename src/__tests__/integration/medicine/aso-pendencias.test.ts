@@ -1120,7 +1120,75 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
 
     // Conferência com bloqueio (modalidade apagada): não comparável e não desatualizado.
     await admin`update health_exams set clinical_exam_modality=null where id=${exam.id}`;
-    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: false });
+    expect(await vigente()).toMatchObject({
+      outdated: false,
+      outdatedComparable: false,
+      notComparableReason: "conference_blocked",
+    });
+  });
+
+  it("A6: o aproveitamento entra na comparação do ASO assinado (prévia v4 × v5; prévia v3 → não comparável)", async () => {
+    const { proc } = await priorAudiometry("2026-08-25");
+    const exam = await newExam({ examType: "admissional", aptitude: "unfit" });
+    const accepted = await recordProcedureReuse(doctor, exam.id, {
+      sourceProcedureId: proc.id,
+      justification: REUSE_TEXT,
+    });
+    const preview = await generateDocument(staff, exam.id);
+    await registerSignedAso(examiner, exam.id, signedFields(preview.id), signedPdf());
+    const vigente = async () =>
+      (await listSignedAsos(staff, exam.id)).find((d) => d.replacedById === null);
+    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: true });
+    const v5 = structuredClone((await getDocument(staff, preview.id)).content) as {
+      schemaVersion: number;
+      specificAptitudes?: unknown;
+      procedures: { complementary: { origin?: string }[] };
+    };
+    expect(v5.procedures.complementary).toEqual([
+      expect.objectContaining({ origin: "previous_exam" }),
+    ]);
+    const archive = async (content: unknown) => {
+      const json = JSON.parse(JSON.stringify(content)) as AsoContent;
+      await admin`update aso_documents set content=${admin.json(json as never)}, content_sha256=${asoContentHash(json)} where id=${preview.id}`;
+    };
+
+    // Prévia v4 com o mesmo aproveitamento: em dia (o hash difere só pelo esquema).
+    await archive({ ...v5, schemaVersion: 4, specificAptitudes: undefined });
+    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: true });
+    // Prévia v4 sem o aproveitamento (aceito depois da assinatura): desatualizado.
+    await archive({
+      ...v5,
+      schemaVersion: 4,
+      specificAptitudes: undefined,
+      procedures: { ...v5.procedures, complementary: [] },
+    });
+    expect(await vigente()).toMatchObject({ outdated: true, outdatedComparable: true });
+    // Prévia v3 (sem registro de aproveitamento) e aproveitamento vigente hoje: não comparável,
+    // e a entrega fica bloqueada (A3).
+    await archive({
+      ...v5,
+      schemaVersion: 3,
+      specificAptitudes: undefined,
+      procedures: { ...v5.procedures, complementary: [] },
+    });
+    expect(await vigente()).toMatchObject({
+      outdated: false,
+      outdatedComparable: false,
+      notComparableReason: "reuse_after_preview",
+    });
+
+    // Prévia v5 (atual) e aproveitamento revogado depois da assinatura: o previsto volta a faltar,
+    // a conferência bloqueia e o ASO assinado não é comparável (entrega e S-2220 bloqueados).
+    await archive(v5);
+    expect(await vigente()).toMatchObject({ outdated: false, outdatedComparable: true });
+    await revokeProcedureReuse(doctor, exam.id, accepted.id, {
+      justification: "Exposição mudou: refazer a audiometria.",
+    });
+    expect(await vigente()).toMatchObject({
+      outdated: false,
+      outdatedComparable: false,
+      notComparableReason: "conference_blocked",
+    });
   });
 
   it("logo: o conteúdo guarda só o caminho; nada lê o storage fora do PDF; falha do storage não muda o hash", async () => {
