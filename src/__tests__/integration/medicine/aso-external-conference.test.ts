@@ -235,6 +235,22 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
     };
     const current = async (examId: string) =>
       (await listSignedAsos(staff, examId)).find((d) => d.replacedById === null)!;
+    /** A1: impressão digital do conjunto de complementares de hoje (o que a tela mostraria). */
+    const reviewFingerprintOf = async (examId: string) =>
+      (
+        await admin`select public.aso_exam_review_fingerprint('org_a', ${examId}::uuid) as fp`
+      )[0].fp as string;
+    /** Liberação com a impressão digital do estado atual (a tela recém-aberta). */
+    const releaseNow = async (
+      ctx: TenantContext,
+      examId: string,
+      signedId: string,
+      body: Record<string, unknown>,
+    ) =>
+      recordExternalRelease(ctx, examId, signedId, {
+        ...body,
+        reviewedFingerprint: await reviewFingerprintOf(examId),
+      });
 
     it("cada um dos 6 campos divergente recusa o registro, com a lista; nada é gravado", async () => {
       const e = await exam();
@@ -405,7 +421,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         ),
       ).toBe(0);
       // Liberado pelo coordenador: o pedido de via física passa a ser aceito.
-      await recordExternalRelease(coordinator, e.id, signed.id, justification);
+      await releaseNow(coordinator, e.id, signed.id, justification);
       await expect(
         registerDelivery(staff, e.id, physicalCopyRequest, null),
       ).resolves.toMatchObject({ kind: "physical_copy_requested" });
@@ -417,12 +433,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         await admin`select * from aso_signed_documents where id=${signed.id}`;
       expect(await canReleaseExternalAso(coordinator, e.id)).toBe("coordinator_release");
       expect(await canReleaseExternalAso(staff, e.id)).toBeNull();
-      const release = await recordExternalRelease(
-        coordinator,
-        e.id,
-        signed.id,
-        justification,
-      );
+      const release = await releaseNow(coordinator, e.id, signed.id, justification);
       expect(release).toMatchObject({
         action: "released",
         kind: "coordinator_release",
@@ -447,7 +458,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       });
       // Segunda liberação com uma vigente: recusada.
       await expect(
-        recordExternalRelease(coordinator, e.id, signed.id, justification),
+        releaseNow(coordinator, e.id, signed.id, justification),
       ).rejects.toMatchObject({ code: "VALIDATION" });
       await expect(registerDelivery(staff, e.id, delivery, null)).resolves.toMatchObject({
         kind: "made_available",
@@ -456,18 +467,13 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       const plain = await exam();
       const conferred = await registerSignedAso(staff, plain.id, doc(), pdf("p"));
       await expect(
-        recordExternalRelease(coordinator, plain.id, conferred.id, justification),
+        releaseNow(coordinator, plain.id, conferred.id, justification),
       ).rejects.toMatchObject({ code: "VALIDATION" });
     });
 
     it("A1: a liberação cobre só o conjunto revisado; complementar novo ou interpretação mudada depois volta a pendente (app e SQL); legado sem impressão digital não vale", async () => {
       const { exam: e, signed, procedure } = await pendingAso();
-      const release = await recordExternalRelease(
-        coordinator,
-        e.id,
-        signed.id,
-        justification,
-      );
+      const release = await releaseNow(coordinator, e.id, signed.id, justification);
       const fingerprint = async () =>
         (
           await admin`select public.aso_exam_review_fingerprint('org_a', ${e.id}::uuid) as fp`
@@ -508,12 +514,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
 
       // O coordenador revisa o estado atual e libera de novo: a anterior é revogada na mesma
       // transação (histórico preservado, uma só vigente); efetivo.
-      const again = await recordExternalRelease(
-        coordinator,
-        e.id,
-        signed.id,
-        justification,
-      );
+      const again = await releaseNow(coordinator, e.id, signed.id, justification);
       expect(await current(e.id)).toMatchObject({
         externalStatus: "clinically_released",
         effective: true,
@@ -542,15 +543,11 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         effective: false,
       });
       await expect(forgeDelivery()).rejects.toMatchObject({ code: "42501" });
-      const renewed = await recordExternalRelease(
-        coordinator,
-        e.id,
-        signed.id,
-        justification,
-      );
+      const renewed = await releaseNow(coordinator, e.id, signed.id, justification);
       expect(await current(e.id)).toMatchObject({ effective: true });
 
-      // SQL direto do coordenador com impressão digital forjada: o gatilho grava a do banco.
+      // SQL direto do coordenador com impressão digital forjada (ou sem ela): o gatilho recusa — o
+      // valor gravado é o que o coordenador revisou, nunca sobrescrito.
       await revokeExternalRelease(
         coordinator,
         e.id,
@@ -558,11 +555,18 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         renewed.id,
         justification,
       );
-      const forged = await runtime.begin(async (tx) => {
-        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
-        return tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action, kind, justification, released_by_medico_id, recorded_by, reviewed_fingerprint)
-          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'coordinator_release', 'Liberação forjada fictícia.', ${COORDINATOR}, 'doctor', 'forjado') returning id`;
-      });
+      const forge = (value: string | null) =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+          return tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action, kind, justification, released_by_medico_id, recorded_by, reviewed_fingerprint)
+          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'coordinator_release', 'Liberação forjada fictícia.', ${COORDINATOR}, 'doctor', ${value}) returning id`;
+        });
+      for (const value of ["forjado", null])
+        await expect(forge(value)).rejects.toMatchObject({
+          code: "23514",
+          constraint_name: "aso_external_releases_fingerprint",
+        });
+      const forged = await forge(await fingerprint());
       expect(await stored(forged[0].id)).toBe(await fingerprint());
 
       // Legado (liberação anterior à 0106, sem impressão digital): nunca confere — lado seguro.
@@ -574,12 +578,93 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       await expect(forgeDelivery()).rejects.toMatchObject({ code: "42501" });
     });
 
+    it("A1 (corrida): a liberação vale para o estado que o coordenador viu; mudou depois de abrir a tela, recusa (app e gatilho)", async () => {
+      const { exam: e, signed } = await pendingAso();
+      // A tela abre com o estado X: a impressão digital vem com o ASO assinado.
+      const seen = (await current(e.id)).reviewFingerprint;
+      expect(seen).toMatch(/^[0-9a-f]{64}$/);
+      // Outro complementar alterado entra depois (estado Y).
+      await addProcedure(coordinator, e.id, {
+        code: "0693",
+        performedAt: "2026-10-19",
+        resultInterpretation: "altered",
+      });
+      const changed = {
+        code: "VALIDATION",
+        message: expect.stringMatching(
+          /O estado clínico mudou desde que você abriu a tela/,
+        ),
+      };
+      await expect(
+        recordExternalRelease(coordinator, e.id, signed.id, {
+          ...justification,
+          reviewedFingerprint: seen,
+        }),
+      ).rejects.toMatchObject(changed);
+      // Sem a impressão digital também é recusada (validação da entrada).
+      expect(() =>
+        recordExternalRelease(coordinator, e.id, signed.id, justification),
+      ).toThrow(/O estado clínico mudou desde que você abriu a tela/);
+      // SQL direto com a impressão de X: o gatilho recusa.
+      await expect(
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+          await tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action, kind, justification, released_by_medico_id, recorded_by, reviewed_fingerprint)
+            values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'coordinator_release', 'Liberação forjada fictícia.', ${COORDINATOR}, 'doctor', ${seen ?? null})`;
+        }),
+      ).rejects.toMatchObject({
+        code: "23514",
+        constraint_name: "aso_external_releases_fingerprint",
+      });
+      expect((await listExternalReleases(staff, e.id, signed.id)).length).toBe(0);
+      // Reaberta a tela (estado Y), o coordenador revisa e libera; grava o que ele viu.
+      const fresh = (await current(e.id)).reviewFingerprint;
+      expect(fresh).not.toBe(seen);
+      await expect(
+        recordExternalRelease(coordinator, e.id, signed.id, {
+          ...justification,
+          reviewedFingerprint: fresh,
+        }),
+      ).resolves.toMatchObject({ action: "released" });
+      expect(await current(e.id)).toMatchObject({ effective: true });
+    });
+
+    it("nada a liberar (conferido, sem complementar a revisar): 422 claro, nunca 403 da RLS", async () => {
+      const e = await exam();
+      const signed = await registerSignedAso(staff, e.id, doc(), pdf());
+      expect(await current(e.id)).toMatchObject({ externalStatus: "conferred" });
+      await expect(
+        releaseNow(coordinator, e.id, signed.id, justification),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/Não há pendência clínica a liberar/),
+      });
+      // Pendência derivada depois do registro (alterado novo), liberada; depois o alterado vira
+      // normal: a liberação fica superada, o ASO volta a "conferido" e nova tentativa é 422.
+      const procedure = await altered(e.id);
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_clinical_review",
+      });
+      await releaseNow(coordinator, e.id, signed.id, justification);
+      await admin`update health_exam_procedures set result_interpretation='normal' where id=${procedure.id}`;
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "conferred",
+        supersededRelease: expect.objectContaining({ kind: "coordinator_release" }),
+      });
+      await expect(
+        releaseNow(coordinator, e.id, signed.id, justification),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/Não há pendência clínica a liberar/),
+      });
+    });
+
     it("a liberação confere de novo o estado do exame: sem alterado, remoto ou com complementar pendente, recusa", async () => {
       // O resultado deixou de ser alterado depois do registro: nada a liberar.
       const first = await pendingAso();
       await admin`update health_exam_procedures set result_interpretation='normal' where id=${first.procedure.id}`;
       await expect(
-        recordExternalRelease(coordinator, first.exam.id, first.signed.id, justification),
+        releaseNow(coordinator, first.exam.id, first.signed.id, justification),
       ).rejects.toMatchObject({
         code: "VALIDATION",
         message: expect.stringMatching(
@@ -590,12 +675,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       const second = await pendingAso();
       await admin`update health_exams set clinical_exam_modality='remote' where id=${second.exam.id}`;
       await expect(
-        recordExternalRelease(
-          coordinator,
-          second.exam.id,
-          second.signed.id,
-          justification,
-        ),
+        releaseNow(coordinator, second.exam.id, second.signed.id, justification),
       ).rejects.toMatchObject({
         code: "VALIDATION",
         message: expect.stringMatching(/telemedicina/),
@@ -610,12 +690,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       const edited = await pendingAso();
       await admin`update health_exams set aptitude='unfit' where id=${edited.exam.id}`;
       await expect(
-        recordExternalRelease(
-          coordinator,
-          edited.exam.id,
-          edited.signed.id,
-          justification,
-        ),
+        releaseNow(coordinator, edited.exam.id, edited.signed.id, justification),
       ).rejects.toMatchObject({
         code: "VALIDATION",
         message: expect.stringMatching(/não confere com o exame atual.*Conclusão/),
@@ -643,7 +718,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         );
       }
       await expect(
-        recordExternalRelease(coordinator, legacy.id, legacyId, justification),
+        releaseNow(coordinator, legacy.id, legacyId, justification),
       ).rejects.toMatchObject({
         code: "VALIDATION",
         message: expect.stringMatching(/Conclusão: no exame "Apto/),
@@ -702,12 +777,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         externalStatus: "pending_clinical_review",
       });
       await admin`update health_exam_procedures set result_interpretation='altered' where id=${proc.id}`;
-      const release = await recordExternalRelease(
-        coordinator,
-        e.id,
-        signed.id,
-        justification,
-      );
+      const release = await releaseNow(coordinator, e.id, signed.id, justification);
       expect(release).toMatchObject({ kind: "coordinator_release" });
       expect(await current(e.id)).toMatchObject({
         externalStatus: "clinically_released",
@@ -789,12 +859,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
 
       // Liberado e depois com o resultado marcado pendente: a liberação não sustenta o ASO.
       const released = await pendingAso();
-      await recordExternalRelease(
-        coordinator,
-        released.exam.id,
-        released.signed.id,
-        justification,
-      );
+      await releaseNow(coordinator, released.exam.id, released.signed.id, justification);
       await setProcedureResultStatus(staff, released.exam.id, released.procedure.id, {
         resultStatus: "pending",
       });
@@ -895,14 +960,17 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       const { exam: e, signed } = await pendingAso();
       for (const ctx of [owner, staff, psychologist, otherDoctor, externalDoctor])
         await expect(
-          recordExternalRelease(ctx, e.id, signed.id, justification),
-        ).rejects.toMatchObject({ code: "FORBIDDEN" });
+          releaseNow(ctx, e.id, signed.id, justification),
+        ).rejects.toMatchObject({
+          code: "FORBIDDEN",
+        });
       const forge = (actor: string, medicoId: string) =>
         runtime.begin(async (tx) => {
           await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', ${actor}, true)`;
           await tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action,
-            justification, released_by_medico_id, recorded_by)
-          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'Forjado fictício por SQL direto.', ${medicoId}, ${actor})`;
+            justification, released_by_medico_id, recorded_by, reviewed_fingerprint)
+          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'Forjado fictício por SQL direto.', ${medicoId}, ${actor},
+            public.aso_exam_review_fingerprint('org_a', ${e.id}::uuid))`;
         });
       await expect(forge("staff", COORDINATOR)).rejects.toMatchObject({ code: "42501" });
       await expect(forge("ext", EXTERNAL_EXAMINER)).rejects.toMatchObject({
@@ -928,8 +996,9 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         runtime.begin(async (tx) => {
           await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', ${actor}, true)`;
           await tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action, kind,
-            justification, released_by_medico_id, recorded_by)
-          values ('org_a', ${I.companyA}, ${examId}, ${signedId}, 'released', ${kind}, 'Forjado fictício por SQL direto.', ${COORDINATOR}, ${actor})`;
+            justification, released_by_medico_id, recorded_by, reviewed_fingerprint)
+          values ('org_a', ${I.companyA}, ${examId}, ${signedId}, 'released', ${kind}, 'Forjado fictício por SQL direto.', ${COORDINATOR}, ${actor},
+            public.aso_exam_review_fingerprint('org_a', ${examId}::uuid))`;
         });
       const coordinatorDoc = doc({
         signerName: "Dra. Coordenadora Fictícia",
@@ -970,9 +1039,9 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         "examiner_attestation",
       );
       await expect(
-        recordExternalRelease(staff, own.id, ownSigned.id, justification),
+        releaseNow(staff, own.id, ownSigned.id, justification),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
-      const attestation = await recordExternalRelease(
+      const attestation = await releaseNow(
         coordinator,
         own.id,
         ownSigned.id,
@@ -1003,7 +1072,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       await admin`update health_exams set doctor_id=${COORDINATOR} where id=${moved.id}`;
       expect(await canReleaseExternalAso(coordinator, moved.id)).toBeNull();
       await expect(
-        recordExternalRelease(coordinator, moved.id, movedSigned.id, justification),
+        releaseNow(coordinator, moved.id, movedSigned.id, justification),
       ).rejects.toMatchObject({
         code: "FORBIDDEN",
         message: expect.stringMatching(/ninguém revisa a própria conclusão/),
@@ -1035,12 +1104,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
 
     it("revogação volta a pendente; revogar de novo é recusado; só inclusão", async () => {
       const { exam: e, signed } = await pendingAso();
-      const release = await recordExternalRelease(
-        coordinator,
-        e.id,
-        signed.id,
-        justification,
-      );
+      const release = await releaseNow(coordinator, e.id, signed.id, justification);
       await expect(
         revokeExternalRelease(staff, e.id, signed.id, release.id, justification),
       ).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -1073,7 +1137,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         ["revoked", null],
       ]);
       // Nova liberação depois da revogação: vale de novo.
-      await recordExternalRelease(coordinator, e.id, signed.id, justification);
+      await releaseNow(coordinator, e.id, signed.id, justification);
       expect(await current(e.id)).toMatchObject({ effective: true });
       const as = (sqlText: (tx: postgres.TransactionSql) => Promise<unknown>) =>
         runtime.begin(async (tx) => {
@@ -1201,10 +1265,14 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       const releaseParams = {
         params: Promise.resolve({ id: e.id, signedId: signed.id }),
       };
-      expect((await RELEASE(jsonReq(staff, justification), releaseParams)).status).toBe(
+      const releaseBody = {
+        ...justification,
+        reviewedFingerprint: await reviewFingerprintOf(e.id),
+      };
+      expect((await RELEASE(jsonReq(staff, releaseBody), releaseParams)).status).toBe(
         403,
       );
-      const created = await RELEASE(jsonReq(coordinator, justification), releaseParams);
+      const created = await RELEASE(jsonReq(coordinator, releaseBody), releaseParams);
       expect(created.status).toBe(201);
       const { id: releaseId } = await created.json();
       const listed = await LIST_RELEASES(jsonReq(staff), releaseParams);
@@ -1217,12 +1285,12 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
 
       expect((await CONFERENCE(jsonReq(ownerB, doc()), params)).status).toBe(404);
       expect((await LIST_RELEASES(jsonReq(ownerB), releaseParams)).status).toBe(404);
-      expect((await RELEASE(jsonReq(ownerB, justification), releaseParams)).status).toBe(
+      expect((await RELEASE(jsonReq(ownerB, releaseBody), releaseParams)).status).toBe(
         404,
       );
       const client: TenantContext = { ...owner, userId: "client", role: "client" };
       expect((await CONFERENCE(jsonReq(client, doc()), params)).status).toBe(403);
-      expect((await RELEASE(jsonReq(client, justification), releaseParams)).status).toBe(
+      expect((await RELEASE(jsonReq(client, releaseBody), releaseParams)).status).toBe(
         403,
       );
       await expect(listExternalReleases(ownerB, e.id, signed.id)).rejects.toMatchObject({
@@ -1328,7 +1396,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         // O resultado voltou a pendente: não há liberação até o exame ser concluído.
         await admin`update health_exam_procedures set result_status='pending', result_interpretation=null where id=${proc.id}`;
         await expect(
-          recordExternalRelease(coordinator, e.id, signed.id, justification),
+          releaseNow(coordinator, e.id, signed.id, justification),
         ).rejects.toMatchObject({
           code: "VALIDATION",
           message: expect.stringMatching(
@@ -1336,7 +1404,7 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
           ),
         });
         await admin`update health_exam_procedures set result_status='available', result_interpretation='altered' where id=${proc.id}`;
-        await recordExternalRelease(coordinator, e.id, signed.id, justification);
+        await releaseNow(coordinator, e.id, signed.id, justification);
         expect(await current(e.id)).toMatchObject({
           externalStatus: "clinically_released",
           effective: true,

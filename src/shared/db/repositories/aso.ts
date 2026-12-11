@@ -37,7 +37,6 @@ import {
   type ProcedureWaiverValues,
 } from "@/shared/domains/medicine/aso";
 import {
-  ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
   ASO_OUTDATED_DELIVERY_MESSAGE,
   ASO_SIGNED_PREVIEW_STALE_MESSAGE,
   asoExamFactsStamp,
@@ -61,6 +60,8 @@ import {
   EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
   EXTERNAL_RELEASE_SELF_MESSAGE,
   EXTERNAL_RELEASE_STALE_MESSAGE,
+  EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE,
+  EXTERNAL_RELEASE_NOTHING_TO_RELEASE_MESSAGE,
   maskCpf,
   describeDivergence,
   registrationDivergences,
@@ -1441,6 +1442,10 @@ function toSignedItem(
           recordedAt: active.recordedAt.toISOString(),
         }
       : null,
+    // A1: impressão digital do conjunto de complementares de hoje, que a tela envia na liberação.
+    ...(row.origin === "external_clinic" && row.docWorkerName !== null
+      ? { reviewFingerprint: now.fingerprint }
+      : {}),
     supersededRelease: superseded
       ? {
           id: superseded.id,
@@ -2113,6 +2118,10 @@ function releaseRejected(error: unknown): never {
   const code = cause?.code;
   if (code === "23514" && cause?.constraint_name === "aso_external_releases_conference")
     throw new ValidationError(`${EXTERNAL_RELEASE_STALE_MESSAGE}: ${cause.message}`);
+  if (code === "23514" && cause?.constraint_name === "aso_external_releases_fingerprint")
+    throw new ValidationError(EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE, {
+      reviewedFingerprint: EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE,
+    });
   if (code === "42501") throw new ForbiddenError(EXTERNAL_RELEASE_FORBIDDEN_MESSAGE);
   if (code === "23505")
     throw new ValidationError(
@@ -2135,6 +2144,8 @@ export async function insertExternalRelease(
   examId: string,
   signedId: string,
   justification: string,
+  /** A1: impressão digital do conjunto de complementares que o coordenador viu ao abrir a tela. */
+  reviewedFingerprint: string,
 ): Promise<AsoExternalReleaseItem> {
   return auditedTenantWrite(
     ctx.tenantId,
@@ -2160,6 +2171,12 @@ export async function insertExternalRelease(
           throw new ValidationError(
             "Já há liberação clínica vigente para este ASO. Revogue-a antes de registrar outra.",
           );
+        // A1: o coordenador revisou o conjunto que a tela mostrou; com o exame travado, ele precisa
+        // ser o de hoje (o gatilho confere de novo e o valor gravado é o do cliente).
+        if (targetItem?.reviewFingerprint !== reviewedFingerprint)
+          throw new ValidationError(EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE, {
+            reviewedFingerprint: EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE,
+          });
         // Releitura com o exame travado (P3/P4): exame clínico presencial, os 6 campos do documento
         // ainda conferem com o exame (inclusive a conclusão × aptidão: linha legada ou exame editado
         // depois do registro), nenhum complementar previsto faltando ou com resultado pendente, e
@@ -2208,6 +2225,10 @@ export async function insertExternalRelease(
                 ", ",
               )}. O ASO fica pendente até o exame ser realizado, com resultado disponível.`,
           );
+        // Nada a liberar (conferido, sem complementar a revisar): mensagem clara em vez do 403 da RLS
+        // (que só aceita liberação com pendência registrada ou derivada hoje).
+        if (!target.clinicalReleaseRequired && !state.altered.length)
+          throw new ValidationError(EXTERNAL_RELEASE_NOTHING_TO_RELEASE_MESSAGE);
         // A1: liberação anterior que não cobre mais o conjunto de hoje (por exemplo, o alterado
         // passou a normal depois dela) pode ser renovada pelo coordenador, que revisa o estado atual.
         if (!state.altered.length && !targetItem?.supersededRelease)
@@ -2243,6 +2264,7 @@ export async function insertExternalRelease(
               justification,
               releasedByMedicoId: author.medicoId,
               recordedBy: ctx.userId,
+              reviewedFingerprint,
             })
             .returning();
           return toReleaseItem({ ...row, authorName: null }, []);
@@ -2395,45 +2417,12 @@ export async function insertAsoDelivery(
   input: AsoDeliveryInput,
   evidence: AsoDeliveryEvidenceFile | null,
   checkOccurredAt: (signedOn: string) => string | null,
-  /**
-   * NOB-110 (A3): carimbo dos dados do exame com que o núcleo conferiu a desatualização (MED-11)
-   * antes de gravar (`asoExamFactsStamp`); conferido de novo aqui, com o exame travado.
-   */
-  factsStamp: string,
 ): Promise<AsoDeliveryItem> {
   return auditedTenantWrite(ctx.tenantId, "medicine.aso_delivery.register_rejected", () =>
     actorTx(ctx, async (tx) => {
       const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
       const companyId = originCompany(exam);
-      const signedRows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
-      const currents = signedCurrentRows(signedRows);
-      if (currents.length > 1) throw new DuplicateError(SIGNED_CURRENT_AMBIGUOUS_MESSAGE);
-      const current = currents[0];
-      if (!current)
-        throw new ValidationError(
-          "O exame não tem ASO assinado registrado. A prévia não é ASO e não pode ser entregue.",
-        );
-      // NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo — nem entrega
-      // nem pedido de via física (correções e revisões de evidência seguem por outros caminhos).
-      if (input.kind === "made_available" || input.kind === "physical_copy_requested") {
-        const state = await signedItemsWithExamStateTx(tx, ctx, exam);
-        const item = state.items.find((i) => i.id === current.id);
-        if (!item?.effective)
-          throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
-        // NOB-110 (A3, decisão de produto): ASO desatualizado não é entregue (como no S-2220). Fluxo
-        // B: os 6 campos, as aptidões e o exame clínico presencial são refeitos aqui, com o exame
-        // travado (o banco confere os 6 campos na policy). Fluxo A: a comparação com a composição
-        // atual foi feita pelo núcleo; o carimbo garante que o exame é o mesmo da conferência.
-        if (
-          item.outdated === true ||
-          (current.origin === "external_clinic" &&
-            current.docWorkerName !== null &&
-            externalAsoModalityProblem(exam.clinicalExamModality) !== null)
-        )
-          throw new ValidationError(ASO_OUTDATED_DELIVERY_MESSAGE);
-        if (state.factsStamp !== factsStamp)
-          throw new ValidationError(ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE);
-      }
+      const current = await deliverableCurrentTx(tx, ctx, exam, input.kind);
       const problem = checkOccurredAt(current.signedOn);
       if (problem) throw new ValidationError(problem);
       try {
@@ -2466,6 +2455,103 @@ export async function insertAsoDelivery(
       }
     }),
   );
+}
+
+/**
+ * ASO assinado vigente que pode receber o registro (`kind`), na transação de quem chama — a mesma
+ * conferência antes do upload do comprovante (`assertAsoDeliverable`) e, com o exame travado, na
+ * gravação:
+ * - um só vigente; sem ASO assinado não há entrega (a prévia não é ASO);
+ * - NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo — nem entrega nem
+ *   pedido de via física;
+ * - NOB-110 (A3, decisão de produto): DISPONIBILIZAR exige que o ASO ainda corresponda aos fatos
+ *   INTRÍNSECOS do exame (`deliveryOutdatedTx`). Riscos do PGR, GES/função atuais, dados da empresa
+ *   e itens do plano não impedem (ficam como aviso, MED-11). O pedido de via física nunca é recusado
+ *   por desatualização: o trabalhador pede a cópia do próprio ASO.
+ */
+async function deliverableCurrentTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+  kind: AsoDeliveryInput["kind"],
+): Promise<AsoSignedDocument> {
+  const signedRows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
+  const currents = signedCurrentRows(signedRows);
+  if (currents.length > 1) throw new DuplicateError(SIGNED_CURRENT_AMBIGUOUS_MESSAGE);
+  const current = currents[0];
+  if (!current)
+    throw new ValidationError(
+      "O exame não tem ASO assinado registrado. A prévia não é ASO e não pode ser entregue.",
+    );
+  if (kind !== "made_available" && kind !== "physical_copy_requested") return current;
+  const { items } = await signedItemsWithExamStateTx(tx, ctx, exam);
+  const item = items.find((i) => i.id === current.id);
+  if (!item?.effective)
+    throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
+  if (
+    kind === "made_available" &&
+    (await deliveryOutdatedTx(tx, ctx.tenantId, exam, current, item))
+  )
+    throw new ValidationError(ASO_OUTDATED_DELIVERY_MESSAGE);
+  return current;
+}
+
+/**
+ * NOB-110 (A3): o ASO vigente não corresponde mais aos fatos intrínsecos do exame?
+ * - fluxo A: impressão digital gravada no registro (`exam_fingerprint`) × a de hoje
+ *   (`aso_exam_intrinsic_fingerprint`, a mesma da policy de entrega);
+ * - fluxo B conferido: os 6 campos, o nome normalizado e as aptidões específicas (refeitos na
+ *   transação) e o exame clínico presencial — a liberação clínica (A1) já entrou em `effective`;
+ * - fluxo B legado (sem os campos do documento): conclusão × apto/inapto registrado.
+ */
+async function deliveryOutdatedTx(
+  tx: TenantTransaction,
+  orgId: string,
+  exam: Awaited<ReturnType<typeof findExam>>,
+  current: AsoSignedDocument,
+  item: AsoSignedItem,
+): Promise<boolean> {
+  if (current.origin === "examiner")
+    return (
+      current.examFingerprint !== null &&
+      current.examFingerprint !== (await intrinsicFingerprintTx(tx, orgId, exam.id))
+    );
+  if (current.docWorkerName !== null)
+    return (
+      item.outdated === true ||
+      externalAsoModalityProblem(exam.clinicalExamModality) !== null
+    );
+  return (
+    (exam.aptitude === "fit" || exam.aptitude === "unfit") &&
+    exam.aptitude !== current.conclusion
+  );
+}
+
+/** Impressão digital dos fatos intrínsecos do exame (A3, 0106). */
+async function intrinsicFingerprintTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<string | null> {
+  const [row] = (await tx.execute(
+    sql`select public.aso_exam_intrinsic_fingerprint(${orgId}, ${examId}::uuid) as fingerprint`,
+  )) as unknown as { fingerprint: string | null }[];
+  return row?.fingerprint ?? null;
+}
+
+/**
+ * Conferência antes do upload do comprovante (sem arquivo órfão): a mesma de `insertAsoDelivery`,
+ * sem travar o exame (a gravação confere de novo, travada).
+ */
+export async function assertAsoDeliverable(
+  ctx: TenantContext,
+  examId: string,
+  kind: AsoDeliveryInput["kind"],
+): Promise<void> {
+  await actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    await deliverableCurrentTx(tx, ctx, exam, kind);
+  });
 }
 
 /** Corrige um registro anterior (entrega ou pedido) com motivo; o original é preservado. */

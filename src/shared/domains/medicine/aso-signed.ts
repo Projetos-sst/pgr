@@ -216,6 +216,12 @@ export type AsoSignedItem = {
   outdated?: boolean;
   /** Só no vigente: `false` quando a comparação não foi possível (ver `signedAsoOutdated`). */
   outdatedComparable?: boolean;
+  /**
+   * Fluxo B conferido: impressão digital do conjunto de complementares de HOJE
+   * (`aso_exam_review_fingerprint`, A1). A tela a envia na liberação clínica; o servidor e o banco
+   * recusam se ela mudou desde a leitura.
+   */
+  reviewFingerprint?: string | null;
   /** Só com `outdatedComparable: false`: por que a comparação não foi possível. */
   notComparableReason?: SignedAsoNotComparableReason;
   /** Fluxo B: os 6 campos como impressos no documento (`null` no fluxo A e no legado). */
@@ -540,21 +546,19 @@ export function asoExamFactsStamp(facts: AsoExamStampFacts): string {
   ]);
 }
 
-/** A gravação (S-2220 ou entrega) encontrou o exame diferente do conferido. */
+/** A gravação do S-2220 encontrou o exame diferente do conferido. */
 export const ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE =
   "Os dados do exame mudaram durante a operação (edição feita ao mesmo tempo). Nada foi gravado: confira o ASO e tente de novo.";
 
 /**
- * NOB-110 (revisão integrada A3, decisão de produto pelo lado seguro): ASO assinado vigente que não
- * corresponde mais ao exame (`outdated`) — ou cuja correspondência não pode ser conferida agora
- * (`outdatedComparable: false`) — não é disponibilizado ao trabalhador nem tem pedido de via física
- * registrado, como o S-2220 já recusava. A correção é a substituição.
+ * NOB-110 (revisão integrada A3, decisão de produto): ASO assinado vigente que não corresponde mais
+ * aos fatos INTRÍNSECOS do exame não é disponibilizado ao trabalhador (fluxo A: impressão digital do
+ * registro × a de hoje; fluxo B: conferência de 6 campos e exame presencial). Riscos do PGR,
+ * GES/função atuais, dados da empresa e itens do plano não impedem (aviso MED-11). O pedido de via
+ * física nunca é recusado por desatualização. A correção é a substituição.
  */
 export const ASO_OUTDATED_DELIVERY_MESSAGE =
-  "O ASO assinado vigente não corresponde mais ao exame (dados alterados depois da assinatura): não pode ser disponibilizado ao trabalhador nem ter pedido de via física registrado. Registre a substituição (nova prévia assinada ou novo documento da clínica) e entregue a nova versão.";
-
-export const ASO_NOT_COMPARABLE_DELIVERY_MESSAGE =
-  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a entrega e o pedido de via física ficam bloqueados até a comparação ser possível (resolva as pendências da conferência do ASO ou, se a prévia assinada é anterior a um aproveitamento de exame complementar, registre a substituição), como o S-2220.";
+  "O ASO assinado vigente não corresponde mais ao exame (dados clínicos do exame alterados depois da assinatura: tipo, data, examinador, aptidão, complementares ou resultados, aproveitamento, aptidões específicas): não pode ser disponibilizado ao trabalhador. O pedido de via física continua permitido. Registre a substituição (nova prévia assinada ou novo documento da clínica) e entregue a nova versão.";
 
 /** Vigente do fluxo A com prévia v1–v3 e aproveitamento vigente hoje (A6). */
 export const ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE =

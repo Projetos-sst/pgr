@@ -445,6 +445,16 @@ export const asoSignedDocuments = pgTable(
       .notNull()
       .default(false),
     clinicalPendencies: jsonb("clinical_pendencies"),
+    /**
+     * NOB-110 (revisão integrada A3, 0106): impressão digital dos fatos INTRÍNSECOS do exame no
+     * registro do ASO do fluxo A (`aso_exam_intrinsic_fingerprint`: tipo, data, modalidade,
+     * examinador, aptidão, conclusões do examinador, aptidões específicas, complementares com
+     * situação e interpretação, aproveitamentos). Gravada pelo banco (gatilho
+     * `aso_signed_exam_fingerprint`), nunca pelo cliente; fluxo B: NULL. A entrega (disponibilizar)
+     * exige a de hoje igual; riscos do PGR, GES/função atuais, dados da empresa e itens do plano não
+     * entram (não impedem entregar um ASO histórico). Linhas anteriores: preenchidas na 0106.
+     */
+    examFingerprint: text("exam_fingerprint"),
   },
   (t) => [
     foreignKey({
@@ -761,10 +771,12 @@ export const asoDeliveries = pgTable(
                   or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))
             and (e.origin <> 'external_clinic' or e.doc_worker_name is null
               or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
-            and (e.origin <> 'external_clinic' or e.doc_worker_name is null
+            and (${t.kind} <> 'made_available' or e.origin <> 'external_clinic' or e.doc_worker_name is null
               or public.aso_external_conference_problem(e.org_id, e.health_exam_id, e.company_id,
                 e.doc_worker_name, e.doc_worker_cpf, e.doc_company_cnpj, e.doc_exam_type,
-                e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null)))`,
+                e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null)
+            and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
+              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint(e.org_id, e.health_exam_id))))`,
     }),
   ],
 ).enableRLS();
@@ -816,9 +828,11 @@ export const asoExternalReleases = pgTable(
     /**
      * 0106 (NOB-110, revisão integrada A1): impressão digital do conjunto de complementares revisado
      * na liberação (`aso_exam_review_fingerprint`: procedimentos do exame e aproveitados, com
-     * situação e interpretação do resultado), gravada pelo GATILHO `aso_external_releases_conference_guard`
-     * (o cliente não escolhe). A liberação só vale enquanto a de hoje for igual. Revogação e
-     * liberações anteriores à 0106: NULL — nunca confere (lado seguro: o coordenador libera de novo).
+     * situação e interpretação do resultado) que o coordenador VIU: vem do formulário (a tela a lê
+     * ao abrir) e o gatilho `aso_external_releases_conference_guard` exige que seja igual à de hoje
+     * (senão recusa: o estado clínico mudou desde que a tela foi aberta). A liberação só vale enquanto
+     * a de hoje for igual. Revogação e liberações anteriores à 0106: NULL — nunca confere (lado
+     * seguro: o coordenador libera de novo).
      */
     reviewedFingerprint: text("reviewed_fingerprint"),
   },

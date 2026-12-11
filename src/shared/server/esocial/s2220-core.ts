@@ -64,13 +64,22 @@ export type S2220Draft = {
   updatedAt: string;
   /**
    * NOB-110 (A2): rascunho que não vale mais — o ASO assinado, hoje, não geraria S-2220
-   * (desatualizado, não comparável, não efetivo ou substituído depois da geração). O rascunho não é
+   * (desatualizado, não comparável, não efetivo ou substituído depois da geração) OU os dados de
+   * entrada do evento mudaram depois da geração (carimbo gravado com o rascunho × o de hoje:
+   * complementar novo, resultado, aproveitamento, conclusão, trabalhador, empresa). O rascunho não é
    * apagado em silêncio: a tela avisa e pede nova geração. Só rascunho; outras situações: `false`.
    */
   stale: boolean;
   /** Motivos de `stale` (mesma lista da elegibilidade); vazio quando não está desatualizado. */
   staleReasons: S2220Problem[];
 };
+
+/** A2: os dados de entrada do evento mudaram depois da geração do rascunho. */
+export const S2220_INPUT_CHANGED_MESSAGE =
+  "Os dados do exame mudaram depois da geração do rascunho (complementar, resultado, aproveitamento, conclusão, examinador, trabalhador ou empresa). Gere o S-2220 novamente.";
+/** A2: rascunho anterior ao carimbo dos dados de entrada (0106). */
+export const S2220_DRAFT_WITHOUT_STAMP_MESSAGE =
+  "Rascunho gerado antes da conferência dos dados de entrada: não é possível saber se ainda corresponde ao exame. Gere o S-2220 novamente.";
 
 function blocked(problems: S2220Problem[]): never {
   throw new ValidationError(s2220BlockedMessage(problems), s2220ProblemFields(problems));
@@ -256,6 +265,18 @@ export async function getS2220ForSignedAso(
           currentResolved: signedCurrentRows(items).length === 1,
         })
       : [{ code: "aso.missing", message: "ASO assinado não encontrado." }];
+    // A2: dados de entrada do rascunho × os de hoje (mesmo carimbo da geração).
+    const stampNow = await asoRepo.loadAsoExamFactsStamp(ctx, exam);
+    if (event.inputStamp === null)
+      staleReasons.push({
+        code: "draft.without_input_stamp",
+        message: S2220_DRAFT_WITHOUT_STAMP_MESSAGE,
+      });
+    else if (event.inputStamp !== stampNow)
+      staleReasons.push({
+        code: "exam.changed_after_generation",
+        message: S2220_INPUT_CHANGED_MESSAGE,
+      });
   }
   return {
     eventId: event.id,

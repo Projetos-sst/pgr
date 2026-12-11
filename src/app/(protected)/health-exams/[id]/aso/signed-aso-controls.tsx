@@ -553,11 +553,14 @@ export function ExternalReleaseForm({
   signedId,
   wording,
   kind = "coordinator_release",
+  reviewedFingerprint,
 }: {
   examId: string;
   signedId: string;
   wording: string;
   kind?: ExternalReleaseKind;
+  /** A1: impressão digital do conjunto de complementares que esta tela mostrou. */
+  reviewedFingerprint: string | null;
 }) {
   const attestation = kind === "examiner_attestation";
   const { pending, feedback, run } = useActionFeedback();
@@ -569,6 +572,7 @@ export function ExternalReleaseForm({
       () =>
         recordExternalReleaseAction(examId, signedId, {
           justification: fd.get("justification"),
+          reviewedFingerprint: fd.get("reviewedFingerprint"),
         }),
       { slots: ["justification"], onOk: () => form.reset() },
     );
@@ -576,6 +580,7 @@ export function ExternalReleaseForm({
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-2">
       <FormError message={feedback.formError} details={feedback.details} />
+      <input type="hidden" name="reviewedFingerprint" value={reviewedFingerprint ?? ""} />
       <p className="text-text-subtle text-xs">{wording}</p>
       <TextAreaField
         label={

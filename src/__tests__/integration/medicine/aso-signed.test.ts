@@ -409,13 +409,25 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       aptitude: "fit",
     } as Parameters<typeof updateHealthExam>[2]);
     expect(await vigente(exam.id)).toMatchObject({ id: created.id, outdated: true });
-    // A3 (decisão de produto, lado seguro): desatualizado não é entregue nem tem pedido de via
-    // física registrado, como no S-2220 (fluxo A: comparação do app, conferida com o exame travado).
-    for (const input of [handOver, copyRequest])
-      await expect(registerDelivery(staff, exam.id, input, null)).rejects.toMatchObject({
-        code: "VALIDATION",
-        message: expect.stringMatching(/não corresponde mais ao exame/),
-      });
+    // A3 (decisão de produto): desatualizado por fato intrínseco (aptidão) não é disponibilizado
+    // (fluxo A: impressão digital do registro × a de hoje, com o exame travado e na policy); o
+    // pedido de via física nunca é recusado por desatualização.
+    await expect(registerDelivery(staff, exam.id, handOver, null)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/não corresponde mais ao exame/),
+    });
+    await expect(
+      registerDelivery(staff, exam.id, copyRequest, null),
+    ).resolves.toMatchObject({ kind: "physical_copy_requested" });
+    await expect(
+      runtime.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+        await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+          document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+        values (gen_random_uuid(), 'org_a', ${I.companyA}, ${exam.id}, ${I.employeeA}, ${created.id},
+          ${created.fileSha256}, 'made_available', 'physical_copy', now(), 'Forjado fictício', 'staff')`;
+      }),
+    ).rejects.toMatchObject({ code: "42501" });
     // O documento assinado continua como estava.
     const [stored] =
       await admin`select conclusion from aso_signed_documents where id=${created.id}`;
@@ -466,28 +478,30 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       clinicalExamModality: "in_person",
     } as Parameters<typeof updateHealthExam>[2]);
     expect(await vigente(external.id)).toMatchObject({ outdated: true });
-    // A3: fluxo B desatualizado também não é entregue — no app e na policy do banco (os 6 campos
-    // de aso_external_conference_problem: aqui, a conclusão difere da aptidão).
-    for (const input of [handOver, copyRequest])
-      await expect(
-        registerDelivery(staff, external.id, input, null),
-      ).rejects.toMatchObject({
-        code: "VALIDATION",
-        message: expect.stringMatching(/não corresponde mais ao exame/),
+    // A3: fluxo B desatualizado também não é disponibilizado — no app e na policy do banco (os 6
+    // campos de aso_external_conference_problem: aqui, a conclusão difere da aptidão). O pedido de
+    // via física segue permitido (app e banco).
+    await expect(
+      registerDelivery(staff, external.id, handOver, null),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/não corresponde mais ao exame/),
+    });
+    await expect(
+      registerDelivery(staff, external.id, copyRequest, null),
+    ).resolves.toMatchObject({ kind: "physical_copy_requested" });
+    const forgeExternal = (kind: string, method: string | null) =>
+      runtime.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+        await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+          document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+        values (gen_random_uuid(), 'org_a', ${I.companyA}, ${external.id}, ${I.employeeA}, ${b1.id},
+          ${b1.fileSha256}, ${kind}, ${method}, now(), 'Forjado fictício', 'staff')`;
       });
-    for (const [kind, method] of [
-      ["made_available", "physical_copy"],
-      ["physical_copy_requested", null],
-    ] as const)
-      await expect(
-        runtime.begin(async (tx) => {
-          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
-          await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
-            document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
-          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${external.id}, ${I.employeeA}, ${b1.id},
-            ${b1.fileSha256}, ${kind}, ${method}, now(), 'Forjado fictício', 'staff')`;
-        }),
-      ).rejects.toMatchObject({ code: "42501" });
+    await expect(forgeExternal("made_available", "physical_copy")).rejects.toMatchObject({
+      code: "42501",
+    });
+    await forgeExternal("physical_copy_requested", null);
     // Exame clínico que deixa de ser presencial depois do registro: o documento externo não
     // confere mais (app e policy).
     await updateHealthExam("org_a", external.id, {
@@ -507,10 +521,97 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     expect(
       Number(
         (
-          await admin`select count(*)::int as n from aso_deliveries where health_exam_id=${external.id}`
+          await admin`select count(*)::int as n from aso_deliveries where health_exam_id=${external.id} and kind='made_available'`
         )[0].n,
       ),
     ).toBe(0);
+  });
+
+  it("A3 (escopo): só fato intrínseco do exame impede disponibilizar; risco do PGR, GES e empresa não; via física sempre", async () => {
+    const exam = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      doctorId: EXAMINER,
+      examType: "periodic",
+      performedAt: "2026-10-20",
+      aptitude: "unfit",
+      clinicalExamModality: "in_person",
+    } as Parameters<typeof createHealthExam>[1]);
+    const procedure = await addProcedure(examiner, exam.id, {
+      code: "0281",
+      performedAt: "2026-10-19",
+      resultInterpretation: "normal",
+    });
+    const preview = await generateDocument(staff, exam.id);
+    const signedAso = await registerSignedAso(
+      examiner,
+      exam.id,
+      examinerFields(preview.id),
+      pdf("escopo"),
+    );
+    const vigente = async () =>
+      (await listSignedAsos(staff, exam.id)).find((d) => d.replacedById === null)!;
+    const changedNotice = async () => {
+      const item = await vigente();
+      return item.outdated === true || item.outdatedComparable === false;
+    };
+    const handOver = {
+      kind: "made_available",
+      method: "physical_copy",
+      occurredAt: "2026-10-22T10:30",
+      evidenceReference: "Entregue em mãos (fictício)",
+    };
+    const copyRequest = {
+      kind: "physical_copy_requested",
+      occurredAt: "2026-10-22T09:00",
+    };
+    expect(await changedNotice()).toBe(false);
+
+    // Risco novo no PGR depois da assinatura: aviso (MED-11), mas a entrega segue.
+    await admin`insert into medical_risk_entries (org_id, company_id, source_id, content, status, reviewed_by, reviewed_at)
+      select org_id, company_id, source_id,
+             jsonb_set(content, '{description}', '"Calor (fictício, depois da assinatura)"'),
+             'validated', 'prof', now()
+        from medical_risk_entries where company_id=${I.companyA} limit 1`;
+    expect(await changedNotice()).toBe(true);
+    await expect(registerDelivery(staff, exam.id, handOver, null)).resolves.toMatchObject(
+      {
+        kind: "made_available",
+      },
+    );
+
+    // GES atual do trabalhador e dados da empresa mudam: também só aviso.
+    const otherGes = "11111111-1111-4111-8111-1111111111c3";
+    await admin`insert into ges (id, org_id, company_id, work_unit_id, name) values (${otherGes}, 'org_a', ${I.companyA}, ${I.workUnitA}, 'Outro GES fictício')`;
+    await admin`update employees set ges_id=${otherGes} where id=${I.employeeA}`;
+    await admin`update companies set razao_social='Empresa Renomeada Fictícia' where id=${I.companyA}`;
+    expect(await changedNotice()).toBe(true);
+    await expect(registerDelivery(staff, exam.id, handOver, null)).resolves.toMatchObject(
+      {
+        kind: "made_available",
+      },
+    );
+
+    // Resultado do complementar mudou depois da assinatura: fato intrínseco — não é disponibilizado
+    // (app e policy); o pedido de via física segue.
+    await admin`update health_exam_procedures set result_interpretation='altered' where id=${procedure.id}`;
+    await expect(registerDelivery(staff, exam.id, handOver, null)).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/não corresponde mais ao exame/),
+    });
+    await expect(
+      runtime.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+        await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+          document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+        values (gen_random_uuid(), 'org_a', ${I.companyA}, ${exam.id}, ${I.employeeA}, ${signedAso.id},
+          ${signedAso.fileSha256}, 'made_available', 'physical_copy', now(), 'Forjado fictício', 'staff')`;
+      }),
+    ).rejects.toMatchObject({ code: "42501" });
+    await expect(
+      registerDelivery(staff, exam.id, copyRequest, null),
+    ).resolves.toMatchObject({
+      kind: "physical_copy_requested",
+    });
   });
 
   it("examinador não é apagado de exame com prévia ou confirmação; troca por outro médico segue permitida", async () => {

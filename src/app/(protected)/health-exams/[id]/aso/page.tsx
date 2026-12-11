@@ -836,6 +836,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                     signedId={doc.id}
                     kind={viewerReleaseKind}
                     wording={externalReleaseWording(doc, viewerReleaseKind)}
+                    reviewedFingerprint={doc.reviewFingerprint ?? null}
                   />
                 ) : null}
                 {viewerIsCoordinator && doc.activeRelease ? (

@@ -24,6 +24,7 @@ import {
   registrationDivergences,
   type ExternalAsoDocFacts,
   type ExternalAsoExamFacts,
+  externalReleaseRecordSchema,
 } from "@/shared/domains/medicine/aso-external-conference";
 
 const exam: ExternalAsoExamFacts = {
@@ -456,5 +457,26 @@ describe("follow-up P4: complementares, modalidade e nome do examinador", () => 
       [],
     );
     expect(externalAsoWarnings(named, { ...exam, examiner: null })).toEqual([]);
+  });
+});
+
+describe("externalReleaseRecordSchema (A1: impressão digital do que o coordenador viu)", () => {
+  const justification = "Restrição compatível com a função, conferida no PCMSO.";
+  it("exige o SHA-256 em hexadecimal; sem ele, ou forjado, recusa com a mensagem de estado mudado", () => {
+    const fp = "a".repeat(64);
+    expect(
+      externalReleaseRecordSchema.parse({ justification, reviewedFingerprint: fp }),
+    ).toEqual({ justification, reviewedFingerprint: fp });
+    for (const reviewedFingerprint of [
+      undefined,
+      "",
+      "forjado",
+      "A".repeat(64),
+      "a".repeat(63),
+    ])
+      expect(
+        externalReleaseRecordSchema.safeParse({ justification, reviewedFingerprint })
+          .error?.issues[0].message,
+      ).toMatch(/O estado clínico mudou desde que você abriu a tela/);
   });
 });

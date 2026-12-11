@@ -23,6 +23,7 @@ import {
   docSpecificAptitudesFromForm,
   externalConferenceInputSchema,
   externalReleaseInputSchema,
+  externalReleaseRecordSchema,
   formatCnpj,
   maskCpf,
   registrationDivergences,
@@ -349,12 +350,13 @@ export function recordExternalRelease(
   signedId: string,
   input: unknown,
 ) {
-  const { justification } = externalReleaseInputSchema.parse(input);
+  const { justification, reviewedFingerprint } = externalReleaseRecordSchema.parse(input);
   return repo.insertExternalRelease(
     ctx,
     examUuid(examId),
     signedUuid(signedId),
     justification,
+    reviewedFingerprint,
   );
 }
 

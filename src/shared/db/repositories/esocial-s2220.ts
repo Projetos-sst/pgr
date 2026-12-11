@@ -265,7 +265,7 @@ export async function saveS2220Draft(
       if (draft) {
         await tx
           .update(esocialEvents)
-          .set({ payload: xml, updatedAt: new Date() })
+          .set({ payload: xml, inputStamp: input.factsStamp, updatedAt: new Date() })
           .where(and(isS2220, eq(esocialEvents.id, draft.id)));
         // Legado com mais de um rascunho do mesmo ASO: fica um só.
         if (duplicates.length > 0)
@@ -288,6 +288,8 @@ export async function saveS2220Draft(
           payload: xml,
           referenceId: input.signedAsoId,
           status: "draft",
+          // A2: dados de entrada do rascunho; a leitura compara com os de hoje (`stale`).
+          inputStamp: input.factsStamp,
         })
         .returning({ id: esocialEvents.id });
       return { id: row.id, replaced: false, xml, eventId };

@@ -339,6 +339,20 @@ const params = (id: string, signedId: string) => ({
       fields: { "exam.changed": expect.any(String) },
     });
     expect((await events(signedId))[0].payload).toBe(generated.xml);
+    // O complementar normal novo não desatualiza o ASO externo, mas é dado de entrada do S-2220: o
+    // carimbo gravado com o rascunho difere do de hoje → `stale`, com o motivo.
+    expect(await getS2220ForSignedAso(staff, examId, signedId)).toMatchObject({
+      status: "draft",
+      stale: true,
+      staleReasons: [expect.objectContaining({ code: "exam.changed_after_generation" })],
+    });
+    // Gerado de novo com os dados de hoje: em dia.
+    await generateS2220FromSignedAso(staff, examId, signedId, {});
+    expect(await getS2220ForSignedAso(staff, examId, signedId)).toMatchObject({
+      stale: false,
+      staleReasons: [],
+    });
+    const regenerated = (await events(signedId))[0].payload as string;
 
     // (a) Data do exame muda depois da geração: o ASO fica desatualizado. O rascunho continua
     // gravado (não é apagado em silêncio), mas o GET o marca `stale` com o motivo.
@@ -346,9 +360,12 @@ const params = (id: string, signedId: string) => ({
     const stale = await getS2220ForSignedAso(staff, examId, signedId);
     expect(stale).toMatchObject({
       status: "draft",
-      xml: generated.xml,
+      xml: regenerated,
       stale: true,
-      staleReasons: [expect.objectContaining({ code: "aso.outdated" })],
+      staleReasons: expect.arrayContaining([
+        expect.objectContaining({ code: "aso.outdated" }),
+        expect.objectContaining({ code: "exam.changed_after_generation" }),
+      ]),
     });
     expect(await events(signedId)).toHaveLength(1);
     const rest = await S2220_GET(req(staff, "GET"), params(examId, signedId));
@@ -368,7 +385,7 @@ const params = (id: string, signedId: string) => ({
       code: "VALIDATION",
       fields: { "aso.outdated": expect.any(String) },
     });
-    expect((await events(signedId))[0].payload).toBe(generated.xml);
+    expect((await events(signedId))[0].payload).toBe(regenerated);
   });
 
   it("fluxo A: o registro do substituto apaga só o RASCUNHO do S-2220 do substituído", async () => {

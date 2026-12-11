@@ -553,6 +553,18 @@ export const EXTERNAL_ASO_PENDING_MESSAGE =
 export const EXTERNAL_RELEASE_STALE_MESSAGE =
   "A pendência clínica não pode ser liberada no estado atual do exame";
 
+/**
+ * NOB-110 (revisão integrada A1): a liberação traz a impressão digital do conjunto de complementares
+ * que o coordenador viu ao abrir a tela; diferente da de hoje (com o exame travado e no gatilho), é
+ * recusada.
+ */
+export const EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE =
+  "O estado clínico mudou desde que você abriu a tela; revise novamente.";
+
+/** Nada a liberar (ASO conferido sem pendência clínica): nova tentativa não vira 403 da RLS. */
+export const EXTERNAL_RELEASE_NOTHING_TO_RELEASE_MESSAGE =
+  "Não há pendência clínica a liberar: o ASO da clínica externa está conferido e nenhum complementar precisa de revisão.";
+
 export const EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE =
   "O ASO assinado vigente tem pendência clínica sem liberação pelo coordenador do PCMSO: ele não é efetivo e não pode ser disponibilizado ao trabalhador nem ter pedido de via física registrado.";
 
@@ -584,6 +596,17 @@ export const externalReleaseInputSchema = z.object({
     .trim()
     .min(15, "Justifique em pelo menos 15 caracteres.")
     .max(1000, "Máximo de 1.000 caracteres."),
+});
+
+/**
+ * Liberação (não a revogação): a justificativa e a impressão digital do conjunto revisado
+ * (`reviewFingerprint` do ASO assinado, lida pela tela ao abrir; SHA-256 em hexadecimal, não é
+ * segredo).
+ */
+export const externalReleaseRecordSchema = externalReleaseInputSchema.extend({
+  reviewedFingerprint: z
+    .string({ error: EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE })
+    .regex(/^[0-9a-f]{64}$/, EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE),
 });
 
 /** Campos "como impressos no documento" (opcionais no tipo; exigidos no fluxo B pelo schema do ASO). */
