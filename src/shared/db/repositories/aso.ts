@@ -37,6 +37,8 @@ import {
   type ProcedureWaiverValues,
 } from "@/shared/domains/medicine/aso";
 import {
+  ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
+  ASO_OUTDATED_DELIVERY_MESSAGE,
   ASO_SIGNED_PREVIEW_STALE_MESSAGE,
   asoExamFactsStamp,
   currentSignedAso,
@@ -1497,6 +1499,18 @@ export async function signedAsosOfExamForS2220Tx(
   examId: string,
 ) {
   const exam = await findExam(tx, ctx.tenantId, examId);
+  return { exam, ...(await signedItemsWithExamStateTx(tx, ctx, exam)) };
+}
+
+/**
+ * ASOs assinados com a situação de hoje e os dados do exame relidos na transação de quem chama
+ * (exame já lido com FOR SHARE ou FOR UPDATE). Usado pela gravação do S-2220 e pela entrega (A2/A3).
+ */
+async function signedItemsWithExamStateTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+) {
   const { rows, items } = await signedItemsOfExamTx(tx, ctx, exam);
   // NOB-110 (A2/A3): os dados do exame relidos AQUI, com o exame travado, e o carimbo deles. O
   // fluxo B tem a desatualização refeita na transação (6 campos + aptidões); a do fluxo A depende da
@@ -1519,7 +1533,7 @@ export async function signedAsosOfExamForS2220Tx(
           );
         })()
       : items;
-  return { exam, items: withOutdated, facts, factsStamp: asoExamFactsStamp(facts) };
+  return { rows, items: withOutdated, facts, factsStamp: asoExamFactsStamp(facts) };
 }
 
 /** Os campos do documento externo como impressos (fluxo B conferido). */
@@ -2364,7 +2378,7 @@ function deliveryRejected(error: unknown): never {
   const code = (error as { cause?: { code?: string } }).cause?.code;
   if (code === "42501")
     throw new ForbiddenError(
-      "Registro recusado pelo banco: só a equipe do escritório registra a entrega, para o ASO assinado vigente do exame.",
+      "Registro recusado pelo banco: só a equipe do escritório registra a entrega, para o ASO assinado vigente, efetivo e ainda conferindo com o exame.",
     );
   if (code === "23505") throw new ValidationError("Este registro já foi corrigido.");
   throw error;
@@ -2381,6 +2395,11 @@ export async function insertAsoDelivery(
   input: AsoDeliveryInput,
   evidence: AsoDeliveryEvidenceFile | null,
   checkOccurredAt: (signedOn: string) => string | null,
+  /**
+   * NOB-110 (A3): carimbo dos dados do exame com que o núcleo conferiu a desatualização (MED-11)
+   * antes de gravar (`asoExamFactsStamp`); conferido de novo aqui, com o exame travado.
+   */
+  factsStamp: string,
 ): Promise<AsoDeliveryItem> {
   return auditedTenantWrite(ctx.tenantId, "medicine.aso_delivery.register_rejected", () =>
     actorTx(ctx, async (tx) => {
@@ -2397,9 +2416,23 @@ export async function insertAsoDelivery(
       // NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo — nem entrega
       // nem pedido de via física (correções e revisões de evidência seguem por outros caminhos).
       if (input.kind === "made_available" || input.kind === "physical_copy_requested") {
-        const { items } = await signedItemsOfExamTx(tx, ctx, exam);
-        if (!items.find((i) => i.id === current.id)?.effective)
+        const state = await signedItemsWithExamStateTx(tx, ctx, exam);
+        const item = state.items.find((i) => i.id === current.id);
+        if (!item?.effective)
           throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
+        // NOB-110 (A3, decisão de produto): ASO desatualizado não é entregue (como no S-2220). Fluxo
+        // B: os 6 campos, as aptidões e o exame clínico presencial são refeitos aqui, com o exame
+        // travado (o banco confere os 6 campos na policy). Fluxo A: a comparação com a composição
+        // atual foi feita pelo núcleo; o carimbo garante que o exame é o mesmo da conferência.
+        if (
+          item.outdated === true ||
+          (current.origin === "external_clinic" &&
+            current.docWorkerName !== null &&
+            externalAsoModalityProblem(exam.clinicalExamModality) !== null)
+        )
+          throw new ValidationError(ASO_OUTDATED_DELIVERY_MESSAGE);
+        if (state.factsStamp !== factsStamp)
+          throw new ValidationError(ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE);
       }
       const problem = checkOccurredAt(current.signedOn);
       if (problem) throw new ValidationError(problem);

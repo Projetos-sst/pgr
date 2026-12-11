@@ -8880,7 +8880,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "health-exams", "{{healthExamId}}", "aso-deliveries"]
             },
-            "description": "Entrega (kind=made_available: method, evidenceReference; digital_copy exige channelDescription) ou pedido de via física (kind=physical_copy_requested). Comprovante opcional (PDF/JPEG/PNG ≤ 10 MB) com evidenceKind; só signed_receipt confirma o recebimento. Sempre o ASO assinado vigente. 201."
+            "description": "Entrega (kind=made_available: method, evidenceReference; digital_copy exige channelDescription) ou pedido de via física (kind=physical_copy_requested). Comprovante opcional (PDF/JPEG/PNG ≤ 10 MB) com evidenceKind; só signed_receipt confirma o recebimento. Sempre o ASO assinado vigente. 201. NOB-110 (A3): ASO vigente desatualizado ou sem comparação possível (MED-11), ou não efetivo, → 422 em made_available e physical_copy_requested (como no S-2220); exame editado durante o registro → 422."
           }
         },
         {

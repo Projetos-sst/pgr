@@ -509,6 +509,18 @@ export function asoExamFactsStamp(facts: AsoExamStampFacts): string {
 export const ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE =
   "Os dados do exame mudaram durante a operação (edição feita ao mesmo tempo). Nada foi gravado: confira o ASO e tente de novo.";
 
+/**
+ * NOB-110 (revisão integrada A3, decisão de produto pelo lado seguro): ASO assinado vigente que não
+ * corresponde mais ao exame (`outdated`) — ou cuja correspondência não pode ser conferida agora
+ * (`outdatedComparable: false`) — não é disponibilizado ao trabalhador nem tem pedido de via física
+ * registrado, como o S-2220 já recusava. A correção é a substituição.
+ */
+export const ASO_OUTDATED_DELIVERY_MESSAGE =
+  "O ASO assinado vigente não corresponde mais ao exame (dados alterados depois da assinatura): não pode ser disponibilizado ao trabalhador nem ter pedido de via física registrado. Registre a substituição (nova prévia assinada ou novo documento da clínica) e entregue a nova versão.";
+
+export const ASO_NOT_COMPARABLE_DELIVERY_MESSAGE =
+  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a entrega e o pedido de via física ficam bloqueados até a comparação ser possível (resolva as pendências da conferência do ASO), como o S-2220.";
+
 /** Vigente do fluxo A sem comparação possível agora (conferência com bloqueio). */
 export const ASO_SIGNED_NOT_COMPARABLE_MESSAGE =
   "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a conferência do ASO tem pendências (veja acima). Resolvidas as pendências, a comparação volta a ser feita.";

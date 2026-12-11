@@ -387,12 +387,35 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       pdf(),
     );
     expect(await vigente(exam.id)).toMatchObject({ id: created.id, outdated: false });
+    // A3: ASO que corresponde ao exame é entregue normalmente.
+    const handOver = {
+      kind: "made_available",
+      method: "physical_copy",
+      occurredAt: "2026-10-22T10:30",
+      evidenceReference: "Entregue em mãos (fictício)",
+    };
+    const copyRequest = {
+      kind: "physical_copy_requested",
+      occurredAt: "2026-10-22T09:00",
+    };
+    await expect(registerDelivery(staff, exam.id, handOver, null)).resolves.toMatchObject(
+      {
+        kind: "made_available",
+      },
+    );
     // A edição não é bloqueada (a correção exige nova prévia), mas o vigente passa a divergir.
     await updateHealthExam("org_a", exam.id, {
       ...examInput,
       aptitude: "fit",
     } as Parameters<typeof updateHealthExam>[2]);
     expect(await vigente(exam.id)).toMatchObject({ id: created.id, outdated: true });
+    // A3 (decisão de produto, lado seguro): desatualizado não é entregue nem tem pedido de via
+    // física registrado, como no S-2220 (fluxo A: comparação do app, conferida com o exame travado).
+    for (const input of [handOver, copyRequest])
+      await expect(registerDelivery(staff, exam.id, input, null)).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/não corresponde mais ao exame/),
+      });
     // O documento assinado continua como estava.
     const [stored] =
       await admin`select conclusion from aso_signed_documents where id=${created.id}`;
@@ -432,7 +455,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       aptitude: "fit",
       clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
-    await registerSignedAso(staff, external.id, externalFields(), pdf("b1"));
+    const b1 = await registerSignedAso(staff, external.id, externalFields(), pdf("b1"));
     expect(await vigente(external.id)).toMatchObject({ outdated: false });
     await updateHealthExam("org_a", external.id, {
       employeeId: I.employeeA,
@@ -443,6 +466,51 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       clinicalExamModality: "in_person",
     } as Parameters<typeof updateHealthExam>[2]);
     expect(await vigente(external.id)).toMatchObject({ outdated: true });
+    // A3: fluxo B desatualizado também não é entregue — no app e na policy do banco (os 6 campos
+    // de aso_external_conference_problem: aqui, a conclusão difere da aptidão).
+    for (const input of [handOver, copyRequest])
+      await expect(
+        registerDelivery(staff, external.id, input, null),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/não corresponde mais ao exame/),
+      });
+    for (const [kind, method] of [
+      ["made_available", "physical_copy"],
+      ["physical_copy_requested", null],
+    ] as const)
+      await expect(
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+          await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+            document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${external.id}, ${I.employeeA}, ${b1.id},
+            ${b1.fileSha256}, ${kind}, ${method}, now(), 'Forjado fictício', 'staff')`;
+        }),
+      ).rejects.toMatchObject({ code: "42501" });
+    // Exame clínico que deixa de ser presencial depois do registro: o documento externo não
+    // confere mais (app e policy).
+    await updateHealthExam("org_a", external.id, {
+      employeeId: I.employeeA,
+      doctorId: EXTERNAL_EXAMINER,
+      examType: "admissional",
+      performedAt: "2026-10-20",
+      aptitude: "fit",
+      clinicalExamModality: "remote",
+    } as Parameters<typeof updateHealthExam>[2]);
+    await expect(
+      registerDelivery(staff, external.id, handOver, null),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/não corresponde mais ao exame/),
+    });
+    expect(
+      Number(
+        (
+          await admin`select count(*)::int as n from aso_deliveries where health_exam_id=${external.id}`
+        )[0].n,
+      ),
+    ).toBe(0);
   });
 
   it("examinador não é apagado de exame com prévia ou confirmação; troca por outro médico segue permitida", async () => {

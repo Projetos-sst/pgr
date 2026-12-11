@@ -15,7 +15,11 @@ import {
   summarizeDelivery,
   type AsoDeliveryEvidenceKindValue,
 } from "@/shared/domains/medicine/aso-delivery";
-import { currentSignedAso } from "@/shared/domains/medicine/aso-signed";
+import {
+  ASO_NOT_COMPARABLE_DELIVERY_MESSAGE,
+  ASO_OUTDATED_DELIVERY_MESSAGE,
+  currentSignedAso,
+} from "@/shared/domains/medicine/aso-signed";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { ValidationError } from "@/shared/errors/validation-error";
 import {
@@ -25,6 +29,8 @@ import {
   removeDocumentObject,
   SIGNED_DOWNLOAD_URL_TTL_SECONDS,
 } from "@/shared/integrations/storage/documents-storage";
+
+import { listSignedAsos } from "./aso-signed-core";
 
 const examUuid = (id: string) => requiredUuid("Exame inválido.").parse(id);
 
@@ -72,6 +78,17 @@ export async function registerDelivery(
   const id = examUuid(examId);
   const input = asoDeliveryInputSchema.parse(fields);
   const recordId = randomUUID();
+  // NOB-110 (A3): ASO desatualizado (ou sem comparação possível) não é entregue nem tem pedido de
+  // via física. Dados do exame lidos ANTES da conferência; o repositório os relê com o exame travado
+  // e recusa se mudaram. Falha antes do upload do comprovante (sem arquivo órfão).
+  const factsStamp = await repo.loadAsoExamFactsStamp(ctx, id);
+  if (input.kind === "made_available" || input.kind === "physical_copy_requested") {
+    const current = currentSignedAso(await listSignedAsos(ctx, id));
+    if (current?.outdated === true)
+      throw new ValidationError(ASO_OUTDATED_DELIVERY_MESSAGE);
+    if (current?.outdatedComparable === false)
+      throw new ValidationError(ASO_NOT_COMPARABLE_DELIVERY_MESSAGE);
+  }
   let evidence: repo.AsoDeliveryEvidenceFile | null = null;
   if (evidenceFile && evidenceFile.size > 0) {
     if (input.kind !== "made_available")
@@ -103,8 +120,14 @@ export async function registerDelivery(
   }
   const now = new Date();
   try {
-    return await repo.insertAsoDelivery(ctx, id, recordId, input, evidence, (signedOn) =>
-      occurredAtProblem(input.occurredAt, signedOn, now),
+    return await repo.insertAsoDelivery(
+      ctx,
+      id,
+      recordId,
+      input,
+      evidence,
+      (signedOn) => occurredAtProblem(input.occurredAt, signedOn, now),
+      factsStamp,
     );
   } catch (error) {
     if (evidence)

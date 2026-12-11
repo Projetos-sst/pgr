@@ -60,8 +60,21 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
                 and (e.origin <> 'external_clinic' or e.doc_worker_name is null
                   or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))
             and (e.origin <> 'external_clinic' or e.doc_worker_name is null
-              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id)))));--> statement-breakpoint
+              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
+            and (e.origin <> 'external_clinic' or e.doc_worker_name is null
+              or public.aso_external_conference_problem(e.org_id, e.health_exam_id, e.company_id,
+                e.doc_worker_name, e.doc_worker_cpf, e.doc_company_cnpj, e.doc_exam_type,
+                e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null))));--> statement-breakpoint
 
+-- Custom (NOB-110, revisão integrada A3, decisão de produto pelo lado seguro): a policy de entrega
+-- acima também recusa disponibilizar ou registrar pedido de via física de ASO externo conferido cujo
+-- documento não confere mais com o exame (aso_external_conference_problem, a mesma conferência de 6
+-- campos dos gatilhos de registro e de liberação: CPF, CNPJ, tipo, data, CRM/UF do examinador,
+-- conclusão e exame clínico presencial). O resto da desatualização (MED-11) é só do app, conferido
+-- com o exame travado: no fluxo A depende da composição do ASO (riscos, plano e hash do conteúdo,
+-- montados em TypeScript), e no fluxo B o nome normalizado e as aptidões específicas — mesmo
+-- precedente do complementar previsto não registrado, que depende do plano aprovado e é só do app
+-- (0101, aso_exam_has_pending_result).
 -- Custom (NOB-110, revisão integrada A1): a policy de entrega acima (gerada do schema) só aceita a
 -- liberação cuja impressão digital gravada é igual à de hoje. Liberações anteriores a esta migration
 -- ficam com reviewed_fingerprint NULL e nunca conferem (NULL = valor nenhum): lado seguro, decisão

@@ -760,7 +760,11 @@ export const asoDeliveries = pgTable(
                 and (e.origin <> 'external_clinic' or e.doc_worker_name is null
                   or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))
             and (e.origin <> 'external_clinic' or e.doc_worker_name is null
-              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))))`,
+              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
+            and (e.origin <> 'external_clinic' or e.doc_worker_name is null
+              or public.aso_external_conference_problem(e.org_id, e.health_exam_id, e.company_id,
+                e.doc_worker_name, e.doc_worker_cpf, e.doc_company_cnpj, e.doc_exam_type,
+                e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null)))`,
     }),
   ],
 ).enableRLS();

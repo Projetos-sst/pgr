@@ -1844,7 +1844,7 @@ O ASO oficial é o PDF **assinado pelo médico examinador** (NR-7 7.5.19.1 g). O
   - cada documento é substituído no máximo uma vez (índice único);
   - a substituição fica no mesmo exame (FK composta);
   - o anterior continua acessível.
-- **ASO vigente divergente do exame (MED-11):** a edição do exame (aptidão, data, tipo, examinador) e dos exames complementares continua livre — bloquear impediria a própria correção, que exige nova prévia. Em vez disso, `listSignedAsos` marca o **vigente** com `outdated` (`signedAsoOutdated` em `domains/medicine/aso-signed.ts`):
+- **ASO vigente divergente do exame (MED-11):** a edição do exame (aptidão, data, tipo, examinador) e dos exames complementares continua livre — bloquear impediria a própria correção, que exige nova prévia. Em vez disso, `listSignedAsos` marca o **vigente** com `outdated` (e, desde a 0106, o vigente desatualizado ou não comparável não é entregue nem gera S-2220 — ver "Entrega do ASO") (`signedAsoOutdated` em `domains/medicine/aso-signed.ts`):
   - fluxo A: só mudança real (NOB-110):
     - conferência com bloqueio hoje: `outdated: false` e `outdatedComparable: false` (a tela diz que a comparação não foi possível; a conferência mostra os bloqueios);
     - prévia assinada de versão de esquema anterior à atual (ex.: v3 depois da v4): compara só os fatos estáveis (`asoStableFacts`: trabalhador e CPF, empresa, tipo e data do exame, CRM/UF do examinador, conclusão, conjunto de riscos e de complementares deste exame), não o hash;
@@ -1906,6 +1906,10 @@ REST: `GET|POST /api/v1/health-exams/{id}/signed-asos/{signedId}/s2220`. Tela: b
 NR-7 7.5.19: o ASO é disponibilizado ao empregado, com comprovação, e fornecido em meio físico quando ele pedir (MED-13). Migration `0074_aso_deliveries`; core `server/medicine/aso-delivery-core.ts`; regras puras em `domains/medicine/aso-delivery.ts`.
 
 - **Vínculo:** cada evento aponta o ASO **assinado vigente** e o SHA-256 dele, lidos do banco. A prévia nunca é entregue. A FK composta prende o evento ao exame e ao tenant; a policy confere trabalhador do exame, hash e documento não substituído.
+- **ASO desatualizado não é entregue (0106, NOB-110, revisão integrada A3 — decisão de produto pelo lado seguro):** antes, a desatualização (MED-11) só avisava na entrega, enquanto o S-2220 da mesma ASO era recusado. Agora `made_available` e `physical_copy_requested` são recusados (`422`) quando o ASO vigente está `outdated` ou sem comparação possível (`outdatedComparable: false`) — a mesma regra de elegibilidade do S-2220; a correção é a substituição. A correção (`voided`) e a conferência de comprovante seguem livres. Onde é conferido:
+  - **app, com o exame travado (`FOR UPDATE`):** o núcleo lê os dados do exame, compara o vigente com o exame (fluxo A: composição do ASO; fluxo B: 6 campos e aptidões) e falha antes do upload do comprovante; o repositório relê os dados do exame na transação travada (carimbo `asoExamFactsStamp`; mudou → `422`), refaz a desatualização do fluxo B e recusa exame clínico que deixou de ser presencial;
+  - **banco (policy `aso_deliveries_insert`):** ASO externo conferido cujo documento não confere mais com o exame (`aso_external_conference_problem`, a mesma conferência dos gatilhos de registro e de liberação: CPF, CNPJ, tipo, data, CRM/UF, conclusão, exame presencial) → `42501`;
+  - **só no app (documentado):** a comparação do fluxo A (hash e fatos estáveis da composição do ASO, montada em TypeScript com riscos e plano) e, no fluxo B, o nome normalizado e as aptidões específicas — mesmo precedente do complementar previsto não registrado (0101), que depende do plano aprovado e é só do app.
 - **Eventos (só inclusão):**
   - `made_available`: via física ou cópia digital (canal informado), com referência da evidência;
   - `physical_copy_requested`: pedido de via física;
