@@ -44,6 +44,7 @@ import {
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
 import { listEvents } from "@/shared/db/repositories/esocial-events";
 import { saveS2220Draft } from "@/shared/db/repositories/esocial-s2220";
+import { loadAsoExamFactsStamp } from "@/shared/db/repositories/aso";
 import { registerSignedAso } from "@/shared/server/medicine/aso-signed-core";
 import { addProcedure, generateDocument } from "@/shared/server/medicine/aso-core";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
@@ -297,6 +298,7 @@ const params = (id: string, signedId: string) => ({
         signedAsoId: first,
         payload: generated.xml,
         eventId: generated.eventId!,
+        factsStamp: await loadAsoExamFactsStamp(staff, examId),
       }),
     ).rejects.toMatchObject({
       code: "VALIDATION",
@@ -305,6 +307,68 @@ const params = (id: string, signedId: string) => ({
     expect(await events(first)).toHaveLength(0);
     await generateS2220FromSignedAso(staff, examId, second.id, {});
     expect(await events(second.id)).toHaveLength(1);
+  });
+
+  it("A2: rascunho anterior à mudança do exame fica marcado desatualizado (GET stale), sem ser apagado; a gravação relê o exame na transação travada", async () => {
+    const { examId, signedId } = await signedAso();
+    const generated = await generateS2220FromSignedAso(staff, examId, signedId, {});
+    expect(await getS2220ForSignedAso(staff, examId, signedId)).toMatchObject({
+      status: "draft",
+      stale: false,
+      staleReasons: [],
+    });
+    const stampBefore = await loadAsoExamFactsStamp(staff, examId);
+
+    // (b) Edição do exame entre a conferência e a gravação que não desatualiza o ASO externo
+    // (complementar normal novo): o carimbo relido na transação difere → recusa, nada gravado.
+    await addProcedure(coordinator, examId, {
+      code: "0693",
+      performedAt: "2026-10-19",
+      resultInterpretation: "normal",
+    });
+    await expect(
+      saveS2220Draft(staff, {
+        examId,
+        signedAsoId: signedId,
+        payload: "<eSocial>alterado</eSocial>",
+        eventId: generated.eventId!,
+        factsStamp: stampBefore,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "exam.changed": expect.any(String) },
+    });
+    expect((await events(signedId))[0].payload).toBe(generated.xml);
+
+    // (a) Data do exame muda depois da geração: o ASO fica desatualizado. O rascunho continua
+    // gravado (não é apagado em silêncio), mas o GET o marca `stale` com o motivo.
+    await admin`update health_exams set performed_at='2026-10-19' where id=${examId}`;
+    const stale = await getS2220ForSignedAso(staff, examId, signedId);
+    expect(stale).toMatchObject({
+      status: "draft",
+      xml: generated.xml,
+      stale: true,
+      staleReasons: [expect.objectContaining({ code: "aso.outdated" })],
+    });
+    expect(await events(signedId)).toHaveLength(1);
+    const rest = await S2220_GET(req(staff, "GET"), params(examId, signedId));
+    expect(rest.status).toBe(200);
+    expect(await rest.json()).toMatchObject({ stale: true });
+    // Gravação com o carimbo de HOJE (sem corrida): a desatualização do fluxo B é refeita na
+    // transação travada e recusa (antes, só a conferência prévia a via).
+    await expect(
+      saveS2220Draft(staff, {
+        examId,
+        signedAsoId: signedId,
+        payload: "<eSocial>alterado</eSocial>",
+        eventId: generated.eventId!,
+        factsStamp: await loadAsoExamFactsStamp(staff, examId),
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "aso.outdated": expect.any(String) },
+    });
+    expect((await events(signedId))[0].payload).toBe(generated.xml);
   });
 
   it("fluxo A: o registro do substituto apaga só o RASCUNHO do S-2220 do substituído", async () => {

@@ -24,7 +24,10 @@ import {
   s2220SchemaLabel,
   selectS2220Schema,
 } from "@/shared/domains/esocial/s2220-schema";
-import { signedCurrentRows } from "@/shared/domains/medicine/aso-signed";
+import {
+  asoExamFactsStamp,
+  signedCurrentRows,
+} from "@/shared/domains/medicine/aso-signed";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
@@ -59,6 +62,14 @@ export type S2220Draft = {
   createdAt: string;
   /** Última geração (validação no XSD) do rascunho. */
   updatedAt: string;
+  /**
+   * NOB-110 (A2): rascunho que não vale mais — o ASO assinado, hoje, não geraria S-2220
+   * (desatualizado, não comparável, não efetivo ou substituído depois da geração). O rascunho não é
+   * apagado em silêncio: a tela avisa e pede nova geração. Só rascunho; outras situações: `false`.
+   */
+  stale: boolean;
+  /** Motivos de `stale` (mesma lista da elegibilidade); vazio quando não está desatualizado. */
+  staleReasons: S2220Problem[];
 };
 
 function blocked(problems: S2220Problem[]): never {
@@ -95,18 +106,23 @@ function s2220Procedures(
     otherDescription: p.otherDescription,
     performedAt: p.performedAt,
   }));
-  const reused = facts.reuses.flatMap((r) => {
+  const reused = facts.reuses.map((r) => {
     const source = facts.priorProcedures.find((p) => p.id === r.sourceProcedureId);
-    return source
-      ? [
-          {
-            id: source.id,
-            procedureCode: source.procedureCode,
-            otherDescription: source.otherDescription,
-            performedAt: source.performedAt,
-          },
-        ]
-      : [];
+    // NOB-110 (A5): aceite vigente que aponta complementar inexistente (legado anterior à 0106) não
+    // é descartado em silêncio: o S-2220 não sai até o coordenador revogar o aproveitamento.
+    if (!source)
+      blocked([
+        {
+          code: "procedure.reuse_source_missing",
+          message: `O aproveitamento aceito do procedimento ${r.procedureCode} aponta um complementar que não existe mais. Peça ao médico responsável pelo PCMSO a revogação do aproveitamento antes de gerar o S-2220.`,
+        },
+      ]);
+    return {
+      id: source.id,
+      procedureCode: source.procedureCode,
+      otherDescription: source.otherDescription,
+      performedAt: source.performedAt,
+    };
   });
   return [...own, ...reused];
 }
@@ -148,10 +164,13 @@ export async function generateS2220FromSignedAso(
   const body: S2220GenerateInput = s2220GenerateInputSchema.parse(
     input === undefined ? {} : input,
   );
+  // NOB-110 (A2): os dados do exame são lidos ANTES da conferência; a gravação os relê com o exame
+  // travado e recusa se o carimbo mudou (o XML e a conferência valem para o exame gravado).
+  const facts = await asoRepo.loadAsoExamFacts(ctx, exam);
+  const factsStamp = asoExamFactsStamp(facts);
   await eligibleSignedAso(ctx, exam, signed);
 
-  const [facts, row, config] = await Promise.all([
-    asoRepo.loadAsoExamFacts(ctx, exam),
+  const [row, config] = await Promise.all([
     asoRepo.getSignedAso(ctx, signed),
     getEsocialConfig(ctx.tenantId),
   ]);
@@ -201,6 +220,7 @@ export async function generateS2220FromSignedAso(
     signedAsoId: signed,
     payload: result.xml,
     eventId: result.eventId,
+    factsStamp,
   });
   return {
     xml: saved.xml,
@@ -225,11 +245,25 @@ export async function getS2220ForSignedAso(
   if (row.healthExamId !== exam) throw new NotFoundError();
   const event = await repo.getS2220EventForSignedAso(ctx.tenantId, row.id);
   if (!event) return null;
+  // A2: o rascunho continua gravado, mas é marcado como desatualizado quando o ASO, hoje, não
+  // geraria S-2220 (mesma elegibilidade da geração, com os dados de hoje).
+  let staleReasons: S2220Problem[] = [];
+  if (event.status === "draft") {
+    const items = await listSignedAsos(ctx, exam);
+    const item = items.find((i) => i.id === row.id);
+    staleReasons = item
+      ? s2220EligibilityProblems(item, {
+          currentResolved: signedCurrentRows(items).length === 1,
+        })
+      : [{ code: "aso.missing", message: "ASO assinado não encontrado." }];
+  }
   return {
     eventId: event.id,
     status: event.status,
     xml: event.payload,
     createdAt: event.createdAt.toISOString(),
     updatedAt: event.updatedAt.toISOString(),
+    stale: staleReasons.length > 0,
+    staleReasons,
   };
 }

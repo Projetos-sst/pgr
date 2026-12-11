@@ -38,6 +38,8 @@ import {
 } from "@/shared/domains/medicine/aso";
 import {
   ASO_SIGNED_PREVIEW_STALE_MESSAGE,
+  asoExamFactsStamp,
+  currentSignedAso,
   type AsoSignedInput,
   type AsoSignedItem,
   signedCurrentRows,
@@ -46,6 +48,7 @@ import {
 import {
   clinicalDivergences,
   externalAsoDivergences,
+  externalAsoOutdated,
   externalAsoRefusalMessage,
   externalConferenceEffective,
   externalConferenceStatus,
@@ -1494,8 +1497,54 @@ export async function signedAsosOfExamForS2220Tx(
   examId: string,
 ) {
   const exam = await findExam(tx, ctx.tenantId, examId);
-  const { items } = await signedItemsOfExamTx(tx, ctx, exam);
-  return { exam, items };
+  const { rows, items } = await signedItemsOfExamTx(tx, ctx, exam);
+  // NOB-110 (A2/A3): os dados do exame relidos AQUI, com o exame travado, e o carimbo deles. O
+  // fluxo B tem a desatualização refeita na transação (6 campos + aptidões); a do fluxo A depende da
+  // composição do ASO (riscos e plano, lidos fora da transação) e é garantida pelo carimbo: quem
+  // grava compara com o carimbo dos dados usados na conferência.
+  const facts = await examFactsTx(tx, ctx, exam);
+  const current = currentSignedAso(rows);
+  const withOutdated =
+    current && current.origin === "external_clinic" && current.docWorkerName !== null
+      ? await (async () => {
+          const outdated = externalAsoOutdated(
+            externalDocFactsOf(current),
+            [],
+            await externalExamFactsTx(tx, ctx.tenantId, exam),
+          );
+          return items.map((item) =>
+            item.id === current.id
+              ? { ...item, outdated, outdatedComparable: true }
+              : item,
+          );
+        })()
+      : items;
+  return { exam, items: withOutdated, facts, factsStamp: asoExamFactsStamp(facts) };
+}
+
+/** Os campos do documento externo como impressos (fluxo B conferido). */
+function externalDocFactsOf(row: AsoSignedDocument): ExternalAsoDocFacts {
+  return {
+    workerName: row.docWorkerName ?? "",
+    workerCpf: row.docWorkerCpf ?? "",
+    companyCnpj: row.docCompanyCnpj ?? "",
+    examType: (row.docExamType ?? "") as ExternalAsoDocFacts["examType"],
+    examDate: row.docExamDate ?? "",
+    signerName: row.signerName,
+    signerRegistration: row.signerRegistration,
+    signerUf: row.signerUf,
+    conclusion: row.conclusion,
+    specificAptitudes:
+      (row.docSpecificAptitudes as ExternalAsoDocFacts["specificAptitudes"]) ?? null,
+  };
+}
+
+/** Carimbo dos dados do exame (A2/A3), lido numa transação própria, antes da conferência. */
+export async function loadAsoExamFactsStamp(
+  ctx: TenantContext,
+  examId: string,
+): Promise<string> {
+  return asoExamFactsStamp(await loadAsoExamFacts(ctx, examId));
 }
 
 /**

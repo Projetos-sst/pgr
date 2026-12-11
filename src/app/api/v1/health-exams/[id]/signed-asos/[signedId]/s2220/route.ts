@@ -10,8 +10,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string; signedId: string }> };
 
-// S-2220 atual do ASO assinado (rascunho ou evento já em outra situação), com o XML revalidado no
-// XSD vigente hoje; `null` sem evento (NOB-140).
+// S-2220 atual do ASO assinado (rascunho ou evento já em outra situação), como gravado; `null` sem
+// evento (NOB-140). Rascunho que o ASO de hoje não geraria (desatualizado, não efetivo,
+// substituído) sai com `stale: true` e os motivos em `staleReasons` (NOB-110, A2).
 export function GET(req: NextRequest, context: Context) {
   return restHandler(req, async (ctx) => {
     const { id, signedId } = await context.params;

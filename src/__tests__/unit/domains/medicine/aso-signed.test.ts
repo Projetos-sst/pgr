@@ -4,6 +4,8 @@
  */
 import {
   ASO_SIGNED_MAX_BYTES,
+  asoExamFactsStamp,
+  type AsoExamStampFacts,
   asoSignedInputSchema,
   checkSignedPdf,
   currentSignedAso,
@@ -315,5 +317,70 @@ describe("vigência única (lote 4)", () => {
     expect(signedCurrentRows(legacy).map((d) => d.id)).toEqual(["a", "b"]);
     expect(currentSignedAso(legacy)).toBeNull();
     expect(currentSignedAso([...legacy, doc("c", "a")])).toBeNull();
+  });
+});
+
+describe("asoExamFactsStamp (NOB-110, A2/A3)", () => {
+  const procedure = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    procedureCode: "0281",
+    otherDescription: null,
+    performedAt: "2026-10-18",
+    resultStatus: "available",
+    resultInterpretation: "normal",
+    ...over,
+  });
+  const facts: AsoExamStampFacts = {
+    exam: {
+      id: "e1",
+      employeeId: "f1",
+      companyId: "c1",
+      doctorId: "m1",
+      examType: "periodic",
+      performedAt: "2026-10-20",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    },
+    employee: {
+      fullName: "Pessoa Fictícia",
+      cpf: "00000000191",
+      gesId: "g1",
+      jobRoleId: "j1",
+      dismissalDate: null,
+    },
+    company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+    examiner: { id: "m1", name: "Dr. Fictício", crm: "1", registrationUf: "MA" },
+    procedures: [procedure("p1"), procedure("p2", { procedureCode: "0693" })],
+    priorProcedures: [procedure("p0")],
+    waivers: [],
+    reuses: [],
+    examinerConclusion: null,
+    specificAptitudes: [{ activityCode: "height", result: "fit" }],
+  };
+  it("determinístico: a ordem das listas não muda o carimbo", () => {
+    expect(
+      asoExamFactsStamp({ ...facts, procedures: [...facts.procedures].reverse() }),
+    ).toBe(asoExamFactsStamp(facts));
+  });
+  it("qualquer dado do exame usado no ASO e no S-2220 muda o carimbo", () => {
+    const base = asoExamFactsStamp(facts);
+    for (const changed of [
+      { ...facts, exam: { ...facts.exam, performedAt: "2026-10-21" } },
+      { ...facts, exam: { ...facts.exam, examType: "dismissal" } },
+      { ...facts, exam: { ...facts.exam, aptitude: "unfit" } },
+      { ...facts, exam: { ...facts.exam, doctorId: "m2" } },
+      { ...facts, employee: { ...facts.employee, cpf: "11111111111" } },
+      { ...facts, company: { ...facts.company, cnpj: null } },
+      { ...facts, procedures: [procedure("p1")] },
+      {
+        ...facts,
+        procedures: [procedure("p1", { resultStatus: "pending" }), facts.procedures[1]],
+      },
+      { ...facts, reuses: [{ id: "r1", sourceProcedureId: "p0" }] },
+      { ...facts, waivers: [{ id: "w1" }] },
+      { ...facts, examinerConclusion: { id: "k1", conclusion: "fit" } },
+      { ...facts, specificAptitudes: [] },
+    ] as AsoExamStampFacts[])
+      expect(asoExamFactsStamp(changed)).not.toBe(base);
   });
 });

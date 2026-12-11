@@ -415,6 +415,100 @@ export function signedAsoOutdated(
   return { outdated: now.preview.sha256 !== now.current.sha256, comparable: true };
 }
 
+/**
+ * NOB-110 (revisão integrada A2/A3): carimbo determinístico dos dados do exame que o ASO, a
+ * desatualização (MED-11), a entrega e o S-2220 usam — exame, trabalhador, empresa, examinador,
+ * complementares (do exame e anteriores), dispensas, aproveitamentos, confirmação do examinador e
+ * aptidões específicas. A conferência completa (composição do ASO, com riscos e plano) roda fora
+ * da transação de gravação; a gravação relê estes dados DENTRO da transação travada pelo exame e
+ * recusa se o carimbo mudou (o exame foi editado entre a conferência e a gravação).
+ */
+export type AsoExamStampFacts = {
+  exam: {
+    id: string;
+    employeeId: string;
+    companyId: string | null;
+    doctorId: string | null;
+    examType: string;
+    performedAt: string;
+    aptitude: string;
+    clinicalExamModality?: string | null;
+  };
+  employee: {
+    fullName: string;
+    cpf: string;
+    gesId: string | null;
+    jobRoleId: string | null;
+    dismissalDate: string | null;
+  };
+  company: { razaoSocial: string; cnpj: string | null };
+  examiner: {
+    id: string;
+    name: string;
+    crm: string | null;
+    registrationUf: string | null;
+  } | null;
+  procedures: readonly AsoStampProcedure[];
+  priorProcedures: readonly AsoStampProcedure[];
+  waivers: readonly { id: string }[];
+  reuses: readonly { id: string; sourceProcedureId: string }[];
+  examinerConclusion: { id: string; conclusion: string } | null;
+  specificAptitudes: readonly { activityCode: string; result: string }[];
+};
+type AsoStampProcedure = {
+  id: string;
+  procedureCode: string;
+  otherDescription: string | null;
+  performedAt: string;
+  resultStatus: string;
+  resultInterpretation: string | null;
+};
+
+export function asoExamFactsStamp(facts: AsoExamStampFacts): string {
+  const byId = <T extends { id: string }>(list: readonly T[]) =>
+    [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const procedure = (p: AsoStampProcedure) => [
+    p.id,
+    p.procedureCode,
+    p.otherDescription,
+    p.performedAt,
+    p.resultStatus,
+    p.resultInterpretation,
+  ];
+  const { exam, employee, company, examiner, examinerConclusion } = facts;
+  return JSON.stringify([
+    [
+      exam.id,
+      exam.employeeId,
+      exam.companyId,
+      exam.doctorId,
+      exam.examType,
+      exam.performedAt,
+      exam.aptitude,
+      exam.clinicalExamModality ?? null,
+    ],
+    [
+      employee.fullName,
+      employee.cpf,
+      employee.gesId,
+      employee.jobRoleId,
+      employee.dismissalDate,
+    ],
+    [company.razaoSocial, company.cnpj],
+    examiner ? [examiner.id, examiner.name, examiner.crm, examiner.registrationUf] : null,
+    byId(facts.procedures).map(procedure),
+    byId(facts.priorProcedures).map(procedure),
+    byId(facts.waivers).map((w) => w.id),
+    byId(facts.reuses).map((r) => [r.id, r.sourceProcedureId]),
+    examinerConclusion ? [examinerConclusion.id, examinerConclusion.conclusion] : null,
+    facts.specificAptitudes.map((a) => `${a.activityCode}=${a.result}`).sort(),
+  ]);
+}
+
+/** A gravação (S-2220 ou entrega) encontrou o exame diferente do conferido. */
+export const ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE =
+  "Os dados do exame mudaram durante a operação (edição feita ao mesmo tempo). Nada foi gravado: confira o ASO e tente de novo.";
+
 /** Vigente do fluxo A sem comparação possível agora (conferência com bloqueio). */
 export const ASO_SIGNED_NOT_COMPARABLE_MESSAGE =
   "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a conferência do ASO tem pendências (veja acima). Resolvidas as pendências, a comparação volta a ser feita.";

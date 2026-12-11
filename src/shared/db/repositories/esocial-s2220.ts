@@ -16,7 +16,10 @@ import {
   s2220ResequenceEventId,
   s2220WithEventId,
 } from "@/shared/domains/esocial/s2220";
-import { signedCurrentRows } from "@/shared/domains/medicine/aso-signed";
+import {
+  ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
+  signedCurrentRows,
+} from "@/shared/domains/medicine/aso-signed";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 
@@ -162,7 +165,10 @@ async function uniqueEventIdTx(
  * EXAME (lock transacional por exame + exame lido com FOR SHARE, que espera o registro de um ASO
  * substituto):
  * - refaz a conferência de elegibilidade com os dados da transação (documento do exame, vigente,
- *   não substituído e efetivo); a desatualização em relação ao exame fica na conferência prévia;
+ *   não substituído, efetivo e — fluxo B — não desatualizado, refeito aqui);
+ * - relê os dados do exame AQUI (NOB-110, revisão integrada A2) e recusa se o carimbo deles não é o
+ *   dos dados com que o XML foi montado e a desatualização do fluxo A foi conferida (edição do exame
+ *   entre a conferência e a gravação): o rascunho gravado sempre corresponde ao exame travado;
  * - evento do mesmo ASO já fora de rascunho: recusa (o rascunho só é refeito enquanto rascunho);
  * - evento fora de rascunho de um ASO substituído do exame: recusa (seria retificação, com
  *   `indRetif` 2 + `nrRecibo`, que depende da transmissão, fora do escopo);
@@ -172,7 +178,14 @@ async function uniqueEventIdTx(
  */
 export async function saveS2220Draft(
   ctx: TenantContext,
-  input: { examId: string; signedAsoId: string; payload: string; eventId: string },
+  input: {
+    examId: string;
+    signedAsoId: string;
+    payload: string;
+    eventId: string;
+    /** Carimbo dos dados do exame usados no XML e na conferência (`asoExamFactsStamp`). */
+    factsStamp: string;
+  },
 ): Promise<{ id: string; replaced: boolean; xml: string; eventId: string }> {
   const orgId = ctx.tenantId;
   return auditedTenantWrite(orgId, WRITE_EVENT, () =>
@@ -181,7 +194,11 @@ export async function saveS2220Draft(
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${s2220ExamLockKey(orgId, input.examId)}, 0))`,
       );
-      const { items } = await signedAsosOfExamForS2220Tx(tx, ctx, input.examId);
+      const { items, factsStamp } = await signedAsosOfExamForS2220Tx(
+        tx,
+        ctx,
+        input.examId,
+      );
       const item = items.find((i) => i.id === input.signedAsoId);
       if (!item) throw new NotFoundError();
       const problems = s2220EligibilityProblems(item, {
@@ -192,6 +209,10 @@ export async function saveS2220Draft(
           s2220BlockedMessage(problems),
           s2220ProblemFields(problems),
         );
+      if (factsStamp !== input.factsStamp)
+        throw new ValidationError(ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE, {
+          "exam.changed": ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
+        });
       const otherIds = items.filter((i) => i.id !== input.signedAsoId).map((i) => i.id);
 
       const isS2220 = and(

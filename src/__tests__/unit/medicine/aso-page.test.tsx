@@ -6,6 +6,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import AsoPage from "@/app/(protected)/health-exams/[id]/aso/page";
+import { S2220Panel } from "@/app/(protected)/health-exams/[id]/aso/s2220-controls";
 import {
   asoChecklist,
   asoReadiness,
@@ -1212,5 +1213,44 @@ describe("AsoPage", () => {
         screen.getByText(/registrado antes da conferência de 6 campos/),
       ).toBeInTheDocument();
     });
+  });
+
+  it("A2: rascunho de S-2220 gerado antes de o ASO mudar aparece desatualizado, com o motivo (não é apagado)", () => {
+    const view = {
+      eventId: "ev1",
+      status: "draft",
+      updatedAt: "2026-12-10T10:00:00.000Z",
+    };
+    const { unmount } = render(
+      <S2220Panel examId={EXAM} signedId="s1" audiometries={[]} current={view} />,
+    );
+    expect(screen.getByText(/Evento atual: Rascunho/)).toHaveTextContent(
+      /validado no XSD na geração/,
+    );
+    expect(screen.queryByText(/desatualizado/)).not.toBeInTheDocument();
+    unmount();
+    render(
+      <S2220Panel
+        examId={EXAM}
+        signedId="s1"
+        audiometries={[]}
+        current={{
+          ...view,
+          stale: true,
+          staleReasons: [
+            {
+              code: "aso.outdated",
+              message: "Os dados do exame mudaram depois da assinatura.",
+            },
+          ],
+        }}
+      />,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent(
+      "Evento atual: Rascunho desatualizado — ASO alterado após a geração; gere novamente",
+    );
+    expect(alert).toHaveTextContent(/Os dados do exame mudaram depois da assinatura/);
+    expect(screen.queryByText(/validado no XSD na geração/)).not.toBeInTheDocument();
   });
 });

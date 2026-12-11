@@ -866,6 +866,8 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                     eventId: s2220.data.eventId,
                     status: s2220.data.status,
                     updatedAt: s2220.data.updatedAt,
+                    stale: s2220.data.stale,
+                    staleReasons: s2220.data.staleReasons,
                   }
                 : null
             }

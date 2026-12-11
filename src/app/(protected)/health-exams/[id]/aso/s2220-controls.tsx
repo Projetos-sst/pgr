@@ -15,11 +15,18 @@ import { useActionFeedback } from "../../../_ui/use-action-feedback";
 
 export type S2220AudiometryOption = { procedureId: string; label: string };
 
+/** NOB-110 (A2): aviso do rascunho que o ASO de hoje não geraria (`stale` do GET). */
+const S2220_STALE_DRAFT_LABEL =
+  "desatualizado — ASO alterado após a geração; gere novamente";
+
 /** Evento gravado, como está (o XSD roda só na geração; a página não revalida). */
 export type S2220CurrentView = {
   eventId: string;
   status: string;
   updatedAt: string;
+  /** NOB-110 (A2): rascunho gerado antes de o ASO deixar de ser elegível (não é apagado). */
+  stale?: boolean;
+  staleReasons?: S2220Problem[];
 } | null;
 
 type Generated = {
@@ -73,7 +80,21 @@ export function S2220Panel({
         no esquema oficial e grava como rascunho no módulo eSocial. O XML não é assinado
         nem enviado ao governo. Só entram os campos do S-2220: nada de observação clínica.
       </p>
-      {current ? (
+      {current && current.stale ? (
+        <div role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
+          <p className="font-semibold">
+            Evento atual: {eventStatusLabel(current.status)} {S2220_STALE_DRAFT_LABEL} ·
+            gerado em {new Date(current.updatedAt).toLocaleString("pt-BR")}
+          </p>
+          {current.staleReasons?.length ? (
+            <ul className="list-disc pl-5">
+              {current.staleReasons.map((p) => (
+                <li key={p.code}>{p.message}</li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : current ? (
         <p className="text-text-subtle text-xs" role="status">
           Evento atual: {eventStatusLabel(current.status)} · gerado em{" "}
           {new Date(current.updatedAt).toLocaleString("pt-BR")} · validado no XSD na

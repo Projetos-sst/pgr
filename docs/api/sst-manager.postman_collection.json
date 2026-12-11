@@ -8737,7 +8737,7 @@
                 "s2220"
               ]
             },
-            "description": "NOB-140: S-2220 atual do ASO assinado (o mais recente, em qualquer situação), como gravado, sem revalidar no XSD (o XSD roda só na geração): { eventId, status, xml, createdAt, updatedAt }; null sem evento. 200; documento de outro exame ou outro tenant 404; cliente 403."
+            "description": "NOB-140: S-2220 atual do ASO assinado (o mais recente, em qualquer situação), como gravado, sem revalidar no XSD (o XSD roda só na geração): { eventId, status, xml, createdAt, updatedAt, stale, staleReasons }; null sem evento. NOB-110 (A2): rascunho que o ASO de hoje não geraria (desatualizado, não comparável, não efetivo ou substituído depois da geração) continua gravado e sai com stale: true e os motivos em staleReasons (a tela mostra \"desatualizado — ASO alterado após a geração; gere novamente\"). 200; documento de outro exame ou outro tenant 404; cliente 403."
           }
         },
         {
