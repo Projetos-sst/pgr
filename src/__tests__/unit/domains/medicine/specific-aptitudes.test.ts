@@ -380,7 +380,7 @@ describe("ASO assinado desatualizado pelas aptidões específicas", () => {
         conclusion: "fit",
         specificAptitudes: [{ activityCode: "height_work", result: "fit" }],
       }),
-    ).toEqual({ outdated: false, comparable: false });
+    ).toEqual({ outdated: false, comparable: false, reason: "conference_blocked" });
     // ASO assinado sem aptidão e aptidão registrada depois: desatualizado.
     const without = v5([]);
     expect(

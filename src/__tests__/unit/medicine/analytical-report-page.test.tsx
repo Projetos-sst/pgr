@@ -55,7 +55,13 @@ const content = composeAnalyticalReport({
     ]),
     unverifiedOrigin: 0,
   },
-  complementary: countProcedures([{ procedureCode: "0281", otherDescription: null }]),
+  complementary: countProcedures([
+    { procedureCode: "0281", otherDescription: null },
+    ...Array.from({ length: 3 }, () => ({
+      procedureCode: "0693",
+      otherDescription: null,
+    })),
+  ]),
   complementaryResults: countProcedureResults([
     {
       procedureCode: "0281",
@@ -63,6 +69,13 @@ const content = composeAnalyticalReport({
       resultStatus: "available",
       resultInterpretation: "altered",
     },
+    // Procedimento com 3 realizados e nada suprimido: zeros exatos aparecem.
+    ...Array.from({ length: 3 }, () => ({
+      procedureCode: "0693",
+      otherDescription: null,
+      resultStatus: "available" as const,
+      resultInterpretation: "normal" as const,
+    })),
   ]),
   cats: countCats([], 0),
   previous: null,
@@ -193,8 +206,13 @@ describe("AnalyticalReportPage", () => {
         name: "c) Resultados anormais — Parcial: só resultados com interpretação registrada",
       }),
     ).toBeInTheDocument();
+    // A4 (v3): procedimento com menos de 3 realizados tem as quatro células "<3".
     expect(screen.getByRole("table")).toHaveTextContent(
-      /0281 Audiometria tonal ocupacional\s*1\s*<3\s*<3\s*0\s*0/,
+      /0281 Audiometria tonal ocupacional\s*1\s*<3\s*<3\s*<3\s*<3/,
+    );
+    // Com 3 ou mais realizados e nada suprimido, os zeros saem exatos.
+    expect(screen.getByRole("table")).toHaveTextContent(
+      /0693 Hemograma[^\d<*]*3\s*0\s*3\s*0\s*0/,
     );
     // Célula pequena suprimida, com a decisão explicada (LGPD; ANAMT-RQ-18).
     expect(screen.getByText(/ANAMT-RQ-18/)).toBeInTheDocument();
