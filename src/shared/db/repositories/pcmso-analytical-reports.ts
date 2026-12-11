@@ -131,6 +131,9 @@ export async function loadAnalyticalReportData(
       .select({
         procedureCode: healthExamProcedures.procedureCode,
         otherDescription: healthExamProcedures.otherDescription,
+        // Alínea c (v2): só a situação e a interpretação (normal/alterado), nunca o resultado.
+        resultStatus: healthExamProcedures.resultStatus,
+        resultInterpretation: healthExamProcedures.resultInterpretation,
       })
       .from(healthExamProcedures)
       .where(
@@ -256,6 +259,70 @@ export async function getLatestAnalyticalReport(
       .orderBy(desc(reports.periodEnd), desc(reports.version))
       .limit(1);
     return row ?? null;
+  });
+}
+
+export type FinalizedAnalyticalReport = AnalyticalReportSummary & {
+  /** Instante (ISO) da finalização com efeito. */
+  finalizedAt: string;
+};
+
+/**
+ * Último relatório FINALIZADO pelo médico responsável e com a finalização ainda com efeito (não
+ * corrigida), para a citação no PCMSO (NOB-109). Usa o mesmo modelo de eventos da apresentação
+ * (`effectiveReportEventIds`): finalizar → corrigir tira o efeito; finalizar de novo devolve.
+ * Prévias nunca finalizadas não contam. Ordem: maior fim de período, depois a versão mais nova.
+ * `getLatestAnalyticalReport` (qualquer prévia) segue igual para os demais usos.
+ */
+export async function getLatestFinalizedAnalyticalReport(
+  ctx: TenantContext,
+  companyId: string,
+): Promise<FinalizedAnalyticalReport | null> {
+  return actorTx(ctx, async (tx) => {
+    await findCompany(tx, ctx.tenantId, companyId);
+    const events = await tx
+      .select({
+        id: reportEvents.id,
+        reportId: reportEvents.reportId,
+        kind: reportEvents.kind,
+        cipaSituation: reportEvents.cipaSituation,
+        basisId: reportEvents.basisId,
+        voidsId: reportEvents.voidsId,
+        occurredOn: reportEvents.occurredOn,
+        recordedAt: reportEvents.recordedAt,
+      })
+      .from(reportEvents)
+      .where(
+        and(
+          eq(reportEvents.orgId, ctx.tenantId),
+          eq(reportEvents.companyId, companyId),
+          inArray(reportEvents.kind, ["finalized", "voided"]),
+        ),
+      );
+    const effective = effectiveReportEventIds(
+      events.map((e) => ({ ...e, recordedAt: e.recordedAt.toISOString() })),
+    );
+    // Finalização com efeito mais recente de cada versão.
+    const finalizedAt = new Map<string, Date>();
+    for (const e of events)
+      if (e.kind === "finalized" && effective.has(e.id)) {
+        const known = finalizedAt.get(e.reportId);
+        if (!known || known < e.recordedAt) finalizedAt.set(e.reportId, e.recordedAt);
+      }
+    if (!finalizedAt.size) return null;
+    const [row] = await tx
+      .select(summary)
+      .from(reports)
+      .where(
+        and(
+          eq(reports.orgId, ctx.tenantId),
+          eq(reports.companyId, companyId),
+          inArray(reports.id, [...finalizedAt.keys()]),
+        ),
+      )
+      .orderBy(desc(reports.periodEnd), desc(reports.version))
+      .limit(1);
+    return row ? { ...row, finalizedAt: finalizedAt.get(row.id)!.toISOString() } : null;
   });
 }
 

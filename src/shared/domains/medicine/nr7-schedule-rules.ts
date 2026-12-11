@@ -162,6 +162,21 @@ export function suggestReturnToWorkExam(input: {
 /** Estado do levantamento de riscos: "desconhecido" nunca vira "sem riscos" (MED-09). */
 export type RiskExposure = "exposed" | "not_exposed" | "unknown";
 
+/**
+ * NR-7 7.5.8 II, sem data: intervalo máximo sugerido do periódico em meses (12 exposto ou com
+ * doença crônica que aumente a susceptibilidade; 24 sem exposição; `null` levantamento não
+ * concluído). Mesma regra de `suggestPeriodicInterval`, sem data; padrão do plano de exames.
+ */
+export function suggestedPeriodicMonths(input: {
+  exposure: RiskExposure;
+  chronicDiseaseIncreasingSusceptibility?: boolean;
+}): 12 | 24 | null {
+  if (input.exposure === "exposed" || input.chronicDiseaseIncreasingSusceptibility)
+    return 12;
+  if (input.exposure === "not_exposed") return 24;
+  return null;
+}
+
 /** NR-7 7.5.8 II: intervalo máximo sugerido do periódico, em meses. */
 export function suggestPeriodicInterval(input: {
   exposure: RiskExposure;

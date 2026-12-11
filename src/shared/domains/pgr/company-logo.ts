@@ -14,6 +14,24 @@ export const ALLOWED_LOGO_TYPES: Record<string, string> = {
 
 export type LogoFileMeta = { name: string; size: number; type: string };
 
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const LOGO_EXTENSIONS = [...new Set(Object.values(ALLOWED_LOGO_TYPES))].join("|");
+const LOGO_FILE = new RegExp(`^logos/${UUID}\\.(${LOGO_EXTENSIONS})$`, "i");
+
+/**
+ * O caminho tem o leiaute do upload de logo deste tenant (`buildCompanyLogoPath`:
+ * `<orgId>/logos/<uuid>.<png|jpg>`)? Recusa `..`, barra invertida, segmento vazio e qualquer
+ * outro formato. Conferência antes de ler o arquivo no storage com o cliente admin.
+ */
+export function isTenantCompanyLogoPath(orgId: string, path: string | null | undefined) {
+  if (!path || !orgId) return false;
+  if (path.includes("..") || path.includes("\\")) return false;
+  const segments = path.split("/");
+  if (segments.some((segment) => segment.length === 0)) return false;
+  const prefix = `${orgId}/`;
+  return path.startsWith(prefix) && LOGO_FILE.test(path.slice(prefix.length));
+}
+
 export type LogoValidationError =
   | "MISSING_FILE"
   | "EMPTY_FILE"

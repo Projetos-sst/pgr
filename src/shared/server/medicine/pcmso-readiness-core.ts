@@ -8,7 +8,8 @@ import { listMedicos } from "@/shared/db/repositories/medicos";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
 import { buildExamProposal } from "@/shared/domains/medicine/exam-proposal";
 import { criteriaCoverage } from "@/shared/domains/medicine/interpretation-criteria";
-import { planRiskIds } from "@/shared/domains/medicine/exam-plan";
+import { itemScheduleProblem, planRiskIds } from "@/shared/domains/medicine/exam-plan";
+import { planningCycleFor } from "@/shared/domains/medicine/pcmso-composition";
 import { checkPcmsoReadiness } from "@/shared/domains/medicine/pcmso-readiness";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { canUseMedicalRisk } from "@/shared/domains/medicine/risk-sources";
@@ -17,13 +18,23 @@ import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { PAGE_SIZE_MAX } from "@/shared/pagination";
 
-import { getLatestAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
+import {
+  getLatestAnalyticalReport,
+  getLatestFinalizedAnalyticalReport,
+} from "@/shared/db/repositories/pcmso-analytical-reports";
+import {
+  healthActionsTextPredatesCampaigns,
+  pcmsoTextBlocksOnDefault,
+} from "@/shared/domains/medicine/pcmso-text-template";
+import { listPcmsoDocuments } from "@/shared/db/repositories/pcmso-documents";
 
 import { loadProposalSources } from "./exam-proposal-core";
 import {
   approvedPlannedProcedures,
   currentCriteria,
 } from "./interpretation-criteria-core";
+import { healthCampaignsInCycle } from "./health-campaigns-core";
+import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 /**
  * Conferência do PCMSO (NOB-148). As leituras sensíveis passam pelos repositórios de cada
@@ -33,7 +44,25 @@ import {
  * agendado não tira quem segue vigente até lá.
  */
 export async function getPcmsoReadiness(ctx: TenantContext, companyId: string) {
-  return getPcmsoReadinessOn(ctx, companyId, todayInSaoPaulo());
+  const id = requiredUuid("Empresa inválida.").parse(companyId);
+  const today = todayInSaoPaulo();
+  return getPcmsoReadinessOn(ctx, id, today, {
+    cycleStart: await cycleStartInForce(ctx, id, today),
+  });
+}
+
+/**
+ * Ciclo da conferência = o da geração (NOB-108): a empresa não tem data-base cadastrada; a
+ * data-base é a da prévia mais recente cujo ciclo contém hoje. Sem prévia no ciclo, 12 meses a
+ * partir de hoje (a mesma regra da geração quando a data-base informada é hoje).
+ */
+async function cycleStartInForce(
+  ctx: TenantContext,
+  companyId: string,
+  today: string,
+): Promise<string | undefined> {
+  const docs = await listPcmsoDocuments(ctx, companyId);
+  return docs.find((doc) => doc.cycleStart <= today && doc.cycleEnd >= today)?.cycleStart;
 }
 
 /**
@@ -44,22 +73,39 @@ export async function getPcmsoReadinessOn(
   ctx: TenantContext,
   companyId: string,
   referenceDay: string,
+  options: { cycleStart?: string } = {},
 ) {
   const id = requiredUuid("Empresa inválida.").parse(companyId);
   const company = await getCompanyById(ctx.tenantId, id);
   if (!company) throw new NotFoundError();
   const sources = await loadProposalSources(ctx, id);
-  const [history, active, onLeave, medicos, plans, planned, criteria, report] =
-    await Promise.all([
-      listCoordinatorAssignments(ctx, id),
-      listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
-      listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
-      listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
-      listExamPlans(ctx, id),
-      approvedPlannedProcedures(ctx, id),
-      currentCriteria(ctx, id),
-      getLatestAnalyticalReport(ctx, id),
-    ]);
+  const cycle = planningCycleFor(options.cycleStart ?? referenceDay);
+  const [
+    history,
+    active,
+    onLeave,
+    medicos,
+    plans,
+    planned,
+    criteria,
+    report,
+    finalized,
+    texts,
+    campaigns,
+  ] = await Promise.all([
+    listCoordinatorAssignments(ctx, id),
+    listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
+    listEmployees(ctx.tenantId, { companyId: id, status: "on_leave", pageSize: 1 }),
+    listMedicos(ctx.tenantId, { status: "active", pageSize: PAGE_SIZE_MAX }),
+    listExamPlans(ctx, id),
+    approvedPlannedProcedures(ctx, id),
+    currentCriteria(ctx, id),
+    getLatestAnalyticalReport(ctx, id),
+    getLatestFinalizedAnalyticalReport(ctx, id),
+    currentTextBlocks(ctx, id),
+    // Campanhas do ciclo (NOB-108): o da geração ou o da prévia vigente (ver cycleStartInForce).
+    healthCampaignsInCycle(ctx, id, cycle),
+  ]);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const draft = plans.find((plan) => plan.status === "draft") ?? null;
   const inForce = coordinatorInForceOn(history, referenceDay);
@@ -112,8 +158,24 @@ export async function getPcmsoReadinessOn(
           periodEnd: report.periodEnd,
         }
       : null,
+    analyticalReportCited: finalized ? { version: finalized.version } : null,
+    textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
+    healthActionsTextOutdated: healthActionsTextPredatesCampaigns(texts),
+    healthCampaigns: {
+      cycleStart: cycle.start,
+      cycleEnd: cycle.end,
+      planned: campaigns.length,
+    },
     interpretationCriteriaMissing: planned
       ? criteriaCoverage(planned.items, criteria).missing
+      : null,
+    examPlanSchedule: planned
+      ? {
+          missingTypes: planned.items.filter(
+            (item) => itemScheduleProblem({ ...item, decision: "kept" }) !== null,
+          ).length,
+          withoutClinic: planned.items.filter((item) => !item.clinicId).length,
+        }
       : null,
   });
 }

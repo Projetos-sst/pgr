@@ -9,6 +9,7 @@ import {
   composeAnalyticalReport,
   countCats,
   countClinicalExams,
+  countProcedureResults,
   countProcedures,
 } from "@/shared/domains/medicine/analytical-report";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
@@ -54,7 +55,28 @@ const content = composeAnalyticalReport({
     ]),
     unverifiedOrigin: 0,
   },
-  complementary: countProcedures([{ procedureCode: "0281", otherDescription: null }]),
+  complementary: countProcedures([
+    { procedureCode: "0281", otherDescription: null },
+    ...Array.from({ length: 3 }, () => ({
+      procedureCode: "0693",
+      otherDescription: null,
+    })),
+  ]),
+  complementaryResults: countProcedureResults([
+    {
+      procedureCode: "0281",
+      otherDescription: null,
+      resultStatus: "available",
+      resultInterpretation: "altered",
+    },
+    // Procedimento com 3 realizados e nada suprimido: zeros exatos aparecem.
+    ...Array.from({ length: 3 }, () => ({
+      procedureCode: "0693",
+      otherDescription: null,
+      resultStatus: "available" as const,
+      resultInterpretation: "normal" as const,
+    })),
+  ]),
   cats: countCats([], 0),
   previous: null,
   variationDiscussion: null,
@@ -113,7 +135,46 @@ describe("AnalyticalReportPage", () => {
     ).toBeInTheDocument();
   });
 
-  it("com relatório, mostra a prévia com aviso, c/d insuficientes e pede a discussão", async () => {
+  it("relatório v1 arquivado: alínea c continua como informação insuficiente, com a nota", async () => {
+    const v1 = {
+      ...content,
+      schemaVersion: 1,
+      items: {
+        ...content.items,
+        c: {
+          status: "insufficient",
+          note: "Resultados de exames complementares não são registrados no sistema (v1).",
+          reference: "NR-7 7.6.2 c; 7.6.4",
+        },
+      },
+    };
+    (listAnalyticalReportsAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: [DOC],
+    });
+    (getAnalyticalReportAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { ...DOC, content: v1 },
+    });
+    (getAnalyticalReportContextAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { previous: null, suggestedPeriod: null, eligibility: null },
+    });
+    await renderPage();
+    expect(
+      screen.getByRole("heading", {
+        name: "c) Resultados anormais — Informação insuficiente",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Resultados de exames complementares não são registrados no sistema (v1).",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+
+  it("com relatório, mostra a prévia com aviso, c parcial, d insuficiente e pede a discussão", async () => {
     (listAnalyticalReportsAction as jest.Mock).mockResolvedValue({
       ok: true,
       data: [DOC],
@@ -142,7 +203,25 @@ describe("AnalyticalReportPage", () => {
     expect(screen.getByRole("note")).toHaveTextContent(/PRÉVIA/);
     expect(
       screen.getByRole("heading", {
-        name: "c) Resultados anormais — Informação insuficiente",
+        name: "c) Resultados anormais — Parcial: só resultados com interpretação registrada",
+      }),
+    ).toBeInTheDocument();
+    // A4 (v3): procedimento com menos de 3 realizados tem as quatro células "<3".
+    expect(screen.getByRole("table")).toHaveTextContent(
+      /0281 Audiometria tonal ocupacional\s*1\s*<3\s*<3\s*<3\s*<3/,
+    );
+    // Com 3 ou mais realizados e nada suprimido, os zeros saem exatos.
+    expect(screen.getByRole("table")).toHaveTextContent(
+      /0693 Hemograma[^\d<*]*3\s*0\s*3\s*0\s*0/,
+    );
+    // Célula pequena suprimida, com a decisão explicada (LGPD; ANAMT-RQ-18).
+    expect(screen.getByText(/ANAMT-RQ-18/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/não são contados como normais nem como alterados/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", {
+        name: "d) Doenças relacionadas ao trabalho — Informação insuficiente",
       }),
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/Discussão sobre as variações/)).toBeInTheDocument();

@@ -4,6 +4,8 @@
  */
 import {
   ASO_SIGNED_MAX_BYTES,
+  asoExamFactsStamp,
+  type AsoExamStampFacts,
   asoSignedInputSchema,
   checkSignedPdf,
   currentSignedAso,
@@ -43,13 +45,41 @@ describe("asoSignedInputSchema", () => {
     expect(() =>
       asoSignedInputSchema.parse({ ...base, origin: "external_clinic" }),
     ).toThrow(/não usa prévia/);
-    expect(
-      asoSignedInputSchema.parse({
-        ...base,
-        origin: "external_clinic",
-        previewDocumentId: undefined,
-      }).previewDocumentId,
-    ).toBeNull();
+    const doc = {
+      docWorkerName: "Func A",
+      docWorkerCpf: "123.456.789-01",
+      docCompanyCnpj: "11.222.333/0001-81",
+      docExamType: "periodic",
+      docExamDate: "2026-10-20",
+    };
+    const external = asoSignedInputSchema.parse({
+      ...base,
+      ...doc,
+      origin: "external_clinic",
+      previewDocumentId: undefined,
+    });
+    expect(external.previewDocumentId).toBeNull();
+    // CPF e CNPJ guardados só com dígitos.
+    expect(external).toMatchObject({
+      docWorkerCpf: "12345678901",
+      docCompanyCnpj: "11222333000181",
+    });
+    // NOB-163 (P4): no fluxo B os 6 campos do documento são obrigatórios.
+    const missing = asoSignedInputSchema.safeParse({
+      ...base,
+      origin: "external_clinic",
+      previewDocumentId: undefined,
+    });
+    expect(missing.success).toBe(false);
+    expect(missing.error?.issues.map((i) => i.path[0]).sort()).toEqual([
+      "docCompanyCnpj",
+      "docExamDate",
+      "docExamType",
+      "docWorkerCpf",
+      "docWorkerName",
+    ]);
+    // No fluxo A os campos do documento externo são descartados.
+    expect(asoSignedInputSchema.parse({ ...base, ...doc }).docWorkerCpf).toBeNull();
   });
   it("conferência obrigatória; só apto ou inapto; método conhecido", () => {
     expect(() =>
@@ -125,32 +155,207 @@ describe("currentSignedAso", () => {
 });
 
 describe("signedAsoOutdated (MED-11)", () => {
-  const current = { currentSha256: "a".repeat(64), conclusion: "fit" as const };
-  it("fluxo A: diverge quando a prévia assinada não é mais a composição atual", () => {
-    const signed = { origin: "examiner" as const, conclusion: "fit" as const };
-    expect(signedAsoOutdated(signed, { ...current, previewSha256: "a".repeat(64) })).toBe(
-      false,
-    );
-    expect(signedAsoOutdated(signed, { ...current, previewSha256: "b".repeat(64) })).toBe(
-      true,
-    );
-    // Conferência com bloqueio hoje: não há composição igual à assinada.
+  const stable = {
+    examType: { code: "periodic" },
+    company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+    employee: { fullName: "Pessoa Fictícia", cpf: "00000000191", jobRole: "Soldador" },
+    risks: [{ description: "Ruído", agentType: "physical" }],
+    procedures: {
+      clinical: { performedAt: "2026-10-20" },
+      complementary: [
+        { procedureCode: "0281", description: "Audiometria", performedAt: "2026-10-18" },
+      ],
+    },
+    conclusion: { result: "fit", label: "Apto" },
+    examiner: { name: "Dr. Fictício", registration: "CRM 1/MA", examDate: "2026-10-20" },
+  };
+  const v3 = { ...stable, schemaVersion: 3 };
+  const v4 = {
+    ...stable,
+    schemaVersion: 4,
+    company: { ...stable.company, logo: null },
+    riskGroups: [{ label: "Físicos", agentTypes: ["physical"], risks: [] }],
+    procedures: {
+      clinical: {
+        performedAt: "2026-10-20",
+        modality: "in_person",
+        modalityLabel: "Presencial",
+      },
+      complementary: [
+        {
+          procedureCode: "0281",
+          description: "Audiometria",
+          performedAt: "2026-10-18",
+          origin: "this_exam",
+        },
+      ],
+    },
+    examiner: { ...stable.examiner, rqe: "4321" },
+  };
+  const signedA = { origin: "examiner" as const, conclusion: "fit" as const };
+  const current = (content: unknown, sha256 = "a".repeat(64)) => ({
+    sha256,
+    content,
+    schemaVersion: 4,
+  });
+
+  it("mesma versão: compara o SHA-256 da prévia assinada com o da composição atual", () => {
+    const preview = { sha256: "a".repeat(64), content: v4 };
     expect(
-      signedAsoOutdated(signed, {
-        ...current,
-        currentSha256: null,
-        previewSha256: "a".repeat(64),
+      signedAsoOutdated(signedA, { preview, current: current(v4), conclusion: "fit" }),
+    ).toEqual({ outdated: false, comparable: true });
+    expect(
+      signedAsoOutdated(signedA, {
+        preview,
+        current: current(v4, "b".repeat(64)),
+        conclusion: "fit",
       }),
-    ).toBe(true);
-    expect(signedAsoOutdated(signed, { ...current, previewSha256: null })).toBe(true);
+    ).toEqual({ outdated: true, comparable: true });
+  });
+
+  it("conferência com bloqueio hoje: não comparável e não marcado como desatualizado", () => {
+    expect(
+      signedAsoOutdated(signedA, {
+        preview: { sha256: "a".repeat(64), content: v4 },
+        current: null,
+        conclusion: "fit",
+      }),
+    ).toEqual({ outdated: false, comparable: false, reason: "conference_blocked" });
+  });
+
+  it("prévia de versão anterior: compara só os fatos estáveis, não o hash", () => {
+    const preview = { sha256: "c".repeat(64), content: v3 };
+    // Hash diferente só pela mudança de esquema (logo, RQE, grupos, modalidade): não diverge.
+    expect(
+      signedAsoOutdated(signedA, { preview, current: current(v4), conclusion: "fit" }),
+    ).toEqual({ outdated: false, comparable: true });
+    // A6: prévia v1–v3 não registrava aproveitamento; com aproveitamento vigente hoje a comparação
+    // não é possível (lado seguro: não comparável, bloqueia entrega e S-2220).
+    const withReuse = {
+      ...v4,
+      procedures: {
+        ...v4.procedures,
+        complementary: [
+          ...v4.procedures.complementary,
+          {
+            procedureCode: "0693",
+            description: "Hemograma",
+            performedAt: "2026-09-01",
+            origin: "previous_exam",
+          },
+        ],
+      },
+    };
+    expect(
+      signedAsoOutdated(signedA, {
+        preview,
+        current: current(withReuse),
+        conclusion: "fit",
+      }),
+    ).toEqual({ outdated: false, comparable: false, reason: "reuse_after_preview" });
+    // ...salvo se outro fato estável já mudou: aí é desatualizado.
+    expect(
+      signedAsoOutdated(signedA, {
+        preview,
+        current: current({ ...withReuse, conclusion: { result: "unfit" } }),
+        conclusion: "fit",
+      }),
+    ).toEqual({ outdated: true, comparable: true });
+    // Mudança real: conclusão, risco, complementar, data, examinador, trabalhador.
+    for (const changed of [
+      { ...v4, conclusion: { result: "unfit" } },
+      { ...v4, risks: [...v4.risks, { description: "Calor", agentType: "physical" }] },
+      { ...v4, procedures: { ...v4.procedures, complementary: [] } },
+      {
+        ...v4,
+        procedures: { ...v4.procedures, clinical: { performedAt: "2026-10-21" } },
+      },
+      { ...v4, examiner: { ...v4.examiner, registration: "CRM 2/MA" } },
+      { ...v4, employee: { ...v4.employee, cpf: "11111111111" } },
+      { ...v4, examType: { code: "dismissal" } },
+    ])
+      expect(
+        signedAsoOutdated(signedA, {
+          preview,
+          current: current(changed),
+          conclusion: "fit",
+        }),
+      ).toEqual({ outdated: true, comparable: true });
+    // Prévia v1 sem `schemaVersion` também é versão anterior.
+    expect(
+      signedAsoOutdated(signedA, {
+        preview: { sha256: "d".repeat(64), content: stable },
+        current: current(v4),
+        conclusion: "fit",
+      }).outdated,
+    ).toBe(false);
+  });
+
+  it("A6: prévia v4 × composição v5 compara também o aproveitamento (aceite, revogação, outra origem)", () => {
+    const reused = {
+      procedureCode: "0693",
+      description: "Hemograma",
+      performedAt: "2026-09-01",
+      origin: "previous_exam",
+    };
+    const withReuse = (content: typeof v4, item = reused) => ({
+      ...content,
+      procedures: {
+        ...content.procedures,
+        complementary: [...content.procedures.complementary, item],
+      },
+    });
+    const v5 = { ...v4, schemaVersion: 5, specificAptitudes: [] };
+    const v5Current = (content: unknown) => ({
+      sha256: "e".repeat(64),
+      content,
+      schemaVersion: 5,
+    });
+    const compare = (signedContent: unknown, currentContent: unknown) =>
+      signedAsoOutdated(signedA, {
+        preview: { sha256: "f".repeat(64), content: signedContent },
+        current: v5Current(currentContent),
+        conclusion: "fit",
+      });
+    // Mesmo aproveitamento dos dois lados: em dia.
+    expect(compare(withReuse(v4), withReuse(v5))).toEqual({
+      outdated: false,
+      comparable: true,
+    });
+    // Aproveitamento aceito depois da assinatura, revogado depois dela, ou com outra origem (data):
+    // desatualizado.
+    expect(compare(v4, withReuse(v5))).toEqual({ outdated: true, comparable: true });
+    expect(compare(withReuse(v4), v5)).toEqual({ outdated: true, comparable: true });
+    expect(
+      compare(withReuse(v4), withReuse(v5, { ...reused, performedAt: "2026-08-15" })),
+    ).toEqual({ outdated: true, comparable: true });
+    // O mesmo procedimento feito neste exame não é o mesmo que o aproveitado.
+    expect(
+      compare(withReuse(v4), withReuse(v5, { ...reused, origin: "this_exam" })),
+    ).toEqual({ outdated: true, comparable: true });
+  });
+
+  it("fluxo A sem a prévia assinada: divergente", () => {
+    expect(
+      signedAsoOutdated(signedA, {
+        preview: null,
+        current: current(v4),
+        conclusion: "fit",
+      }),
+    ).toEqual({ outdated: true, comparable: true });
   });
 
   it("fluxo B: só a conclusão é comparada; sem conclusão efetiva nada é inferido", () => {
     const signed = { origin: "external_clinic" as const, conclusion: "fit" as const };
-    const now = { previewSha256: null, currentSha256: null };
-    expect(signedAsoOutdated(signed, { ...now, conclusion: "fit" })).toBe(false);
-    expect(signedAsoOutdated(signed, { ...now, conclusion: "unfit" })).toBe(true);
-    expect(signedAsoOutdated(signed, { ...now, conclusion: null })).toBe(false);
+    const now = { preview: null, current: null };
+    expect(signedAsoOutdated(signed, { ...now, conclusion: "fit" })).toEqual({
+      outdated: false,
+      comparable: true,
+    });
+    expect(signedAsoOutdated(signed, { ...now, conclusion: "unfit" }).outdated).toBe(
+      true,
+    );
+    expect(signedAsoOutdated(signed, { ...now, conclusion: null }).outdated).toBe(false);
   });
 });
 
@@ -165,5 +370,70 @@ describe("vigência única (lote 4)", () => {
     expect(signedCurrentRows(legacy).map((d) => d.id)).toEqual(["a", "b"]);
     expect(currentSignedAso(legacy)).toBeNull();
     expect(currentSignedAso([...legacy, doc("c", "a")])).toBeNull();
+  });
+});
+
+describe("asoExamFactsStamp (NOB-110, A2/A3)", () => {
+  const procedure = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    procedureCode: "0281",
+    otherDescription: null,
+    performedAt: "2026-10-18",
+    resultStatus: "available",
+    resultInterpretation: "normal",
+    ...over,
+  });
+  const facts: AsoExamStampFacts = {
+    exam: {
+      id: "e1",
+      employeeId: "f1",
+      companyId: "c1",
+      doctorId: "m1",
+      examType: "periodic",
+      performedAt: "2026-10-20",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    },
+    employee: {
+      fullName: "Pessoa Fictícia",
+      cpf: "00000000191",
+      gesId: "g1",
+      jobRoleId: "j1",
+      dismissalDate: null,
+    },
+    company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181" },
+    examiner: { id: "m1", name: "Dr. Fictício", crm: "1", registrationUf: "MA" },
+    procedures: [procedure("p1"), procedure("p2", { procedureCode: "0693" })],
+    priorProcedures: [procedure("p0")],
+    waivers: [],
+    reuses: [],
+    examinerConclusion: null,
+    specificAptitudes: [{ activityCode: "height", result: "fit" }],
+  };
+  it("determinístico: a ordem das listas não muda o carimbo", () => {
+    expect(
+      asoExamFactsStamp({ ...facts, procedures: [...facts.procedures].reverse() }),
+    ).toBe(asoExamFactsStamp(facts));
+  });
+  it("qualquer dado do exame usado no ASO e no S-2220 muda o carimbo", () => {
+    const base = asoExamFactsStamp(facts);
+    for (const changed of [
+      { ...facts, exam: { ...facts.exam, performedAt: "2026-10-21" } },
+      { ...facts, exam: { ...facts.exam, examType: "dismissal" } },
+      { ...facts, exam: { ...facts.exam, aptitude: "unfit" } },
+      { ...facts, exam: { ...facts.exam, doctorId: "m2" } },
+      { ...facts, employee: { ...facts.employee, cpf: "11111111111" } },
+      { ...facts, company: { ...facts.company, cnpj: null } },
+      { ...facts, procedures: [procedure("p1")] },
+      {
+        ...facts,
+        procedures: [procedure("p1", { resultStatus: "pending" }), facts.procedures[1]],
+      },
+      { ...facts, reuses: [{ id: "r1", sourceProcedureId: "p0" }] },
+      { ...facts, waivers: [{ id: "w1" }] },
+      { ...facts, examinerConclusion: { id: "k1", conclusion: "fit" } },
+      { ...facts, specificAptitudes: [] },
+    ] as AsoExamStampFacts[])
+      expect(asoExamFactsStamp(changed)).not.toBe(base);
   });
 });

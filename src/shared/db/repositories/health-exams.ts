@@ -79,6 +79,7 @@ const examColumns = {
   performedAt: healthExams.performedAt,
   validUntil: healthExams.validUntil,
   aptitude: healthExams.aptitude,
+  clinicalExamModality: healthExams.clinicalExamModality,
   certificatePath: healthExams.certificatePath,
   createdAt: healthExams.createdAt,
   updatedAt: healthExams.updatedAt,
@@ -88,7 +89,7 @@ export const EXAM_WITH_CLINICAL_HISTORY_MESSAGE =
   "Exame com prontuário clínico ou comunicação de restrição registrados não pode ser excluído: o histórico médico é preservado.";
 
 export const EXAM_WITH_ASO_MESSAGE =
-  "Exame com prévia de ASO arquivada não pode ser excluído: o histórico do ASO é preservado.";
+  "Exame com prévia de ASO arquivada, ASO assinado, dispensa médica ou aproveitamento de exame complementar não pode ser excluído: o histórico do ASO é preservado.";
 
 export const EXAMINER_REQUIRED_MESSAGE =
   "O exame já tem prévia de ASO, ASO assinado ou confirmação do médico examinador: o médico responsável não pode ser removido. Para corrigir, escolha o médico certo.";
@@ -249,6 +250,7 @@ export async function createHealthExam(
           performedAt: input.performedAt,
           validUntil: input.validUntil ?? null,
           aptitude: input.aptitude,
+          clinicalExamModality: input.clinicalExamModality,
           certificatePath: input.certificatePath ?? null,
         })
         .returning(examColumns);
@@ -294,6 +296,7 @@ export async function updateHealthExam(
           performedAt: input.performedAt,
           validUntil: input.validUntil ?? null,
           aptitude: input.aptitude,
+          clinicalExamModality: input.clinicalExamModality,
           certificatePath: input.certificatePath ?? null,
           updatedAt: new Date(),
         })
@@ -326,7 +329,20 @@ export async function deleteHealthExam(orgId: string, id: string): Promise<boole
       // O RH não lê o prontuário (RLS): a FK RESTRICT do banco é quem barra a exclusão.
       if (isClinicalHistoryFkViolation(error))
         throw new EntityInUseError(EXAM_WITH_CLINICAL_HISTORY_MESSAGE);
+      // Gatilho health_exams_delete_guard (0106, A5): origem de aproveitamento vigente aceito entre
+      // a conferência acima e o DELETE.
+      if (isExamInUseViolation(error)) throw new EntityInUseError(EXAM_WITH_ASO_MESSAGE);
       throw error;
     }
   });
+}
+
+function isExamInUseViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    const e = current as { code?: string; constraint_name?: string };
+    if (e.code === "23503" && e.constraint_name === "health_exams_in_use") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }

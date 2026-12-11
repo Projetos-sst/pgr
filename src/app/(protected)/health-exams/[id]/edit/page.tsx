@@ -112,6 +112,7 @@ export default async function EditHealthExamPage({
           performedAt: exam.performedAt,
           validUntil: exam.validUntil,
           aptitude: exam.aptitude,
+          clinicalExamModality: exam.clinicalExamModality,
           certificatePath: exam.certificatePath,
         }}
       />

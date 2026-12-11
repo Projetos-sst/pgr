@@ -14,6 +14,7 @@ import {
   cancelAbsenceAction,
   confirmAbsenceReturnAction,
   createAbsenceAction,
+  linkAbsenceReturnExamAction,
 } from "@/shared/server/actions/medicine/absences";
 
 const mockRefresh = jest.fn();
@@ -25,6 +26,7 @@ jest.mock("@/shared/server/actions/medicine/absences", () => ({
   updateAbsenceEndAction: jest.fn(),
   confirmAbsenceReturnAction: jest.fn(),
   cancelAbsenceAction: jest.fn(),
+  linkAbsenceReturnExamAction: jest.fn(),
 }));
 
 const EMPLOYEE = "f1111111-1111-4111-8111-111111111111";
@@ -51,6 +53,38 @@ const ONGOING: AbsenceItem = {
       reference: "NR-7 7.5.9",
     },
     socialSecurityReferral: null,
+  },
+  returnExamLink: {
+    status: "not_required",
+    reason: "Duração ainda abaixo de 30 dias.",
+    examId: null,
+    examPerformedAt: null,
+    window: null,
+    candidates: [],
+    reference: "NR-7 7.5.9",
+  },
+};
+const EXAM = "e1111111-1111-4111-8111-111111111111";
+const RETURNED_MISSING: AbsenceItem = {
+  ...ONGOING,
+  id: "a2222222-2222-4222-8222-222222222222",
+  endsOn: "2026-11-09",
+  returnedOn: "2026-11-10",
+  assessment: {
+    ...ONGOING.assessment,
+    status: "returned",
+    elapsedDays: 40,
+    knownDays: 40,
+    returnExam: { ...ONGOING.assessment.returnExam, state: "required" },
+  },
+  returnExamLink: {
+    status: "missing",
+    reason: "Retorno confirmado sem exame de retorno vinculado.",
+    examId: null,
+    examPerformedAt: null,
+    window: { from: "2026-10-26", to: "2026-11-10" },
+    candidates: [{ id: EXAM, performedAt: "2026-11-08" }],
+    reference: "NR-7 7.5.9",
   },
 };
 
@@ -161,5 +195,39 @@ describe("ações do afastamento em andamento", () => {
     expect(await screen.findByText(GENERIC)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Retorno confirmado em/)).toHaveValue("2026-10-20");
     expect(mockRefresh).not.toHaveBeenCalled();
+  });
+});
+
+describe("exame de retorno (NOB-139)", () => {
+  it("mostra a situação, filtra pendentes e vincula um exame da janela", async () => {
+    (linkAbsenceReturnExamAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { ...RETURNED_MISSING, employeeId: EMPLOYEE },
+    });
+    render(
+      <AbsencesSection
+        employeeId={EMPLOYEE}
+        items={[ONGOING, RETURNED_MISSING]}
+        loadError={null}
+      />,
+    );
+    expect(
+      screen.getByText(/Retorno confirmado sem exame de retorno vinculado:/),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Só pendentes/ }));
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+
+    fireEvent.change(
+      screen.getByRole("combobox", { name: /Exame de retorno na janela/ }),
+      {
+        target: { value: EXAM },
+      },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Vincular exame" }));
+    await screen.findByRole("button", { name: "Vincular exame" });
+    expect(linkAbsenceReturnExamAction).toHaveBeenCalledWith(RETURNED_MISSING.id, {
+      healthExamId: EXAM,
+    });
   });
 });

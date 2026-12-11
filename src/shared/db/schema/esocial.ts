@@ -103,6 +103,12 @@ export const esocialEvents = pgTable(
     }),
     // Mensagem/retorno do governo por evento.
     governmentResponse: text("government_response"),
+    /**
+     * NOB-110 (revisão integrada A2, 0106): carimbo dos dados de entrada com que o rascunho foi
+     * gerado (S-2220: `asoExamFactsStamp`). Diferente do de hoje → rascunho desatualizado
+     * (`stale`). NULL: rascunho anterior à 0106 ou evento de outro tipo.
+     */
+    inputStamp: text("input_stamp"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

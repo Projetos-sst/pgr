@@ -9,6 +9,7 @@ import {
   composeAnalyticalReport,
   countCats,
   countClinicalExams,
+  countProcedureResults,
   countProcedures,
   periodIssues,
   simplificationEligibility,
@@ -50,6 +51,7 @@ function consolidate(data: repo.AnalyticalReportData) {
       unverifiedOrigin: data.unverifiedOrigin,
     },
     complementary: countProcedures(data.procedureRows),
+    complementaryResults: countProcedureResults(data.procedureRows),
     cats: countCats(data.catRows, data.catsWithoutIssueDate),
   };
 }

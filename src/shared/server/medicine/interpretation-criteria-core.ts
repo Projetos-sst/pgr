@@ -42,6 +42,9 @@ export async function approvedPlannedProcedures(ctx: TenantContext, companyId: s
       .map((item) => ({
         procedureCode: item.procedureCode,
         otherDescription: item.otherDescription,
+        examTypes: item.examTypes,
+        periodicityMonths: item.periodicityMonths,
+        clinicId: item.clinicId,
       })),
   };
 }

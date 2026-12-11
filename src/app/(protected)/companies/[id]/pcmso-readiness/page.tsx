@@ -82,7 +82,11 @@ export default async function PcmsoReadinessPage({
       >
         {ready
           ? "Todos os dados conferidos estão disponíveis."
-          : `O PCMSO ainda não pode ser gerado: ${counts.blocking} pendência(s), ${counts.not_available} etapa(s) ainda inexistente(s) no sistema e ${counts.warning} aviso(s).`}
+          : `O PCMSO ainda não pode ser gerado: ${counts.blocking} pendência(s)${
+              counts.not_available
+                ? `, ${counts.not_available} etapa(s) ainda inexistente(s) no sistema`
+                : ""
+            } e ${counts.warning} aviso(s).`}
       </p>
 
       <Link href={`/companies/${id}/pcmso`} className="text-primary text-sm underline">
@@ -95,10 +99,22 @@ export default async function PcmsoReadinessPage({
         Critérios de interpretação e condutas (médico coordenador)
       </Link>
       <Link
+        href={`/companies/${id}/pcmso-text`}
+        className="text-primary text-sm underline"
+      >
+        Texto-base do PCMSO (médico coordenador)
+      </Link>
+      <Link
         href={`/companies/${id}/analytical-report`}
         className="text-primary text-sm underline"
       >
         Relatório analítico anual (médico coordenador)
+      </Link>
+      <Link
+        href={`/companies/${id}/health-campaigns`}
+        className="text-primary text-sm underline"
+      >
+        Campanhas de saúde da empresa (plano anual e realização)
       </Link>
 
       {SECTIONS.map(({ severity, title, tone }) => {

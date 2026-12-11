@@ -2,6 +2,15 @@ import { z } from "zod";
 
 import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
 
+import {
+  EXTERNAL_DOC_FIELD_KEYS,
+  EXTERNAL_DOC_FIELD_LABELS,
+  externalDocFieldsSchema,
+  type ExternalAsoDivergence,
+  type ExternalConferenceStatus,
+  type ExternalReleaseKind,
+} from "./aso-external-conference";
+
 /**
  * ASO assinado arquivado (NOB-163; MED-01, MED-11, MED-12; NR-7 7.5.19.1 "g").
  *
@@ -10,7 +19,9 @@ import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
  * - Fluxo A (`examiner`): o examinador do exame, com identidade verificada, registra o PDF assinado
  *   a partir de uma prévia do sistema; signatário e conclusão precisam bater com o exame e a prévia.
  * - Fluxo B (`external_clinic`): a equipe do escritório arquiva o ASO assinado entregue pela clínica
- *   externa, com o signatário como consta no documento.
+ *   externa, com o signatário e os 6 campos como constam no documento (conferência de 6 campos,
+ *   `aso-external-conference.ts`): divergência de cadastro bloqueia; pendência clínica exige a
+ *   liberação pelo coordenador do PCMSO antes de o ASO ser efetivo.
  * - Correção = nova versão que substitui a anterior, com motivo; a anterior é preservada.
  */
 
@@ -99,8 +110,18 @@ export const asoSignedInputSchema = z
       .max(1000, "Máximo de 1.000 caracteres.")
       .optional()
       .default(""),
+    // Fluxo B: os 6 campos como impressos no documento externo (NOB-163, P4).
+    ...externalDocFieldsSchema.shape,
   })
   .superRefine((v, ctx) => {
+    if (v.origin === "external_clinic")
+      for (const key of EXTERNAL_DOC_FIELD_KEYS)
+        if (v[key] === null)
+          ctx.addIssue({
+            code: "custom",
+            path: [key],
+            message: `Informe: ${EXTERNAL_DOC_FIELD_LABELS[key]} (como impresso no ASO externo).`,
+          });
     if (v.origin === "examiner" && !v.previewDocumentId)
       ctx.addIssue({
         code: "custom",
@@ -127,7 +148,21 @@ export const asoSignedInputSchema = z
         message: "Motivo só vale para substituição.",
       });
   })
-  .transform((v) => ({ ...v, replaceReason: v.replacesId ? v.replaceReason : null }));
+  .transform((v) => {
+    const external = v.origin === "external_clinic";
+    return {
+      ...v,
+      replaceReason: v.replacesId ? v.replaceReason : null,
+      // Fluxo A não usa os campos do documento externo.
+      docWorkerName: external ? v.docWorkerName : null,
+      docWorkerCpf: external ? v.docWorkerCpf : null,
+      docCompanyCnpj: external ? v.docCompanyCnpj : null,
+      docExamType: external ? v.docExamType : null,
+      docExamDate: external ? v.docExamDate : null,
+      // Fluxo B: aptidões específicas impressas no documento (lista, vazia = nenhuma consta).
+      docSpecificAptitudes: external ? v.docSpecificAptitudes : null,
+    };
+  });
 
 export type AsoSignedInput = z.output<typeof asoSignedInputSchema>;
 
@@ -179,29 +214,359 @@ export type AsoSignedItem = {
    * `signedAsoOutdated`). Aviso; não bloqueia edição nem substituição (MED-11).
    */
   outdated?: boolean;
+  /** Só no vigente: `false` quando a comparação não foi possível (ver `signedAsoOutdated`). */
+  outdatedComparable?: boolean;
+  /**
+   * Fluxo B conferido: impressão digital do conjunto de complementares de HOJE
+   * (`aso_exam_review_fingerprint`, A1). A tela a envia na liberação clínica; o servidor e o banco
+   * recusam se ela mudou desde a leitura.
+   */
+  reviewFingerprint?: string | null;
+  /** Só com `outdatedComparable: false`: por que a comparação não foi possível. */
+  notComparableReason?: SignedAsoNotComparableReason;
+  /** Fluxo B: os 6 campos como impressos no documento (`null` no fluxo A e no legado). */
+  docFacts: {
+    workerName: string;
+    workerCpfMasked: string;
+    companyCnpj: string;
+    examType: string;
+    examDate: string;
+    /** Aptidões específicas impressas no documento; `null` = não informadas (antes da 0104). */
+    specificAptitudes: { activityCode: string; result: string }[] | null;
+  } | null;
+  /** Fluxo B: pendências clínicas apuradas no registro (instantâneo); vazio sem pendência. */
+  clinicalPendencies: ExternalAsoDivergence[];
+  /** Situação da conferência do ASO externo (ver `externalConferenceStatus`). */
+  externalStatus: ExternalConferenceStatus;
+  /**
+   * Vale como ASO oficial (pode ser disponibilizado). Pendência clínica sem liberação — registrada
+   * ou derivada na leitura (complementar a revisar depois do registro): `false`.
+   */
+  effective: boolean;
+  /**
+   * Liberação clínica vigente do coordenador (não revogada), quando há. `kind`:
+   * `coordinator_release` (outro médico) ou `examiner_attestation` (o próprio examinador
+   * signatário, coordenador em vigor, registrou a avaliação dos resultados).
+   */
+  activeRelease: {
+    id: string;
+    kind: ExternalReleaseKind;
+    releasedByMedicoId: string;
+    releasedByName: string | null;
+    justification: string;
+    recordedAt: string;
+  } | null;
+  /**
+   * NOB-110 (A1): liberação não revogada que revisou outro conjunto de complementares (mudou depois
+   * dela, ou liberação legada sem impressão digital): não cobre o exame hoje; só para avisar.
+   */
+  supersededRelease?: {
+    id: string;
+    kind: ExternalReleaseKind;
+    releasedByName: string | null;
+    recordedAt: string;
+  } | null;
+};
+
+/** Conteúdo arquivado de qualquer versão (1 a 5): só os campos estáveis são lidos. */
+type ArchivedAsoFacts = {
+  schemaVersion?: number;
+  examType?: { code?: string };
+  company?: { razaoSocial?: string; cnpj?: string };
+  employee?: { fullName?: string; cpf?: string };
+  risks?: { description?: string; agentType?: string }[];
+  procedures?: {
+    clinical?: { performedAt?: string };
+    complementary?: {
+      procedureCode?: string;
+      description?: string;
+      performedAt?: string;
+      origin?: string;
+    }[];
+  };
+  conclusion?: { result?: string };
+  examiner?: { registration?: string; examDate?: string };
+  /** v5: aptidões para atividades específicas (NR-7 7.5.19.2). */
+  specificAptitudes?: { activityCode?: string; result?: string }[];
 };
 
 /**
- * O ASO assinado vigente ainda corresponde ao exame? Fluxo A: a prévia assinada precisa ter o
- * SHA-256 da composição atual (sem prévia possível hoje = divergente). Fluxo B (sem prévia): só a
- * conclusão é comparável; diverge quando o exame tem apto/inapto efetivo diferente do documento.
- * "Apto com restrição" sem confirmação do examinador não tem conclusão efetiva: nada é inferido.
+ * Fatos estáveis do ASO, presentes desde a v1: identidade do trabalhador, empresa, tipo e data do
+ * exame, CRM/UF do examinador, conclusão e os conjuntos de riscos e de complementares realizados
+ * NESTE exame e, à parte (`reused`), os aproveitados de exame anterior (só existem desde a v4: na
+ * v1–v3 o conjunto é sempre vazio). Serve para comparar uma prévia de versão anterior com a
+ * composição atual sem depender do hash, que muda com o esquema.
+ * Desde a v5 entram também as aptidões para atividades específicas (NR-7 7.5.19.2): prévia v1–v4
+ * não tem nenhuma, então registrar uma aptidão depois da assinatura desatualiza o ASO assinado; sem
+ * aptidão registrada, os dois lados ficam vazios e nada muda.
  */
+export function asoStableFacts(content: unknown) {
+  const c = (content ?? {}) as ArchivedAsoFacts;
+  const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+  const sortedSet = (values: string[]) => [...new Set(values)].sort();
+  return {
+    employee: [text(c.employee?.fullName), text(c.employee?.cpf)],
+    company: [text(c.company?.razaoSocial), text(c.company?.cnpj)],
+    examType: text(c.examType?.code),
+    examDate: text(c.procedures?.clinical?.performedAt ?? c.examiner?.examDate),
+    examinerRegistration: text(c.examiner?.registration),
+    conclusion: text(c.conclusion?.result),
+    risks: sortedSet(
+      (c.risks ?? []).map((r) => `${text(r.agentType)}\u0000${text(r.description)}`),
+    ),
+    complementary: sortedSet(
+      (c.procedures?.complementary ?? [])
+        .filter((p) => p.origin !== "previous_exam")
+        .map(
+          (p) =>
+            `${text(p.procedureCode)}\u0000${text(p.description)}\u0000${text(p.performedAt)}`,
+        ),
+    ),
+    // NOB-110 (revisão integrada A6): o aproveitamento (v4+) também é fato do ASO — aceitar,
+    // revogar ou trocar a origem depois da assinatura desatualiza o ASO assinado.
+    reused: sortedSet(
+      (c.procedures?.complementary ?? [])
+        .filter((p) => p.origin === "previous_exam")
+        .map(
+          (p) =>
+            `${text(p.procedureCode)}\u0000${text(p.description)}\u0000${text(p.performedAt)}`,
+        ),
+    ),
+    specificAptitudes: sortedSet(
+      (Array.isArray(c.specificAptitudes) ? c.specificAptitudes : []).map(
+        (a) => `${text(a.activityCode)}\u0000${text(a.result)}`,
+      ),
+    ),
+  };
+}
+
+/** As duas versões do ASO têm os mesmos fatos estáveis? */
+export function asoStableFactsEqual(a: unknown, b: unknown): boolean {
+  return JSON.stringify(asoStableFacts(a)) === JSON.stringify(asoStableFacts(b));
+}
+
+export type SignedAsoNotComparableReason = "conference_blocked" | "reuse_after_preview";
+
+export type SignedAsoComparison = {
+  /** O exame mudou de fato depois da assinatura (MED-11). */
+  outdated: boolean;
+  /**
+   * `false` quando a comparação não é possível agora: fluxo A com bloqueio na conferência (não há
+   * composição atual; a conferência mostra os bloqueios) ou prévia v1–v3, que não registrava
+   * aproveitamento, diante de um aproveitamento vigente hoje (A6). Não é marcado como
+   * desatualizado, mas bloqueia entrega e S-2220 como o desatualizado.
+   */
+  comparable: boolean;
+  /** Só com `comparable: false`. */
+  reason?: SignedAsoNotComparableReason;
+};
+
+/**
+ * O ASO assinado vigente ainda corresponde ao exame?
+ * - Fluxo A: compara a prévia assinada com a composição atual.
+ *   - Conferência com bloqueio hoje: não comparável (não marca desatualizado).
+ *   - Prévia de versão de esquema anterior à atual: só os fatos estáveis (`asoStableFacts`), porque
+ *     o hash muda com o esquema sem que o exame mude. Prévia v4+ compara também os aproveitados;
+ *     prévia v1–v3 (sem registro de aproveitamento) diante de aproveitamento vigente hoje: não
+ *     comparável (lado seguro, A6), salvo se outro fato estável já mudou (desatualizado).
+ *   - Mesma versão: SHA-256 da prévia × da composição atual.
+ *   - Prévia assinada não encontrada: divergente.
+ * - Fluxo B (sem prévia): só a conclusão; diverge quando o exame tem apto/inapto efetivo diferente
+ *   do documento. "Apto com restrição" sem confirmação do examinador não tem conclusão efetiva.
+ */
+/** Aptidões específicas consignadas na prévia assinada (v5); prévia anterior: nenhuma. */
+function signedSpecificAptitudes(
+  content: unknown,
+): { activityCode: string; result: string }[] {
+  const lines = (content as { specificAptitudes?: unknown } | null)?.specificAptitudes;
+  return Array.isArray(lines)
+    ? lines.map((l: { activityCode?: string; result?: string }) => ({
+        activityCode: String(l.activityCode ?? ""),
+        result: String(l.result ?? ""),
+      }))
+    : [];
+}
+
+function sameSpecificAptitudes(
+  a: readonly { activityCode: string; result: string }[],
+  b: readonly { activityCode: string; result: string }[],
+): boolean {
+  const key = (list: readonly { activityCode: string; result: string }[]) =>
+    list
+      .map((x) => `${x.activityCode}=${x.result}`)
+      .sort()
+      .join(";");
+  return key(a) === key(b);
+}
+
+/** Desde a v4 a prévia registra a origem de cada complementar (aproveitamento de exame anterior). */
+const REUSE_SCHEMA_VERSION = 4;
+
 export function signedAsoOutdated(
   signed: Pick<AsoSignedItem, "origin" | "conclusion">,
   now: {
-    /** SHA-256 da prévia assinada (fluxo A). */
-    previewSha256: string | null;
-    /** SHA-256 da composição atual; `null` com bloqueio na conferência. */
-    currentSha256: string | null;
+    /** Prévia assinada (fluxo A), com o conteúdo arquivado. */
+    preview: { sha256: string; content: unknown } | null;
+    /** Composição atual; `null` com bloqueio na conferência. */
+    current: { sha256: string; content: unknown; schemaVersion: number } | null;
     /** Apto/inapto efetivo do exame hoje; `null` sem conclusão. */
     conclusion: "fit" | "unfit" | null;
+    /**
+     * Aptidões específicas que valem hoje (examinador atual), lidas independentemente da
+     * conferência (NOB-110). Ausente = não comparadas.
+     */
+    specificAptitudes?: readonly { activityCode: string; result: string }[];
   },
-): boolean {
-  if (signed.origin === "examiner")
-    return !now.previewSha256 || now.previewSha256 !== now.currentSha256;
-  return now.conclusion !== null && now.conclusion !== signed.conclusion;
+): SignedAsoComparison {
+  if (signed.origin !== "examiner")
+    return {
+      outdated: now.conclusion !== null && now.conclusion !== signed.conclusion,
+      comparable: true,
+    };
+  if (!now.preview) return { outdated: true, comparable: true };
+  // NR-7 7.5.19.2: aptidão específica retirada, mudada ou de outro examinador desatualiza o ASO
+  // assinado mesmo com a conferência bloqueada (a troca de examinador costuma bloquear).
+  if (
+    now.specificAptitudes &&
+    !sameSpecificAptitudes(
+      signedSpecificAptitudes(now.preview.content),
+      now.specificAptitudes,
+    )
+  )
+    return { outdated: true, comparable: true };
+  if (!now.current)
+    return { outdated: false, comparable: false, reason: "conference_blocked" };
+  const previewVersion =
+    (now.preview.content as { schemaVersion?: number } | null)?.schemaVersion ?? 1;
+  if (previewVersion < now.current.schemaVersion) {
+    const signedFacts = asoStableFacts(now.preview.content);
+    const currentFacts = asoStableFacts(now.current.content);
+    if (previewVersion < REUSE_SCHEMA_VERSION && currentFacts.reused.length) {
+      const { reused: _signedReused, ...signedRest } = signedFacts;
+      const { reused: _currentReused, ...currentRest } = currentFacts;
+      if (JSON.stringify(signedRest) !== JSON.stringify(currentRest))
+        return { outdated: true, comparable: true };
+      return { outdated: false, comparable: false, reason: "reuse_after_preview" };
+    }
+    return {
+      outdated: JSON.stringify(signedFacts) !== JSON.stringify(currentFacts),
+      comparable: true,
+    };
+  }
+  return { outdated: now.preview.sha256 !== now.current.sha256, comparable: true };
 }
+
+/**
+ * NOB-110 (revisão integrada A2/A3): carimbo determinístico dos dados do exame que o ASO, a
+ * desatualização (MED-11), a entrega e o S-2220 usam — exame, trabalhador, empresa, examinador,
+ * complementares (do exame e anteriores), dispensas, aproveitamentos, confirmação do examinador e
+ * aptidões específicas. A conferência completa (composição do ASO, com riscos e plano) roda fora
+ * da transação de gravação; a gravação relê estes dados DENTRO da transação travada pelo exame e
+ * recusa se o carimbo mudou (o exame foi editado entre a conferência e a gravação).
+ */
+export type AsoExamStampFacts = {
+  exam: {
+    id: string;
+    employeeId: string;
+    companyId: string | null;
+    doctorId: string | null;
+    examType: string;
+    performedAt: string;
+    aptitude: string;
+    clinicalExamModality?: string | null;
+  };
+  employee: {
+    fullName: string;
+    cpf: string;
+    gesId: string | null;
+    jobRoleId: string | null;
+    dismissalDate: string | null;
+  };
+  company: { razaoSocial: string; cnpj: string | null };
+  examiner: {
+    id: string;
+    name: string;
+    crm: string | null;
+    registrationUf: string | null;
+  } | null;
+  procedures: readonly AsoStampProcedure[];
+  priorProcedures: readonly AsoStampProcedure[];
+  waivers: readonly { id: string }[];
+  reuses: readonly { id: string; sourceProcedureId: string }[];
+  examinerConclusion: { id: string; conclusion: string } | null;
+  specificAptitudes: readonly { activityCode: string; result: string }[];
+};
+type AsoStampProcedure = {
+  id: string;
+  procedureCode: string;
+  otherDescription: string | null;
+  performedAt: string;
+  resultStatus: string;
+  resultInterpretation: string | null;
+};
+
+export function asoExamFactsStamp(facts: AsoExamStampFacts): string {
+  const byId = <T extends { id: string }>(list: readonly T[]) =>
+    [...list].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  const procedure = (p: AsoStampProcedure) => [
+    p.id,
+    p.procedureCode,
+    p.otherDescription,
+    p.performedAt,
+    p.resultStatus,
+    p.resultInterpretation,
+  ];
+  const { exam, employee, company, examiner, examinerConclusion } = facts;
+  return JSON.stringify([
+    [
+      exam.id,
+      exam.employeeId,
+      exam.companyId,
+      exam.doctorId,
+      exam.examType,
+      exam.performedAt,
+      exam.aptitude,
+      exam.clinicalExamModality ?? null,
+    ],
+    [
+      employee.fullName,
+      employee.cpf,
+      employee.gesId,
+      employee.jobRoleId,
+      employee.dismissalDate,
+    ],
+    [company.razaoSocial, company.cnpj],
+    examiner ? [examiner.id, examiner.name, examiner.crm, examiner.registrationUf] : null,
+    byId(facts.procedures).map(procedure),
+    byId(facts.priorProcedures).map(procedure),
+    byId(facts.waivers).map((w) => w.id),
+    byId(facts.reuses).map((r) => [r.id, r.sourceProcedureId]),
+    examinerConclusion ? [examinerConclusion.id, examinerConclusion.conclusion] : null,
+    facts.specificAptitudes.map((a) => `${a.activityCode}=${a.result}`).sort(),
+  ]);
+}
+
+/** A gravação do S-2220 encontrou o exame diferente do conferido. */
+export const ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE =
+  "Os dados do exame mudaram durante a operação (edição feita ao mesmo tempo). Nada foi gravado: confira o ASO e tente de novo.";
+
+/**
+ * NOB-110 (revisão integrada A3, decisão de produto): ASO assinado vigente que não corresponde mais
+ * aos fatos INTRÍNSECOS do exame não é disponibilizado ao trabalhador (fluxo A: impressão digital do
+ * registro × a de hoje; fluxo B: conferência de 6 campos e exame presencial). Riscos do PGR,
+ * GES/função atuais, dados da empresa e itens do plano não impedem (aviso MED-11). O pedido de via
+ * física nunca é recusado por desatualização. A correção é a substituição.
+ */
+export const ASO_OUTDATED_DELIVERY_MESSAGE =
+  "O ASO assinado vigente não corresponde mais ao exame (dados clínicos do exame alterados depois da assinatura: tipo, data, examinador, aptidão, complementares ou resultados, aproveitamento, aptidões específicas): não pode ser disponibilizado ao trabalhador. O pedido de via física continua permitido. Registre a substituição (nova prévia assinada ou novo documento da clínica) e entregue a nova versão.";
+
+/** Vigente do fluxo A com prévia v1–v3 e aproveitamento vigente hoje (A6). */
+export const ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE =
+  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a prévia assinada é de versão anterior ao registro de aproveitamento de exame complementar, e hoje o exame tem aproveitamento aceito. Registre a substituição do ASO a partir de uma nova prévia; até lá, entrega e S-2220 ficam bloqueados.";
+
+/** Vigente do fluxo A sem comparação possível agora (conferência com bloqueio). */
+export const ASO_SIGNED_NOT_COMPARABLE_MESSAGE =
+  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a conferência do ASO tem pendências (veja acima). Resolvidas as pendências, a comparação volta a ser feita.";
 
 /** Documento assinado vigente já existe: o novo registro precisa ser a substituição dele. */
 export const SIGNED_CURRENT_EXISTS_MESSAGE =

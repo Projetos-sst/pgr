@@ -7,6 +7,7 @@ import type {
   CompanyListItem,
   CompanyStatus,
 } from "@/shared/domains/pgr/companies";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import { withOrg } from "../with-org";
@@ -16,6 +17,7 @@ import { ges } from "../schema/ges";
 import { jobRoles } from "../schema/job-roles";
 import { employees } from "../schema/employees";
 import { auditedTenantWrite } from "./audited-write";
+import { isClinicalHistoryFkViolation } from "./clinical-records";
 import {
   companyModuleSchema,
   type CompanyModule,
@@ -205,15 +207,24 @@ export async function updateCompany(
 }
 
 export async function deleteCompany(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, "pgr.companies.write_rejected", () =>
-    withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(companies)
-        .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
-        .returning({ id: companies.id });
-      return rows.length > 0;
-    }),
-  );
+  return auditedTenantWrite(orgId, "pgr.companies.write_rejected", async () => {
+    try {
+      return await withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .delete(companies)
+          .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
+          .returning({ id: companies.id });
+        return rows.length > 0;
+      });
+    } catch (error) {
+      // Prontuário (condições crônicas, check-ins de fadiga...) barra a cascata pela FK RESTRICT.
+      if (isClinicalHistoryFkViolation(error))
+        throw new EntityInUseError(
+          "Empresa com histórico médico registrado não pode ser excluída.",
+        );
+      throw error;
+    }
+  });
 }
 
 export async function countCompanyDependents(

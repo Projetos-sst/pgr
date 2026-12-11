@@ -3,7 +3,9 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
+import { formatCampaignPeriod } from "@/shared/domains/medicine/health-campaigns";
 import type { PcmsoContent } from "@/shared/domains/medicine/pcmso-composition";
+import { PCMSO_TEXT_SOURCE_LABELS } from "@/shared/domains/medicine/pcmso-text-template";
 import {
   PCMSO_CHANGE_KIND_LABELS,
   PCMSO_SIGNATURE_METHOD_LABELS,
@@ -26,12 +28,176 @@ import { DownloadSignedPcmsoButton, SignedPcmsoForm } from "./signed-pcmso-contr
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Conteúdo arquivado de qualquer versão do esquema (1 a 6): seções que surgiram depois da v1 podem
+ * faltar em prévias antigas e são omitidas, nunca recompostas.
+ */
+type ArchivedPcmso = Omit<
+  PcmsoContent,
+  | "analyticalReport"
+  | "interpretation"
+  | "textTemplate"
+  | "examPlanByType"
+  | "schedule"
+  | "healthCampaigns"
+> &
+  Partial<
+    Pick<
+      PcmsoContent,
+      | "analyticalReport"
+      | "interpretation"
+      | "textTemplate"
+      | "examPlanByType"
+      | "schedule"
+      | "healthCampaigns"
+    >
+  >;
+
+const cellClass = "border border-white/60 px-2 py-1 align-top";
+
+/** Plano aprovado por tipo de exame (v5). */
+function ExamPlanByType({
+  byType,
+}: {
+  byType: NonNullable<ArchivedPcmso["examPlanByType"]>;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-text font-semibold">
+        Exames por tipo de exame ocupacional ({byType.reference})
+      </h3>
+      {byType.types.map((t) => (
+        <div key={t.type} className="flex flex-col gap-1">
+          <h4 className="text-text font-medium">{t.label}</h4>
+          {t.procedures.length ? (
+            <ul className="text-text-subtle list-disc pl-5">
+              {t.procedures.map((p) => (
+                <li
+                  key={`${p.procedureCode}-${p.description}-${p.periodicity}-${p.clinic}`}
+                >
+                  {p.procedureCode} {p.description} — {p.periodicity} · clínica:{" "}
+                  {p.clinic} · {p.groups}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-text-subtle">Nenhum exame previsto para este tipo.</p>
+          )}
+        </div>
+      ))}
+      {byType.toDefine.length ? (
+        <p className="text-amber-900">
+          Tipos a definir:{" "}
+          {byType.toDefine.map((t) => `${t.procedureCode} ${t.description}`).join("; ")}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** Cronograma nominal congelado na prévia (v5): só nomes e exames previstos. */
+function FrozenSchedule({
+  schedule,
+}: {
+  schedule: NonNullable<ArchivedPcmso["schedule"]>;
+}) {
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="text-text font-semibold">Cronograma nominal de exames</h3>
+      <p className="text-text-subtle">
+        Referência {schedule.referenceDate} · ciclo {schedule.cycle.start} a{" "}
+        {schedule.cycle.end} · {schedule.summary.employees} trabalhador(es) ativo(s) ·{" "}
+        {schedule.summary.planned} exame(s) com mês previsto
+        {schedule.summary.overdue
+          ? ` · ${schedule.summary.overdue} atrasado(s)`
+          : ""}. {schedule.note}
+      </p>
+      {schedule.warnings.length ? (
+        <ul className="list-disc pl-5 text-amber-900">
+          {schedule.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      ) : null}
+      {schedule.rows.length ? (
+        <div className="max-h-[480px] overflow-auto">
+          <table className="w-full border-collapse text-xs">
+            <thead>
+              <tr>
+                {schedule.columns.map((c) => (
+                  <th key={c} className={`${cellClass} text-left`}>
+                    {c}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {schedule.rows.map((r, i) => (
+                <tr
+                  key={i}
+                  className={
+                    r.kind === "warning" ? "bg-amber-50 text-amber-900" : undefined
+                  }
+                >
+                  <td className={cellClass}>{r.functionAndGes}</td>
+                  <td className={cellClass}>{r.exam}</td>
+                  <td className={cellClass}>{r.typeLabel}</td>
+                  <td className={cellClass}>{r.periodicity}</td>
+                  <td className={cellClass}>{r.worker}</td>
+                  <td className={cellClass}>
+                    {r.monthLabel}
+                    {r.status === "overdue" ? " (atrasado)" : ""}
+                  </td>
+                  <td className={cellClass}>{r.clinic}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="text-text-subtle">Nenhum trabalhador ativo com exame previsto.</p>
+      )}
+    </section>
+  );
+}
+
+/** Campanhas de saúde da empresa no ciclo (v6; NOB-108). */
+function HealthCampaigns({
+  campaigns,
+}: {
+  campaigns: NonNullable<ArchivedPcmso["healthCampaigns"]>;
+}) {
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-text font-semibold">
+        Campanhas de saúde do ciclo ({campaigns.reference})
+      </h3>
+      <p className="text-text-subtle">{campaigns.basis}</p>
+      {campaigns.items.length ? (
+        <ul className="text-text-subtle list-disc pl-5">
+          {campaigns.items.map((c) => (
+            <li key={`${c.theme}-${c.periodStart}-${c.periodEnd}`}>
+              {c.theme} · {formatCampaignPeriod(c.periodStart, c.periodEnd)} · público:{" "}
+              {c.targetAudience} · responsável: {c.responsibleName} · {c.statusLabel} (
+              {c.origin})
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-text-subtle">
+          Nenhuma campanha de saúde planejada pela empresa para este ciclo.
+        </p>
+      )}
+    </section>
+  );
+}
+
 function Preview({
   content,
   version,
   hash,
 }: {
-  content: PcmsoContent;
+  content: ArchivedPcmso;
   version: number;
   hash: string;
 }) {
@@ -55,12 +221,48 @@ function Preview({
             <li key={trigger}>Revisão: {trigger}</li>
           ))}
           <li>{content.revision.administrativeUpdate}</li>
-          <li>
-            Relatório analítico: {content.analyticalReport.frequency}{" "}
-            {content.analyticalReport.note}
-          </li>
+          {content.analyticalReport ? (
+            <li>
+              Relatório analítico: {content.analyticalReport.frequency}{" "}
+              {content.analyticalReport.note}
+              {content.analyticalReport.status === "available"
+                ? ` Versão ${content.analyticalReport.version}, período ${content.analyticalReport.periodStart} a ${content.analyticalReport.periodEnd}, SHA-256 ${content.analyticalReport.contentSha256.slice(0, 12)}…`
+                : ""}
+            </li>
+          ) : null}
         </ul>
       </section>
+      {content.textTemplate ? (
+        <section className="flex flex-col gap-2">
+          <h3 className="text-text font-semibold">
+            Texto-base do PCMSO (modelo {content.textTemplate.version})
+          </h3>
+          {content.textTemplate.blocks.map((block) => (
+            <div key={block.key} className="flex flex-col gap-1">
+              <h4 className="text-text font-medium">
+                {block.title}
+                {block.reference ? ` (${block.reference})` : ""}
+              </h4>
+              <p className="text-text-subtle whitespace-pre-line">{block.body}</p>
+              <p
+                className={
+                  block.source === "default" ||
+                  block.source === "default_adopted_outdated"
+                    ? "text-xs text-amber-900"
+                    : "text-text-subtle text-xs"
+                }
+              >
+                {PCMSO_TEXT_SOURCE_LABELS[block.source]}
+                {block.version
+                  ? ` · ${block.authorName ?? "médico responsável"} · versão ${block.version}${
+                      block.authoredAt ? ` · ${formatInstantDate(block.authoredAt)}` : ""
+                    }`
+                  : ""}
+              </p>
+            </div>
+          ))}
+        </section>
+      ) : null}
       <section>
         <h3 className="text-text font-semibold">Empresa</h3>
         <p className="text-text-subtle">
@@ -156,6 +358,11 @@ function Preview({
           </ul>
         </section>
       ))}
+      {content.examPlanByType ? <ExamPlanByType byType={content.examPlanByType} /> : null}
+      {content.schedule ? <FrozenSchedule schedule={content.schedule} /> : null}
+      {content.healthCampaigns ? (
+        <HealthCampaigns campaigns={content.healthCampaigns} />
+      ) : null}
       <section>
         <h3 className="text-text font-semibold">Médicos examinadores</h3>
         <p className="text-text-subtle">
@@ -217,6 +424,31 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
         backHref={`/companies/${id}/pcmso-readiness`}
         description="Composição do PCMSO a partir dos riscos validados e do plano de exames aprovado pelo médico coordenador. Cada geração é uma prévia arquivada, sem assinatura."
       />
+      <p className="text-sm">
+        <Link href={`/companies/${id}/pcmso-text`} className="underline">
+          Texto-base do PCMSO
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — blocos fixos do modelo e textos editáveis pelo médico responsável.
+        </span>
+      </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/pcmso-schedule`} className="underline">
+          Cronograma nominal de exames
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — trabalhadores ativos de hoje × plano aprovado, com filtros e exportação CSV.
+        </span>
+      </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/health-campaigns`} className="underline">
+          Campanhas de saúde
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — plano anual da empresa (tema, período, público-alvo, responsável e registro da
+          realização); o calendário do Ministério da Saúde é só sugestão.
+        </span>
+      </p>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         {!readiness.ok ? (
           <SectionLoadError what="a conferência do PCMSO" retryHref={retryHref} />
@@ -325,7 +557,7 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
       ) : null}
       {latest?.ok ? (
         <Preview
-          content={latest.data.content as PcmsoContent}
+          content={latest.data.content as ArchivedPcmso}
           version={latest.data.version}
           hash={latest.data.contentSha256}
         />
@@ -333,12 +565,23 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
       {docs.data.length ? (
         <section className="glass-card flex flex-col gap-2 rounded-xl p-5">
           <h2 className="text-text text-base font-semibold">Versões arquivadas</h2>
+          <p className="text-text-subtle text-xs">
+            O PDF da prévia é gerado a cada download a partir do conteúdo arquivado, que
+            não muda. O PCMSO assinado se liga à prévia pelo SHA-256 desse conteúdo, não
+            pelo arquivo PDF.
+          </p>
           <ul className="text-text-subtle list-disc pl-5 text-sm">
             {docs.data.map((doc) => (
               <li key={doc.id}>
                 Versão {doc.version} · prévia · ciclo {doc.cycleStart} a {doc.cycleEnd} ·
                 gerada em {formatInstantDate(doc.generatedAt)} · SHA-256{" "}
-                {doc.contentSha256.slice(0, 12)}…
+                {doc.contentSha256.slice(0, 12)}… ·{" "}
+                <a
+                  href={`/api/v1/companies/${id}/pcmso-documents/${doc.id}/pdf`}
+                  className="underline"
+                >
+                  Baixar PDF da prévia
+                </a>
               </li>
             ))}
           </ul>
