@@ -304,12 +304,14 @@ export type FatigueQuestion = InferSelectModel<typeof fatigueQuestions>;
  * Check-in de sono e jornada (NOB-142). Dado de saúde individual (LGPD art. 11): só o médico
  * examinador de algum exame do trabalhador na empresa ou o coordenador em vigor, com identidade
  * verificada, lê e grava (mesmo modelo das condições crônicas, `chronicClinicianFor`). O escritório
- * vê só agregados com grupo mínimo (função `fatigue_program_aggregate_cells`). Nunca vai ao ASO, ao
- * PCMSO, a exportação ou a IA.
+ * vê só agregados de mês fechado com grupo mínimo (função `fatigue_program_aggregate_cells`). Nunca
+ * vai ao ASO, ao PCMSO, a exportação ou a IA.
  * - `channel`: `health_team` (registro pela equipe de saúde). `worker_portal` fica recusado
  *   (CHECK + gatilho) até existir o portal do trabalhador (NOB-122/123);
  * - `ges_id`: GES do trabalhador no momento do check-in, fixado pelo gatilho (grupo dos agregados);
- * - só inclusão: correção é uma nova linha com `supersedes_id`; a substituída sai dos agregados.
+ * - só inclusão: correção é uma nova linha com `supersedes_id`; a substituída sai dos agregados do
+ *   mês se a correção entrar no prazo de registro;
+ * - `recorded_at`: hora real do registro, gravada pelo gatilho (`now()`); congela os meses fechados.
  */
 export const fatigueCheckins = pgTable(
   "fatigue_checkins",

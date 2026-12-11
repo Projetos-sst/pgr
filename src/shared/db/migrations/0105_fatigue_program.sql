@@ -264,6 +264,12 @@ BEGIN
     RAISE EXCEPTION 'A identificação da versão do questionário não muda.'
       USING ERRCODE = '23514', CONSTRAINT = 'fatigue_questionnaire_version_immutable';
   END IF;
+  IF NEW.status = 'published' THEN
+    -- Publicar serializa com check-ins em andamento (que seguram o programa em FOR SHARE): o
+    -- check-in concorrente espera e, ao seguir, já vê a versão nova como vigente.
+    PERFORM 1 FROM public.fatigue_programs p
+      WHERE p.id = NEW.program_id AND p.org_id = NEW.org_id FOR NO KEY UPDATE;
+  END IF;
   IF NEW.status = 'published' AND NOT EXISTS (
        SELECT 1 FROM public.fatigue_questions q
         WHERE q.version_id = NEW.id AND q.org_id = NEW.org_id) THEN
@@ -276,11 +282,15 @@ DROP TRIGGER IF EXISTS fatigue_questionnaire_versions_guard ON public.fatigue_qu
 CREATE TRIGGER fatigue_questionnaire_versions_guard BEFORE UPDATE ON public.fatigue_questionnaire_versions
   FOR EACH ROW EXECUTE FUNCTION public.fatigue_questionnaire_versions_guard();--> statement-breakpoint
 -- Custom (NOB-142): perguntas só entram ou mudam em versão rascunho (a exclusão segue a policy).
+-- A linha da versão é travada (FOR UPDATE) antes de conferir o status: uma publicação concorrente
+-- espera ou é esperada, e a pergunta nunca entra numa versão que acabou de ser publicada.
 REVOKE ALL ON public.fatigue_questions FROM app_runtime;--> statement-breakpoint
 GRANT SELECT, INSERT, DELETE ON public.fatigue_questions TO app_runtime;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.fatigue_questions_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
 BEGIN
+  PERFORM 1 FROM public.fatigue_questionnaire_versions v
+    WHERE v.id = NEW.version_id AND v.org_id = NEW.org_id FOR UPDATE;
   IF NOT EXISTS (
        SELECT 1 FROM public.fatigue_questionnaire_versions v
         WHERE v.id = NEW.version_id AND v.org_id = NEW.org_id AND v.status = 'draft')
@@ -298,11 +308,31 @@ CREATE TRIGGER fatigue_questions_guard BEFORE INSERT OR UPDATE ON public.fatigue
 -- Custom (NOB-142): check-ins e respostas são dado clínico só de inclusão (correção = nova linha
 -- com supersedes_id). O canal worker_portal é recusado com mensagem própria (também pelo CHECK)
 -- até existir o portal do trabalhador (NOB-122/123). O gatilho confere programa ligado, versão
--- publicada vigente, data no período, funcionário da empresa e do público-alvo, e fixa o GES.
+-- publicada vigente, data no período, funcionário da empresa e do público-alvo, e fixa o GES e a
+-- hora do registro (recorded_at = now(), base do congelamento dos meses fechados nos agregados).
+-- Antes das conferências, trava versão e programa em FOR SHARE (mesma ordem da publicação, sem
+-- impasse): publicar, desligar ou reconfigurar o programa espera o check-in, e vice-versa. A trava
+-- é feita por função SECURITY DEFINER porque a policy de UPDATE (exigida por FOR SHARE) só deixa o
+-- coordenador alcançar o programa e ninguém alcançar a versão publicada.
 REVOKE ALL ON public.fatigue_checkins FROM app_runtime;--> statement-breakpoint
 GRANT SELECT, INSERT ON public.fatigue_checkins TO app_runtime;--> statement-breakpoint
 REVOKE ALL ON public.fatigue_checkin_answers FROM app_runtime;--> statement-breakpoint
 GRANT SELECT, INSERT ON public.fatigue_checkin_answers TO app_runtime;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.fatigue_checkin_lock(p_org_id text, p_program_id uuid, p_version_id uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF coalesce(current_setting('app.current_org', true), '') <> ''
+     AND p_org_id IS DISTINCT FROM current_setting('app.current_org', true) THEN
+    RETURN;
+  END IF;
+  PERFORM 1 FROM public.fatigue_questionnaire_versions v
+    WHERE v.id = p_version_id AND v.org_id = p_org_id FOR SHARE;
+  PERFORM 1 FROM public.fatigue_programs p
+    WHERE p.id = p_program_id AND p.org_id = p_org_id FOR SHARE;
+END $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_checkin_lock(text, uuid, uuid) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.fatigue_checkin_lock(text, uuid, uuid) TO app_runtime;--> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.fatigue_checkins_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -315,6 +345,8 @@ BEGIN
     RAISE EXCEPTION 'Portal do trabalhador indisponível (NOB-122/123).'
       USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_worker_portal_unavailable';
   END IF;
+  NEW.recorded_at := now();
+  PERFORM public.fatigue_checkin_lock(NEW.org_id, NEW.program_id, NEW.version_id);
   SELECT p.enabled, p.scope, p.target_ges_ids, p.period_start, p.period_end INTO prog
     FROM public.fatigue_programs p
    WHERE p.id = NEW.program_id AND p.org_id = NEW.org_id AND p.company_id = NEW.company_id;
@@ -397,77 +429,150 @@ END $$;--> statement-breakpoint
 DROP TRIGGER IF EXISTS fatigue_checkin_answers_guard ON public.fatigue_checkin_answers;--> statement-breakpoint
 CREATE TRIGGER fatigue_checkin_answers_guard BEFORE INSERT ON public.fatigue_checkin_answers
   FOR EACH ROW EXECUTE FUNCTION public.fatigue_checkin_answers_guard();--> statement-breakpoint
--- Custom (NOB-142): agregados que a empresa vê. SECURITY DEFINER porque o escritório não lê
--- nenhuma linha individual (RLS clínica); a função confere o tenant da sessão e o módulo Medicina
--- e devolve só células seguras, sem identificação:
--- (1) célula (grupo x pergunta) com menos trabalhadores distintos que o mínimo do programa sai
---     como insufficient, sem números;
--- (2) complementar: se alguma célula do detalhamento (GES ou sem GES) de uma pergunta é
---     insuficiente, todo o detalhamento dessa pergunta sai como withheld (o total da empresa menos
---     os GES visíveis revelaria o suprimido); o total da empresa continua;
--- (3) texto livre nunca é agregado; check-in substituído por correção não conta.
--- O app repete a mesma regra (domains/medicine/fatigue-program.ts) e calcula média, mediana e
--- faixas a partir dos valores das células seguras; os valores nunca saem do servidor.
-CREATE OR REPLACE FUNCTION public.fatigue_program_aggregate_cells(p_program_id uuid, p_version_id uuid)
+-- Custom (NOB-142): agregados que a empresa vê (decisão de produto por LGPD art. 11 e ANAMT-RQ-18,
+-- documentada em docs/api/api-design.md). SECURITY DEFINER porque o escritório não lê nenhuma
+-- linha individual (RLS clínica); a função confere o tenant, o módulo Medicina e o papel de
+-- escritório da sessão (owner ou colaborador em org_memberships; cliente não recebe nada) e
+-- devolve só números agregados calculados aqui, nunca valores individuais:
+-- (1) só mês fechado: p_month aponta um mês do calendário dentro do período do programa cujo prazo
+--     de registro (fim do mês + 5 dias, horário de São Paulo) já passou; mês aberto não sai;
+-- (2) mês congelado: entram só check-ins com checkin_date no mês e no período, registrados
+--     (recorded_at) até o fim do prazo; registro ou correção posterior não muda o mês (registros
+--     fora do prazo não entram);
+-- (3) um valor por trabalhador: o último check-in do mês não substituído dentro do prazo; o n de
+--     cada célula é o número de trabalhadores;
+-- (4) grupo mínimo: célula com menos trabalhadores que min_group_size sai como insufficient; no
+--     detalhamento, as insuficientes viram uma só linha others, sem GES (só com duas ou mais; com
+--     uma, ela some), e nenhum GES suprimido é nomeado;
+-- (5) homogeneidade: célula em que todos deram a mesma resposta sai como homogeneous, só com o n;
+--     as faixas somem quando uma faixa concentra todas as respostas;
+-- (6) complementar: se alguma célula do detalhamento de uma pergunta é insuficiente ou homogênea,
+--     todo o detalhamento dessa pergunta sai como withheld (o total menos os grupos visíveis
+--     revelaria o suprimido); o total da empresa continua;
+-- (7) texto livre nunca é agregado.
+-- O app reaplica as mesmas restrições como segunda barreira (domains/medicine/fatigue-program.ts).
+CREATE OR REPLACE FUNCTION public.fatigue_program_aggregate_cells(p_program_id uuid, p_month date)
 RETURNS TABLE (cell_group text, cell_ges_id uuid, cell_question_id uuid, cell_status text,
-  cell_workers integer, cell_answers integer, cell_values numeric[])
+  cell_workers integer, cell_yes integer, cell_no integer, cell_mean numeric, cell_median numeric,
+  cell_buckets integer[])
 LANGUAGE sql
 STABLE
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $fn$
-  WITH prog AS (
-    SELECT p.id, p.org_id, p.min_group_size
-      FROM public.fatigue_programs p
+  WITH bounds AS (
+    SELECT date_trunc('month', p_month)::date AS m_start,
+           (date_trunc('month', p_month) + interval '1 month' - interval '1 day')::date AS m_end
+  ), prog AS (
+    SELECT p.id, p.org_id, p.min_group_size,
+           greatest(b.m_start, p.period_start) AS d_from,
+           least(b.m_end, coalesce(p.period_end, b.m_end)) AS d_to,
+           ((b.m_end + 6)::timestamp AT TIME ZONE 'America/Sao_Paulo') AS deadline
+      FROM public.fatigue_programs p CROSS JOIN bounds b
      WHERE p.id = p_program_id
        AND p.org_id = current_setting('app.current_org', true)
        AND EXISTS (SELECT 1 FROM public.company_modules cm
                     WHERE cm.org_id = p.org_id AND cm.company_id = p.company_id
                       AND cm.module = 'medicine' AND cm.enabled = true)
-  ), ver AS (
-    SELECT v.id, v.org_id
-      FROM public.fatigue_questionnaire_versions v
-      JOIN prog ON prog.id = v.program_id AND prog.org_id = v.org_id
-     WHERE v.id = p_version_id AND v.status = 'published'
-  ), current_checkins AS (
-    SELECT c.id, c.org_id, c.employee_id, c.ges_id
+       AND EXISTS (SELECT 1 FROM public.org_memberships m
+                    WHERE m.org_id = p.org_id
+                      AND m.user_id = current_setting('app.current_actor', true)
+                      AND m.role IN ('owner','org:admin','collaborator','org:member'))
+       AND (now() AT TIME ZONE 'America/Sao_Paulo')::date > b.m_end + 5
+       AND b.m_end >= p.period_start
+       AND (p.period_end IS NULL OR b.m_start <= p.period_end)
+  ), eligible AS (
+    SELECT c.id, c.org_id, c.employee_id, c.ges_id, c.checkin_date, c.recorded_at
       FROM public.fatigue_checkins c
-      JOIN ver ON ver.id = c.version_id AND ver.org_id = c.org_id
-     WHERE NOT EXISTS (SELECT 1 FROM public.fatigue_checkins s
-                        WHERE s.org_id = c.org_id AND s.supersedes_id = c.id)
+      JOIN prog ON prog.id = c.program_id AND prog.org_id = c.org_id
+     WHERE c.checkin_date BETWEEN prog.d_from AND prog.d_to
+       AND c.recorded_at < prog.deadline
+       AND NOT EXISTS (SELECT 1 FROM public.fatigue_checkins s
+                        WHERE s.org_id = c.org_id AND s.supersedes_id = c.id
+                          AND s.recorded_at < prog.deadline)
+  ), latest AS (
+    SELECT DISTINCT ON (e.employee_id) e.id, e.org_id, e.employee_id, e.ges_id
+      FROM eligible e
+     ORDER BY e.employee_id, e.checkin_date DESC, e.recorded_at DESC, e.id DESC
   ), answer_values AS (
-    SELECT cc.employee_id, cc.ges_id, a.question_id,
+    SELECT l.ges_id, a.question_id, q.kind,
            CASE WHEN q.kind = 'yes_no' THEN (CASE WHEN a.value_bool THEN 1 ELSE 0 END)::numeric
                 ELSE a.value_number END AS value
-      FROM current_checkins cc
-      JOIN public.fatigue_checkin_answers a ON a.checkin_id = cc.id AND a.org_id = cc.org_id
+      FROM latest l
+      JOIN public.fatigue_checkin_answers a ON a.checkin_id = l.id AND a.org_id = l.org_id
       JOIN public.fatigue_questions q ON q.id = a.question_id AND q.org_id = a.org_id
      WHERE q.kind <> 'free_text'
-  ), cells AS (
-    SELECT 'company'::text AS grp, NULL::uuid AS ges, question_id AS qid,
-           count(DISTINCT employee_id)::int AS workers, count(*)::int AS answers,
-           array_agg(value ORDER BY value) AS vals
-      FROM answer_values GROUP BY question_id
+  ), bucketed AS (
+    SELECT v.ges_id, v.question_id, v.kind, v.value,
+           CASE WHEN v.kind = 'scale_0_10' THEN
+                  CASE WHEN v.value < 3 THEN 1 WHEN v.value < 5 THEN 2 WHEN v.value < 7 THEN 3
+                       WHEN v.value < 9 THEN 4 ELSE 5 END
+                WHEN v.kind = 'hours' THEN
+                  CASE WHEN v.value < 4 THEN 1 WHEN v.value < 6 THEN 2 WHEN v.value < 8 THEN 3
+                       WHEN v.value < 10 THEN 4 WHEN v.value < 12 THEN 5 ELSE 6 END
+           END AS bucket
+      FROM answer_values v
+  ), grouped AS (
+    SELECT 'company'::text AS grp, NULL::uuid AS ges, b.question_id AS qid, b.kind, b.value, b.bucket
+      FROM bucketed b
     UNION ALL
-    SELECT CASE WHEN ges_id IS NULL THEN 'no_ges' ELSE 'ges' END, ges_id, question_id,
-           count(DISTINCT employee_id)::int, count(*)::int, array_agg(value ORDER BY value)
-      FROM answer_values GROUP BY ges_id, question_id
+    SELECT CASE WHEN b.ges_id IS NULL THEN 'no_ges' ELSE 'ges' END, b.ges_id, b.question_id,
+           b.kind, b.value, b.bucket
+      FROM bucketed b
+  ), cells AS (
+    SELECT g.grp, g.ges, g.qid, g.kind,
+           count(*)::int AS workers,
+           count(*) FILTER (WHERE g.value = 1)::int AS n_yes,
+           count(*) FILTER (WHERE g.value = 0)::int AS n_no,
+           round(avg(g.value), 2) AS mean_value,
+           round((percentile_cont(0.5) WITHIN GROUP (ORDER BY g.value::double precision))::numeric, 2)
+             AS median_value,
+           min(g.value) = max(g.value) AS homogeneous,
+           count(DISTINCT g.bucket)::int AS used_buckets,
+           CASE WHEN g.kind = 'scale_0_10' THEN
+                  ARRAY[count(*) FILTER (WHERE g.bucket = 1), count(*) FILTER (WHERE g.bucket = 2),
+                        count(*) FILTER (WHERE g.bucket = 3), count(*) FILTER (WHERE g.bucket = 4),
+                        count(*) FILTER (WHERE g.bucket = 5)]::int[]
+                ELSE
+                  ARRAY[count(*) FILTER (WHERE g.bucket = 1), count(*) FILTER (WHERE g.bucket = 2),
+                        count(*) FILTER (WHERE g.bucket = 3), count(*) FILTER (WHERE g.bucket = 4),
+                        count(*) FILTER (WHERE g.bucket = 5), count(*) FILTER (WHERE g.bucket = 6)]::int[]
+           END AS buckets
+      FROM grouped g
+     GROUP BY g.grp, g.ges, g.qid, g.kind
   ), flagged AS (
-    SELECT cells.*, cells.workers >= (SELECT min_group_size FROM prog) AS sufficient FROM cells
+    SELECT c.*, c.workers >= (SELECT prog.min_group_size FROM prog) AS sufficient FROM cells c
   ), classified AS (
     SELECT f.*,
            CASE WHEN NOT f.sufficient THEN 'insufficient'
                 WHEN f.grp <> 'company' AND EXISTS (
-                  SELECT 1 FROM flagged b
-                   WHERE b.qid = f.qid AND b.grp <> 'company' AND NOT b.sufficient) THEN 'withheld'
-                ELSE 'ok' END AS status
+                  SELECT 1 FROM flagged o
+                   WHERE o.qid = f.qid AND o.grp <> 'company' AND (NOT o.sufficient OR o.homogeneous))
+                  THEN 'withheld'
+                WHEN f.homogeneous THEN 'homogeneous'
+                ELSE 'ok' END AS status,
+           CASE WHEN f.grp = 'company' THEN f.used_buckets > 1
+                ELSE NOT EXISTS (SELECT 1 FROM flagged o
+                                  WHERE o.qid = f.qid AND o.grp <> 'company' AND o.used_buckets <= 1)
+           END AS show_buckets
       FROM flagged f
   )
-  SELECT grp, ges, qid, status,
-         CASE WHEN status = 'ok' THEN workers END,
-         CASE WHEN status = 'ok' THEN answers END,
-         CASE WHEN status = 'ok' THEN vals END
-    FROM classified
+  SELECT c.grp, c.ges, c.qid, c.status,
+         CASE WHEN c.status IN ('ok','homogeneous') THEN c.workers END,
+         CASE WHEN c.status = 'ok' AND c.kind = 'yes_no' THEN c.n_yes END,
+         CASE WHEN c.status = 'ok' AND c.kind = 'yes_no' THEN c.n_no END,
+         CASE WHEN c.status = 'ok' AND c.kind <> 'yes_no' THEN c.mean_value END,
+         CASE WHEN c.status = 'ok' AND c.kind <> 'yes_no' THEN c.median_value END,
+         CASE WHEN c.status = 'ok' AND c.kind <> 'yes_no' AND c.show_buckets THEN c.buckets END
+    FROM classified c
+   WHERE c.grp = 'company' OR c.status <> 'insufficient'
+  UNION ALL
+  SELECT 'others', NULL::uuid, c.qid, 'insufficient', NULL::int, NULL::int, NULL::int,
+         NULL::numeric, NULL::numeric, NULL::int[]
+    FROM classified c
+   WHERE c.grp <> 'company' AND c.status = 'insufficient'
+   GROUP BY c.qid
+  HAVING count(*) >= 2
 $fn$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION public.fatigue_program_aggregate_cells(uuid, uuid) FROM PUBLIC;--> statement-breakpoint
-GRANT EXECUTE ON FUNCTION public.fatigue_program_aggregate_cells(uuid, uuid) TO app_runtime;
+REVOKE ALL ON FUNCTION public.fatigue_program_aggregate_cells(uuid, date) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.fatigue_program_aggregate_cells(uuid, date) TO app_runtime;
