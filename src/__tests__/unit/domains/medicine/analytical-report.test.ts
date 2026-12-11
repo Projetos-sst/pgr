@@ -15,6 +15,7 @@ import {
   periodIssues,
   simplificationEligibility,
   type AnalyticalReportInput,
+  type ProcedureRow,
 } from "@/shared/domains/medicine/analytical-report";
 
 const TODAY = "2026-11-02";
@@ -144,7 +145,7 @@ describe("contagens", () => {
   });
 });
 
-describe("countProcedureResults (alínea c, v2)", () => {
+describe("countProcedureResults (alínea c, v2/v3)", () => {
   it("alterado e normal só pela interpretação; sem interpretação e pendente à parte, por procedimento", () => {
     const result = countProcedureResults([
       {
@@ -186,12 +187,15 @@ describe("countProcedureResults (alínea c, v2)", () => {
       { procedureCode: "9999", otherDescription: "Exame fictício" },
     ]);
     // Célula pequena (decisão de produto, LGPD; ANAMT-RQ-18): 1–2 alterados/normais saem "<3";
-    // procedimento com menos de 3 realizados tem alterados e normais sempre "<3".
+    // procedimento com menos de 3 realizados tem as quatro células "<3". Supressão complementar
+    // (A4): "*" onde a subtração revelaria uma célula suprimida.
+    // 0281: alterados + normais = 5 − 1 − 1 = 3 com ambos "<3" (1–2) → 1+2 ou 2+1, nada a deduzir.
+    // Totais: toda coluna tem célula suprimida em algum procedimento → "*".
     expect(result).toEqual({
-      altered: "<3",
-      normal: "<3",
-      withoutInterpretation: 2,
-      resultPending: 1,
+      altered: "*",
+      normal: "*",
+      withoutInterpretation: "*",
+      resultPending: "*",
       byProcedure: [
         {
           procedureCode: "0281",
@@ -207,15 +211,18 @@ describe("countProcedureResults (alínea c, v2)", () => {
           performed: 1,
           altered: "<3",
           normal: "<3",
+          withoutInterpretation: "<3",
+          resultPending: "<3",
         }),
         expect.objectContaining({
           procedureCode: "9999",
           description: "Exame fictício",
           performed: 1,
-          withoutInterpretation: 1,
+          withoutInterpretation: "<3",
         }),
       ],
     });
+    expect(derivableCells(result)).toEqual([]);
     // Só agregados por procedimento: nada de trabalhador.
     expect(Object.keys(result.byProcedure[0]).sort()).toEqual([
       "altered",
@@ -268,18 +275,145 @@ describe("countProcedureResults (alínea c, v2)", () => {
     ]);
     expect(many.byProcedure[0]).toMatchObject({ altered: 3, normal: 4 });
   });
+
+  it('A4: o exemplo da revisão — 10 realizados, 8 normais, alterados "<3" — não revela mais os alterados', () => {
+    const rows = [
+      ...Array.from({ length: 8 }, () => resultRow("0281", "normal")),
+      resultRow("0281", "altered"),
+      resultRow("0281", "altered"),
+    ];
+    const result = countProcedureResults(rows);
+    expect(result.byProcedure[0]).toMatchObject({
+      performed: 10,
+      altered: "<3",
+      // Antes: normal 8, sem interpretação 0, pendente 0 → alterados = 10 − 8 = 2.
+    });
+    const published = RESULT_KEYS.filter(
+      (k) => typeof result.byProcedure[0][k] === "number",
+    );
+    expect(published.length).toBeLessThanOrEqual(2);
+    expect(derivableCells(result)).toEqual([]);
+  });
+
+  it("A4: nenhuma célula suprimida é dedutível pelas somas das linhas e das colunas (força bruta)", () => {
+    // Gerador determinístico (sem Math.random): tabelas pequenas de 1 a 3 procedimentos.
+    let seed = 20261210;
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return (seed >>> 8) % n;
+    };
+    const kinds = ["altered", "normal", null, "pending"] as const;
+    let checked = 0;
+    for (let t = 0; t < 400; t++) {
+      const procedures = 1 + next(3);
+      const rows = Array.from({ length: procedures }).flatMap((_, i) =>
+        Array.from({ length: next(procedures === 3 ? 6 : 9) }, () =>
+          resultRow(["0281", "0693", "0296"][i], kinds[next(4)]),
+        ),
+      );
+      const result = countProcedureResults(rows);
+      expect(derivableCells(result)).toEqual([]);
+      checked += 1;
+    }
+    expect(checked).toBe(400);
+  });
 });
+
+const RESULT_KEYS = [
+  "altered",
+  "normal",
+  "withoutInterpretation",
+  "resultPending",
+] as const;
+
+function resultRow(
+  code: string,
+  kind: "altered" | "normal" | "pending" | null,
+): ProcedureRow {
+  return {
+    procedureCode: code,
+    otherDescription: null,
+    resultStatus: kind === "pending" ? "pending" : "available",
+    resultInterpretation: kind === "pending" ? null : kind,
+  };
+}
+
+/**
+ * Verificador independente do algoritmo (força bruta): enumera todas as tabelas compatíveis com o
+ * que foi publicado — realizados por procedimento (alínea b), células publicadas, "<3" (1–2; 0–2
+ * com menos de 3 realizados), "*" (qualquer valor) e os totais como soma das colunas — e devolve
+ * as células suprimidas que têm um único valor possível (dedutíveis).
+ */
+function derivableCells(result: ReturnType<typeof countProcedureResults>): string[] {
+  type Cell = number | string;
+  const rowOptions = (performed: number, cells: Cell[]) => {
+    const ranges = cells.map((cell) =>
+      typeof cell === "number"
+        ? [cell, cell]
+        : cell === "<3"
+          ? performed < 3
+            ? [0, Math.min(2, performed)]
+            : [1, 2]
+          : [0, performed],
+    );
+    const out: number[][] = [];
+    const walk = (i: number, acc: number[], sum: number) => {
+      if (i === ranges.length) {
+        if (sum === performed) out.push(acc);
+        return;
+      }
+      for (let v = ranges[i][0]; v <= ranges[i][1] && sum + v <= performed; v++)
+        walk(i + 1, [...acc, v], sum + v);
+    };
+    walk(0, [], 0);
+    return out;
+  };
+  const procedures = result.byProcedure.map((p) => ({
+    performed: p.performed,
+    options: rowOptions(
+      p.performed,
+      RESULT_KEYS.map((k) => p[k]),
+    ),
+  }));
+  const totalPerformed = procedures.reduce((t, p) => t + p.performed, 0);
+  const totalCells = RESULT_KEYS.map((k) => result[k] as Cell);
+  const totalOk = (sums: number[]) =>
+    rowOptions(totalPerformed, totalCells).some((o) => o.every((v, i) => v === sums[i]));
+  const seen = new Map<string, Set<number>>();
+  const note = (key: string, value: number) =>
+    seen.set(key, (seen.get(key) ?? new Set()).add(value));
+  const walk = (i: number, chosen: number[][]) => {
+    if (i === procedures.length) {
+      const sums = RESULT_KEYS.map((_, c) => chosen.reduce((t, row) => t + row[c], 0));
+      if (!totalOk(sums)) return;
+      chosen.forEach((row, r) => row.forEach((v, c) => note(`${r}:${c}`, v)));
+      sums.forEach((v, c) => note(`total:${c}`, v));
+      return;
+    }
+    for (const option of procedures[i].options) walk(i + 1, [...chosen, option]);
+  };
+  walk(0, []);
+  const suppressed = [
+    ...result.byProcedure.flatMap((p, r) =>
+      RESULT_KEYS.map((k, c) => (typeof p[k] === "number" ? null : `${r}:${c}`)),
+    ),
+    ...RESULT_KEYS.map((k, c) => (typeof result[k] === "number" ? null : `total:${c}`)),
+  ].filter((key): key is string => key !== null);
+  return suppressed.filter((key) => (seen.get(key)?.size ?? 0) < 2);
+}
 
 describe("composeAnalyticalReport", () => {
   it("c parcial (v2) por procedimento; d informação insuficiente, nunca zero; dispensa do 7.7.4 não presumida", () => {
     const content = composeAnalyticalReport(input());
-    expect(content.schemaVersion).toBe(2);
+    expect(content.schemaVersion).toBe(3);
+    // v3 (A4): procedimentos com menos de 3 realizados têm as quatro células "<3"; nos totais, toda
+    // coluna com célula suprimida sai "*".
     expect(content.items.c).toMatchObject({
       status: "partial",
-      altered: "<3",
-      normal: 0,
-      withoutInterpretation: 2,
-      resultPending: 0,
+      altered: "*",
+      normal: "*",
+      withoutInterpretation: "*",
+      resultPending: "*",
       note: expect.stringMatching(/não são contados como normais nem como alterados/),
       suppression: expect.stringContaining("ANAMT-RQ-18"),
       reference: "NR-7 7.6.2 c; 7.6.4",

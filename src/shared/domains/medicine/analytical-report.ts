@@ -19,9 +19,11 @@ import { stableStringify } from "./pcmso-composition";
  *
  * Versões do conteúdo: v1 (NOB-154) alínea c sempre "insufficient"; v2 (NOB-154 fix): alínea c
  * "partial", por procedimento, a partir da interpretação registrada pelo médico
- * (`health_exam_procedures.result_interpretation`). Relatórios v1 arquivados não mudam.
+ * (`health_exam_procedures.result_interpretation`); v3 (NOB-110, revisão integrada A4): supressão
+ * complementar na alínea c (célula "*"), para nenhuma célula suprimida ser deduzida por subtração.
+ * Relatórios v1 e v2 arquivados não mudam.
  */
-export const ANALYTICAL_REPORT_SCHEMA_VERSION = 2;
+export const ANALYTICAL_REPORT_SCHEMA_VERSION = 3;
 export const ANALYTICAL_REPORT_NOTICE =
   "PRÉVIA — relatório sem assinatura do médico responsável pelo PCMSO e sem validade legal (MED-12).";
 
@@ -240,20 +242,121 @@ export function countProcedureResults(rows: ProcedureRow[]) {
       a.procedureCode.localeCompare(b.procedureCode) ||
       a.description.localeCompare(b.description, "pt-BR"),
   );
-  const sum = (k: "altered" | "normal" | "withoutInterpretation" | "resultPending") =>
-    byProcedure.reduce((total, p) => total + p[k], 0);
-  const performed = byProcedure.reduce((total, p) => total + p.performed, 0);
-  return {
-    altered: suppressSmallCell(sum("altered"), performed),
-    normal: suppressSmallCell(sum("normal"), performed),
+  const sum = (k: ResultKey) => byProcedure.reduce((total, p) => total + p[k], 0);
+  const totals = {
+    performed: byProcedure.reduce((total, p) => total + p.performed, 0),
+    altered: sum("altered"),
+    normal: sum("normal"),
     withoutInterpretation: sum("withoutInterpretation"),
     resultPending: sum("resultPending"),
-    byProcedure: byProcedure.map((p) => ({
-      ...p,
-      altered: suppressSmallCell(p.altered, p.performed),
-      normal: suppressSmallCell(p.normal, p.performed),
-    })),
   };
+  const [totalRow, ...procedureCells] = protectResultTable([totals, ...byProcedure]);
+  return {
+    ...totalRow,
+    byProcedure: byProcedure.map((p, i) => ({ ...p, ...procedureCells[i] })),
+  };
+}
+
+const RESULT_KEYS = [
+  "altered",
+  "normal",
+  "withoutInterpretation",
+  "resultPending",
+] as const;
+type ResultKey = (typeof RESULT_KEYS)[number];
+type ResultCounts = { performed: number } & Record<ResultKey, number>;
+export type ResultCell = number | typeof SMALL_CELL | typeof SUPPRESSED_CELL;
+
+/**
+ * Supressão da alínea c (NOB-110, revisão integrada A4). A linha 0 é a dos totais e as demais, uma
+ * por procedimento; os realizados de cada linha são públicos (alínea b) e as quatro células somam
+ * os realizados.
+ * - Célula pequena (`suppressSmallCell`): alterado ou normal de 1 a 2 → "<3"; procedimento com
+ *   menos de 3 realizados → as quatro células "<3" (0 a 2).
+ * - Supressão complementar, por procedimento: enquanto a soma da linha determinar uma célula
+ *   suprimida (o intervalo possível dela vira um valor só — com uma equação e intervalos, o cálculo
+ *   é exato), a menor célula ainda publicada da linha sai "*" (qualquer valor); sem nenhuma, a
+ *   própria célula pequena vira "*". Exemplo: 10 realizados, 8 normais, 0 e 0, alterados "<3" →
+ *   normais também "*".
+ * - Totais: coluna com alguma célula suprimida nos procedimentos sai "*" (ou "<3" com menos de 3
+ *   realizados no total), para a soma da coluna não reabrir as linhas; coluna toda publicada sai
+ *   com o total (alterado e normal publicados são 0 ou ≥ 3, então o total também é).
+ * Assim nenhuma célula suprimida é deduzida subtraindo as demais (verificado por força bruta nos
+ * testes).
+ */
+export function protectResultTable(
+  rows: readonly ResultCounts[],
+): Record<ResultKey, ResultCell>[] {
+  type Mark = "none" | "small" | "secondary";
+  const protectRow = (row: ResultCounts): Mark[] => {
+    const marks: Mark[] = RESULT_KEYS.map((k) => {
+      if (row.performed === 0) return "none";
+      if (row.performed < 3) return "small";
+      return suppressSmallCell(row[k], row.performed) === SMALL_CELL &&
+        (k === "altered" || k === "normal")
+        ? "small"
+        : "none";
+    });
+    const range = (c: number): [number, number] => {
+      if (marks[c] === "none") return [row[RESULT_KEYS[c]], row[RESULT_KEYS[c]]];
+      if (marks[c] === "small") return row.performed < 3 ? [0, row.performed] : [1, 2];
+      return [0, row.performed];
+    };
+    // Célula suprimida que a soma da linha determina (Σ células = realizados).
+    const determined = () =>
+      RESULT_KEYS.findIndex((_, c) => {
+        if (marks[c] === "none") return false;
+        let otherLo = 0;
+        let otherHi = 0;
+        RESULT_KEYS.forEach((__, o) => {
+          if (o === c) return;
+          otherLo += range(o)[0];
+          otherHi += range(o)[1];
+        });
+        const lo = Math.max(range(c)[0], row.performed - otherHi);
+        const hi = Math.min(range(c)[1], row.performed - otherLo);
+        return lo === hi;
+      });
+    for (let c = determined(); c >= 0; c = determined()) {
+      // Prefere célula não zero (zero suprimido ainda fecha a conta), depois a menor.
+      const published = RESULT_KEYS.map((_, o) => o)
+        .filter((o) => marks[o] === "none")
+        .sort(
+          (a, b) =>
+            Number(row[RESULT_KEYS[a]] === 0) - Number(row[RESULT_KEYS[b]] === 0) ||
+            row[RESULT_KEYS[a]] - row[RESULT_KEYS[b]] ||
+            a - b,
+        );
+      const next = published[0] ?? (marks[c] === "small" ? c : -1);
+      if (next < 0) break;
+      marks[next] = "secondary";
+    }
+    return marks;
+  };
+  const cell = (row: ResultCounts, marks: Mark[]) =>
+    Object.fromEntries(
+      RESULT_KEYS.map((k, c) => [
+        k,
+        marks[c] === "none"
+          ? row[k]
+          : marks[c] === "small"
+            ? SMALL_CELL
+            : SUPPRESSED_CELL,
+      ]),
+    ) as Record<ResultKey, ResultCell>;
+  const [total, ...procedures] = rows;
+  const procedureMarks = procedures.map(protectRow);
+  const totalMarks: Mark[] = RESULT_KEYS.map((_, c) =>
+    procedureMarks.some((m) => m[c] !== "none")
+      ? total.performed < 3
+        ? "small"
+        : "secondary"
+      : "none",
+  );
+  return [
+    cell(total, totalMarks),
+    ...procedures.map((row, i) => cell(row, procedureMarks[i])),
+  ];
 }
 
 /**
@@ -263,8 +366,10 @@ export function countProcedureResults(rows: ProcedureRow[]) {
  * alterados e normais sempre "<3" (inclusive zero), porque o total já identificaria a pessoa.
  */
 export const SMALL_CELL = "<3" as const;
+/** Supressão complementar (A4): a célula sai "*" para a suprimida não ser deduzida por subtração. */
+export const SUPPRESSED_CELL = "*" as const;
 export const SMALL_CELL_NOTE =
-  'Contagens de alterados e normais de 1 a 2, e as de procedimentos com menos de 3 realizados no período, aparecem como "<3" para não identificar trabalhadores (decisão de produto pela LGPD e pela recomendação ANAMT-RQ-18; não é exigência da NR-7).';
+  'Contagens de alterados e normais de 1 a 2, e as de procedimentos com menos de 3 realizados no período, aparecem como "<3" para não identificar trabalhadores (decisão de produto pela LGPD e pela recomendação ANAMT-RQ-18; não é exigência da NR-7). Células marcadas "*" (qualquer valor) foram suprimidas também, para que nenhuma contagem suprimida possa ser deduzida subtraindo as demais do total de realizados ou dos totais.';
 export function suppressSmallCell(
   count: number,
   total: number,

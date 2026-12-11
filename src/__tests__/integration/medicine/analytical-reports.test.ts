@@ -197,14 +197,15 @@ const req = (
       ["0281", 1],
       ["0693", 1],
     ]);
-    expect(content.schemaVersion).toBe(2);
-    // 2 procedimentos realizados no período (< 3): alterados e normais suprimidos ("<3").
+    expect(content.schemaVersion).toBe(3);
+    // 2 procedimentos realizados no período (< 3): as quatro células "<3", nos procedimentos e nos
+    // totais (A4: sem interpretação e pendente também, para nada se deduzir por subtração).
     expect(content.items.c).toMatchObject({
       status: "partial",
       altered: "<3",
       normal: "<3",
-      withoutInterpretation: 1,
-      resultPending: 0,
+      withoutInterpretation: "<3",
+      resultPending: "<3",
     });
     expect(content.items.d.status).toBe("insufficient");
     expect(content.items.e).toMatchObject({
@@ -259,18 +260,18 @@ const req = (
         p.resultPending,
       ]),
     ).toEqual([
-      ["0281", 2, "<3", "<3", 0, 0],
-      ["0296", 1, "<3", "<3", 0, 1],
-      ["0693", 2, "<3", "<3", 1, 0],
+      ["0281", 2, "<3", "<3", "<3", "<3"],
+      ["0296", 1, "<3", "<3", "<3", "<3"],
+      ["0693", 2, "<3", "<3", "<3", "<3"],
     ]);
-    // Célula pequena (decisão de produto: LGPD; ANAMT-RQ-18): 1–2 e procedimento com < 3
-    // realizados saem "<3"; sem interpretação e pendente aparecem.
+    // Célula pequena (decisão de produto: LGPD; ANAMT-RQ-18): 1–2 alterados/normais e as quatro
+    // células de procedimento com < 3 realizados saem "<3"; supressão complementar nos totais (A4).
     expect(content.items.c).toMatchObject({
-      altered: "<3",
-      normal: "<3",
+      altered: "*",
+      normal: "*",
       suppression: expect.stringContaining("ANAMT-RQ-18"),
-      withoutInterpretation: 1,
-      resultPending: 1,
+      withoutInterpretation: "*",
+      resultPending: "*",
       note: expect.stringMatching(/não são contados como normais nem como alterados/),
     });
     // Só agregado por procedimento: nada do trabalhador nem do exame.
