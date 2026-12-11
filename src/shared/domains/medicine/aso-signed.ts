@@ -248,6 +248,16 @@ export type AsoSignedItem = {
     justification: string;
     recordedAt: string;
   } | null;
+  /**
+   * NOB-110 (A1): liberação não revogada que revisou outro conjunto de complementares (mudou depois
+   * dela, ou liberação legada sem impressão digital): não cobre o exame hoje; só para avisar.
+   */
+  supersededRelease?: {
+    id: string;
+    kind: ExternalReleaseKind;
+    releasedByName: string | null;
+    recordedAt: string;
+  } | null;
 };
 
 /** Conteúdo arquivado de qualquer versão (1 a 5): só os campos estáveis são lidos. */

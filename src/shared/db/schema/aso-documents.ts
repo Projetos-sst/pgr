@@ -754,7 +754,8 @@ export const asoDeliveries = pgTable(
             and (exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'
                 and not exists (select 1 from public.aso_external_releases rv
-                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id))
+                  where rv.org_id = rl.org_id and rv.revokes_id = rl.id)
+                and rl.reviewed_fingerprint = public.aso_exam_review_fingerprint(e.org_id, e.health_exam_id))
               or (not e.clinical_release_required
                 and (e.origin <> 'external_clinic' or e.doc_worker_name is null
                   or not public.aso_exam_needs_clinical_review(e.org_id, e.health_exam_id))))
@@ -808,6 +809,14 @@ export const asoExternalReleases = pgTable(
     releasedByMedicoId: uuid("released_by_medico_id").notNull(),
     recordedBy: text("recorded_by").notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * 0106 (NOB-110, revisão integrada A1): impressão digital do conjunto de complementares revisado
+     * na liberação (`aso_exam_review_fingerprint`: procedimentos do exame e aproveitados, com
+     * situação e interpretação do resultado), gravada pelo GATILHO `aso_external_releases_conference_guard`
+     * (o cliente não escolhe). A liberação só vale enquanto a de hoje for igual. Revogação e
+     * liberações anteriores à 0106: NULL — nunca confere (lado seguro: o coordenador libera de novo).
+     */
+    reviewedFingerprint: text("reviewed_fingerprint"),
   },
   (t) => [
     foreignKey({

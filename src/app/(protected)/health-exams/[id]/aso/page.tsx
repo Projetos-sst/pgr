@@ -39,6 +39,7 @@ import {
   EXTERNAL_ASO_PENDING_MESSAGE,
   EXTERNAL_ASO_REVIEW_PENDING_MESSAGE,
   EXTERNAL_ASO_RESULT_PENDING_MESSAGE,
+  EXTERNAL_RELEASE_SUPERSEDED_MESSAGE,
   externalReleaseWording,
   formatCnpj,
 } from "@/shared/domains/medicine/aso-external-conference";
@@ -802,7 +803,9 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 ) : null}
                 {doc.externalStatus === "pending_clinical_review" ? (
                   <span className="rounded-lg bg-amber-50 p-2 font-semibold text-amber-900">
-                    {EXTERNAL_ASO_REVIEW_PENDING_MESSAGE}
+                    {doc.supersededRelease
+                      ? `${EXTERNAL_RELEASE_SUPERSEDED_MESSAGE} Liberação anterior: ${doc.supersededRelease.releasedByName ?? "coordenador do PCMSO"}, em ${formatInstantDate(doc.supersededRelease.recordedAt)}.`
+                      : EXTERNAL_ASO_REVIEW_PENDING_MESSAGE}
                   </span>
                 ) : null}
                 {doc.externalStatus === "pending_clinical_release" ? (

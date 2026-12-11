@@ -16,6 +16,7 @@ import {
   externalConferenceEffective,
   externalConferenceInputSchema,
   externalConferenceStatus,
+  externalReleaseInForce,
   externalReleaseInputSchema,
   externalReleaseWording,
   maskCpf,
@@ -228,6 +229,77 @@ describe("situação e efetividade do ASO externo", () => {
     expect(activeExternalRelease([r1])).toBe(r1);
     expect(activeExternalRelease([r1, v1])).toBeNull();
     expect(activeExternalRelease([r1, v1, r2])).toBe(r2);
+  });
+
+  it("A1: a liberação só vale para o conjunto de complementares que revisou (impressão digital)", () => {
+    const r1 = {
+      id: "r1",
+      action: "released" as const,
+      revokesId: null,
+      reviewedFingerprint: "fp-1",
+    };
+    const legacy = { ...r1, id: "r0", reviewedFingerprint: null };
+    const v1 = {
+      id: "v1",
+      action: "revoked" as const,
+      revokesId: "r1",
+      reviewedFingerprint: null,
+    };
+    const r2 = { ...r1, id: "r2", reviewedFingerprint: "fp-2" };
+    // Mesmo conjunto: vale.
+    expect(externalReleaseInForce([r1], "fp-1")).toEqual({
+      inForce: r1,
+      superseded: null,
+    });
+    // Conjunto mudou depois da liberação (alterado novo, complementar novo, aproveitamento): não vale.
+    expect(externalReleaseInForce([r1], "fp-2")).toEqual({
+      inForce: null,
+      superseded: r1,
+    });
+    // Legado sem impressão digital (anterior à 0106) nunca confere: lado seguro.
+    expect(externalReleaseInForce([legacy], "fp-1")).toEqual({
+      inForce: null,
+      superseded: legacy,
+    });
+    expect(externalReleaseInForce([legacy], null).inForce).toBeNull();
+    // Nova liberação sobre o estado atual volta a valer; revogada não conta.
+    expect(externalReleaseInForce([r1, r2], "fp-2").inForce).toBe(r2);
+    expect(externalReleaseInForce([r1, v1], "fp-1")).toEqual({
+      inForce: null,
+      superseded: null,
+    });
+    // Liberação superada: o ASO volta a pendente de revisão (antes ficava "liberado").
+    const external = { origin: "external_clinic" as const, docWorkerName: "Func A" };
+    for (const required of [true, false])
+      expect(
+        externalConferenceStatus(
+          { ...external, clinicalReleaseRequired: required },
+          null,
+          true,
+          false,
+          true,
+        ),
+      ).toBe("pending_clinical_review");
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: true },
+        null,
+        false,
+        false,
+        true,
+      ),
+    ).toBe("pending_clinical_review");
+    expect(externalConferenceEffective("pending_clinical_review")).toBe(false);
+    // Superada e nada a revisar hoje, sem pendência no registro: conferido (como sem liberação).
+    expect(
+      externalConferenceStatus(
+        { ...external, clinicalReleaseRequired: false },
+        null,
+        false,
+        false,
+        true,
+      ),
+    ).toBe("conferred");
   });
 
   it("texto da liberação mantém a autoria da conclusão com o examinador", () => {

@@ -460,6 +460,120 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       ).rejects.toMatchObject({ code: "VALIDATION" });
     });
 
+    it("A1: a liberação cobre só o conjunto revisado; complementar novo ou interpretação mudada depois volta a pendente (app e SQL); legado sem impressão digital não vale", async () => {
+      const { exam: e, signed, procedure } = await pendingAso();
+      const release = await recordExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        justification,
+      );
+      const fingerprint = async () =>
+        (
+          await admin`select public.aso_exam_review_fingerprint('org_a', ${e.id}::uuid) as fp`
+        )[0].fp as string;
+      const stored = async (id: string) =>
+        (
+          await admin`select reviewed_fingerprint from aso_external_releases where id=${id}`
+        )[0].reviewed_fingerprint as string | null;
+      // O banco grava a impressão digital do conjunto revisado; ela não sai na API.
+      expect(await stored(release.id)).toBe(await fingerprint());
+      expect(release).not.toHaveProperty("reviewedFingerprint");
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "clinically_released",
+        effective: true,
+      });
+      const forgeDelivery = () =>
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'staff', true)`;
+          await tx`insert into aso_deliveries (id, org_id, company_id, health_exam_id, employee_id, signed_document_id,
+            document_sha256, kind, method, occurred_at, evidence_reference, recorded_by)
+          values (gen_random_uuid(), 'org_a', ${I.companyA}, ${e.id}, ${I.employeeA}, ${signed.id},
+            ${signed.fileSha256}, 'made_available', 'physical_copy', now(), 'Forjado fictício', 'staff')`;
+        });
+
+      // Complementar NOVO sem interpretação depois da liberação: a liberação antiga não cobre.
+      await addProcedure(staff, e.id, { code: "1448", performedAt: "2026-10-19" });
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_clinical_review",
+        effective: false,
+        activeRelease: null,
+        supersededRelease: { id: release.id },
+      });
+      await expect(registerDelivery(staff, e.id, delivery, null)).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: expect.stringMatching(/não é efetivo/),
+      });
+      await expect(forgeDelivery()).rejects.toMatchObject({ code: "42501" });
+
+      // O coordenador revisa o estado atual e libera de novo: a anterior é revogada na mesma
+      // transação (histórico preservado, uma só vigente); efetivo.
+      const again = await recordExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        justification,
+      );
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "clinically_released",
+        effective: true,
+        activeRelease: { id: again.id },
+        supersededRelease: null,
+      });
+      expect(
+        (await listExternalReleases(staff, e.id, signed.id)).map((r) => [
+          r.action,
+          r.revokesId === release.id,
+        ]),
+      ).toEqual([
+        ["released", false],
+        ["revoked", true],
+        ["released", false],
+      ]);
+
+      // Interpretação mudada depois da liberação (alterado → normal): também volta a pendente, e a
+      // liberação pode ser renovada mesmo sem alterado hoje (a pendência foi registrada).
+      await admin`delete from health_exam_procedures where health_exam_id=${e.id} and procedure_code='1448'`;
+      await setProcedureResultStatus(coordinator, e.id, procedure.id, {
+        resultInterpretation: "normal",
+      });
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_clinical_review",
+        effective: false,
+      });
+      await expect(forgeDelivery()).rejects.toMatchObject({ code: "42501" });
+      const renewed = await recordExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        justification,
+      );
+      expect(await current(e.id)).toMatchObject({ effective: true });
+
+      // SQL direto do coordenador com impressão digital forjada: o gatilho grava a do banco.
+      await revokeExternalRelease(
+        coordinator,
+        e.id,
+        signed.id,
+        renewed.id,
+        justification,
+      );
+      const forged = await runtime.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+        return tx`insert into aso_external_releases (org_id, company_id, health_exam_id, signed_aso_id, action, kind, justification, released_by_medico_id, recorded_by, reviewed_fingerprint)
+          values ('org_a', ${I.companyA}, ${e.id}, ${signed.id}, 'released', 'coordinator_release', 'Liberação forjada fictícia.', ${COORDINATOR}, 'doctor', 'forjado') returning id`;
+      });
+      expect(await stored(forged[0].id)).toBe(await fingerprint());
+
+      // Legado (liberação anterior à 0106, sem impressão digital): nunca confere — lado seguro.
+      await admin`update aso_external_releases set reviewed_fingerprint=null where signed_aso_id=${signed.id}`;
+      expect(await current(e.id)).toMatchObject({
+        externalStatus: "pending_clinical_review",
+        effective: false,
+      });
+      await expect(forgeDelivery()).rejects.toMatchObject({ code: "42501" });
+    });
+
     it("a liberação confere de novo o estado do exame: sem alterado, remoto ou com complementar pendente, recusa", async () => {
       // O resultado deixou de ser alterado depois do registro: nada a liberar.
       const first = await pendingAso();

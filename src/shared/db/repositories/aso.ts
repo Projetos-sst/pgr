@@ -44,12 +44,13 @@ import {
   SIGNED_CURRENT_AMBIGUOUS_MESSAGE,
 } from "@/shared/domains/medicine/aso-signed";
 import {
-  activeExternalRelease,
   clinicalDivergences,
   externalAsoDivergences,
   externalAsoRefusalMessage,
   externalConferenceEffective,
   externalConferenceStatus,
+  externalReleaseInForce,
+  EXTERNAL_RELEASE_SUPERSEDED_REVOCATION,
   externalAsoModalityProblem,
   EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
   EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
@@ -1370,14 +1371,20 @@ function toSignedItem(
   row: AsoSignedDocument,
   all: AsoSignedDocument[],
   releaseRows: ReleaseRow[] = [],
-  /** Estado de HOJE do exame (derivado na leitura; o documento não muda). */
-  now: { reviewNeeded: boolean; resultPending: boolean } = {
+  /**
+   * Estado de HOJE do exame (derivado na leitura; o documento não muda). `fingerprint`: impressão
+   * digital do conjunto de complementares de hoje (`aso_exam_review_fingerprint`), comparada com a
+   * gravada em cada liberação (A1).
+   */
+  now: { reviewNeeded: boolean; resultPending: boolean; fingerprint: string | null } = {
     reviewNeeded: false,
     resultPending: false,
+    fingerprint: null,
   },
 ): AsoSignedItem {
-  const active = activeExternalRelease(
+  const { inForce: active, superseded } = externalReleaseInForce(
     releaseRows.filter((r) => r.signedAsoId === row.id),
+    now.fingerprint,
   );
   const replacedById = all.find((other) => other.replacesId === row.id)?.id ?? null;
   const externalStatus = externalConferenceStatus(
@@ -1385,6 +1392,7 @@ function toSignedItem(
     active,
     now.reviewNeeded && replacedById === null,
     now.resultPending && replacedById === null,
+    superseded !== null,
   );
   return {
     id: row.id,
@@ -1426,6 +1434,14 @@ function toSignedItem(
           releasedByName: active.authorName,
           justification: active.justification,
           recordedAt: active.recordedAt.toISOString(),
+        }
+      : null,
+    supersededRelease: superseded
+      ? {
+          id: superseded.id,
+          kind: superseded.kind,
+          releasedByName: superseded.authorName,
+          recordedAt: superseded.recordedAt.toISOString(),
         }
       : null,
   };
@@ -1482,6 +1498,21 @@ export async function signedAsosOfExamForS2220Tx(
   return { exam, items };
 }
 
+/**
+ * Impressão digital do conjunto de complementares que a liberação do ASO externo revisa (A1): a
+ * mesma função do banco que o gatilho grava na liberação e a policy de entrega compara (0106).
+ */
+async function reviewFingerprintTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<string | null> {
+  const [row] = (await tx.execute(
+    sql`select public.aso_exam_review_fingerprint(${orgId}, ${examId}::uuid) as fingerprint`,
+  )) as unknown as { fingerprint: string | null }[];
+  return row?.fingerprint ?? null;
+}
+
 async function signedItemsOfExamTx(
   tx: TenantTransaction,
   ctx: TenantContext,
@@ -1499,6 +1530,7 @@ async function signedItemsOfExamTx(
   const now = {
     reviewNeeded: state.altered.length > 0,
     resultPending: state.pending.length > 0,
+    fingerprint: conferred ? await reviewFingerprintTx(tx, ctx.tenantId, exam.id) : null,
   };
   return {
     rows,
@@ -1867,7 +1899,10 @@ export async function insertSignedAso(
 
 // ── Liberação clínica do ASO externo pelo coordenador (NOB-163, P4) ──────────
 
-export type AsoExternalReleaseItem = Omit<AsoExternalRelease, "recordedAt"> & {
+export type AsoExternalReleaseItem = Omit<
+  AsoExternalRelease,
+  "recordedAt" | "reviewedFingerprint"
+> & {
   recordedAt: string;
   authorName: string | null;
   /** Liberação revogada por outra linha. */
@@ -1959,7 +1994,11 @@ export async function canReleaseExternalAso(
   });
 }
 
-function toReleaseItem(row: ReleaseRow, all: ReleaseRow[]): AsoExternalReleaseItem {
+function toReleaseItem(
+  { reviewedFingerprint: _fingerprint, ...row }: ReleaseRow,
+  all: ReleaseRow[],
+): AsoExternalReleaseItem {
+  // A impressão digital (hash de situação/interpretação dos complementares) não sai do servidor.
   return {
     ...row,
     recordedAt: row.recordedAt.toISOString(),
@@ -2053,7 +2092,8 @@ export async function insertExternalRelease(
           throw new ValidationError(
             "Este ASO foi substituído: só o ASO vigente do exame é liberado.",
           );
-        if (items.find((i) => i.id === target.id)?.activeRelease)
+        const targetItem = items.find((i) => i.id === target.id);
+        if (targetItem?.activeRelease)
           throw new ValidationError(
             "Já há liberação clínica vigente para este ASO. Revogue-a antes de registrar outra.",
           );
@@ -2105,11 +2145,29 @@ export async function insertExternalRelease(
                 ", ",
               )}. O ASO fica pendente até o exame ser realizado, com resultado disponível.`,
           );
-        if (!state.altered.length)
+        // A1: liberação anterior que não cobre mais o conjunto de hoje (por exemplo, o alterado
+        // passou a normal depois dela) pode ser renovada pelo coordenador, que revisa o estado atual.
+        if (!state.altered.length && !targetItem?.supersededRelease)
           throw new ValidationError(
             `${EXTERNAL_RELEASE_STALE_MESSAGE}: não há complementar com resultado alterado ou sem interpretação neste exame. Pendência registrada antes da revisão clínica (por exemplo, conclusão diferente da aptidão) não é liberável: corrija o exame e substitua o ASO.`,
           );
         try {
+          // A1: a liberação superada (revisou outro conjunto de complementares) é revogada na mesma
+          // transação, pelo mesmo coordenador: fica no histórico e o banco mantém uma só vigente.
+          const superseded = targetItem?.supersededRelease;
+          if (superseded)
+            await tx.insert(releases).values({
+              orgId: ctx.tenantId,
+              companyId,
+              healthExamId: exam.id,
+              signedAsoId: target.id,
+              action: "revoked",
+              kind: superseded.kind,
+              justification: EXTERNAL_RELEASE_SUPERSEDED_REVOCATION,
+              revokesId: superseded.id,
+              releasedByMedicoId: author.medicoId,
+              recordedBy: ctx.userId,
+            });
           const [row] = await tx
             .insert(releases)
             .values({

@@ -434,7 +434,10 @@ export function externalAsoRefusalMessage(
  * - `pending_clinical_review`: registrado sem pendência, mas HOJE há complementar a revisar
  *   (interpretação mudou depois do registro) e não há liberação vigente — derivado na leitura, o
  *   documento não muda; o ASO deixa de ser efetivo;
- * - `clinically_released`: liberado pelo coordenador do PCMSO em vigor;
+ * - `clinically_released`: liberado pelo coordenador do PCMSO em vigor — só enquanto o conjunto de
+ *   complementares revisado na liberação (impressão digital) for o de HOJE; mudou (resultado alterado
+ *   ou sem interpretação depois, complementar novo, aproveitamento aceito ou revogado), a liberação
+ *   não cobre mais o exame e o ASO volta a `pending_clinical_review` (NOB-110, revisão integrada A1);
  * - `examiner_attested`: o próprio médico examinador, que é o coordenador do PCMSO em vigor,
  *   registrou pela conta dele a avaliação dos resultados (ato vinculado ao ator, nunca automático).
  */
@@ -461,6 +464,11 @@ export function externalConferenceStatus(
   reviewNeededNow = false,
   /** Previsto não atendido ou resultado pendente no estado ATUAL do exame. */
   resultPendingNow = false,
+  /**
+   * Há liberação não revogada, mas nenhuma revisou o conjunto de complementares de HOJE (ver
+   * `externalReleaseInForce`): ela não cobre mais o exame.
+   */
+  supersededRelease = false,
 ): ExternalConferenceStatus {
   if (row.origin !== "external_clinic") return "not_applicable";
   if (row.docWorkerName === null) return "legacy";
@@ -470,6 +478,8 @@ export function externalConferenceStatus(
       activeRelease.kind === "examiner_attestation"
       ? "examiner_attested"
       : "clinically_released";
+  if (supersededRelease && (row.clinicalReleaseRequired || reviewNeededNow))
+    return "pending_clinical_review";
   if (row.clinicalReleaseRequired) return "pending_clinical_release";
   return reviewNeededNow ? "pending_clinical_review" : "conferred";
 }
@@ -497,6 +507,42 @@ export function activeExternalRelease<
   const active = rows.filter((r) => r.action === "released" && !revoked.has(r.id));
   return active.at(-1) ?? null;
 }
+
+/**
+ * Liberação que vale HOJE (NOB-110, revisão integrada A1): a mais recente não revogada cuja
+ * impressão digital do conjunto revisado (complementares do exame e aproveitados, com situação e
+ * interpretação do resultado, gravada pelo banco na liberação) é igual à de hoje. Liberação legada
+ * (anterior à 0106, sem impressão digital) nunca confere: lado seguro, o coordenador libera de novo.
+ * `superseded` = a mais recente não revogada que não confere (só para avisar na tela).
+ * Mesma regra da policy `aso_deliveries_insert` (0106).
+ */
+export function externalReleaseInForce<
+  T extends {
+    id: string;
+    action: "released" | "revoked";
+    revokesId: string | null;
+    reviewedFingerprint: string | null;
+  },
+>(
+  rows: readonly T[],
+  currentFingerprint: string | null,
+): { inForce: T | null; superseded: T | null } {
+  const revoked = new Set(rows.map((r) => r.revokesId).filter(Boolean));
+  const active = rows.filter((r) => r.action === "released" && !revoked.has(r.id));
+  const matches = (r: T) =>
+    r.reviewedFingerprint !== null &&
+    currentFingerprint !== null &&
+    r.reviewedFingerprint === currentFingerprint;
+  const inForce = active.filter(matches).at(-1) ?? null;
+  return { inForce, superseded: inForce ? null : (active.at(-1) ?? null) };
+}
+
+export const EXTERNAL_RELEASE_SUPERSEDED_MESSAGE =
+  "A liberação clínica anterior não cobre o estado atual do exame: depois dela, um complementar mudou (resultado ou interpretação), entrou complementar novo ou o aproveitamento mudou. O ASO da clínica externa deixa de ser efetivo até nova análise e liberação pelo coordenador do PCMSO em vigor.";
+
+/** Justificativa da revogação automática da liberação superada, na nova liberação (A1). */
+export const EXTERNAL_RELEASE_SUPERSEDED_REVOCATION =
+  "Liberação superada: o conjunto de complementares mudou depois dela; substituída pela nova liberação do coordenador sobre o estado atual do exame.";
 
 export const EXTERNAL_ASO_LEGACY_MESSAGE =
   "ASO de clínica externa registrado antes da conferência de 6 campos (trabalhador, CPF, CNPJ, tipo, data e examinador): confira o documento com o exame.";
