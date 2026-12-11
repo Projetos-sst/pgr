@@ -52,6 +52,8 @@ const CLINICAL_FK_CONSTRAINTS = [
   // NOB-142: check-ins de fadiga (dado clínico) barram a exclusão do funcionário e da empresa.
   "fk_fatigue_checkins_employee",
   "fk_fatigue_checkins_program",
+  "fk_fatigue_checkins_version",
+  "fk_fatigue_checkin_answers_question",
 ];
 
 /**

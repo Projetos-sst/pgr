@@ -142,8 +142,8 @@ export async function createFatigueCheckinAction(companyId: string, input: unkno
   );
 }
 
-export async function getFatigueAggregatesAction(companyId: string, versionId?: string) {
+export async function getFatigueAggregatesAction(companyId: string, month?: string) {
   return officeAction("medicine.fatigue_program.aggregates", (ctx) =>
-    getAggregates(ctx, companyId, versionId),
+    getAggregates(ctx, companyId, month),
   );
 }

@@ -8,12 +8,14 @@ import { ForbiddenError } from "@/shared/auth/errors";
 import {
   buildFatigueAggregates,
   checkinDateError,
+  closedFatigueMonths,
   currentPublishedVersion,
   newDraftError,
   nextVersionNumber,
   normalizeCheckinAnswers,
   publishVersionError,
   versionChangeError,
+  FATIGUE_LATE_GRACE_DAYS,
   type FatigueAggregateQuestion,
   type FatigueChannel,
   type FatigueCheckinValues,
@@ -393,6 +395,31 @@ async function coordinatorProgramTx(
   return { medicoId, program };
 }
 
+/**
+ * Trava a linha da versão (FOR UPDATE) antes de ler o status: substituir, descartar e publicar o
+ * mesmo rascunho em paralelo ficam em fila, e a pergunta nunca entra numa versão já publicada (o
+ * gatilho `fatigue_questions_guard` trava a mesma linha). Versão publicada não passa pela policy de
+ * UPDATE, então nada é travado e a leitura seguinte recusa a mudança.
+ */
+async function lockVersionTx(
+  tx: TenantTransaction,
+  orgId: string,
+  programId: string,
+  versionId: string,
+) {
+  await tx
+    .select({ id: versions.id })
+    .from(versions)
+    .where(
+      and(
+        eq(versions.orgId, orgId),
+        eq(versions.programId, programId),
+        eq(versions.id, versionId),
+      ),
+    )
+    .for("update");
+}
+
 /** Novo rascunho (no máximo um por programa), com as perguntas escritas pelo coordenador. */
 export async function createFatigueDraft(
   ctx: TenantContext,
@@ -438,6 +465,7 @@ export async function replaceFatigueDraft(
     () =>
       actorTx(ctx, async (tx) => {
         const { program } = await coordinatorProgramTx(tx, ctx, companyId);
+        await lockVersionTx(tx, ctx.tenantId, program.id, versionId);
         const version = await versionTx(tx, ctx.tenantId, program.id, versionId);
         const blocked = versionChangeError(version.status);
         if (blocked) throw new ValidationError(blocked);
@@ -464,6 +492,7 @@ export async function deleteFatigueDraft(
     () =>
       actorTx(ctx, async (tx) => {
         const { program } = await coordinatorProgramTx(tx, ctx, companyId);
+        await lockVersionTx(tx, ctx.tenantId, program.id, versionId);
         const version = await versionTx(tx, ctx.tenantId, program.id, versionId);
         const blocked = versionChangeError(version.status);
         if (blocked) throw new ValidationError(blocked);
@@ -494,6 +523,7 @@ export async function publishFatigueVersion(
     () =>
       actorTx(ctx, async (tx) => {
         const { medicoId, program } = await coordinatorProgramTx(tx, ctx, companyId);
+        await lockVersionTx(tx, ctx.tenantId, program.id, versionId);
         const version = await versionTx(tx, ctx.tenantId, program.id, versionId);
         const blocked = publishVersionError({
           status: version.status,
@@ -864,65 +894,79 @@ type CellRow = {
   cell_question_id: string;
   cell_status: FatigueCellStatus;
   cell_workers: number | null;
-  cell_answers: number | null;
-  cell_values: (number | string)[] | null;
+  cell_yes: number | null;
+  cell_no: number | null;
+  cell_mean: number | string | null;
+  cell_median: number | string | null;
+  cell_buckets: number[] | null;
 };
 
 export type FatigueAggregatesView = {
   program: FatigueProgramView | null;
-  versions: { id: string; version: number }[];
-  version: { id: string; version: number } | null;
+  /** Meses fechados disponíveis (AAAA-MM), do mais recente ao mais antigo. */
+  months: string[];
+  /** Mês exibido (padrão: o fechado mais recente); null sem mês fechado. */
+  month: string | null;
   minGroupSize: number | null;
-  freeTextQuestions: number;
+  graceDays: number;
   questions: FatigueAggregateQuestion[];
 };
 
+const toNumber = (value: number | string | null) =>
+  value === null ? null : Number(value);
+
 /**
- * Agregados da versão publicada (padrão: a vigente) sobre todo o período do programa, por empresa
- * e por GES, já suprimidos pela função do banco e pela regra do app. Nenhuma linha individual.
+ * Agregados de um mês fechado (padrão: o mais recente), por empresa e por GES, calculados e
+ * suprimidos pela função do banco (só números agregados, nunca valores individuais) e com a
+ * supressão reaplicada pelo app. Mês aberto, no prazo de registro ou fora do período → VALIDATION.
  */
 export async function getFatigueAggregates(
   ctx: TenantContext,
   companyId: string,
-  versionId?: string,
+  month?: string,
 ): Promise<FatigueAggregatesView> {
   return actorTx(ctx, async (tx) => {
     await companyTx(tx, ctx.tenantId, companyId);
     const program = await programTx(tx, ctx.tenantId, companyId);
-    const empty = {
+    const empty: FatigueAggregatesView = {
       program,
-      versions: [],
-      version: null,
+      months: [],
+      month: null,
       minGroupSize: program?.minGroupSize ?? null,
-      freeTextQuestions: 0,
+      graceDays: FATIGUE_LATE_GRACE_DAYS,
       questions: [],
     };
     if (!program) return empty;
-    const all = await versionsTx(tx, ctx.tenantId, program.id);
-    const published = all.filter((v) => v.status === "published");
-    const version = versionId
-      ? published.find((v) => v.id === versionId)
-      : currentPublishedVersion(published);
-    if (versionId && !version) throw new NotFoundError();
-    const versionList = published.map((v) => ({ id: v.id, version: v.version }));
-    if (!version) return { ...empty, versions: versionList };
+    const months = closedFatigueMonths(program);
+    if (month && !months.includes(month))
+      throw new ValidationError(
+        "Só há agregados de mês fechado dentro do período do programa.",
+        {
+          month: "Mês aberto, ainda no prazo de registro ou fora do período do programa.",
+        },
+      );
+    const selected = month ?? months[0];
+    if (!selected) return { ...empty, months };
     const cells = (await tx.execute(
-      // Valores em JSON (o driver não converte numeric[]); nunca saem do servidor.
-      sql`select cell_group, cell_ges_id, cell_question_id, cell_status, cell_workers, cell_answers,
-            array_to_json(cell_values) as cell_values
-          from public.fatigue_program_aggregate_cells(${program.id}::uuid, ${version.id}::uuid)`,
+      // Faixas em JSON (o driver não converte int[]).
+      sql`select cell_group, cell_ges_id, cell_question_id, cell_status, cell_workers, cell_yes,
+            cell_no, cell_mean, cell_median, array_to_json(cell_buckets) as cell_buckets
+          from public.fatigue_program_aggregate_cells(${program.id}::uuid, ${`${selected}-01`}::date)`,
     )) as unknown as CellRow[];
+    const published = (await versionsTx(tx, ctx.tenantId, program.id)).filter(
+      (v) => v.status === "published",
+    );
     const gesNames = new Map(
       (await companyGesTx(tx, ctx.tenantId, companyId)).map((g) => [g.id, g.name]),
     );
     return {
-      program,
-      versions: versionList,
-      version: { id: version.id, version: version.version },
-      minGroupSize: program.minGroupSize,
-      freeTextQuestions: version.questions.filter((q) => q.kind === "free_text").length,
+      ...empty,
+      months,
+      month: selected,
       questions: buildFatigueAggregates({
-        questions: version.questions,
+        questions: published.flatMap((v) =>
+          v.questions.map((q) => ({ ...q, version: v.version })),
+        ),
         minGroupSize: program.minGroupSize,
         gesNames,
         cells: cells.map((c) => ({
@@ -931,8 +975,11 @@ export async function getFatigueAggregates(
           questionId: c.cell_question_id,
           status: c.cell_status,
           workers: c.cell_workers,
-          answers: c.cell_answers,
-          values: c.cell_values ? c.cell_values.map(Number) : null,
+          yes: c.cell_yes,
+          no: c.cell_no,
+          mean: toNumber(c.cell_mean),
+          median: toNumber(c.cell_median),
+          buckets: c.cell_buckets ? c.cell_buckets.map(Number) : null,
         })),
       }),
     };

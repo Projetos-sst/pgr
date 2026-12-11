@@ -6,6 +6,7 @@ import { formatCivilDate, formatInstantDate } from "@/shared/dates";
 import {
   FATIGUE_CELL_STATUS_LABELS,
   FATIGUE_EMPTY_QUESTIONNAIRE_HELP,
+  FATIGUE_LATE_ENTRIES_NOTE,
   FATIGUE_QUESTION_KIND_LABELS,
   FATIGUE_SCOPE_LABELS,
   FATIGUE_VERSION_STATUS_LABELS,
@@ -27,12 +28,25 @@ export const dynamic = "force-dynamic";
 const fmt = (n: number | null) =>
   n === null ? "—" : n.toLocaleString("pt-BR", { maximumFractionDigits: 2 });
 
+const formatMonth = (month: string) =>
+  new Date(`${month}-15T12:00:00Z`).toLocaleDateString("pt-BR", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
 function CellView({ cell }: { cell: FatigueAggregateCell }) {
+  if (cell.status === "homogeneous")
+    return (
+      <span className="text-text-subtle">
+        n = {cell.workers} trabalhadores · {FATIGUE_CELL_STATUS_LABELS.homogeneous}
+      </span>
+    );
   if (cell.status !== "ok" || !cell.stats)
     return (
       <span className="text-text-subtle">{FATIGUE_CELL_STATUS_LABELS[cell.status]}</span>
     );
-  const head = `n = ${cell.n} respostas · ${cell.workers} trabalhadores`;
+  const head = `n = ${cell.workers} trabalhadores`;
   if (cell.stats.kind === "yes_no")
     return (
       <span>
@@ -45,7 +59,9 @@ function CellView({ cell }: { cell: FatigueAggregateCell }) {
         {head} · média {fmt(cell.stats.mean)} · mediana {fmt(cell.stats.median)}
       </span>
       <span className="text-text-subtle text-xs">
-        {cell.stats.buckets.map((b) => `${b.label}: ${b.count}`).join(" · ")}
+        {cell.stats.buckets
+          ? cell.stats.buckets.map((b) => `${b.label}: ${b.count}`).join(" · ")
+          : "faixas ocultas (uma faixa concentra todas as respostas)"}
       </span>
     </span>
   );
@@ -61,11 +77,11 @@ export default async function FatigueProgramPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ versionId?: string }>;
+  searchParams: Promise<{ month?: string }>;
 }) {
   await requireOfficeStaffPage();
   const { id } = await params;
-  const { versionId } = await searchParams;
+  const { month } = await searchParams;
   const company = await getCompanyAction(id);
   if (!company.ok) notFound();
   const result = await getFatigueProgramAction(id);
@@ -78,7 +94,7 @@ export default async function FatigueProgramPage({
   const { program, canConfigure, ges } = result.data;
   const [versions, aggregates] = await Promise.all([
     listFatigueVersionsAction(id),
-    getFatigueAggregatesAction(id, versionId),
+    getFatigueAggregatesAction(id, month),
   ]);
   const versionList = versions.ok ? versions.data : [];
   const draft = versionList.find((v) => v.status === "draft") ?? null;
@@ -209,46 +225,50 @@ export default async function FatigueProgramPage({
         <h2 className="text-text text-base font-semibold">Agregados</h2>
         {!aggregates.ok ? (
           <p role="alert">{aggregates.error.message}</p>
-        ) : !aggregates.data.version ? (
+        ) : !aggregates.data.month ? (
           <p role="status" className="text-text-subtle">
-            Sem versão publicada do questionário: ainda não há agregados.
+            Ainda não há mês fechado no período do programa: os agregados aparecem só
+            depois que o mês termina e o prazo de registro ({aggregates.data.graceDays}{" "}
+            dias) passa.
           </p>
         ) : (
           <>
             <p className="text-text-subtle text-xs">
-              Versão {aggregates.data.version.version}, todo o período do programa. Grupo
-              com menos de {aggregates.data.minGroupSize} trabalhadores aparece como
-              “grupo insuficiente”; quando um GES é insuficiente, o detalhamento por GES
-              daquela pergunta fica oculto para que o total da empresa não permita
-              deduzi-lo. Texto livre não é agregado
-              {aggregates.data.freeTextQuestions
-                ? ` (${aggregates.data.freeTextQuestions} pergunta(s) de texto livre fora)`
-                : ""}
-              .
+              Mês fechado de {formatMonth(aggregates.data.month)}: um valor por
+              trabalhador (o último check-in do mês), com os registros feitos até{" "}
+              {aggregates.data.graceDays} dias após o fim do mês —{" "}
+              {FATIGUE_LATE_ENTRIES_NOTE}, e o mês não muda depois de fechado. Grupo com
+              menos de {aggregates.data.minGroupSize} trabalhadores aparece como “grupo
+              insuficiente” (sem nomear o GES); respostas todas iguais aparecem só com o
+              n; quando um grupo é suprimido, o detalhamento por GES daquela pergunta fica
+              oculto para que o total da empresa não permita deduzi-lo. Texto livre não é
+              agregado.
             </p>
-            {aggregates.data.versions.length > 1 ? (
+            {aggregates.data.months.length > 1 ? (
               <p className="flex flex-wrap gap-2 text-xs">
-                Outras versões:
-                {aggregates.data.versions.map((v) => (
-                  <Link
-                    key={v.id}
-                    href={`/companies/${id}/fatigue-program?versionId=${v.id}`}
-                    className="underline"
-                  >
-                    versão {v.version}
-                  </Link>
-                ))}
+                Outros meses fechados:
+                {aggregates.data.months
+                  .filter((m) => m !== aggregates.data.month)
+                  .map((m) => (
+                    <Link
+                      key={m}
+                      href={`/companies/${id}/fatigue-program?month=${m}`}
+                      className="underline"
+                    >
+                      {formatMonth(m)}
+                    </Link>
+                  ))}
               </p>
             ) : null}
-            {!aggregates.data.questions.some((q) => q.company) ? (
+            {aggregates.data.questions.length === 0 ? (
               <p role="status" className="text-text-subtle">
-                Nenhum check-in registrado nesta versão.
+                Nenhum check-in registrado neste mês.
               </p>
             ) : (
               aggregates.data.questions.map((q) => (
                 <article key={q.questionId} className="flex flex-col gap-1">
                   <h3 className="font-semibold">
-                    {q.position}. {q.text}
+                    v{q.version} · {q.position}. {q.text}
                   </h3>
                   <ul className="flex flex-col gap-1 pl-2">
                     {[q.company, ...q.breakdown]

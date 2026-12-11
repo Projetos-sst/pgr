@@ -5,6 +5,7 @@ import * as repo from "@/shared/db/repositories/fatigue-program";
 import {
   checkinChannelError,
   fatigueCheckinInputSchema,
+  fatigueMonthSchema,
   fatigueProgramInputSchema,
   fatigueQuestionnaireDraftSchema,
 } from "@/shared/domains/medicine/fatigue-program";
@@ -115,14 +116,15 @@ export async function createCheckin(
   return repo.insertFatigueCheckin(ctx, companyUuid(companyId), values);
 }
 
+/** Agregados de um mês fechado (`AAAA-MM`; padrão: o fechado mais recente). */
 export async function getAggregates(
   ctx: TenantContext,
   companyId: string,
-  versionId?: string,
+  month?: string,
 ) {
   return repo.getFatigueAggregates(
     ctx,
     companyUuid(companyId),
-    versionId ? versionUuid(versionId) : undefined,
+    month ? fatigueMonthSchema.parse(month) : undefined,
   );
 }

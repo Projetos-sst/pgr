@@ -1,7 +1,7 @@
 /**
  * Programa de fadiga — check-in de sono e jornada (NOB-142, MED-23). Regras puras: validação das
- * entradas, imutabilidade da versão publicada do questionário, validação das respostas, cálculo dos
- * agregados e supressão de grupos pequenos.
+ * entradas, imutabilidade da versão publicada do questionário, validação das respostas, meses
+ * fechados dos agregados (calculados no banco) e supressão de grupos pequenos.
  *
  * Sem critério clínico (decisão do tech lead, pendência M5 com o médico): o sistema não traz
  * escala validada (Karolinska, Epworth, Samn-Perelli etc.; licença a conferir, ANAMT-RQ-34), não
@@ -376,129 +376,111 @@ export function checkinDateError(
 }
 
 // ---------------------------------------------------------------------------------------------
-// Agregados
+// Agregados (meses fechados)
 // ---------------------------------------------------------------------------------------------
 
-export type FatigueGroupKind = "company" | "ges" | "no_ges";
-export type FatigueCellStatus = "ok" | "insufficient" | "withheld";
+/**
+ * Prazo de registro após o fim do mês: check-ins com data no mês registrados até o dia 5 do mês
+ * seguinte (horário de São Paulo) entram; depois disso o mês fecha e congela. Mesmo valor da
+ * função `fatigue_program_aggregate_cells` (migration 0105).
+ */
+export const FATIGUE_LATE_GRACE_DAYS = 5;
+export const FATIGUE_LATE_ENTRIES_NOTE = "registros fora do prazo não entram";
+export const FATIGUE_OTHER_GROUPS_LABEL = "Outros grupos (insuficiente)";
+
+export const fatigueMonthSchema = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mês inválido (use AAAA-MM).");
+
+const utcDay = (d: Date) => d.toISOString().slice(0, 10);
+
+/** Último dia do mês `AAAA-MM`. */
+export function fatigueMonthEnd(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return utcDay(new Date(Date.UTC(y, m, 0)));
+}
+
+/** Último dia em que um check-in do mês ainda entra (fim do mês + prazo). */
+export function fatigueMonthDeadline(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return utcDay(new Date(Date.UTC(y, m, FATIGUE_LATE_GRACE_DAYS)));
+}
+
+/** Mês fechado: o prazo de registro já passou (hoje é depois do último dia do prazo). */
+export function isFatigueMonthClosed(month: string, today: string = todayInSaoPaulo()) {
+  return today > fatigueMonthDeadline(month);
+}
+
+/**
+ * Meses fechados dentro do período do programa, do mais recente ao mais antigo. Mês aberto (ou
+ * ainda no prazo de registro) nunca aparece: os números de um mês não mudam entre leituras.
+ */
+export function closedFatigueMonths(
+  program: { periodStart: string; periodEnd: string | null },
+  today: string = todayInSaoPaulo(),
+): string[] {
+  const last = program.periodEnd && program.periodEnd < today ? program.periodEnd : today;
+  const months: string[] = [];
+  let [y, m] = program.periodStart.slice(0, 7).split("-").map(Number);
+  const end = last.slice(0, 7);
+  for (;;) {
+    const month = `${y}-${String(m).padStart(2, "0")}`;
+    if (month > end) break;
+    if (isFatigueMonthClosed(month, today)) months.push(month);
+    if (m === 12) [y, m] = [y + 1, 1];
+    else m += 1;
+  }
+  return months.reverse();
+}
+
+export type FatigueGroupKind = "company" | "ges" | "no_ges" | "others";
+export type FatigueCellStatus = "ok" | "homogeneous" | "insufficient" | "withheld";
 
 export const FATIGUE_CELL_STATUS_LABELS: Record<FatigueCellStatus, string> = {
   ok: "",
+  homogeneous: "respostas homogêneas — oculto",
   insufficient: "grupo insuficiente",
-  withheld: "oculto para não permitir dedução de grupo insuficiente",
+  withheld: "oculto para não permitir dedução de grupo suprimido",
 };
 
 /**
- * Regra de supressão (documentada em docs/api/api-design.md e repetida no banco pela função
- * `fatigue_program_aggregate_cells`, migration 0105):
- * 1. primária: célula (grupo x pergunta) com menos trabalhadores distintos que `minGroupSize` é
- *    "grupo insuficiente", sem números;
- * 2. complementar: se qualquer célula do detalhamento (GES ou "sem GES") de uma pergunta é
- *    insuficiente, todas as células de detalhamento dessa pergunta ficam ocultas — o total da
- *    empresa menos os GES visíveis revelaria o grupo suprimido. O total da empresa continua (ou é
- *    insuficiente pela regra 1);
- * 3. texto livre nunca é agregado.
+ * Rótulos das faixas fixas e neutras (só contagem, sem interpretação), na ordem das contagens que
+ * a função do banco devolve. Escala: 0–2, 3–4, 5–6, 7–8, 9–10. Horas: limite inferior inclusivo.
  */
-export function classifyFatigueCells<
-  T extends { group: FatigueGroupKind; questionId: string; workers: number | null },
->(cells: readonly T[], minGroupSize: number): (T & { status: FatigueCellStatus })[] {
-  const sufficient = (c: T) => c.workers !== null && c.workers >= minGroupSize;
-  const blocked = new Set(
-    cells.filter((c) => c.group !== "company" && !sufficient(c)).map((c) => c.questionId),
-  );
-  return cells.map((c) => ({
-    ...c,
-    status: !sufficient(c)
-      ? "insufficient"
-      : c.group !== "company" && blocked.has(c.questionId)
-        ? "withheld"
-        : "ok",
-  }));
-}
-
-const round2 = (n: number) => Math.round(n * 100) / 100;
-
-export function mean(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  return round2(values.reduce((sum, v) => sum + v, 0) / values.length);
-}
-
-export function median(values: readonly number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return round2(sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2);
-}
-
-/**
- * Faixas fixas e neutras (só contagem, sem interpretação): `min` inclusivo, `below` exclusivo
- * (a última fecha o intervalo do campo).
- */
-export const FATIGUE_BUCKETS: Record<
-  "scale_0_10" | "hours",
-  { label: string; min: number; below: number }[]
-> = {
-  scale_0_10: [
-    { label: "0–2", min: 0, below: 3 },
-    { label: "3–4", min: 3, below: 5 },
-    { label: "5–6", min: 5, below: 7 },
-    { label: "7–8", min: 7, below: 9 },
-    { label: "9–10", min: 9, below: Infinity },
-  ],
+export const FATIGUE_BUCKET_LABELS: Record<"scale_0_10" | "hours", readonly string[]> = {
+  scale_0_10: ["0–2", "3–4", "5–6", "7–8", "9–10"],
   hours: [
-    { label: "0 a menos de 4 h", min: 0, below: 4 },
-    { label: "4 a menos de 6 h", min: 4, below: 6 },
-    { label: "6 a menos de 8 h", min: 6, below: 8 },
-    { label: "8 a menos de 10 h", min: 8, below: 10 },
-    { label: "10 a menos de 12 h", min: 10, below: 12 },
-    { label: "12 a 24 h", min: 12, below: Infinity },
+    "0 a menos de 4 h",
+    "4 a menos de 6 h",
+    "6 a menos de 8 h",
+    "8 a menos de 10 h",
+    "10 a menos de 12 h",
+    "12 a 24 h",
   ],
 };
-
-export function bucketCounts(
-  kind: "scale_0_10" | "hours",
-  values: readonly number[],
-): { label: string; count: number }[] {
-  return FATIGUE_BUCKETS[kind].map((b) => ({
-    label: b.label,
-    count: values.filter((v) => v >= b.min && v < b.below).length,
-  }));
-}
 
 export type FatigueCellStats =
   | {
       kind: "scale_0_10" | "hours";
       mean: number | null;
       median: number | null;
-      buckets: { label: string; count: number }[];
+      /** null quando uma faixa só concentraria todas as respostas. */
+      buckets: { label: string; count: number }[] | null;
     }
   | { kind: "yes_no"; yes: number; no: number };
 
-export function cellStats(
-  kind: Exclude<FatigueQuestionKind, "free_text">,
-  values: readonly number[],
-): FatigueCellStats {
-  if (kind === "yes_no") {
-    const yes = values.filter((v) => v === 1).length;
-    return { kind, yes, no: values.length - yes };
-  }
-  return {
-    kind,
-    mean: mean(values),
-    median: median(values),
-    buckets: bucketCounts(kind, values),
-  };
-}
-
+/** Célula como a função do banco devolve: só números agregados, nunca valores individuais. */
 export type FatigueRawCell = {
   group: FatigueGroupKind;
   gesId: string | null;
   questionId: string;
-  /** Situação dada pelo banco (a mais restritiva vale). */
   status: FatigueCellStatus;
   workers: number | null;
-  answers: number | null;
-  values: number[] | null;
+  yes: number | null;
+  no: number | null;
+  mean: number | null;
+  median: number | null;
+  buckets: number[] | null;
 };
 
 export type FatigueAggregateCell = {
@@ -506,13 +488,14 @@ export type FatigueAggregateCell = {
   gesId: string | null;
   label: string;
   status: FatigueCellStatus;
+  /** n = trabalhadores (um valor por trabalhador no mês); só em "ok" e "homogeneous". */
   workers: number | null;
-  n: number | null;
   stats: FatigueCellStats | null;
 };
 
 export type FatigueAggregateQuestion = {
   questionId: string;
+  version: number;
   position: number;
   kind: Exclude<FatigueQuestionKind, "free_text">;
   text: string;
@@ -520,14 +503,101 @@ export type FatigueAggregateQuestion = {
   breakdown: FatigueAggregateCell[];
 };
 
+const isBreakdown = (c: { group: FatigueGroupKind }) =>
+  c.group === "ges" || c.group === "no_ges";
+const singleBucket = (buckets: readonly number[] | null) =>
+  !buckets || buckets.filter((n) => n > 0).length <= 1;
+
 /**
- * Agregados por pergunta (texto livre fora) a partir das células do banco: reaplica a supressão
- * (a mais restritiva entre banco e app vale) e só calcula números das células "ok". Os valores
- * brutos não saem daqui.
+ * Segunda barreira (a mesma regra da função `fatigue_program_aggregate_cells`, migration 0105,
+ * documentada em docs/api/api-design.md) sobre as células de UMA pergunta. Só restringe:
+ * 1. grupo mínimo: célula com menos trabalhadores que `minGroupSize` → insuficiente, sem números;
+ * 2. homogeneidade: sim/não com todas as respostas iguais → só o n; faixas somem quando uma faixa
+ *    concentra todas as respostas (em qualquer célula do detalhamento, somem em todas);
+ * 3. complementar: detalhamento (GES ou "sem GES") com alguma célula insuficiente ou homogênea →
+ *    todo o detalhamento oculto; o total da empresa continua;
+ * 4. GES insuficientes nunca são nomeados: viram uma linha "Outros grupos (insuficiente)", só
+ *    quando são dois ou mais (com um só, a linha não aparece).
+ */
+export function restrictFatigueCells(
+  cells: readonly FatigueRawCell[],
+  minGroupSize: number,
+): FatigueRawCell[] {
+  const stepped = cells.map((c): FatigueRawCell => {
+    if (c.status !== "ok" && c.status !== "homogeneous") return c;
+    if (c.workers === null || c.workers < minGroupSize)
+      return { ...c, status: "insufficient" };
+    if (
+      c.status === "ok" &&
+      c.yes !== null &&
+      c.no !== null &&
+      (c.yes === 0 || c.no === 0)
+    )
+      return { ...c, status: "homogeneous" };
+    return c;
+  });
+  const breakdown = stepped.filter(isBreakdown);
+  const insufficient = breakdown.filter((c) => c.status === "insufficient");
+  // O banco só manda a linha "others" com dois ou mais grupos insuficientes.
+  const others = insufficient.length >= 2 || stepped.some((c) => c.group === "others");
+  const blocked = others || breakdown.some((c) => c.status !== "ok");
+  const hideBreakdownBuckets = breakdown.some((c) => singleBucket(c.buckets));
+  const out: FatigueRawCell[] = [];
+  for (const c of stepped) {
+    if (c.group === "others" || (isBreakdown(c) && c.status === "insufficient")) continue;
+    const status: FatigueCellStatus = isBreakdown(c) && blocked ? "withheld" : c.status;
+    const hideBuckets = isBreakdown(c) ? hideBreakdownBuckets : singleBucket(c.buckets);
+    out.push({
+      ...c,
+      status,
+      workers: status === "ok" || status === "homogeneous" ? c.workers : null,
+      buckets: status === "ok" && !hideBuckets ? c.buckets : null,
+    });
+  }
+  const questionId = cells[0]?.questionId;
+  if (others && questionId)
+    out.push({
+      group: "others",
+      gesId: null,
+      questionId,
+      status: "insufficient",
+      workers: null,
+      yes: null,
+      no: null,
+      mean: null,
+      median: null,
+      buckets: null,
+    });
+  return out;
+}
+
+function statsFor(
+  kind: Exclude<FatigueQuestionKind, "free_text">,
+  c: FatigueRawCell,
+): FatigueCellStats | null {
+  if (c.status !== "ok") return null;
+  if (kind === "yes_no") return { kind, yes: c.yes ?? 0, no: c.no ?? 0 };
+  const labels = FATIGUE_BUCKET_LABELS[kind];
+  return {
+    kind,
+    mean: c.mean,
+    median: c.median,
+    buckets:
+      c.buckets && c.buckets.length === labels.length
+        ? labels.map((label, i) => ({ label, count: c.buckets![i] }))
+        : null,
+  };
+}
+
+/**
+ * Agregados de um mês fechado por pergunta (texto livre fora), a partir das células já
+ * calculadas e suprimidas pelo banco; o app reaplica a supressão (`restrictFatigueCells`) e só
+ * dá forma aos números. Perguntas sem nenhuma resposta no mês ficam de fora.
  */
 export function buildFatigueAggregates(input: {
   questions: readonly {
     id: string;
+    version: number;
     position: number;
     kind: FatigueQuestionKind;
     text: string;
@@ -536,53 +606,55 @@ export function buildFatigueAggregates(input: {
   minGroupSize: number;
   gesNames: ReadonlyMap<string, string>;
 }): FatigueAggregateQuestion[] {
-  const app = classifyFatigueCells(input.cells, input.minGroupSize);
   const label = (c: FatigueRawCell) =>
     c.group === "company"
       ? "Empresa (total)"
-      : c.group === "no_ges"
-        ? "Sem GES"
-        : (input.gesNames.get(c.gesId ?? "") ?? "GES");
+      : c.group === "others"
+        ? FATIGUE_OTHER_GROUPS_LABEL
+        : c.group === "no_ges"
+          ? "Sem GES"
+          : (input.gesNames.get(c.gesId ?? "") ?? "GES");
+  const order: Record<FatigueGroupKind, number> = {
+    company: 0,
+    ges: 1,
+    no_ges: 2,
+    others: 3,
+  };
   return [...input.questions]
     .filter(
       (q): q is typeof q & { kind: Exclude<FatigueQuestionKind, "free_text"> } =>
         q.kind !== "free_text",
     )
-    .sort((a, b) => a.position - b.position)
-    .map((q) => {
-      const cells = app
-        .filter((c) => c.questionId === q.id)
-        .map((c): FatigueAggregateCell => {
-          // O banco já suprimiu (vale a situação dele); célula "ok" no banco ainda passa pela
-          // regra do app, que só pode restringir mais.
-          const dbStatus = input.cells[app.indexOf(c)].status;
-          const status = dbStatus !== "ok" ? dbStatus : c.status;
-          const ok = status === "ok" && c.values !== null;
-          return {
-            group: c.group,
-            gesId: c.gesId,
-            label: label(c),
-            status: ok ? "ok" : status === "ok" ? "insufficient" : status,
-            workers: ok ? c.workers : null,
-            n: ok ? (c.answers ?? c.values!.length) : null,
-            stats: ok ? cellStats(q.kind, c.values!) : null,
-          };
-        });
-      return {
-        questionId: q.id,
-        position: q.position,
-        kind: q.kind,
-        text: q.text,
-        company: cells.find((c) => c.group === "company") ?? null,
-        breakdown: cells
-          .filter((c) => c.group !== "company")
-          .sort((a, b) =>
-            a.group === b.group
-              ? a.label.localeCompare(b.label, "pt-BR")
-              : a.group === "ges"
-                ? -1
-                : 1,
-          ),
-      };
+    .sort((a, b) => b.version - a.version || a.position - b.position)
+    .flatMap((q) => {
+      const raw = input.cells.filter((c) => c.questionId === q.id);
+      if (raw.length === 0) return [];
+      const cells = restrictFatigueCells(raw, input.minGroupSize).map(
+        (c): FatigueAggregateCell => ({
+          group: c.group,
+          gesId: c.group === "ges" ? c.gesId : null,
+          label: label(c),
+          status: c.status,
+          workers: c.workers,
+          stats: statsFor(q.kind, c),
+        }),
+      );
+      return [
+        {
+          questionId: q.id,
+          version: q.version,
+          position: q.position,
+          kind: q.kind,
+          text: q.text,
+          company: cells.find((c) => c.group === "company") ?? null,
+          breakdown: cells
+            .filter((c) => c.group !== "company")
+            .sort(
+              (a, b) =>
+                order[a.group] - order[b.group] ||
+                a.label.localeCompare(b.label, "pt-BR"),
+            ),
+        },
+      ];
     });
 }
