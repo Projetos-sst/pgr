@@ -116,3 +116,33 @@ BEGIN
   NEW.reviewed_fingerprint := public.aso_exam_review_fingerprint(doc.org_id, doc.health_exam_id);
   RETURN NEW;
 END $$;
+--> statement-breakpoint
+-- Custom (NOB-110, revisão integrada A5): a exclusão do exame de ORIGEM de um aproveitamento
+-- vigente. A FK health_exam_procedures -> health_exams é CASCADE e a ação referencial roda como
+-- dono da tabela, então o gatilho health_exam_procedures_delete_guard (0101), que só vale para o
+-- app_runtime, não barra os complementares apagados pela cascata: o aceite do outro exame ficava
+-- apontando para um procedimento inexistente. Este gatilho barra no próprio exame, para o
+-- app_runtime (o owner, em migrations e manutenção, não passa por aqui). O ASO assinado já é barrado
+-- pela FK fk_aso_signed_exam (NO ACTION). 23503 com a constraint health_exams_in_use: o app mapeia
+-- para IN_USE (deleteHealthExam).
+CREATE OR REPLACE FUNCTION public.health_exams_delete_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF current_user <> 'app_runtime' THEN
+    RETURN OLD;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.aso_procedure_reuses r
+               JOIN public.health_exam_procedures p ON p.id = r.source_procedure_id AND p.org_id = r.org_id
+              WHERE p.org_id = OLD.org_id AND p.health_exam_id = OLD.id AND r.action = 'accepted'
+                AND NOT EXISTS (SELECT 1 FROM public.aso_procedure_reuses v
+                                 WHERE v.org_id = r.org_id AND v.revokes_id = r.id)) THEN
+    RAISE EXCEPTION 'Um complementar deste exame está aproveitado (aceite vigente) em outro exame: o exame não é excluído enquanto o aceite valer. Peça ao médico responsável pelo PCMSO a revogação do aproveitamento.'
+      USING ERRCODE = '23503', CONSTRAINT = 'health_exams_in_use';
+  END IF;
+  RETURN OLD;
+END $$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.health_exams_delete_guard() FROM PUBLIC;
+--> statement-breakpoint
+CREATE TRIGGER health_exams_delete_guard BEFORE DELETE ON public.health_exams
+  FOR EACH ROW EXECUTE FUNCTION public.health_exams_delete_guard();

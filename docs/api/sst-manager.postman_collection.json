@@ -7639,7 +7639,8 @@
               "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "health-exams", "{{healthExamId}}"]
-            }
+            },
+            "description": "204 ao excluir. 409 IN_USE quando o exame tem prévia de ASO arquivada, ASO assinado, dispensa médica, aproveitamento, ou quando um complementar dele é a ORIGEM de um aproveitamento vigente em outro exame (gatilho health_exams_delete_guard, 0106; NOB-110 A5). Revogado o aceite, a origem volta a ser excluível."
           }
         }
       ]

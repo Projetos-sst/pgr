@@ -549,6 +549,34 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     });
   });
 
+  it("A5: o exame de ORIGEM de um aproveitamento vigente não é excluído (app → IN_USE; SQL direto do app_runtime → 23503)", async () => {
+    const { exam: source, proc } = await priorAudiometry("2026-08-25");
+    const admission = await newExam({ examType: "admissional" });
+    const accepted = await recordProcedureReuse(doctor, admission.id, {
+      sourceProcedureId: proc.id,
+      justification: REUSE_TEXT,
+    });
+    // A FK health_exam_procedures → health_exams é CASCADE e a ação referencial roda como dono da
+    // tabela: o gatilho do complementar (0101) não barra; o de health_exams (0106) barra.
+    await expect(deleteHealthExam("org_a", source.id)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/aproveitamento de exame complementar/),
+    });
+    await expect(
+      asRuntime("staff", (tx) => tx`delete from health_exams where id = ${source.id}`),
+    ).rejects.toMatchObject({ code: "23503", constraint_name: "health_exams_in_use" });
+    const [{ n }] =
+      await admin`select count(*)::int as n from health_exam_procedures where id = ${proc.id}`;
+    expect(n).toBe(1);
+    expect(await blocking(admission.id)).toEqual([]);
+
+    // Revogado o aceite, a origem volta a ser excluível (nada mais depende dela).
+    await revokeProcedureReuse(doctor, admission.id, accepted.id, {
+      justification: "Exposição mudou: refazer a audiometria.",
+    });
+    await expect(deleteHealthExam("org_a", source.id)).resolves.toBe(true);
+  });
+
   it("aproveitamento recusado fora dos 90 dias (NR-7 7.5.17), de outra empresa (MED-07) ou fora do admissional", async () => {
     const { proc: old } = await priorAudiometry("2026-07-21");
     const admission = await newExam({ examType: "admissional" });

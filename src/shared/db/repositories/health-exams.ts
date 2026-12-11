@@ -329,7 +329,20 @@ export async function deleteHealthExam(orgId: string, id: string): Promise<boole
       // O RH não lê o prontuário (RLS): a FK RESTRICT do banco é quem barra a exclusão.
       if (isClinicalHistoryFkViolation(error))
         throw new EntityInUseError(EXAM_WITH_CLINICAL_HISTORY_MESSAGE);
+      // Gatilho health_exams_delete_guard (0106, A5): origem de aproveitamento vigente aceito entre
+      // a conferência acima e o DELETE.
+      if (isExamInUseViolation(error)) throw new EntityInUseError(EXAM_WITH_ASO_MESSAGE);
       throw error;
     }
   });
+}
+
+function isExamInUseViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    const e = current as { code?: string; constraint_name?: string };
+    if (e.code === "23503" && e.constraint_name === "health_exams_in_use") return true;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
