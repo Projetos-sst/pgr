@@ -6854,7 +6854,7 @@
               }
             ],
             "url": {
-              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/aggregates?versionId={{fatigueVersionId}}",
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/fatigue-program/aggregates?month=2026-10",
               "host": ["{{baseUrl}}"],
               "path": [
                 "api",
@@ -6866,12 +6866,13 @@
               ],
               "query": [
                 {
-                  "key": "versionId",
-                  "value": "{{fatigueVersionId}}"
+                  "key": "month",
+                  "value": "2026-10",
+                  "description": "AAAA-MM de um mês fechado (fim do mês + 5 dias já passou). Omitido: o mês fechado mais recente. Mês aberto, no prazo ou fora do período → 422."
                 }
               ]
             },
-            "description": "Agregados (escritório): por pergunta, empresa e GES; n, trabalhadores, média/mediana/faixas (escala e horas) ou sim/não. Grupo com menos de minGroupSize trabalhadores → insufficient; GES insuficiente oculta o detalhamento da pergunta (withheld). Texto livre nunca. Sem interpretação."
+            "description": "Agregados (escritório) de um mês fechado e congelado (registros fora do prazo não entram): um valor por trabalhador (último check-in do mês), por pergunta, empresa e GES; workers (n), média/mediana/faixas (escala e horas, calculadas no banco) ou sim/não. Grupo com menos de minGroupSize trabalhadores → insufficient (GES suprimidos sem nome: uma linha others com dois ou mais); respostas todas iguais → homogeneous (só o n); grupo suprimido oculta o detalhamento da pergunta (withheld). Texto livre nunca. Sem interpretação. Resposta traz months (meses fechados disponíveis), month e graceDays."
           }
         }
       ]
