@@ -23,6 +23,19 @@ jest.mock("@/shared/auth/page-guards", () => ({
 jest.mock("@/shared/server/actions/pgr/companies", () => ({
   getCompanyAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/clinics", () => ({
+  listClinicOptionsAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: [
+      {
+        id: "c2222222-2222-4222-8222-222222222222",
+        name: "Clínica Fictícia",
+        city: "São Luís",
+        state: "MA",
+      },
+    ],
+  }),
+}));
 jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   listExamPlansAction: jest.fn(),
   getExamPlanAction: jest.fn(),
@@ -30,6 +43,10 @@ jest.mock("@/shared/server/actions/medicine/exam-plans", () => ({
   decideExamPlanItemAction: jest.fn(),
   addExamPlanItemAction: jest.fn(),
   approveExamPlanAction: jest.fn(),
+  addExamPlanCriticalActivityAction: jest.fn(),
+  removeExamPlanCriticalActivityAction: jest.fn(),
+  copyPreviousCriticalActivitiesAction: jest.fn(),
+  withdrawPreviousCriticalActivityAction: jest.fn(),
 }));
 
 const COMPANY = "c1111111-1111-4111-8111-111111111111";
@@ -61,6 +78,25 @@ const PLAN = {
       createdAt: "2026-11-02T10:00:00.000Z",
     },
   ],
+  criticalActivities: [] as {
+    id: string;
+    exposureGroup: string;
+    jobRole: string;
+    activityCode: string;
+  }[],
+  criticalActivityHints: [] as {
+    exposureGroup: string;
+    jobRole: string | null;
+    risks: string[];
+  }[],
+  previousCriticalActivities: [] as {
+    exposureGroup: string;
+    jobRole: string;
+    activityCode: string;
+    gesId: string | null;
+    state: "carried" | "withdrawn" | "pending";
+    reason: string | null;
+  }[],
 };
 
 const list = listExamPlansAction as jest.Mock;
@@ -87,6 +123,60 @@ describe("ExamPlanPage", () => {
     expect(screen.getByRole("button", { name: "Registrar decisão" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Acrescentar exame" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Aprovar plano" })).toBeInTheDocument();
+  });
+
+  it("atividades críticas (NOB-110): a coordenadora declara e retira no rascunho; dica não bloqueia", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        canDecide: true,
+        criticalActivities: [
+          {
+            id: "a1",
+            exposureGroup: "Manutenção",
+            jobRole: "",
+            activityCode: "height_work",
+          },
+        ],
+        criticalActivityHints: [
+          { exposureGroup: "Produção", jobRole: null, risks: ["Queda de altura"] },
+        ],
+      },
+    });
+    await renderPage();
+    expect(
+      screen.getByText("Trabalho em altura (NR-35 35.4.4.1)", { selector: "p" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Manutenção · todas as funções/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Retirar" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Declarar atividade crítica" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("note")).toHaveTextContent(
+      /Produção: .*verifique se há atividade crítica.*Queda de altura/,
+    );
+    // A dica não bloqueia a aprovação.
+    expect(screen.getByRole("button", { name: "Aprovar plano" })).toBeInTheDocument();
+  });
+
+  it("atividades críticas: a equipe só lê; plano legado sem declaração não infere nenhuma", async () => {
+    get.mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        status: "approved" as const,
+        approvedAt: "2026-11-02T10:00:00.000Z",
+        canDecide: false,
+      },
+    });
+    await renderPage();
+    expect(
+      screen.getByText("Nenhuma atividade crítica declarada nesta versão."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Declarar atividade crítica" }),
+    ).not.toBeInTheDocument();
   });
 
   it("equipe sem vínculo vê o rascunho, sem controles, e o aviso", async () => {
@@ -143,6 +233,50 @@ describe("ExamPlanPage", () => {
       screen.getByRole("button", { name: "Preparar rascunho a partir da proposta" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Versão 1 · Rascunho descartado/)).toBeInTheDocument();
+  });
+
+  it("atividade crítica da versão anterior: pendente oferece copiar e retirar com motivo", async () => {
+    list.mockResolvedValue({ ok: true, data: [PLAN] });
+    get.mockResolvedValue({
+      ok: true,
+      data: {
+        ...PLAN,
+        canDecide: true,
+        previousCriticalActivities: [
+          {
+            exposureGroup: "Manutenção",
+            jobRole: "",
+            activityCode: "height_work",
+            gesId: null,
+            state: "pending",
+            reason: null,
+          },
+          {
+            exposureGroup: "Pintura",
+            jobRole: "",
+            activityCode: "confined_space",
+            gesId: null,
+            state: "withdrawn",
+            reason: "Setor desativado.",
+          },
+        ],
+      },
+    });
+    await renderPage();
+    expect(
+      screen.getByText("Atividades críticas da versão aprovada em vigor"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Pendente: copie ou retire com motivo.")).toBeInTheDocument();
+    expect(screen.getByText("Retirada: Setor desativado.")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Copiar atividades críticas da versão anterior",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getAllByRole("button", { name: "Retirar da nova versão" }),
+    ).toHaveLength(1);
+    expect(screen.getByLabelText(/Motivo da retirada/)).toBeInTheDocument();
   });
 
   it("sem plano, oferece preparar o rascunho; erro do servidor aparece", async () => {

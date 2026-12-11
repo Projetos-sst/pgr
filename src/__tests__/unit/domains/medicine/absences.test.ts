@@ -6,8 +6,15 @@
 import {
   absenceClinicalNoteSchema,
   absenceInputSchema,
+  absenceListFilterSchema,
+  absenceReturnExamSchema,
   assessAbsence,
+  assessReturnExamLink,
+  checkReturnExamLink,
+  matchesReturnExamFilter,
   periodsOverlap,
+  returnExamLinkWindow,
+  RETURN_EXAM_LINK_WINDOW_DAYS,
 } from "@/shared/domains/medicine/absences";
 
 const EMP = "11111111-1111-4111-8111-111111111111";
@@ -214,5 +221,164 @@ describe("schemas", () => {
     expect(
       absenceClinicalNoteSchema.parse({ content: "Atestado fictício de 10 dias." }),
     ).toBeTruthy();
+  });
+});
+
+describe("vínculo do exame de retorno (NOB-139, NR-7 7.5.9)", () => {
+  const ABS = "22222222-2222-4222-8222-222222222222";
+  const EXAM = "33333333-3333-4333-8333-333333333333";
+  const OTHER_EMP = "44444444-4444-4444-8444-444444444444";
+  const returned = {
+    ...base,
+    id: ABS,
+    employeeId: EMP,
+    endsOn: "2026-02-14" as string | null,
+    returnedOn: "2026-02-15" as string | null, // 45 dias de ausência
+    returnExamId: null as string | null,
+  };
+  const exam = (
+    performedAt: string,
+    extra: Partial<{ employeeId: string; examType: string }> = {},
+  ) => ({
+    employeeId: EMP,
+    examType: "return_to_work",
+    performedAt,
+    ...extra,
+  });
+  const linkOf = (
+    absence: typeof returned,
+    exams: { id: string; performedAt: string; linkedAbsenceId: string | null }[] = [],
+  ) =>
+    assessReturnExamLink(
+      absence,
+      assessAbsence(
+        absence,
+        exams.map((e) => e.performedAt),
+        TODAY,
+      ),
+      exams,
+    );
+
+  it("janela fechada: do retorno até 15 dias antes, nunca antes do início", () => {
+    expect(RETURN_EXAM_LINK_WINDOW_DAYS).toBe(15);
+    expect(returnExamLinkWindow(returned)).toEqual({
+      from: "2026-01-31",
+      to: "2026-02-15",
+    });
+    expect(
+      returnExamLinkWindow({ startsOn: "2026-02-10", returnedOn: "2026-02-15" }),
+    ).toEqual({ from: "2026-02-10", to: "2026-02-15" });
+    expect(returnExamLinkWindow({ ...returned, returnedOn: null })).toBeNull();
+    expect(checkReturnExamLink(returned, exam("2026-02-15"))).toEqual({ ok: true });
+    expect(checkReturnExamLink(returned, exam("2026-01-31"))).toEqual({ ok: true });
+    expect(checkReturnExamLink(returned, exam("2026-01-30"))).toEqual({
+      ok: false,
+      reason: "out_of_window",
+    });
+    expect(checkReturnExamLink(returned, exam("2026-02-16"))).toEqual({
+      ok: false,
+      reason: "out_of_window",
+    });
+  });
+
+  it("recusa outro funcionário, outro tipo, retorno não confirmado e cancelado", () => {
+    expect(
+      checkReturnExamLink(returned, exam("2026-02-14", { employeeId: OTHER_EMP })),
+    ).toEqual({
+      ok: false,
+      reason: "other_employee",
+    });
+    expect(
+      checkReturnExamLink(returned, exam("2026-02-14", { examType: "periodic" })),
+    ).toEqual({
+      ok: false,
+      reason: "wrong_type",
+    });
+    expect(
+      checkReturnExamLink({ ...returned, returnedOn: null }, exam("2026-02-14")),
+    ).toEqual({ ok: false, reason: "not_returned" });
+    expect(
+      checkReturnExamLink(
+        { ...returned, cancelledAt: "2026-02-01T00:00:00Z" },
+        exam("2026-02-14"),
+      ),
+    ).toEqual({ ok: false, reason: "cancelled" });
+  });
+
+  it("situações derivadas: exigido antes do retorno, faltando, vinculado e não exigido", () => {
+    // ≥ 30 dias por doença, retorno não confirmado → exigido (pendente).
+    expect(linkOf({ ...returned, endsOn: "2026-02-14", returnedOn: null }).status).toBe(
+      "return_exam_required",
+    );
+    // Retorno confirmado sem vínculo → faltando; candidatos da janela e livres.
+    const missing = linkOf(returned, [
+      { id: EXAM, performedAt: "2026-02-14", linkedAbsenceId: null },
+      { id: "x1", performedAt: "2025-12-01", linkedAbsenceId: null },
+      { id: "x2", performedAt: "2026-02-13", linkedAbsenceId: "outro" },
+    ]);
+    expect(missing).toMatchObject({
+      status: "missing",
+      candidates: [{ id: EXAM, performedAt: "2026-02-14" }],
+    });
+    // Vinculado.
+    expect(
+      linkOf({ ...returned, returnExamId: EXAM }, [
+        { id: EXAM, performedAt: "2026-02-14", linkedAbsenceId: ABS },
+      ]),
+    ).toMatchObject({ status: "linked", examId: EXAM, examPerformedAt: "2026-02-14" });
+    // Vínculo que deixou de valer (exame mudou de tipo: não está mais na lista) → faltando.
+    const stale = linkOf({ ...returned, returnExamId: EXAM }, []);
+    expect(stale.status).toBe("missing");
+    expect(stale.reason).toContain("deixou de cumprir");
+    // 29 dias → não exigido; outro motivo → não exigido; cancelado → não exigido.
+    expect(
+      linkOf({ ...returned, endsOn: "2026-01-29", returnedOn: "2026-01-30" }).status,
+    ).toBe("not_required");
+    expect(linkOf({ ...returned, cause: "other" as never }).status).toBe("not_required");
+    expect(
+      linkOf({
+        ...returned,
+        returnedOn: null,
+        cancelledAt: "2026-01-02T00:00:00Z" as never,
+      }).status,
+    ).toBe("not_required");
+  });
+
+  it("limite dos 30 dias: exatamente 30 exige, 29 não; aberto que já soma 30 fica pendente", () => {
+    // 01/01 a 30/01 = 30 dias (contando o primeiro e o último).
+    const thirty = { ...returned, endsOn: "2026-01-30", returnedOn: "2026-01-31" };
+    expect(linkOf(thirty).status).toBe("missing");
+    expect(linkOf({ ...thirty, returnedOn: null }).status).toBe("return_exam_required");
+    expect(linkOf({ ...returned, endsOn: "2026-01-29", returnedOn: null }).status).toBe(
+      "not_required",
+    );
+    // Em andamento, sem fim: 01/01 a TODAY (01/06) já soma mais de 30 dias.
+    expect(linkOf({ ...returned, endsOn: null, returnedOn: null }).status).toBe(
+      "return_exam_required",
+    );
+    // Em andamento, sem fim, com 10 dias até hoje: ainda não exigido.
+    expect(
+      linkOf({ ...returned, startsOn: "2026-05-23", endsOn: null, returnedOn: null })
+        .status,
+    ).toBe("not_required");
+  });
+
+  it("filtro de pendentes e validação das entradas", () => {
+    expect(matchesReturnExamFilter("missing", "pending")).toBe(true);
+    expect(matchesReturnExamFilter("return_exam_required", "pending")).toBe(true);
+    expect(matchesReturnExamFilter("linked", "pending")).toBe(false);
+    expect(matchesReturnExamFilter("linked", "linked")).toBe(true);
+    expect(matchesReturnExamFilter("not_required", undefined)).toBe(true);
+    expect(absenceListFilterSchema.safeParse({ returnExam: "pending" }).success).toBe(
+      true,
+    );
+    expect(absenceListFilterSchema.safeParse({ returnExam: "todos" }).success).toBe(
+      false,
+    );
+    expect(absenceReturnExamSchema.parse({ healthExamId: null })).toEqual({
+      healthExamId: null,
+    });
+    expect(absenceReturnExamSchema.safeParse({ healthExamId: "x" }).success).toBe(false);
+    expect(absenceReturnExamSchema.safeParse({}).success).toBe(false);
   });
 });

@@ -680,6 +680,69 @@
       "when": 1794671748409,
       "tag": "0096_commercial_admin_reconciliations",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796889043449,
+      "tag": "0097_aso_pendencias_e_documento",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "7",
+      "when": 1796891766190,
+      "tag": "0098_aso_externo_conferencia",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "7",
+      "when": 1796895101279,
+      "tag": "0099_pcmso_text_blocks",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796898093770,
+      "tag": "0100_clinics_and_exam_plan_types",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796925540010,
+      "tag": "0101_medicina_correcoes_clinicas",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "7",
+      "when": 1796926945893,
+      "tag": "0102_health_campaigns",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796933009543,
+      "tag": "0103_chronic_conditions_and_return_exam",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796935009493,
+      "tag": "0104_aptidoes_especificas",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "7",
+      "when": 1796944562747,
+      "tag": "0105_fatigue_program",
+      "breakpoints": true
     }
   ]
 }

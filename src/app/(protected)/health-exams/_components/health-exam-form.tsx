@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 
 import {
+  CLINICAL_EXAM_MODALITIES,
+  CLINICAL_EXAM_MODALITY_LABELS,
   EXAM_APTITUDES,
   EXAM_APTITUDE_LABELS,
   EXAM_TYPES,
@@ -43,12 +45,18 @@ const APTITUDE_OPTIONS = EXAM_APTITUDES.map((value) => ({
   label: EXAM_APTITUDE_LABELS[value],
 }));
 
+const MODALITY_OPTIONS = CLINICAL_EXAM_MODALITIES.map((value) => ({
+  value,
+  label: CLINICAL_EXAM_MODALITY_LABELS[value],
+}));
+
 /** Campos com lugar na tela; erro de outra chave vira linha legível no resumo (NOB-112). */
 const HEALTH_EXAM_SLOTS = [
   "employeeId",
   "examType",
   "doctorId",
   "aptitude",
+  "clinicalExamModality",
   "performedAt",
   "validUntil",
   "certificatePath",
@@ -59,6 +67,7 @@ const describeHealthExamPath = pathDescriber({
     examType: "Tipo de exame",
     doctorId: "Médico responsável",
     aptitude: "Aptidão",
+    clinicalExamModality: "Modalidade do exame clínico",
     performedAt: "Data de realização",
     validUntil: "Validade",
     certificatePath: "Caminho do ASO",
@@ -76,6 +85,8 @@ export type HealthExamFormInitial = {
   performedAt: string;
   validUntil: string | null;
   aptitude: string;
+  /** `null` em exame anterior à 0097: a equipe precisa informar (nada é presumido). */
+  clinicalExamModality: string | null;
   certificatePath: string | null;
 };
 
@@ -136,6 +147,8 @@ export function HealthExamForm({
       performedAt: (fd.get("performedAt") as string) ?? "",
       validUntil: (fd.get("validUntil") as string) || undefined,
       aptitude: ((fd.get("aptitude") as string) || "") as HealthExamInput["aptitude"],
+      clinicalExamModality: ((fd.get("clinicalExamModality") as string) ||
+        "") as HealthExamInput["clinicalExamModality"],
       certificatePath: (fd.get("certificatePath") as string) ?? "",
     };
     // Os campos não são controlados nem resetados: em erro, o que foi digitado fica.
@@ -244,6 +257,14 @@ export function HealthExamForm({
           defaultValue={initial?.aptitude ?? ""}
           options={APTITUDE_OPTIONS}
           error={errors.aptitude}
+        />
+        <SelectField
+          label="Modalidade do exame clínico"
+          name="clinicalExamModality"
+          required
+          defaultValue={initial?.clinicalExamModality ?? ""}
+          options={MODALITY_OPTIONS}
+          error={errors.clinicalExamModality}
         />
         <TextField
           label="Realizado em"
