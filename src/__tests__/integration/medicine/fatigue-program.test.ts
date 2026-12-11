@@ -5,7 +5,10 @@
  * - a equipe de saúde (examinador do trabalhador ou coordenador) registra check-ins; correção por
  *   substituição; o canal worker_portal é recusado no app, na REST e no banco;
  * - owner, colaborador, cliente e médico sem relação não leem check-ins (app, REST e SQL direto);
- * - agregados do escritório com grupo mínimo e supressão complementar (app e função do banco);
+ * - agregados do escritório só de mês fechado e congelado (registros fora do prazo não entram),
+ *   um valor por trabalhador, grupo mínimo, homogeneidade, supressão complementar e grupos
+ *   insuficientes sem nome (app e função do banco, que confere o papel de escritório);
+ * - travas: publicação, perguntas e check-ins em fila (duas conexões);
  * - outro tenant → 404; módulo Medicina desligado → invisível.
  * Dados fictícios.
  */
@@ -22,8 +25,13 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
+import { deleteCompany } from "@/shared/db/repositories/companies";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
-import { WORKER_PORTAL_UNAVAILABLE } from "@/shared/domains/medicine/fatigue-program";
+import { todayInSaoPaulo } from "@/shared/dates";
+import {
+  FATIGUE_OTHER_GROUPS_LABEL,
+  WORKER_PORTAL_UNAVAILABLE,
+} from "@/shared/domains/medicine/fatigue-program";
 import {
   createCheckin,
   createDraft,
@@ -88,7 +96,19 @@ const GES_A_WORKERS = [
   ...[1, 2, 3, 4, 5].map((n) => `11111111-1111-1111-1111-11111111f0${n}0`),
 ];
 const GES_A2_WORKERS = [6, 7].map((n) => `11111111-1111-1111-1111-11111111f0${n}0`);
+const NO_GES = "11111111-1111-1111-1111-11111111f090";
 const SECRET = "EXEMPLO-RELATO-INDIVIDUAL-SIGILOSO";
+const today = todayInSaoPaulo();
+/** Mês `AAAA-MM` n meses antes do mês corrente (São Paulo). */
+const monthsBack = (n: number) => {
+  const d = new Date(`${today.slice(0, 7)}-01T12:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() - n);
+  return d.toISOString().slice(0, 7);
+};
+// Dois meses atrás já passou do prazo de registro (fim do mês + 5 dias) em qualquer dia de hoje.
+const CLOSED = monthsBack(2);
+const EARLIER = monthsBack(3);
+const OPEN = today.slice(0, 7);
 
 const req = (ctx: TenantContext, method = "GET", body?: unknown, query = "") =>
   new NextRequest(`http://localhost/api/v1/companies/fatigue-program${query}`, {
@@ -534,8 +554,11 @@ const questionsInput = {
       }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
 
-    // Guarda: trabalhador com check-in não é excluído.
+    // Guarda: trabalhador e empresa com check-in não são excluídos (IN_USE, não FK_NOT_FOUND).
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
+    await expect(deleteCompany("org_a", I.companyA)).rejects.toMatchObject({
       code: "IN_USE",
     });
   });
@@ -621,112 +644,318 @@ const questionsInput = {
     ).rejects.toMatchObject({ code: "42501" });
   });
 
-  it("agregados: grupo mínimo, supressão complementar, sem texto livre nem dado individual", async () => {
-    const { version } = await setupProgram();
-    // 6 no GES A (escala 1..6, horas 5..10, sim nos 4 primeiros) e 2 no GES A2.
+  it("agregados por mês fechado: congelado, um valor por trabalhador, grupo mínimo, homogeneidade e grupos sem nome", async () => {
+    const { program, version } = await setupProgram({
+      periodStart: `${monthsBack(3)}-01`,
+    });
+    await admin`insert into employees (id, org_id, company_id, ges_id, job_role_id, full_name, cpf)
+      values (${NO_GES}, 'org_a', ${I.companyA}, null, ${I.jobRoleA}, 'Trabalhador Fictício sem GES', '55500000099')`;
+    const record = (
+      employeeId: string,
+      day: string,
+      values: Parameters<typeof answersFor>[1],
+      month = CLOSED,
+    ) =>
+      createCheckin(coordinator, I.companyA, {
+        employeeId,
+        checkinDate: `${month}-${day}`,
+        answers: answersFor(version, values),
+      });
+    // Mês fechado: 6 no GES A (escala 1..6, horas 5..10, sim nos 4 primeiros), 2 no GES A2 e 1
+    // sem GES. O trabalhador 0 tem mais dois check-ins anteriores no mês: só o último conta.
+    await record(GES_A_WORKERS[0], "01", { scale: 10, yes: false, hours: 3 });
+    await record(GES_A_WORKERS[0], "02", { scale: 10, yes: false, hours: 3 });
     const checkins: string[] = [];
-    for (const [index, employeeId] of GES_A_WORKERS.entries()) {
-      const row = await createCheckin(coordinator, I.companyA, {
-        employeeId,
-        checkinDate: "2026-05-04",
-        answers: answersFor(version, {
-          scale: index + 1,
-          yes: index < 4,
-          hours: index + 5,
-          text: SECRET,
-        }),
-      });
-      checkins.push(row.id);
-    }
+    for (const [index, employeeId] of GES_A_WORKERS.entries())
+      checkins.push(
+        (
+          await record(employeeId, "04", {
+            scale: index + 1,
+            yes: index < 4,
+            hours: index + 5,
+            text: SECRET,
+          })
+        ).id,
+      );
     for (const employeeId of GES_A2_WORKERS)
-      await createCheckin(coordinator, I.companyA, {
+      await record(employeeId, "04", { scale: 10, yes: false, hours: 12 });
+    await record(NO_GES, "04", { scale: 5, yes: true, hours: 7 });
+    // Mês anterior: 5 no GES A e 1 no GES A2, todos "sim", escala 4 e horas numa faixa só.
+    for (const [index, employeeId] of [
+      ...GES_A_WORKERS.slice(0, 5),
+      GES_A2_WORKERS[0],
+    ].entries())
+      await record(
         employeeId,
-        checkinDate: "2026-05-04",
-        answers: answersFor(version, { scale: 10, yes: false, hours: 12 }),
-      });
+        "10",
+        { scale: 4, yes: true, hours: [8, 8.5, 9, 9.5, 9.9, 9][index] },
+        EARLIER,
+      );
+    // Registrados dentro do prazo de cada mês (o gatilho grava a hora real; o teste a recua).
+    await admin`update fatigue_checkins set recorded_at = ${`${CLOSED}-20T12:00:00-03:00`}::timestamptz where to_char(checkin_date, 'YYYY-MM') = ${CLOSED}`;
+    await admin`update fatigue_checkins set recorded_at = ${`${EARLIER}-20T12:00:00-03:00`}::timestamptz where to_char(checkin_date, 'YYYY-MM') = ${EARLIER}`;
+    // Mês aberto: check-in de hoje não aparece em lugar nenhum.
+    await record(
+      GES_A_WORKERS[1],
+      today.slice(8),
+      { scale: 0, yes: false, hours: 1 },
+      OPEN,
+    );
 
-    const aggregates = await getAggregates(staff, I.companyA);
-    expect(aggregates.minGroupSize).toBe(5);
-    expect(aggregates.freeTextQuestions).toBe(1);
+    const aggregates = await getAggregates(staff, I.companyA, CLOSED);
+    expect(aggregates.months).toContain(CLOSED);
+    expect(aggregates.months).toContain(EARLIER);
+    expect(aggregates.months).not.toContain(OPEN);
+    expect(aggregates).toMatchObject({ month: CLOSED, minGroupSize: 5, graceDays: 5 });
     expect(aggregates.questions.map((q) => q.kind)).toEqual([
       "scale_0_10",
       "yes_no",
       "hours",
     ]);
     const [scale, yesNo, hours] = aggregates.questions;
-    // Empresa (8 trabalhadores): visível. GES A2 (2): insuficiente → GES A oculto (subtração).
+    // Empresa: 9 trabalhadores (não 11 check-ins). GES A2 (2) e sem GES (1) insuficientes → uma
+    // linha "Outros grupos", sem nome; GES A oculto (a subtração revelaria os suprimidos).
     expect(scale.company).toMatchObject({
       status: "ok",
-      workers: 8,
-      n: 8,
-      stats: { mean: 5.13, median: 4.5 },
+      workers: 9,
+      stats: {
+        mean: 5.11,
+        median: 5,
+        buckets: [2, 2, 3, 0, 2].map((count, i) =>
+          expect.objectContaining({
+            count,
+            label: ["0–2", "3–4", "5–6", "7–8", "9–10"][i],
+          }),
+        ),
+      },
     });
-    expect(yesNo.company?.stats).toEqual({ kind: "yes_no", yes: 4, no: 4 });
-    expect(hours.company?.stats).toMatchObject({ mean: 8.63, median: 8.5 });
+    expect(yesNo.company).toMatchObject({
+      workers: 9,
+      stats: { kind: "yes_no", yes: 5, no: 4 },
+    });
+    expect(hours.company?.stats).toMatchObject({ mean: 8.44, median: 8 });
     for (const q of aggregates.questions)
-      expect(q.breakdown.map((c) => [c.label, c.status, c.stats])).toEqual([
-        ["GES A", "withheld", null],
-        ["GES A2", "insufficient", null],
+      expect(q.breakdown.map((c) => [c.label, c.status, c.workers, c.stats])).toEqual([
+        ["GES A", "withheld", null, null],
+        [FATIGUE_OTHER_GROUPS_LABEL, "insufficient", null, null],
       ]);
     const body = JSON.stringify(aggregates);
-    expect(body).not.toContain(SECRET);
-    for (const id of [...GES_A_WORKERS, ...GES_A2_WORKERS])
-      expect(body).not.toContain(id);
+    for (const hidden of [
+      SECRET,
+      "GES A2",
+      "Sem GES",
+      ...GES_A_WORKERS,
+      ...GES_A2_WORKERS,
+      NO_GES,
+    ])
+      expect(body).not.toContain(hidden);
 
-    // A função do banco (chamada direta pelo escritório) já devolve as células suprimidas.
-    const cells = (await asRuntime(
-      "staff",
-      (tx) =>
-        tx`select * from fatigue_program_aggregate_cells(${aggregates.program!.id}::uuid, ${version.id}::uuid)`,
-    )) as unknown as { cell_group: string; cell_status: string; cell_values: unknown }[];
-    expect(cells).toHaveLength(9);
-    for (const c of cells.filter((c) => c.cell_group !== "company")) {
-      expect(c.cell_status).not.toBe("ok");
-      expect(c.cell_values).toBeNull();
-    }
-    // Outro tenant não lê pela função.
-    expect(
-      await asRuntime(
-        "owner-b",
-        (tx) =>
-          tx`select * from fatigue_program_aggregate_cells(${aggregates.program!.id}::uuid, ${version.id}::uuid)`,
-        "org_b",
-      ),
-    ).toHaveLength(0);
-
-    // Correção substitui: o check-in substituído sai dos agregados.
-    await createCheckin(coordinator, I.companyA, {
+    // Correção e check-in depois do prazo não mudam o mês fechado (registros fora do prazo não
+    // entram)...
+    const late = await createCheckin(coordinator, I.companyA, {
       employeeId: GES_A_WORKERS[0],
-      checkinDate: "2026-05-04",
+      checkinDate: `${CLOSED}-04`,
       supersedesId: checkins[0],
       answers: answersFor(version, { scale: 9, yes: true, hours: 5 }),
     });
-    const corrected = await getAggregates(staff, I.companyA);
-    expect(corrected.questions[0].company).toMatchObject({
-      n: 8,
-      stats: { mean: 6.13 },
+    await record(GES_A_WORKERS[1], "25", { scale: 0, yes: false, hours: 1 });
+    expect(await getAggregates(staff, I.companyA, CLOSED)).toEqual(aggregates);
+    // ...e a correção feita dentro do prazo vale (o substituído sai).
+    await admin`update fatigue_checkins set recorded_at = ${`${CLOSED}-25T12:00:00-03:00`}::timestamptz where id = ${late.id}`;
+    expect(
+      (await getAggregates(staff, I.companyA, CLOSED)).questions[0].company,
+    ).toMatchObject({
+      workers: 9,
+      stats: { mean: 6 },
     });
 
-    // Com o GES A2 vazio, o detalhamento do GES A aparece.
-    await admin`update employees set ges_id = ${I.gesA} where ges_id = ${GES_A2}`;
-    await admin`update fatigue_checkins set ges_id = ${I.gesA} where ges_id = ${GES_A2}`;
-    const merged = await getAggregates(staff, I.companyA);
+    // Homogeneidade: todos "sim" → só o n; escala toda igual → só o n; horas numa faixa só →
+    // média e mediana sem faixas. Um GES insuficiente sozinho não ganha linha (nem nome).
+    const earlier = await getAggregates(staff, I.companyA, EARLIER);
+    const [eScale, eYes, eHours] = earlier.questions;
+    expect(eYes.company).toMatchObject({
+      status: "homogeneous",
+      workers: 6,
+      stats: null,
+    });
+    expect(eScale.company).toMatchObject({
+      status: "homogeneous",
+      workers: 6,
+      stats: null,
+    });
+    expect(eHours.company).toMatchObject({
+      status: "ok",
+      workers: 6,
+      stats: { mean: 8.98, median: 9, buckets: null },
+    });
+    for (const q of earlier.questions)
+      expect(q.breakdown.map((c) => [c.label, c.status])).toEqual([
+        ["GES A", "withheld"],
+      ]);
+
+    // Mês aberto: o app recusa e a função do banco não devolve nada.
+    await expect(getAggregates(staff, I.companyA, OPEN)).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    const cellsAs = (actor: string, month: string, org = "org_a") =>
+      asRuntime(
+        actor,
+        (tx) =>
+          tx`select * from fatigue_program_aggregate_cells(${program.id}::uuid, ${`${month}-01`}::date)`,
+        org,
+      ) as unknown as Promise<Record<string, unknown>[]>;
+    expect(await cellsAs("staff", OPEN)).toHaveLength(0);
+    // A função só devolve números agregados (nunca valores individuais) e só ao escritório:
+    // cliente, ator sem vínculo e outro tenant não recebem nada.
+    const cells = await cellsAs("staff", CLOSED);
+    expect(Object.keys(cells[0]).sort()).toEqual(
+      [
+        "cell_buckets",
+        "cell_ges_id",
+        "cell_group",
+        "cell_mean",
+        "cell_median",
+        "cell_no",
+        "cell_question_id",
+        "cell_status",
+        "cell_workers",
+        "cell_yes",
+      ].sort(),
+    );
+    expect(
+      cells.filter((c) => c.cell_group === "others").every((c) => c.cell_ges_id === null),
+    ).toBe(true);
+    expect(cells.some((c) => c.cell_ges_id === GES_A2)).toBe(false);
+    expect((await cellsAs("owner", CLOSED)).length).toBe(cells.length);
+    for (const actor of ["client", "", "nobody"])
+      expect(await cellsAs(actor, CLOSED)).toHaveLength(0);
+    expect(await cellsAs("owner-b", CLOSED, "org_b")).toHaveLength(0);
+
+    // Com os grupos pequenos juntos ao GES A, o detalhamento aparece.
+    await admin`update fatigue_checkins set ges_id = ${I.gesA} where ges_id = ${GES_A2} or ges_id is null`;
+    const merged = await getAggregates(staff, I.companyA, CLOSED);
     expect(merged.questions[0].breakdown).toEqual([
-      expect.objectContaining({ label: "GES A", status: "ok", workers: 8 }),
+      expect.objectContaining({ label: "GES A", status: "ok", workers: 9 }),
     ]);
 
-    // Grupo mínimo maior que a empresa: tudo insuficiente.
-    await saveProgram(coordinator, I.companyA, { ...programInput, minGroupSize: 10 });
-    const strict = await getAggregates(staff, I.companyA);
+    // Grupo mínimo maior que a empresa: tudo insuficiente, sem linha de grupos.
+    await saveProgram(coordinator, I.companyA, {
+      ...programInput,
+      periodStart: `${monthsBack(3)}-01`,
+      minGroupSize: 10,
+    });
+    const strict = await getAggregates(staff, I.companyA, CLOSED);
     for (const q of strict.questions) {
-      expect(q.company).toMatchObject({ status: "insufficient", n: null, stats: null });
-      expect(q.breakdown.every((c) => c.status === "insufficient")).toBe(true);
+      expect(q.company).toMatchObject({
+        status: "insufficient",
+        workers: null,
+        stats: null,
+      });
+      expect(q.breakdown).toEqual([]);
     }
 
-    const res = await AGGREGATES(req(owner), params(I.companyA));
+    const res = await AGGREGATES(
+      req(owner, "GET", undefined, `?month=${CLOSED}`),
+      params(I.companyA),
+    );
     expect(res.status).toBe(200);
     expect(await res.text()).not.toContain(SECRET);
+    expect(
+      (
+        await AGGREGATES(
+          req(owner, "GET", undefined, `?month=${OPEN}`),
+          params(I.companyA),
+        )
+      ).status,
+    ).toBe(422);
     expect((await AGGREGATES(req(client), params(I.companyA))).status).toBe(403);
+  });
+
+  it("travas: publicação, perguntas e check-ins entram em fila (duas conexões)", async () => {
+    const { program, version } = await setupProgram();
+    const draft = await createDraft(coordinator, I.companyA, questionsInput);
+    /** Segura a trava numa conexão (owner) e tenta a escrita na outra (app_runtime, 300 ms). */
+    const whileLocked = (
+      lock: (tx: postgres.TransactionSql) => Promise<unknown>,
+      write: (tx: postgres.TransactionSql) => Promise<unknown>,
+    ) =>
+      admin.begin(async (held) => {
+        await lock(held);
+        return asRuntime("coord", async (tx) => {
+          await tx`set local lock_timeout = '300ms'`;
+          return write(tx);
+        }).then(
+          () => "passed",
+          (error: { code?: string }) => error.code,
+        );
+      });
+    const forgeCheckin = (tx: postgres.TransactionSql) =>
+      tx`insert into fatigue_checkins (org_id, company_id, program_id, version_id, employee_id, checkin_date, recorded_by_medico_id, recorded_by)
+        values ('org_a', ${I.companyA}, ${program.id}, ${version.id}, ${I.employeeA}, ${today}, ${COORDINATOR}, 'coord')`;
+
+    // Pergunta nova trava a versão em FOR UPDATE (conflita até com FOR SHARE).
+    expect(
+      await whileLocked(
+        (held) =>
+          held`select 1 from fatigue_questionnaire_versions where id = ${draft.id} for share`,
+        (tx) =>
+          tx`insert into fatigue_questions (org_id, version_id, position, kind, text) values ('org_a', ${draft.id}, 9, 'yes_no', 'Nova')`,
+      ),
+    ).toBe("55P03");
+    // Publicar trava o programa (espera o check-in que o segura em FOR SHARE).
+    expect(
+      await whileLocked(
+        (held) => held`select 1 from fatigue_programs where id = ${program.id} for share`,
+        (tx) =>
+          tx`update fatigue_questionnaire_versions set status = 'published', published_at = now(), published_by = 'coord', published_by_medico_id = ${COORDINATOR} where id = ${draft.id}`,
+      ),
+    ).toBe("55P03");
+    // Check-in segura versão e programa em FOR SHARE: espera publicação/reconfiguração em
+    // andamento (FOR NO KEY UPDATE, que a FK sozinha não esperaria)...
+    for (const table of ["fatigue_questionnaire_versions", "fatigue_programs"]) {
+      const id = table === "fatigue_programs" ? program.id : version.id;
+      expect(
+        await whileLocked(
+          (held) =>
+            held.unsafe(`select 1 from ${table} where id = $1 for no key update`, [id]),
+          forgeCheckin,
+        ),
+      ).toBe("55P03");
+    }
+    // ...e convive com outra leitura compartilhada.
+    expect(
+      await whileLocked(
+        (held) =>
+          held`select 1 from fatigue_programs p, fatigue_questionnaire_versions v where p.id = ${program.id} and v.id = ${version.id} for share`,
+        forgeCheckin,
+      ),
+    ).toBe("passed");
+
+    // Substituir o rascunho espera quem segura a versão; segue quando a trava sai.
+    let release!: () => void;
+    let locked!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const holder = admin.begin(async (held) => {
+      await held`select 1 from fatigue_questionnaire_versions where id = ${draft.id} for share`;
+      locked();
+      await new Promise<void>((resolve) => (release = resolve));
+    });
+    await lockTaken;
+    let done = false;
+    const replacing = replaceDraft(
+      coordinator,
+      I.companyA,
+      draft.id,
+      questionsInput,
+    ).then((row) => {
+      done = true;
+      return row;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(done).toBe(false);
+    release();
+    await holder;
+    expect((await replacing).questions).toHaveLength(4);
   });
 
   it("outro tenant → 404; Medicina desligada → invisível", async () => {
@@ -748,10 +977,10 @@ const questionsInput = {
     expect((await GET_PROGRAM(req(ownerB), params(I.companyA))).status).toBe(404);
     expect((await AGGREGATES(req(ownerB), params(I.companyA))).status).toBe(404);
     expect((await LIST_CHECKINS(req(ownerB), params(I.companyA))).status).toBe(404);
-    // Versão de outra empresa/tenant → 404.
-    await expect(
-      getAggregates(staff, I.companyA, "aaaaaaaa-0000-4000-8000-0000000000ff"),
-    ).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // Mês fora do período do programa → recusado.
+    await expect(getAggregates(staff, I.companyA, "2020-01")).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
     for (const table of ["fatigue_programs", "fatigue_questionnaire_versions"])
       expect(await count("owner-b", table, "org_b")).toBe(0);
 
@@ -775,7 +1004,7 @@ const questionsInput = {
       await asRuntime(
         "staff",
         (tx) =>
-          tx`select * from fatigue_program_aggregate_cells(${program.id}::uuid, ${version.id}::uuid)`,
+          tx`select * from fatigue_program_aggregate_cells(${program.id}::uuid, ${`${monthsBack(2)}-01`}::date)`,
       ),
     ).toHaveLength(0);
   });

@@ -1,25 +1,29 @@
 /**
  * Programa de fadiga (NOB-142): regras puras — validação (zod), imutabilidade da versão publicada,
- * respostas do check-in, matemática dos agregados e supressão (primária e complementar).
+ * respostas do check-in, meses fechados e supressão dos agregados (primária, homogeneidade,
+ * complementar e grupos sem nome).
  */
 import {
-  bucketCounts,
   buildFatigueAggregates,
-  cellStats,
   checkinChannelError,
   checkinDateError,
-  classifyFatigueCells,
+  closedFatigueMonths,
   currentPublishedVersion,
+  FATIGUE_LATE_GRACE_DAYS,
+  FATIGUE_OTHER_GROUPS_LABEL,
   FATIGUE_VERSION_IMMUTABLE,
   fatigueCheckinInputSchema,
+  fatigueMonthDeadline,
+  fatigueMonthEnd,
+  fatigueMonthSchema,
   fatigueProgramInputSchema,
   fatigueQuestionnaireDraftSchema,
-  mean,
-  median,
+  isFatigueMonthClosed,
   newDraftError,
   nextVersionNumber,
   normalizeCheckinAnswers,
   publishVersionError,
+  restrictFatigueCells,
   versionChangeError,
   WORKER_PORTAL_UNAVAILABLE,
   type FatigueRawCell,
@@ -239,141 +243,165 @@ describe("check-in", () => {
   });
 });
 
-describe("matemática dos agregados", () => {
-  it("média e mediana (par e ímpar), arredondadas a duas casas", () => {
-    expect(mean([])).toBeNull();
-    expect(median([])).toBeNull();
-    expect(mean([1, 2, 3, 4])).toBe(2.5);
-    expect(mean([1, 1, 2])).toBe(1.33);
-    expect(median([9, 1, 5])).toBe(5);
-    expect(median([8, 1, 3, 4])).toBe(3.5);
+describe("meses fechados", () => {
+  it("o mês fecha só depois do prazo de registro (fim do mês + 5 dias)", () => {
+    expect(FATIGUE_LATE_GRACE_DAYS).toBe(5);
+    expect(fatigueMonthEnd("2026-02")).toBe("2026-02-28");
+    expect(fatigueMonthEnd("2028-02")).toBe("2028-02-29");
+    expect(fatigueMonthDeadline("2026-12")).toBe("2027-01-05");
+    expect(isFatigueMonthClosed("2026-03", "2026-04-05")).toBe(false);
+    expect(isFatigueMonthClosed("2026-03", "2026-04-06")).toBe(true);
+    expect(isFatigueMonthClosed("2026-04", "2026-04-30")).toBe(false);
   });
 
-  it("faixas fixas: limite inferior inclusivo, superior exclusivo, última fechada", () => {
-    expect(bucketCounts("scale_0_10", [0, 2, 3, 6, 9, 10]).map((b) => b.count)).toEqual([
-      2, 1, 1, 0, 2,
-    ]);
-    expect(bucketCounts("hours", [3.99, 4, 7.5, 8, 12, 24]).map((b) => b.count)).toEqual([
-      1, 1, 1, 1, 0, 2,
-    ]);
+  it("lista só meses fechados dentro do período, do mais recente ao mais antigo", () => {
+    expect(
+      closedFatigueMonths({ periodStart: "2026-01-20", periodEnd: null }, "2026-04-03"),
+    ).toEqual(["2026-02", "2026-01"]);
+    expect(
+      closedFatigueMonths({ periodStart: "2026-01-20", periodEnd: null }, "2026-04-06"),
+    ).toEqual(["2026-03", "2026-02", "2026-01"]);
+    expect(
+      closedFatigueMonths(
+        { periodStart: "2025-11-01", periodEnd: "2026-01-10" },
+        "2026-12-10",
+      ),
+    ).toEqual(["2026-01", "2025-12", "2025-11"]);
+    expect(
+      closedFatigueMonths({ periodStart: "2026-12-01", periodEnd: null }, "2026-12-10"),
+    ).toEqual([]);
   });
 
-  it("sim/não conta respostas; escala e horas têm média, mediana e faixas", () => {
-    expect(cellStats("yes_no", [1, 0, 1, 1, 0])).toEqual({
-      kind: "yes_no",
-      yes: 3,
-      no: 2,
-    });
-    expect(cellStats("scale_0_10", [2, 4, 6, 8, 10])).toMatchObject({
-      kind: "scale_0_10",
-      mean: 6,
-      median: 6,
-    });
+  it("mês no formato AAAA-MM", () => {
+    expect(fatigueMonthSchema.safeParse("2026-03").success).toBe(true);
+    for (const bad of ["2026-13", "2026-3", "2026-03-01", ""])
+      expect(fatigueMonthSchema.safeParse(bad).success).toBe(false);
   });
 });
 
-describe("supressão", () => {
+describe("supressão (segunda barreira do app)", () => {
   const cell = (
-    group: "company" | "ges" | "no_ges",
+    group: FatigueRawCell["group"],
     gesId: string | null,
-    workers: number,
-    questionId = Q1,
-  ) => ({ group, gesId, questionId, workers });
+    overrides: Partial<FatigueRawCell> = {},
+  ): FatigueRawCell => ({
+    group,
+    gesId,
+    questionId: Q1,
+    status: "ok",
+    workers: 6,
+    yes: null,
+    no: null,
+    mean: 5,
+    median: 5,
+    buckets: [1, 2, 3, 0, 0],
+    ...overrides,
+  });
+  const statuses = (cells: FatigueRawCell[]) => cells.map((c) => [c.group, c.status]);
 
-  it("primária: grupo com menos trabalhadores distintos que o mínimo é insuficiente", () => {
-    const out = classifyFatigueCells(
-      [cell("company", null, 4), cell("ges", GES_A, 4)],
-      5,
-    );
-    expect(out.map((c) => c.status)).toEqual(["insufficient", "insufficient"]);
+  it("primária: célula com menos trabalhadores que o mínimo é insuficiente, sem números", () => {
+    const [company] = restrictFatigueCells([cell("company", null, { workers: 4 })], 5);
+    expect(company).toMatchObject({
+      status: "insufficient",
+      workers: null,
+      buckets: null,
+    });
   });
 
-  it("complementar: um GES insuficiente oculta todo o detalhamento da pergunta, não o total", () => {
-    const out = classifyFatigueCells(
+  it("complementar: um GES insuficiente some (sem nome) e oculta o resto do detalhamento", () => {
+    const out = restrictFatigueCells(
       [
-        cell("company", null, 12),
-        cell("ges", GES_A, 9),
-        cell("ges", GES_B, 3),
-        cell("company", null, 12, Q2),
-        cell("ges", GES_A, 6, Q2),
-        cell("ges", GES_B, 6, Q2),
+        cell("company", null, { workers: 12 }),
+        cell("ges", GES_A, { workers: 9 }),
+        cell("ges", GES_B, { workers: 3 }),
       ],
       5,
     );
-    expect(out.map((c) => c.status)).toEqual([
-      "ok",
-      "withheld",
-      "insufficient",
-      "ok",
-      "ok",
-      "ok",
+    expect(statuses(out)).toEqual([
+      ["company", "ok"],
+      ["ges", "withheld"],
+    ]);
+    expect(out.some((c) => c.gesId === GES_B)).toBe(false);
+  });
+
+  it("dois ou mais grupos insuficientes viram uma linha 'Outros grupos', sem GES", () => {
+    const out = restrictFatigueCells(
+      [
+        cell("company", null, { workers: 12 }),
+        cell("ges", GES_A, { workers: 8 }),
+        cell("ges", GES_B, { workers: 2 }),
+        cell("no_ges", null, { workers: 2 }),
+      ],
+      5,
+    );
+    expect(statuses(out)).toEqual([
+      ["company", "ok"],
+      ["ges", "withheld"],
+      ["others", "insufficient"],
+    ]);
+    expect(out[2].gesId).toBeNull();
+  });
+
+  it("homogeneidade: sim/não todos iguais → só o n; no detalhamento, oculta tudo", () => {
+    const out = restrictFatigueCells(
+      [
+        cell("company", null, { yes: 6, no: 0, workers: 6 }),
+        cell("ges", GES_A, { yes: 6, no: 0, workers: 6 }),
+      ],
+      5,
+    );
+    expect(out.map((c) => [c.status, c.workers])).toEqual([
+      ["homogeneous", 6],
+      ["withheld", null],
     ]);
   });
 
-  it("'sem GES' conta como grupo do detalhamento (evita total − GES = sem GES)", () => {
-    const out = classifyFatigueCells(
-      [cell("company", null, 8), cell("ges", GES_A, 6), cell("no_ges", null, 2)],
+  it("faixas somem quando uma faixa concentra todas as respostas (no detalhamento, em todas)", () => {
+    const out = restrictFatigueCells(
+      [
+        cell("company", null, { workers: 12, buckets: [0, 0, 12, 0, 0] }),
+        cell("ges", GES_A, { buckets: [0, 0, 6, 0, 0] }),
+        cell("ges", GES_B, { buckets: [1, 0, 5, 0, 0] }),
+      ],
       5,
     );
-    expect(out.map((c) => c.status)).toEqual(["ok", "withheld", "insufficient"]);
+    expect(out.map((c) => [c.status, c.buckets])).toEqual([
+      ["ok", null],
+      ["ok", null],
+      ["ok", null],
+    ]);
+    expect(out[0].mean).toBe(5);
   });
 
-  it("agregados: só números das células ok; o banco já suprimido prevalece; texto livre fora", () => {
-    const values = (n: number, v: number) => Array.from({ length: n }, () => v);
-    const cells: FatigueRawCell[] = [
-      {
-        group: "company",
-        gesId: null,
-        questionId: Q1,
-        status: "ok",
-        workers: 6,
-        answers: 6,
-        values: [1, 2, 3, 4, 5, 6],
-      },
-      {
-        group: "ges",
-        gesId: GES_A,
-        questionId: Q1,
-        status: "ok",
-        workers: 6,
-        answers: 6,
-        values: [1, 2, 3, 4, 5, 6],
-      },
-      {
-        group: "company",
-        gesId: null,
-        questionId: Q2,
-        status: "ok",
-        workers: 6,
-        answers: 6,
-        values: [...values(4, 1), ...values(2, 0)],
-      },
-      {
-        group: "ges",
-        gesId: GES_A,
-        questionId: Q2,
-        status: "withheld",
-        workers: null,
-        answers: null,
-        values: null,
-      },
-      {
-        group: "ges",
-        gesId: GES_B,
-        questionId: Q2,
-        status: "insufficient",
-        workers: null,
-        answers: null,
-        values: null,
-      },
-    ];
+  it("agregados: números só das células ok, rótulos, versão e texto livre fora", () => {
     const out = buildFatigueAggregates({
       questions: [
-        { id: Q1, position: 1, kind: "scale_0_10", text: "Sonolência" },
-        { id: Q2, position: 2, kind: "yes_no", text: "Dormiu antes do turno?" },
-        { id: Q4, position: 3, kind: "free_text", text: "Comentário" },
+        { id: Q1, version: 1, position: 1, kind: "scale_0_10", text: "Sonolência" },
+        {
+          id: Q2,
+          version: 1,
+          position: 2,
+          kind: "yes_no",
+          text: "Dormiu antes do turno?",
+        },
+        { id: Q3, version: 1, position: 3, kind: "hours", text: "Sem respostas no mês" },
+        { id: Q4, version: 1, position: 4, kind: "free_text", text: "Comentário" },
       ],
-      cells,
+      cells: [
+        cell("company", null, { mean: 3.5, median: 3.5, buckets: [2, 2, 2, 0, 0] }),
+        cell("ges", GES_A, { buckets: [2, 2, 2, 0, 0] }),
+        cell("company", null, {
+          questionId: Q2,
+          yes: 4,
+          no: 2,
+          mean: null,
+          median: null,
+          buckets: null,
+        }),
+        cell("ges", GES_A, { questionId: Q2, status: "withheld", workers: null }),
+        cell("others", null, { questionId: Q2, status: "insufficient", workers: null }),
+        cell("company", null, { questionId: Q4 }),
+      ],
       minGroupSize: 5,
       gesNames: new Map([
         [GES_A, "Motoristas"],
@@ -383,39 +411,25 @@ describe("supressão", () => {
     expect(out.map((q) => q.questionId)).toEqual([Q1, Q2]);
     expect(out[0].company).toMatchObject({
       status: "ok",
-      n: 6,
       workers: 6,
-      stats: { mean: 3.5, median: 3.5 },
+      stats: {
+        mean: 3.5,
+        median: 3.5,
+        buckets: [
+          { label: "0–2", count: 2 },
+          { label: "3–4", count: 2 },
+          { label: "5–6", count: 2 },
+          { label: "7–8", count: 0 },
+          { label: "9–10", count: 0 },
+        ],
+      },
     });
     expect(out[0].breakdown[0]).toMatchObject({ label: "Motoristas", status: "ok" });
     expect(out[1].company?.stats).toEqual({ kind: "yes_no", yes: 4, no: 2 });
-    expect(out[1].breakdown.map((c) => [c.label, c.status, c.stats])).toEqual([
-      ["Motoristas", "withheld", null],
-      ["Pátio", "insufficient", null],
+    expect(out[1].breakdown.map((c) => [c.label, c.status, c.gesId, c.stats])).toEqual([
+      ["Motoristas", "withheld", GES_A, null],
+      [FATIGUE_OTHER_GROUPS_LABEL, "insufficient", null, null],
     ]);
-  });
-
-  it("célula ok no banco abaixo do mínimo no app vira insuficiente (o app só restringe)", () => {
-    const out = buildFatigueAggregates({
-      questions: [{ id: Q1, position: 1, kind: "hours", text: "Horas de sono" }],
-      cells: [
-        {
-          group: "company",
-          gesId: null,
-          questionId: Q1,
-          status: "ok",
-          workers: 4,
-          answers: 4,
-          values: [5, 6, 7, 8],
-        },
-      ],
-      minGroupSize: 5,
-      gesNames: new Map(),
-    });
-    expect(out[0].company).toMatchObject({
-      status: "insufficient",
-      n: null,
-      stats: null,
-    });
+    expect(JSON.stringify(out)).not.toContain("Pátio");
   });
 });
