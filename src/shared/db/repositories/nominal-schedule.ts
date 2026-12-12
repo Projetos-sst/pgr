@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, inArray, max } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, max } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type {
@@ -16,6 +16,7 @@ import { employees } from "../schema/employees";
 import { ges } from "../schema/ges";
 import { healthExamProcedures, healthExams } from "../schema/health-exams";
 import { jobRoles } from "../schema/job-roles";
+import { standaloneComplementaryProcedures as standalone } from "../schema/standalone-procedures";
 import { activeHealthExam } from "./health-exams";
 import { assertCompanyModuleTx } from "./company-modules";
 
@@ -121,8 +122,34 @@ export async function loadNominalScheduleSources(
             healthExamProcedures.otherDescription,
           )
       : [];
+    // NOB-110 (F2d, D1.5): o complementar realizado SEM exame clínico (não anulado) também é
+    // fato do cronograma: conta para o "último do mesmo procedimento". Só a data; nunca entra no
+    // aproveitamento do ASO.
+    const standaloneRows = ids.length
+      ? await tx
+          .select({
+            employeeId: standalone.employeeId,
+            procedureCode: standalone.procedureCode,
+            otherDescription: standalone.otherDescription,
+            performedAt: max(standalone.performedAt),
+          })
+          .from(standalone)
+          .where(
+            and(
+              eq(standalone.orgId, ctx.tenantId),
+              eq(standalone.companyId, companyId),
+              inArray(standalone.employeeId, ids),
+              isNull(standalone.annulledAt),
+            ),
+          )
+          .groupBy(
+            standalone.employeeId,
+            standalone.procedureCode,
+            standalone.otherDescription,
+          )
+      : [];
     const proceduresByEmployee: Record<string, NominalScheduleProcedure[]> = {};
-    for (const p of procedures)
+    for (const p of [...procedures, ...standaloneRows])
       if (p.performedAt)
         (proceduresByEmployee[p.employeeId] ??= []).push({
           procedureCode: p.procedureCode,

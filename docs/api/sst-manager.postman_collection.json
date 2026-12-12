@@ -466,6 +466,14 @@
     {
       "key": "lifecycleEventId",
       "value": ""
+    },
+    {
+      "key": "standaloneProcedureId",
+      "value": ""
+    },
+    {
+      "key": "resultReceiptId",
+      "value": ""
     }
   ],
   "item": [
@@ -9436,6 +9444,681 @@
               ]
             },
             "description": "Conferência humana do comprovante (NOB-167). method: documentary (não confirma autoria) | signature_witnessed (só recibo assinado na presença do revisor → recebimento confirmado). result: confirmed | rejected. O revisor é o usuário da sessão; uma conferência por comprovante. 201."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Complementar sem exame clínico e recibo (7.5.19.3)",
+      "item": [
+        {
+          "name": "GET /standalone-procedures (filtros)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures?employeeId={{employeeId}}&companyId={{companyId}}&status=awaiting_delivery&includeAnnulled=false&page=1&pageSize=20",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "standalone-procedures"],
+              "query": [
+                {
+                  "key": "employeeId",
+                  "value": "{{employeeId}}"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}"
+                },
+                {
+                  "key": "status",
+                  "value": "awaiting_delivery"
+                },
+                {
+                  "key": "includeAnnulled",
+                  "value": "false"
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                }
+              ]
+            },
+            "description": "Complementares realizados SEM exame clínico (NOB-110 F2d; NR-7 7.5.19.3). { rows, total }; cada linha traz procedureName, resultStatus, resultAvailableOn, annulledAt e state (situação derivada: annulled | pending_result | physical_copy_requested | delivered_proven | delivered_registered | awaiting_delivery, nesta precedência). status inválido → 422. includeAnnulled=true inclui os anulados. Não gera ASO nem aptidão; nunca guarda o resultado."
+          }
+        },
+        {
+          "name": "POST /standalone-procedures (create)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('standaloneProcedureId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"code\": \"0281\",\n  \"performedAt\": \"2026-12-01\",\n  \"clinicId\": \"{{clinicId}}\",\n  \"resultStatus\": \"available\",\n  \"resultAvailableOn\": \"2026-12-05\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "standalone-procedures"]
+            },
+            "description": "201 com o avulso (guarda a id em standaloneProcedureId). Procedimento da Tabela 27 (0295, o exame clínico → 422; 9999 exige otherDescription); performedAt não futura; resultStatus pending (padrão, sem resultAvailableOn) | available (com resultAvailableOn, não futura e não anterior à realização). Mesmo trabalhador, procedimento, data e descrição ativo → 409 DUPLICATE; trabalhador ou clínica de outro tenant → 422 FK_NOT_FOUND; empresa sem o módulo Medicina → 403. Dados fictícios. clinicId é opcional: remova a linha se a variável estiver vazia."
+          }
+        },
+        {
+          "name": "GET /standalone-procedures/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "standalone-procedures", "{{standaloneProcedureId}}"]
+            },
+            "description": "Detalhe: employeeName, companyName, clinicName, procedureName, situação do resultado, annulledAt/annulledBy/annulmentReason, summary { state, physicalCopyPending, delivered, deliveryBlockedReason } e receipts (sem caminho do comprovante nem retrato: hasEvidence e contentSha256). Outro tenant → 404."
+          }
+        },
+        {
+          "name": "PUT /standalone-procedures/{id} (resultado)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"resultStatus\": \"available\",\n  \"resultAvailableOn\": \"2026-12-05\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "standalone-procedures", "{{standaloneProcedureId}}"]
+            },
+            "description": "Muda só a situação do resultado, resultAvailableOn e a clínica. clinicId omitido mantém a clínica; null ou \"\" a retira. Empresa, trabalhador, procedimento e data não mudam (anule e registre de novo). Registro anulado → 422. Depois de uma entrega não corrigida, a situação e a data do resultado não mudam → 422."
+          }
+        },
+        {
+          "name": "POST /standalone-procedures/{id}/annulment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Complementar registrado no trabalhador errado (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/annulment",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "annulment"
+              ]
+            },
+            "description": "Sem DELETE: a correção é a anulação. Motivo de 10 a 2000 caracteres. 201 com o evento { entityType: standalone_procedure, action: annulled, reason, actorUserId, occurredAt }. Já anulado → 422. O registro anulado fica no histórico (includeAnnulled=true) e não recebe entrega, pedido nem correção. Reativação: só owner, sem endpoint nesta fatia."
+          }
+        },
+        {
+          "name": "GET /standalone-procedures/{id}/dependents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/dependents",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "dependents"
+              ]
+            },
+            "description": "{ resultReceipts, deliveries, physicalCopyRequests, corrections }. Informativo: não há DELETE do avulso."
+          }
+        },
+        {
+          "name": "GET /standalone-procedures/{id}/result-receipts",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/result-receipts",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "result-receipts"
+              ]
+            },
+            "description": "{ summary, receipts }: eventos delivered | physical_copy_requested | voided, do mais antigo ao mais recente. Nunca devolve o caminho do comprovante nem o retrato do recibo (hasEvidence, contentSha256)."
+          }
+        },
+        {
+          "name": "POST /standalone-procedures/{id}/result-receipts (entrega sem comprovante, multipart)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('resultReceiptId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "delivered",
+                  "type": "text"
+                },
+                {
+                  "key": "occurredAt",
+                  "value": "2026-12-10T14:30",
+                  "type": "text"
+                },
+                {
+                  "key": "method",
+                  "value": "physical_copy",
+                  "type": "text"
+                },
+                {
+                  "key": "channelDescription",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveredByKind",
+                  "value": "health_team",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveredByName",
+                  "value": "Enfermeira Fictícia da Silva",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/result-receipts",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "result-receipts"
+              ]
+            },
+            "description": "Entrega do resultado (kind=delivered), sem comprovante: situação delivered_registered. 201 com o evento (guarda a id em resultReceiptId). occurredAt em horário de Brasília (AAAA-MM-DDTHH:mm): não futura (5 min de tolerância), não anterior à realização nem a resultAvailableOn. method physical_copy | digital_copy (esta exige channelDescription com 5+ caracteres); deliveredByKind health_team | clinic | office; deliveredByName 2–200. O recibo arquivado (lista fechada) gera o PDF em /result-receipts/{id}/pdf. Resultado pendente ou registro anulado → 422."
+          }
+        },
+        {
+          "name": "POST /standalone-procedures/{id}/result-receipts (entrega com recibo assinado, multipart)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('resultReceiptId', pm.response.json().id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "delivered",
+                  "type": "text"
+                },
+                {
+                  "key": "occurredAt",
+                  "value": "2026-12-10T14:30",
+                  "type": "text"
+                },
+                {
+                  "key": "method",
+                  "value": "physical_copy",
+                  "type": "text"
+                },
+                {
+                  "key": "channelDescription",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveredByKind",
+                  "value": "health_team",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveredByName",
+                  "value": "Enfermeira Fictícia da Silva",
+                  "type": "text"
+                },
+                {
+                  "key": "evidenceKind",
+                  "value": "signed_receipt",
+                  "type": "text"
+                },
+                {
+                  "key": "evidence",
+                  "type": "file",
+                  "src": [],
+                  "description": "ATENÇÃO: anexe o recibo assinado pelo trabalhador, NUNCA o laudo: o resultado do exame não é guardado aqui."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/result-receipts",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "result-receipts"
+              ]
+            },
+            "description": "ATENÇÃO: anexe o recibo assinado pelo trabalhador, NUNCA o laudo: o resultado do exame não é guardado aqui. Entrega com o recibo impresso (PDF de /result-receipts/{id}/pdf), assinado à mão pelo trabalhador e digitalizado: situação delivered_proven. Arquivo PDF/JPEG/PNG ≤ 10 MB, tipo conferido pelos bytes, SHA-256 no servidor. Com arquivo, evidenceKind é obrigatório (signed_receipt | channel_confirmation; só signed_receipt comprova); evidenceKind sem arquivo → 422. O sistema não assina nem simula assinatura. 201."
+          }
+        },
+        {
+          "name": "POST /standalone-procedures/{id}/result-receipts (pedido de via física)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "physical_copy_requested",
+                  "type": "text"
+                },
+                {
+                  "key": "occurredAt",
+                  "value": "2026-12-10T09:00",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/result-receipts",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "result-receipts"
+              ]
+            },
+            "description": "Pedido de via física pelo trabalhador: registrado a qualquer momento, também com o resultado pendente. Sem method, canal, quem entregou nem comprovante. A situação fica physical_copy_requested até uma entrega physical_copy depois do pedido. 201."
+          }
+        },
+        {
+          "name": "POST /standalone-procedures/{id}/result-receipts/{receiptId}/void",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Entrega registrada no avulso errado (exemplo fictício).\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/result-receipts/{{resultReceiptId}}/void",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "result-receipts",
+                "{{resultReceiptId}}",
+                "void"
+              ]
+            },
+            "description": "Correção de um registro, com motivo de 10 a 1000 caracteres (só inclusão; o original fica no histórico). Um registro é corrigido uma vez; a correção não é corrigida → 422. Registro anulado → 422. 201."
+          }
+        },
+        {
+          "name": "GET /result-receipts/{id}/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/result-receipts/{{resultReceiptId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "result-receipts", "{{resultReceiptId}}", "pdf"]
+            },
+            "description": "PDF (application/pdf) do recibo, renderizado do retrato arquivado na entrega (SHA-256 conferido antes; divergência → 422), com linha para a assinatura manual do trabalhador. Só para kind=delivered: pedido de via física ou correção → 422."
+          }
+        },
+        {
+          "name": "GET /result-receipts/{id}/evidence",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/result-receipts/{{resultReceiptId}}/evidence",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "result-receipts", "{{resultReceiptId}}", "evidence"]
+            },
+            "description": "{ url, expiresInSeconds: 60, sha256 } do comprovante; o caminho sai do registro do tenant. Registro sem comprovante → 422."
+          }
+        },
+        {
+          "name": "ERRO 422 — entrega com resultado pendente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "kind",
+                  "value": "delivered",
+                  "type": "text"
+                },
+                {
+                  "key": "occurredAt",
+                  "value": "2026-12-10T14:30",
+                  "type": "text"
+                },
+                {
+                  "key": "method",
+                  "value": "physical_copy",
+                  "type": "text"
+                },
+                {
+                  "key": "channelDescription",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveredByKind",
+                  "value": "health_team",
+                  "type": "text"
+                },
+                {
+                  "key": "deliveredByName",
+                  "value": "Enfermeira Fictícia da Silva",
+                  "type": "text"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures/{{standaloneProcedureId}}/result-receipts",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "standalone-procedures",
+                "{{standaloneProcedureId}}",
+                "result-receipts"
+              ]
+            },
+            "description": "Use um avulso com resultStatus=pending em standaloneProcedureId (crie com resultStatus pending ou sem resultStatus). Esperado 422 VALIDATION: \"O resultado ainda está pendente: a entrega só é registrada com o resultado disponível. O pedido de via física pode ser registrado a qualquer momento.\""
+          }
+        },
+        {
+          "name": "ERRO 403 — criar como client",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "client"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "client_user"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"employeeId\": \"{{employeeId}}\",\n  \"code\": \"0281\",\n  \"performedAt\": \"2026-12-01\",\n  \"resultStatus\": \"pending\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/standalone-procedures",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "standalone-procedures"]
+            },
+            "description": "Papel client → 403 FORBIDDEN: só a equipe do escritório (owner ou collaborator) registra."
           }
         }
       ]

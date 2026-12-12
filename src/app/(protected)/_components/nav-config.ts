@@ -145,6 +145,11 @@ export const NAV: NavEntry[] = [
       },
       { href: "/medical-risks", label: "Riscos para PCMSO", iconName: "alert-triangle" },
       { href: "/health-exams", label: "Exames e ASO", iconName: "activity" },
+      {
+        href: "/health-exams/complementares",
+        label: "Complementares sem exame clínico",
+        iconName: "clipboard-list",
+      },
       { href: "/medicos", label: "Médicos", iconName: "stethoscope" },
       { href: "/clinics", label: "Clínicas", iconName: "building" },
       {
