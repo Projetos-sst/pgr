@@ -281,8 +281,10 @@ export const complementaryResultReceipts = pgTable(
       withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
     }),
     // Equipe do escritório como autora; avulso do mesmo trabalhador e empresa e NÃO anulado;
-    // entrega só com resultado disponível (D1.3); correção só de registro do mesmo avulso que
-    // não seja outra correção.
+    // entrega só com resultado disponível (D1.3). A correção aponta um registro do mesmo avulso
+    // (FK composta) que não seja outra correção: conferido pelo gatilho
+    // `complementary_result_receipt_guard` (a policy não lê a própria tabela: o Postgres
+    // recusaria por recursão de policy).
     pgPolicy("complementary_result_receipts_insert", {
       as: "restrictive",
       for: "insert",
@@ -292,10 +294,7 @@ export const complementaryResultReceipts = pgTable(
         and exists (select 1 from public.standalone_complementary_procedures p
           where p.id = ${t.procedureId} and p.org_id = ${t.orgId} and p.company_id = ${t.companyId}
             and p.employee_id = ${t.employeeId} and p.annulled_at is null
-            and (${t.kind} <> 'delivered' or p.result_status = 'available'))
-        and (${t.kind} <> 'voided' or exists (select 1 from public.complementary_result_receipts r
-          where r.id = ${t.voidsId} and r.org_id = ${t.orgId} and r.procedure_id = ${t.procedureId}
-            and r.kind <> 'voided'))`,
+            and (${t.kind} <> 'delivered' or p.result_status = 'available'))`,
     }),
   ],
 ).enableRLS();

@@ -100,10 +100,7 @@ CREATE POLICY "complementary_result_receipts_insert" ON "complementary_result_re
         and exists (select 1 from public.standalone_complementary_procedures p
           where p.id = "complementary_result_receipts"."procedure_id" and p.org_id = "complementary_result_receipts"."org_id" and p.company_id = "complementary_result_receipts"."company_id"
             and p.employee_id = "complementary_result_receipts"."employee_id" and p.annulled_at is null
-            and ("complementary_result_receipts"."kind" <> 'delivered' or p.result_status = 'available'))
-        and ("complementary_result_receipts"."kind" <> 'voided' or exists (select 1 from public.complementary_result_receipts r
-          where r.id = "complementary_result_receipts"."voids_id" and r.org_id = "complementary_result_receipts"."org_id" and r.procedure_id = "complementary_result_receipts"."procedure_id"
-            and r.kind <> 'voided')));--> statement-breakpoint
+            and ("complementary_result_receipts"."kind" <> 'delivered' or p.result_status = 'available')));--> statement-breakpoint
 CREATE POLICY "standalone_complementary_procedures_isolation" ON "standalone_complementary_procedures" AS PERMISSIVE FOR ALL TO "app_runtime" USING (org_id = current_setting('app.current_org', true)) WITH CHECK (org_id = current_setting('app.current_org', true));--> statement-breakpoint
 CREATE POLICY "standalone_complementary_procedures_module_access" ON "standalone_complementary_procedures" AS RESTRICTIVE FOR ALL TO "app_runtime" USING (exists (select 1 from public.company_modules cm where cm.org_id = "standalone_complementary_procedures"."org_id" and cm.company_id = "standalone_complementary_procedures"."company_id" and cm.module = 'medicine' and cm.enabled = true)) WITH CHECK (exists (select 1 from public.company_modules cm where cm.org_id = "standalone_complementary_procedures"."org_id" and cm.company_id = "standalone_complementary_procedures"."company_id" and cm.module = 'medicine' and cm.enabled = true));--> statement-breakpoint
 CREATE POLICY "standalone_complementary_procedures_insert" ON "standalone_complementary_procedures" AS RESTRICTIVE FOR INSERT TO "app_runtime" WITH CHECK ("standalone_complementary_procedures"."created_by" = current_setting('app.current_actor', true) and "standalone_complementary_procedures"."updated_by" = current_setting('app.current_actor', true)
@@ -198,10 +195,12 @@ REVOKE ALL ON FUNCTION public.standalone_procedure_guard() FROM PUBLIC;
 CREATE TRIGGER standalone_procedure_guard BEFORE INSERT OR UPDATE ON public.standalone_complementary_procedures
   FOR EACH ROW EXECUTE FUNCTION public.standalone_procedure_guard();
 --> statement-breakpoint
--- Custom (NOB-110, F2d): momento do registro. Entrega: não futura (tolerância de 5 minutos) e não
--- anterior ao dia em que o resultado ficou disponível. Pedido de via física: não futuro e não
--- anterior à realização. Lê o avulso sob a RLS de quem grava (INVOKER); avulso invisível fica com a
--- policy de inclusão, que recusa.
+-- Custom (NOB-110, F2d): momento do registro e alvo da correção, para qualquer papel.
+-- - entrega: não futura (tolerância de 5 minutos) e não anterior ao dia em que o resultado ficou
+--   disponível; pedido de via física: não futuro e não anterior à realização;
+-- - correção: o registro corrigido não é outra correção (a FK composta já o prende ao mesmo
+--   avulso; a policy de inclusão não lê a própria tabela, por causa da recursão de policy).
+-- Lê sob a RLS de quem grava (INVOKER); linha invisível fica com a policy de inclusão, que recusa.
 CREATE OR REPLACE FUNCTION public.complementary_result_receipt_guard() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
 DECLARE
@@ -210,6 +209,11 @@ DECLARE
   v_local date := (NEW.occurred_at AT TIME ZONE 'America/Sao_Paulo')::date;
 BEGIN
   IF NEW.kind = 'voided' THEN
+    IF EXISTS (SELECT 1 FROM public.complementary_result_receipts r
+                WHERE r.id = NEW.voids_id AND r.org_id = NEW.org_id AND r.kind = 'voided') THEN
+      RAISE EXCEPTION 'Uma correção não é corrigida: registre de novo.'
+        USING ERRCODE = '23514', CONSTRAINT = 'result_receipt_void_target';
+    END IF;
     RETURN NEW;
   END IF;
   IF NEW.occurred_at > now() + interval '5 minutes' THEN

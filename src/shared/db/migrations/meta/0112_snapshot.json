@@ -1,5 +1,5 @@
 {
-  "id": "54123c76-9264-4de1-887c-2d5cb6143d2d",
+  "id": "0bdb9c5d-5fa0-4079-8699-801951cd011f",
   "prevId": "1145a617-0880-412b-9866-3d18ae756d44",
   "version": "7",
   "dialect": "postgresql",
@@ -15381,7 +15381,7 @@
           "to": [
             "app_runtime"
           ],
-          "withCheck": "\"complementary_result_receipts\".\"recorded_by\" = current_setting('app.current_actor', true)\n        and exists (select 1 from public.org_memberships om where om.org_id = \"complementary_result_receipts\".\"org_id\"\n    and om.user_id = current_setting('app.current_actor', true)\n    and om.role in ('owner','collaborator','org:admin','org:member'))\n        and exists (select 1 from public.standalone_complementary_procedures p\n          where p.id = \"complementary_result_receipts\".\"procedure_id\" and p.org_id = \"complementary_result_receipts\".\"org_id\" and p.company_id = \"complementary_result_receipts\".\"company_id\"\n            and p.employee_id = \"complementary_result_receipts\".\"employee_id\" and p.annulled_at is null\n            and (\"complementary_result_receipts\".\"kind\" <> 'delivered' or p.result_status = 'available'))\n        and (\"complementary_result_receipts\".\"kind\" <> 'voided' or exists (select 1 from public.complementary_result_receipts r\n          where r.id = \"complementary_result_receipts\".\"voids_id\" and r.org_id = \"complementary_result_receipts\".\"org_id\" and r.procedure_id = \"complementary_result_receipts\".\"procedure_id\"\n            and r.kind <> 'voided'))"
+          "withCheck": "\"complementary_result_receipts\".\"recorded_by\" = current_setting('app.current_actor', true)\n        and exists (select 1 from public.org_memberships om where om.org_id = \"complementary_result_receipts\".\"org_id\"\n    and om.user_id = current_setting('app.current_actor', true)\n    and om.role in ('owner','collaborator','org:admin','org:member'))\n        and exists (select 1 from public.standalone_complementary_procedures p\n          where p.id = \"complementary_result_receipts\".\"procedure_id\" and p.org_id = \"complementary_result_receipts\".\"org_id\" and p.company_id = \"complementary_result_receipts\".\"company_id\"\n            and p.employee_id = \"complementary_result_receipts\".\"employee_id\" and p.annulled_at is null\n            and (\"complementary_result_receipts\".\"kind\" <> 'delivered' or p.result_status = 'available'))"
         }
       },
       "checkConstraints": {
