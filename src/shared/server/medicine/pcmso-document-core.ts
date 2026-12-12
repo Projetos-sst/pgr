@@ -8,6 +8,7 @@ import { getMedicoById, listMedicos } from "@/shared/db/repositories/medicos";
 import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coordinators";
 import { loadNominalScheduleSources } from "@/shared/db/repositories/nominal-schedule";
 import * as repo from "@/shared/db/repositories/pcmso-documents";
+import { loadPcmsoStructureSources } from "@/shared/db/repositories/pcmso-structure";
 import {
   composePcmso,
   pcmsoContentHash,
@@ -81,6 +82,8 @@ export async function generateDocument(
     texts,
     scheduleSources,
     campaigns,
+    structure,
+    signed,
   ] = await Promise.all([
     loadProposalSources(ctx, id),
     listCoordinatorAssignments(ctx, id),
@@ -94,6 +97,9 @@ export async function generateDocument(
     loadNominalScheduleSources(ctx, id),
     // Só as campanhas persistidas da empresa no ciclo (NOB-108); nunca o catálogo.
     healthCampaignsInCycle(ctx, id, planningCycleFor(cycleStart)),
+    // v7 (PCMSO definitivo): estrutura da empresa e PCMSOs assinados (controle de revisões).
+    loadPcmsoStructureSources(ctx, id),
+    repo.listSignedPcmsos(ctx, id),
   ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
@@ -220,6 +226,30 @@ export async function generateDocument(
       targetAudience: c.targetAudience,
       responsibleName: c.responsibleName,
       status: c.status,
+    })),
+    identification: {
+      nomeFantasia: company.nomeFantasia,
+      phone: company.phone,
+      address: {
+        street: company.street,
+        number: company.number,
+        complement: company.complement,
+        district: company.district,
+        city: company.city,
+        state: company.state,
+        zipCode: company.zipCode,
+      },
+    },
+    structure,
+    signedRevisions: signed.items.map((item) => ({
+      previewVersion: item.previewVersion,
+      signedOn: item.signedOn,
+      signerName: item.signerName,
+      signerRegistration: item.signerRegistration,
+      signerUf: item.signerUf,
+      replacesId: item.replacesId,
+      changeKind: item.changeKind,
+      replaceReason: item.replaceReason,
     })),
     pendingSections: readiness.items.filter((item) => item.severity === "not_available"),
   });

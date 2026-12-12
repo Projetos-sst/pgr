@@ -9,7 +9,11 @@ import { getGotenbergConfig } from "./config";
  * de página (papel e margens; o rodapé é impresso dentro da margem inferior).
  */
 export type HtmlToPdfOptions = {
+  /** Cabeçalho de toda página (`header.html`, com `pageNumber`/`totalPages`), na margem superior. */
+  headerHtml?: string;
   footerHtml?: string;
+  /** Marcadores (outline) do PDF a partir dos títulos do HTML (`generateDocumentOutline`). */
+  outline?: boolean;
   page?: Partial<
     Record<
       | "paperWidth"
@@ -39,6 +43,12 @@ export async function htmlToPdf(
 
   const form = new FormData();
   form.append("files", new Blob([html], { type: "text/html" }), fileName);
+  if (options.headerHtml)
+    form.append(
+      "files",
+      new Blob([options.headerHtml], { type: "text/html" }),
+      "header.html",
+    );
   if (options.footerHtml)
     form.append(
       "files",
@@ -46,6 +56,7 @@ export async function htmlToPdf(
       "footer.html",
     );
   for (const [key, value] of Object.entries(options.page ?? {})) form.append(key, value);
+  if (options.outline) form.append("generateDocumentOutline", "true");
 
   let response: Response;
   try {

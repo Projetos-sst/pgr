@@ -196,7 +196,23 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       cycleStart: "2026-11-01",
     });
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
-    expect(content.schemaVersion).toBe(6);
+    // v7 (PCMSO definitivo) mantém o plano por tipo e o cronograma da v5.
+    expect(content.schemaVersion).toBe(7);
+    // v7: estrutura do tenant (unidade, GES × função, previsto × ativos) e anexos por GES, sem
+    // nada do outro tenant; sem PCMSO assinado, o controle de revisões só tem a prévia.
+    expect(content.establishments!.items.map((u) => u.name)).toEqual(["WU A"]);
+    expect(content.headcount!.rows).toEqual([
+      expect.objectContaining({
+        ges: "GES A",
+        jobRole: "Pedreiro",
+        planned: 3,
+        active: 1,
+      }),
+    ]);
+    expect(content.gesAnnexes.items.map((a) => a.ges)).toContain("GES A");
+    expect(content.revisionHistory.items).toEqual([]);
+    expect(content.recordRetention.floorMonths).toBe(240);
+    expect(JSON.stringify(content)).not.toMatch(/WU B|GES B|Eletricista/);
     // O exame clínico (0295) entra por tipo, mas não na tabela de complementares do grupo.
     expect(content.groups[0].exams.map((e) => e.procedureCode)).toEqual(["0281"]);
     const periodic = content.examPlanByType.types.find((t) => t.type === "periodic")!;

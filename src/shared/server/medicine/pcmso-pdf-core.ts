@@ -8,14 +8,19 @@ import {
 } from "@/shared/domains/medicine/pcmso-composition";
 import {
   buildPcmsoPdfFooterHtml,
+  buildPcmsoPdfHeaderHtml,
   buildPcmsoPdfHtml,
-  PCMSO_PDF_PAGE,
+  isDefinitivePcmso,
+  pcmsoPdfPage,
+  pcmsoTocAnchorIds,
   type ArchivedPcmsoContent,
+  type PcmsoPdfOptions,
 } from "@/shared/domains/medicine/pcmso-pdf-template";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { pdfNamedDestinationPages } from "@/shared/integrations/pdf/named-destinations";
 
 import { archivedCompanyLogoDataUrl } from "./aso-pdf-core";
 
@@ -46,9 +51,29 @@ export async function renderPcmsoPreviewPdf(
     contentSha256: doc.contentSha256,
     generatedAt: doc.generatedAt.toISOString(),
   };
-  const pdf = await htmlToPdf(buildPcmsoPdfHtml(content, options), "index.html", {
-    footerHtml: buildPcmsoPdfFooterHtml(content, options),
-    page: PCMSO_PDF_PAGE,
-  });
+  const pdf = await renderPcmsoPdf(content, options);
   return { fileName: `pcmso-previa-v${doc.version}.pdf`, pdf };
+}
+
+/**
+ * HTML → PDF do conteúdo arquivado. v7 (PCMSO definitivo): cabeçalho com identificação curta e
+ * paginação, marcadores do PDF e sumário com o número da página de cada seção, lido dos destinos
+ * nomeados da primeira passagem (o sumário tem o mesmo tamanho nas duas, então as páginas não
+ * mudam). Sem todos os destinos, fica a primeira passagem (sumário sem número, nunca errado).
+ * Prévias v1–v6 saem como antes: uma passagem, sem cabeçalho, mesma página.
+ */
+async function renderPcmsoPdf(content: ArchivedPcmsoContent, options: PcmsoPdfOptions) {
+  const convert = (html: string) =>
+    htmlToPdf(html, "index.html", {
+      headerHtml: buildPcmsoPdfHeaderHtml(content, options) ?? undefined,
+      footerHtml: buildPcmsoPdfFooterHtml(content, options),
+      page: pcmsoPdfPage(content),
+      outline: isDefinitivePcmso(content),
+    });
+  const first = await convert(buildPcmsoPdfHtml(content, options));
+  const ids = pcmsoTocAnchorIds(content);
+  if (!ids.length) return first;
+  const pages = pdfNamedDestinationPages(first);
+  if (!ids.every((id) => pages[id])) return first;
+  return convert(buildPcmsoPdfHtml(content, { ...options, tocPages: pages }));
 }
