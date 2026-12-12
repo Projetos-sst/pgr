@@ -1,4 +1,4 @@
--- Custom (NOB-110, auditoria 12/12, C-02; criada antes dos gatilhos e da policy que a usam): problema
+-- Custom (NOB-110, auditoria 12/12, C-02 e C-09; criada antes dos gatilhos que a usam): problema
 -- clínico que impede o ato do fluxo A (prévia, confirmação de apto/inapto pelo examinador e
 -- registro do ASO assinado pelo examinador), ou NULL. Decisão de produto (resposta do médico do
 -- PCMSO: o ASO fica pendente até o exame ser realizado): QUALQUER complementar com resultado
@@ -13,15 +13,65 @@ SECURITY INVOKER
 SET search_path = public, pg_temp
 AS $fn$
   SELECT CASE
+    WHEN h.id IS NULL THEN NULL
+    -- C-09: o fluxo A exige médico examinador (profissão médico) no exame.
+    WHEN h.doctor_id IS NULL OR m.id IS NULL OR m.profession <> 'physician'
+      THEN 'O exame precisa de médico examinador com profissão médico (CRM) para a prévia, a confirmação e o ASO assinado pelo examinador.'
+    -- C-09: exame clínico presencial (CFM Res. 2.323/2022 art. 6º I); legado sem modalidade não passa.
+    WHEN h.clinical_exam_modality IS DISTINCT FROM 'in_person'
+      THEN 'O exame clínico precisa ser presencial (modalidade informada no exame) para a prévia, a confirmação e o ASO assinado pelo examinador.'
+    -- C-02: resultado pendente registrado (previsto ou não) ou aproveitado.
     WHEN public.aso_exam_has_pending_result(p_org, p_exam)
       THEN 'O ASO está pendente: há complementar registrado neste exame (ou aproveitado de exame anterior) com resultado pendente. Atualize a situação do resultado para disponível; se o registro foi feito por engano, exclua-o antes da assinatura do ASO.'
     ELSE NULL
   END
+  FROM (SELECT p_exam AS exam_id) x
+  LEFT JOIN public.health_exams h ON h.id = x.exam_id AND h.org_id = p_org
+  LEFT JOIN public.medicos m ON m.id = h.doctor_id AND m.org_id = h.org_id
 $fn$;
 --> statement-breakpoint
 REVOKE ALL ON FUNCTION public.aso_exam_examiner_prerequisite_problem(text, uuid) FROM PUBLIC;
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.aso_exam_examiner_prerequisite_problem(text, uuid) TO app_runtime;
+--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-09): integridade da prévia e conclusão do profissional competente no
+-- ASO assinado pelo examinador. A prévia referida é a ÚLTIMA versão do exame e traz a mesma
+-- conclusão; a conclusão é a aptidão registrada (apto/inapto) ou, no "apto com restrição", a
+-- confirmação mais recente do examinador ATUAL do exame (MED-01). NULL = sem problema.
+CREATE OR REPLACE FUNCTION public.aso_signed_examiner_document_problem(
+  p_org text, p_exam uuid, p_preview uuid, p_conclusion text)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT CASE
+    WHEN d.id IS NULL
+      THEN 'A prévia do ASO não pertence a este exame.'
+    WHEN EXISTS (SELECT 1 FROM public.aso_documents n
+      WHERE n.org_id = d.org_id AND n.health_exam_id = d.health_exam_id AND n.version > d.version)
+      THEN 'A prévia referida não é a última gerada para o exame: assine a prévia mais recente.'
+    WHEN d.content -> 'conclusion' ->> 'result' IS DISTINCT FROM p_conclusion
+      THEN 'A conclusão informada não é a da prévia assinada.'
+    WHEN h.aptitude::text IN ('fit', 'unfit') AND h.aptitude::text <> p_conclusion
+      THEN 'A conclusão informada não é a aptidão registrada no exame.'
+    WHEN h.aptitude::text = 'fit_with_restrictions' AND (
+      SELECT c.conclusion FROM public.aso_examiner_conclusions c
+        WHERE c.org_id = h.org_id AND c.health_exam_id = h.id AND c.examiner_medico_id = h.doctor_id
+          AND c.recorded_aptitude = 'fit_with_restrictions'
+        ORDER BY c.confirmed_at DESC, c.id DESC LIMIT 1) IS DISTINCT FROM p_conclusion
+      THEN 'Apto com restrição: a conclusão precisa ser a confirmada pelo médico examinador do exame, pela conta dele.'
+    ELSE NULL
+  END
+  FROM public.health_exams h
+  LEFT JOIN public.aso_documents d ON d.id = p_preview AND d.org_id = h.org_id AND d.health_exam_id = h.id
+  WHERE h.org_id = p_org AND h.id = p_exam
+$fn$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.aso_signed_examiner_document_problem(text, uuid, uuid, text) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.aso_signed_examiner_document_problem(text, uuid, uuid, text) TO app_runtime;
 --> statement-breakpoint
 -- Custom (NOB-110, auditoria C-02 e C-09): backstop do fluxo A no banco. A prévia, a confirmação de
 -- apto/inapto pelo examinador e o ASO assinado pelo examinador (origin = 'examiner') só entram sem
@@ -41,7 +91,36 @@ BEGIN
       RETURN NEW;
     END IF;
   END IF;
+  -- Autorização primeiro: linha que a policy de INSERT recusaria (autor, exame/empresa, examinador
+  -- vinculado e verificado) segue para a RLS, que responde 42501 — a pendência clínica só é
+  -- apurada para quem pode gravar (o gatilho BEFORE roda antes do WITH CHECK).
+  IF TG_TABLE_NAME = 'aso_documents' THEN
+    IF NEW.generated_by IS DISTINCT FROM current_setting('app.current_actor', true)
+      OR NOT EXISTS (SELECT 1 FROM public.health_exams h WHERE h.id = NEW.health_exam_id
+        AND h.org_id = NEW.org_id AND h.company_id = NEW.company_id AND h.doctor_id IS NOT NULL) THEN
+      RETURN NEW;
+    END IF;
+  ELSIF TG_TABLE_NAME = 'aso_examiner_conclusions' THEN
+    IF NEW.confirmed_by IS DISTINCT FROM current_setting('app.current_actor', true)
+      OR NOT EXISTS (SELECT 1 FROM public.health_exams h WHERE h.id = NEW.health_exam_id
+        AND h.org_id = NEW.org_id AND h.company_id = NEW.company_id
+        AND h.doctor_id = NEW.examiner_medico_id
+        AND h.doctor_id IN (SELECT public.actor_clinical_medico_ids(h.org_id))) THEN
+      RETURN NEW;
+    END IF;
+  ELSE
+    IF NEW.registered_by IS DISTINCT FROM current_setting('app.current_actor', true)
+      OR NOT EXISTS (SELECT 1 FROM public.health_exams h WHERE h.id = NEW.health_exam_id
+        AND h.org_id = NEW.org_id AND h.company_id = NEW.company_id
+        AND h.doctor_id IN (SELECT public.actor_clinical_medico_ids(h.org_id))) THEN
+      RETURN NEW;
+    END IF;
+  END IF;
   problem := public.aso_exam_examiner_prerequisite_problem(NEW.org_id, NEW.health_exam_id);
+  IF problem IS NULL AND TG_TABLE_NAME = 'aso_signed_documents' THEN
+    problem := public.aso_signed_examiner_document_problem(NEW.org_id, NEW.health_exam_id,
+      NEW.preview_document_id, NEW.conclusion);
+  END IF;
   IF problem IS NOT NULL THEN
     RAISE EXCEPTION '%', problem
       USING ERRCODE = '23514', CONSTRAINT = 'aso_examiner_prerequisites';

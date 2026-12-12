@@ -87,7 +87,10 @@ import type {
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
-import { signedAsoInsertRejected } from "./aso-signed-errors";
+import {
+  examinerPrerequisitesRejected,
+  signedAsoInsertRejected,
+} from "./aso-signed-errors";
 import { ValidationError } from "@/shared/errors/validation-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
@@ -751,7 +754,12 @@ export async function insertAsoDocument(
             contentSha256: input.contentSha256,
             generatedBy: ctx.userId,
           })
-          .returning(summary);
+          .returning(summary)
+          .catch((error: unknown) => {
+            // C-09: o gatilho do backstop do fluxo A recusou (pendência apurada pelo banco).
+            examinerPrerequisitesRejected(error);
+            throw error;
+          });
         return created;
       }),
   );
@@ -927,7 +935,11 @@ export async function confirmExaminerConclusion(
             examinerMedicoId: exam.doctorId,
             confirmedBy: ctx.userId,
           })
-          .returning();
+          .returning()
+          .catch((error: unknown) => {
+            examinerPrerequisitesRejected(error);
+            throw error;
+          });
         return row;
       }),
   );
