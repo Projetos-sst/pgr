@@ -45,6 +45,7 @@ import {
   SIGNED_DOWNLOAD_URL_TTL_SECONDS,
   signedAsoPath,
 } from "@/shared/integrations/storage/documents-storage";
+import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 
 import { currentAsoComposition, externalAsoPrerequisites } from "./aso-core";
 
@@ -104,10 +105,13 @@ export async function registerSignedAso(
   // Fluxo A: a prévia assinada precisa ser a mais recente e ainda a composição atual do exame.
   // A conferência roda no registro, com o exame travado e DEPOIS da autorização do examinador
   // (quem não pode registrar recebe FORBIDDEN, não um erro de validação); se falhar, o arquivo
-  // enviado é removido pela compensação abaixo.
+  // enviado é removido pela compensação abaixo. NOB-110 (auditoria C-01): o carimbo dos fatos é
+  // lido ANTES da composição; o registro o relê com o escopo travado e recusa se o exame mudou
+  // entre esta leitura e a gravação (inclusive durante o envio do arquivo).
+  const factsStamp =
+    input.origin === "examiner" ? await repo.loadAsoRegistrationStamp(ctx, id) : null;
   const composition =
     input.origin === "examiner" ? await currentAsoComposition(ctx, id) : null;
-  const currentPreviewSha256 = composition?.contentSha256 ?? null;
   // Fluxo B (NOB-163, P4): falha antecipada, antes do upload, para exame clínico remoto ou sem
   // modalidade e para complementar previsto não registrado ou com resultado pendente (P3). O
   // repositório refaz tudo (modalidade, campos, conclusão e complementares) com o exame travado; é
@@ -147,6 +151,8 @@ export async function registerSignedAso(
     if (pending.length) throw new ValidationError(externalAsoRefusalMessage(pending));
   }
 
+  // O envio fica FORA da transação (sem segurar a trava do exame durante o upload). Recusado o
+  // registro, o objeto enviado é removido (compensação).
   await putSignedAsoObject(storagePath, bytes);
   try {
     return await repo.insertSignedAso(
@@ -155,17 +161,39 @@ export async function registerSignedAso(
       input,
       { id: recordId, storagePath, sha256, sizeBytes: bytes.byteLength },
       (performedAt) => signedOnProblem(input.signedOn, performedAt, today),
-      currentPreviewSha256,
-      // NOB-110: ASO pendente (complementar previsto, exame clínico não presencial) não é assinado.
-      composition?.prerequisiteProblem ?? null,
+      composition && factsStamp !== null
+        ? {
+            previewSha256: composition.contentSha256,
+            // NOB-110: ASO pendente (complementar previsto ou com resultado pendente, exame
+            // clínico não presencial) não é assinado.
+            prerequisiteProblem: composition.prerequisiteProblem,
+            factsStamp,
+          }
+        : null,
     );
   } catch (error) {
-    try {
-      await removeDocumentObject(storagePath);
-    } catch {
-      // Arquivo órfão sem registro não é servido (o download parte do registro); segue o erro original.
-    }
+    await compensateSignedAsoUpload(ctx, storagePath);
     throw error;
+  }
+}
+
+/**
+ * Remove o PDF enviado de um registro recusado. Falhou a remoção: o arquivo fica órfão, sem
+ * registro (não é servido: o download parte do registro), e o fato vai para o log — só operação,
+ * tenant, usuário e erro técnico, nunca dado clínico. O erro original do registro segue.
+ */
+async function compensateSignedAsoUpload(ctx: TenantContext, storagePath: string) {
+  try {
+    await removeDocumentObject(storagePath);
+  } catch (error) {
+    logTenantEvent("error", {
+      operation: "medicine.aso_signed.upload_compensation",
+      outcome: "rejected",
+      orgId: ctx.tenantId,
+      userId: ctx.userId,
+      reason: "storage_remove_failed",
+      error: safeErrorMessage(error),
+    });
   }
 }
 

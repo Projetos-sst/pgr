@@ -546,7 +546,10 @@ export function asoExamFactsStamp(facts: AsoExamStampFacts): string {
   ]);
 }
 
-/** A gravação do S-2220 encontrou o exame diferente do conferido. */
+/**
+ * A gravação (rascunho do S-2220 ou registro do ASO assinado do fluxo A, auditoria C-01) encontrou,
+ * com o exame travado, dados diferentes dos conferidos: nada é gravado.
+ */
 export const ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE =
   "Os dados do exame mudaram durante a operação (edição feita ao mesmo tempo). Nada foi gravado: confira o ASO e tente de novo.";
 
