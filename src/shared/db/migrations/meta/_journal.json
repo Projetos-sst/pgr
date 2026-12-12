@@ -785,6 +785,13 @@
       "when": 1797104649999,
       "tag": "0111_cronicas_acesso_minimo",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1797108993837,
+      "tag": "0112_recibo_resultado_complementar",
+      "breakpoints": true
     }
   ]
 }

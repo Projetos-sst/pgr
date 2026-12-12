@@ -459,3 +459,9 @@ export {
   type FatigueCheckin,
   type FatigueCheckinAnswer,
 } from "./fatigue-program";
+export {
+  standaloneComplementaryProcedures,
+  complementaryResultReceipts,
+  type StandaloneComplementaryProcedure,
+  type ComplementaryResultReceipt,
+} from "./standalone-procedures";
