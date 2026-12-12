@@ -356,10 +356,11 @@ export const fatigueCheckins = pgTable(
         fatigueQuestionnaireVersions.programId,
       ],
     }).onDelete("restrict"),
+    // NOB-110 (auditoria M-03): FK composta por org (era só `employee_id`).
     foreignKey({
-      name: "fk_fatigue_checkins_employee",
-      columns: [t.employeeId],
-      foreignColumns: [employees.id],
+      name: "fk_fatigue_checkins_employee_org",
+      columns: [t.employeeId, t.orgId],
+      foreignColumns: [employees.id, employees.orgId],
     }).onDelete("restrict"),
     foreignKey({
       name: "fk_fatigue_checkins_supersedes",

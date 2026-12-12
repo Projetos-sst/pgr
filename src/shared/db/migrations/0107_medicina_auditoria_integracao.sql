@@ -834,3 +834,115 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
+--> statement-breakpoint
+-- Custom (NOB-110, auditoria M-03/C-14): FK por org do funcionário nas tabelas da Medicina. Alvo:
+-- unicidade (id, org_id) de employees (id já é PK, então nunca falha).
+ALTER TABLE "employees" ADD CONSTRAINT "uq_employees_id_org" UNIQUE("id","org_id");--> statement-breakpoint
+-- Diagnóstico antes da constraint (nenhuma linha legada é apagada nem alterada): conta as linhas
+-- cujo funcionário é de outra org. Sem violação, a FK composta entra validada e a simples sai. Com
+-- violação, a composta entra NOT VALID (vale para linhas novas), a simples fica (o funcionário
+-- referenciado continua existindo) e um NOTICE dá a contagem; o VALIDATE nunca é forçado. Consulta
+-- de diagnóstico para o operador, sem efeito colateral:
+--   select 'employee_chronic_conditions' as tabela, count(*) from employee_chronic_conditions c
+--     join employees e on e.id = c.employee_id where e.org_id <> c.org_id
+--   union all
+--   select 'fatigue_checkins', count(*) from fatigue_checkins f
+--     join employees e on e.id = f.employee_id where e.org_id <> f.org_id
+--   union all
+--   select 'employee_chronic_conditions (empresa)', count(*) from employee_chronic_conditions c
+--     join employees e on e.id = c.employee_id and e.org_id = c.org_id
+--    where e.company_id <> c.company_id and not exists (select 1 from health_exams h
+--      where h.org_id = c.org_id and h.company_id = c.company_id and h.employee_id = c.employee_id);
+-- Depois de tratar as linhas apontadas, o VALIDATE CONSTRAINT e a remoção da FK simples são passos
+-- manuais e conscientes.
+DO $$
+DECLARE
+  bad_chronic bigint;
+  bad_fatigue bigint;
+  bad_company bigint;
+BEGIN
+  SELECT count(*) INTO bad_chronic FROM public.employee_chronic_conditions c
+    JOIN public.employees e ON e.id = c.employee_id WHERE e.org_id <> c.org_id;
+  SELECT count(*) INTO bad_fatigue FROM public.fatigue_checkins f
+    JOIN public.employees e ON e.id = f.employee_id WHERE e.org_id <> f.org_id;
+  SELECT count(*) INTO bad_company FROM public.employee_chronic_conditions c
+    JOIN public.employees e ON e.id = c.employee_id AND e.org_id = c.org_id
+   WHERE e.company_id <> c.company_id
+     AND NOT EXISTS (SELECT 1 FROM public.health_exams h
+                      WHERE h.org_id = c.org_id AND h.company_id = c.company_id
+                        AND h.employee_id = c.employee_id);
+  IF bad_chronic = 0 THEN
+    ALTER TABLE public.employee_chronic_conditions ADD CONSTRAINT fk_employee_chronic_conditions_employee_org
+      FOREIGN KEY (employee_id, org_id) REFERENCES public.employees(id, org_id) ON DELETE RESTRICT;
+    ALTER TABLE public.employee_chronic_conditions DROP CONSTRAINT fk_employee_chronic_conditions_employee;
+  ELSE
+    ALTER TABLE public.employee_chronic_conditions ADD CONSTRAINT fk_employee_chronic_conditions_employee_org
+      FOREIGN KEY (employee_id, org_id) REFERENCES public.employees(id, org_id) ON DELETE RESTRICT NOT VALID;
+    RAISE NOTICE 'M-03: % condição(ões) crônica(s) com funcionário de outra org; FK composta NOT VALID.', bad_chronic;
+  END IF;
+  IF bad_fatigue = 0 THEN
+    ALTER TABLE public.fatigue_checkins ADD CONSTRAINT fk_fatigue_checkins_employee_org
+      FOREIGN KEY (employee_id, org_id) REFERENCES public.employees(id, org_id) ON DELETE RESTRICT;
+    ALTER TABLE public.fatigue_checkins DROP CONSTRAINT fk_fatigue_checkins_employee;
+  ELSE
+    ALTER TABLE public.fatigue_checkins ADD CONSTRAINT fk_fatigue_checkins_employee_org
+      FOREIGN KEY (employee_id, org_id) REFERENCES public.employees(id, org_id) ON DELETE RESTRICT NOT VALID;
+    RAISE NOTICE 'M-03: % check-in(s) de fadiga com funcionário de outra org; FK composta NOT VALID.', bad_fatigue;
+  END IF;
+  IF bad_company > 0 THEN
+    RAISE NOTICE 'M-03/C-14: % condição(ões) crônica(s) com funcionário de outra empresa (legado, não alterado).', bad_company;
+  END IF;
+END $$;--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-14): coerência funcionário × empresa da condição crônica. O ramo do
+-- coordenador da policy confere só a designação na empresa; o banco aceitava trabalhador de outra
+-- empresa da mesma org. Vale o funcionário que está hoje na empresa ou que tem exame nela (o ramo
+-- do examinador já exige esse exame). A consulta do app_runtime passa por esta função (tenant da
+-- sessão obrigatório; o funcionário pode estar fora do escopo de leitura do médico).
+CREATE OR REPLACE FUNCTION public.chronic_condition_employee_in_company(p_org text, p_company uuid, p_employee uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF coalesce(current_setting('app.current_org', true), '') = ''
+     OR p_org IS DISTINCT FROM current_setting('app.current_org', true) THEN
+    RAISE EXCEPTION 'Consulta de funcionário só no tenant da sessão.' USING ERRCODE = '42501';
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM public.employees e
+                  WHERE e.id = p_employee AND e.org_id = p_org AND e.company_id = p_company)
+      OR EXISTS (SELECT 1 FROM public.health_exams h
+                  WHERE h.org_id = p_org AND h.company_id = p_company AND h.employee_id = p_employee);
+END
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.chronic_condition_employee_in_company(text, uuid, uuid) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.chronic_condition_employee_in_company(text, uuid, uuid) TO app_runtime;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.employee_chronic_conditions_employee_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  ok boolean;
+BEGIN
+  IF current_user = 'app_runtime' THEN
+    -- Outro tenant: a RLS recusa depois; aqui não se consulta nada fora do tenant da sessão.
+    IF NEW.org_id IS DISTINCT FROM current_setting('app.current_org', true) THEN
+      RETURN NEW;
+    END IF;
+    ok := public.chronic_condition_employee_in_company(NEW.org_id, NEW.company_id, NEW.employee_id);
+  ELSE
+    ok := EXISTS (SELECT 1 FROM public.employees e
+                   WHERE e.id = NEW.employee_id AND e.org_id = NEW.org_id AND e.company_id = NEW.company_id)
+       OR EXISTS (SELECT 1 FROM public.health_exams h
+                   WHERE h.org_id = NEW.org_id AND h.company_id = NEW.company_id
+                     AND h.employee_id = NEW.employee_id);
+  END IF;
+  IF NOT ok THEN
+    RAISE EXCEPTION 'O trabalhador não é da empresa da condição crônica (nem tem exame nela).'
+      USING ERRCODE = '23514', CONSTRAINT = 'employee_chronic_conditions_employee_company';
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.employee_chronic_conditions_employee_guard() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER employee_chronic_conditions_employee_guard
+  BEFORE INSERT OR UPDATE OF employee_id, company_id, org_id ON public.employee_chronic_conditions
+  FOR EACH ROW EXECUTE FUNCTION public.employee_chronic_conditions_employee_guard();

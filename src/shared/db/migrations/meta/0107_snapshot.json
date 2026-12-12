@@ -5028,15 +5028,17 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "fk_employee_chronic_conditions_employee": {
-          "name": "fk_employee_chronic_conditions_employee",
+        "fk_employee_chronic_conditions_employee_org": {
+          "name": "fk_employee_chronic_conditions_employee_org",
           "tableFrom": "employee_chronic_conditions",
           "tableTo": "employees",
           "columnsFrom": [
-            "employee_id"
+            "employee_id",
+            "org_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "org_id"
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
@@ -9479,7 +9481,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "uq_employees_id_org": {
+          "name": "uq_employees_id_org",
+          "nullsNotDistinct": false,
+          "columns": [
+            "id",
+            "org_id"
+          ]
+        }
+      },
       "policies": {
         "employees_actor_scope": {
           "name": "employees_actor_scope",
@@ -12018,15 +12029,17 @@
           "onDelete": "restrict",
           "onUpdate": "no action"
         },
-        "fk_fatigue_checkins_employee": {
-          "name": "fk_fatigue_checkins_employee",
+        "fk_fatigue_checkins_employee_org": {
+          "name": "fk_fatigue_checkins_employee_org",
           "tableFrom": "fatigue_checkins",
           "tableTo": "employees",
           "columnsFrom": [
-            "employee_id"
+            "employee_id",
+            "org_id"
           ],
           "columnsTo": [
-            "id"
+            "id",
+            "org_id"
           ],
           "onDelete": "restrict",
           "onUpdate": "no action"
