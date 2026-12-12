@@ -1,0 +1,531 @@
+/**
+ * PCMSO definitivo (conteúdo v7): seções montadas só de dados do sistema. Anexos por GES (com e
+ * sem risco), efetivo com divergência, controle de revisões, guarda de 240 meses, cronograma anual
+ * de ações, identificação e a estrutura completa do PDF, sem conteúdo antigo revogado. Fictício.
+ */
+import {
+  composePcmso,
+  type PcmsoCompositionInput,
+} from "@/shared/domains/medicine/pcmso-composition";
+import {
+  cycleMonths,
+  formatCompanyAddress,
+  NO_SPECIFIC_RISKS_TEXT,
+  pcmsoAnnualActionSchedule,
+  pcmsoGesAnnexes,
+  pcmsoHeadcount,
+  pcmsoRevisionHistory,
+  type PcmsoStructureSources,
+} from "@/shared/domains/medicine/pcmso-definitive";
+import {
+  buildPcmsoPdfHeaderHtml,
+  buildPcmsoPdfHtml,
+  pcmsoPdfPage,
+  pcmsoTocAnchorIds,
+  type ArchivedPcmsoContent,
+} from "@/shared/domains/medicine/pcmso-pdf-template";
+import { PCMSO_TEXT_BLOCKS } from "@/shared/domains/medicine/pcmso-text-template";
+
+const structure: PcmsoStructureSources = {
+  workUnits: [
+    {
+      name: "Unidade Fictícia Sede",
+      type: "branch",
+      status: "active",
+      city: "Cidade Exemplo",
+      state: "XX",
+    },
+  ],
+  ges: [
+    { id: "g1", name: "Produção", workUnitName: "Unidade Fictícia Sede" },
+    { id: "g2", name: "Administrativo", workUnitName: "Unidade Fictícia Sede" },
+  ],
+  gesJobRoles: [
+    {
+      gesId: "g1",
+      jobRoleTitle: "Operador Fictício",
+      workerCount: 2,
+      workSchedule: "Seg a sex, 07h às 16h",
+    },
+    {
+      gesId: "g2",
+      jobRoleTitle: "Assistente Fictício",
+      workerCount: 1,
+      workSchedule: null,
+    },
+  ],
+};
+
+const risks = [
+  {
+    exposureGroup: "Produção",
+    jobRole: "",
+    description: "Ruído fictício",
+    agentType: "physical",
+    possibleInjuries: "Agravo fictício A",
+  },
+  {
+    exposureGroup: "Produção",
+    jobRole: "Operador Fictício",
+    description: "Postura fictícia",
+    agentType: "ergonomic",
+    possibleInjuries: null,
+  },
+];
+
+const planItems = [
+  {
+    exposureGroup: "Produção",
+    jobRole: "",
+    procedureCode: "0295",
+    otherDescription: null,
+    decision: "kept" as const,
+    examTypes: ["admissional", "periodic", "dismissal"] as const,
+    periodicityMonths: 12,
+  },
+  {
+    exposureGroup: "Produção",
+    jobRole: "",
+    procedureCode: "0281",
+    otherDescription: null,
+    decision: "kept" as const,
+    examTypes: ["admissional", "periodic"] as const,
+    periodicityMonths: 12,
+  },
+  {
+    exposureGroup: "Produção",
+    jobRole: "",
+    procedureCode: "0693",
+    otherDescription: null,
+    decision: "removed" as const,
+    examTypes: ["periodic"] as const,
+    periodicityMonths: 12,
+  },
+];
+
+describe("anexos por GES", () => {
+  it("GES com risco: categorias na ordem do PGR-e, agravo e exames do plano por tipo", () => {
+    const { items } = pcmsoGesAnnexes({ structure, risks, planItems });
+    const production = items.find((a) => a.ges === "Produção")!;
+    expect(production.unit).toBe("Unidade Fictícia Sede");
+    expect(production.noRisks).toBe(false);
+    expect("noRisksText" in production).toBe(false);
+    expect(production.jobRoles).toEqual(["Operador Fictício"]);
+    expect(production.riskCategories.map((c) => c.label)).toEqual([
+      "Físico",
+      "Ergonômico",
+    ]);
+    expect(production.riskCategories[1].risks[0]).toEqual({
+      description: "Postura fictícia",
+      jobRoles: "Operador Fictício",
+      possibleInjuries: null,
+    });
+    // Risco sem função no PGR vale para todas as funções do GES.
+    expect(production.riskCategories[0].risks[0].jobRoles).toBeNull();
+    expect(
+      production.exams.map((t) => [t.label, t.procedures.map((p) => p.procedureCode)]),
+    ).toEqual([
+      ["Admissional", ["0281", "0295"]],
+      ["Periódico", ["0281", "0295"]],
+      ["Demissional", ["0295"]],
+    ]);
+    expect(production.exams[1].procedures[0]).toMatchObject({
+      periodicity: "A cada 12 meses",
+      jobRoles: "Todas as funções do GES",
+    });
+    // Item retirado pelo coordenador nunca entra.
+    expect(JSON.stringify(production)).not.toContain("0693");
+  });
+
+  it("mesmo risco em várias funções do GES vira uma linha com as funções", () => {
+    const repeated = ["Operador Fictício", "Auxiliar Fictício"].map((jobRole) => ({
+      exposureGroup: "Produção",
+      jobRole,
+      description: "Ruído fictício",
+      agentType: "physical",
+      possibleInjuries: "Agravo fictício A",
+    }));
+    const { items } = pcmsoGesAnnexes({ structure, risks: repeated, planItems });
+    const physical = items.find((a) => a.ges === "Produção")!.riskCategories[0];
+    expect(physical.risks).toEqual([
+      {
+        description: "Ruído fictício",
+        jobRoles: "Auxiliar Fictício; Operador Fictício",
+        possibleInjuries: "Agravo fictício A",
+      },
+    ]);
+  });
+
+  it("GES sem risco: inexistência explícita e nenhum exame presumido", () => {
+    const { items } = pcmsoGesAnnexes({ structure, risks, planItems });
+    const admin = items.find((a) => a.ges === "Administrativo")!;
+    expect(admin.noRisks).toBe(true);
+    expect(admin.noRisksText).toBe(NO_SPECIFIC_RISKS_TEXT);
+    expect(NO_SPECIFIC_RISKS_TEXT).toBe(
+      "Inexistência de riscos ocupacionais específicos",
+    );
+    expect(admin.riskCategories).toEqual([]);
+    expect(admin.exams).toEqual([]);
+    expect(admin.noExamsNote).toMatch(/nenhum exame é presumido/);
+    expect(admin.jobRoles).toEqual(["Assistente Fictício"]);
+  });
+
+  it("GES só do PGR externo (sem cadastro) também ganha quadro; sem estrutura não quebra", () => {
+    const { items } = pcmsoGesAnnexes({
+      structure: null,
+      risks: [{ ...risks[0], exposureGroup: "GES Externo Fictício" }],
+      planItems: [],
+    });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      ges: "GES Externo Fictício",
+      unit: null,
+      source: expect.stringMatching(/sem cadastro na estrutura/),
+      noRisks: false,
+    });
+  });
+});
+
+describe("efetivo, revisões e cronograma anual", () => {
+  it("efetivo previsto × ativos, com as diferenças apontadas e sem ajuste", () => {
+    const h = pcmsoHeadcount(structure, [
+      { gesName: "Produção", jobRoleTitle: "Operador Fictício" },
+      { gesName: "Produção", jobRoleTitle: "Operador Fictício" },
+      { gesName: "Administrativo", jobRoleTitle: "Outra Função Fictícia" },
+      { gesName: null, jobRoleTitle: null },
+    ]);
+    expect(h.rows.map((r) => [r.ges, r.jobRole, r.planned, r.active])).toEqual([
+      ["Administrativo", "Assistente Fictício", 1, 0],
+      ["Administrativo", "Outra Função Fictícia", null, 1],
+      ["Produção", "Operador Fictício", 2, 2],
+    ]);
+    expect(h.totalPlanned).toBe(3);
+    expect(h.totalActive).toBe(4);
+    expect(h.withoutGes).toBe(1);
+    expect(h.divergences).toHaveLength(2);
+    // Sem cronograma (sem trabalhadores carregados): ativos "—", nada de zero inventado.
+    const noEmployees = pcmsoHeadcount(structure, null);
+    expect(noEmployees.totalActive).toBeNull();
+    expect(noEmployees.rows.every((r) => r.active === null)).toBe(true);
+    expect(noEmployees.divergences).toEqual([]);
+  });
+
+  it("controle de revisões a partir dos PCMSOs assinados", () => {
+    const history = pcmsoRevisionHistory([
+      {
+        previewVersion: 1,
+        signedOn: "2026-01-10",
+        signerName: "Dra. Fictícia",
+        signerRegistration: "00001",
+        signerUf: "XX",
+        replacesId: null,
+        changeKind: null,
+        replaceReason: null,
+      },
+      {
+        previewVersion: 3,
+        signedOn: "2026-06-10",
+        signerName: "Dra. Fictícia",
+        signerRegistration: "00001",
+        signerUf: "XX",
+        replacesId: "x",
+        changeKind: "clinical_revision",
+        replaceReason: "Risco novo no PGR (fictício).",
+      },
+    ]);
+    expect(history.items.map((i) => i.nature)).toEqual([
+      "Emissão",
+      "Revisão clínica do programa (riscos, exames ou periodicidade)",
+    ]);
+    expect(history.items[1]).toMatchObject({
+      reason: "Risco novo no PGR (fictício).",
+      signer: "Dra. Fictícia · CRM 00001/XX",
+    });
+    expect(pcmsoRevisionHistory([]).items).toEqual([]);
+  });
+
+  it("cronograma anual: meses do ciclo, periódicos por mês, campanhas e próximo relatório", () => {
+    const cycle = { start: "2026-11-15", end: "2027-11-14" };
+    expect(cycleMonths(cycle).map((m) => m.label)).toEqual([
+      "11/26",
+      "12/26",
+      "01/27",
+      "02/27",
+      "03/27",
+      "04/27",
+      "05/27",
+      "06/27",
+      "07/27",
+      "08/27",
+      "09/27",
+      "10/27",
+      "11/27",
+    ]);
+    const schedule = pcmsoAnnualActionSchedule({
+      cycle: { start: "2026-11-01", end: "2027-10-31" },
+      scheduleRows: [
+        { kind: "planned", status: "in_cycle", dueMonth: "2027-03" },
+        { kind: "planned", status: "in_cycle", dueMonth: "2027-03" },
+        { kind: "planned", status: "overdue", dueMonth: "2026-11" },
+        { kind: "on_demand", status: "on_demand", dueMonth: null },
+      ],
+      campaigns: [
+        {
+          theme: "Campanha fictícia",
+          periodStart: "2027-01-10",
+          periodEnd: "2027-02-05",
+          responsibleName: "Responsável fictício",
+          statusLabel: "Planejada",
+        },
+      ],
+      lastFinalizedReportPeriodEnd: "2026-05-31",
+    });
+    expect(schedule.months).toHaveLength(12);
+    const periodic = schedule.rows[0];
+    expect(periodic.cells![4]).toBe("2");
+    expect(periodic.cells!.filter(Boolean)).toEqual(["2"]);
+    expect(schedule.overdueNote).toMatch(/^1 exame\(s\) periódico\(s\) já atrasado/);
+    const campaign = schedule.rows.find(
+      (r) => r.action === "Campanha: Campanha fictícia",
+    )!;
+    expect(campaign.cells).toEqual(["", "", "P", "P", "", "", "", "", "", "", "", ""]);
+    expect(campaign.status).toBe("Planejada");
+    const report = schedule.rows.find((r) => r.action.startsWith("Relatório analítico"))!;
+    // Fim do último período (31/05/2026) + 12 meses = 05/2027, 7º mês do ciclo.
+    expect(report.cells!.indexOf("P")).toBe(6);
+    // Sem relatório finalizado: "a definir", sem mês inventado.
+    const none = pcmsoAnnualActionSchedule({
+      cycle: { start: "2026-11-01", end: "2027-10-31" },
+      scheduleRows: null,
+      campaigns: [],
+      lastFinalizedReportPeriodEnd: null,
+    });
+    expect(none.rows[0]).toMatchObject({
+      cells: null,
+      text: expect.stringMatching(/^Sem dado/),
+    });
+    expect(
+      none.rows.find((r) => r.action.startsWith("Relatório analítico")),
+    ).toMatchObject({
+      cells: null,
+      text: "A definir: nenhum relatório analítico finalizado",
+    });
+  });
+
+  it("endereço em uma linha; nada cadastrado vira null", () => {
+    expect(
+      formatCompanyAddress({
+        street: "Rua Fictícia",
+        number: "100",
+        complement: "Sala 1",
+        district: "Bairro Exemplo",
+        city: "Cidade Exemplo",
+        state: "XX",
+        zipCode: "00000000",
+      }),
+    ).toBe(
+      "Rua Fictícia, 100 — Sala 1 · Bairro Exemplo · Cidade Exemplo/XX · CEP 00000-000",
+    );
+    expect(
+      formatCompanyAddress({
+        street: " ",
+        number: null,
+        complement: null,
+        district: null,
+        city: null,
+        state: null,
+        zipCode: null,
+      }),
+    ).toBeNull();
+  });
+});
+
+function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoCompositionInput {
+  return {
+    cycleStart: "2026-11-01",
+    company: {
+      razaoSocial: "Empresa Fictícia Exemplo Ltda",
+      cnpj: "00000000000000",
+      cnae: "0000-0",
+      mainActivity: "Atividade fictícia",
+      riskGrade: 3,
+      activeEmployees: 3,
+    },
+    coordinator: {
+      name: "Dra. Coordenadora Fictícia",
+      crm: "00001",
+      registrationUf: "XX",
+      rqe: "00002",
+      rqeExceptionReason: null,
+      startsOn: "2026-01-01",
+    },
+    riskSources: [
+      {
+        id: "s1",
+        kind: "internal",
+        origin: "PGR interno",
+        title: "PGR fictício",
+        version: "1",
+      },
+    ],
+    risks,
+    plan: {
+      id: "p1",
+      version: 1,
+      approvedAt: "2026-10-30T12:00:00.000Z",
+      approvedByName: "Dra. Coordenadora Fictícia",
+      items: planItems.map((i) => ({
+        ...i,
+        periodicity: "Anual",
+        origin: "suggested" as const,
+      })),
+    },
+    examiners: [],
+    interpretationCriteria: [],
+    analyticalReport: null,
+    pendingSections: [],
+    structure,
+    identification: {
+      nomeFantasia: "Fictícia",
+      phone: null,
+      address: null,
+    },
+    signedRevisions: [],
+    ...overrides,
+  };
+}
+
+describe("PDF do PCMSO definitivo (v7)", () => {
+  const options = {
+    version: 4,
+    contentSha256: "c".repeat(64),
+    generatedAt: "2026-12-12T13:00:00.000Z",
+  };
+  const content = () => composePcmso(input()) as unknown as ArchivedPcmsoContent;
+
+  it("estrutura-alvo completa, na ordem, com sumário ligado às seções", () => {
+    const html = buildPcmsoPdfHtml(content(), options);
+    const order = [
+      'id="identificacao"',
+      'id="revisoes"',
+      '<nav class="toc">',
+      ">1. Introdução</h2>",
+      ">2. Objetivos</h2>",
+      ">3. Abrangência</h2>",
+      ">4. Referências normativas</h2>",
+      ">5. Caracterização da empresa</h2>",
+      ">6. CNAE e grau de risco</h2>",
+      ">7. Unidades e estabelecimentos</h2>",
+      ">8. Jornadas de trabalho</h2>",
+      ">9. Efetivo por função e GES</h2>",
+      ">10. Riscos ocupacionais</h2>",
+      ">11. Possíveis agravos à saúde</h2>",
+      ">12. Ações preventivas</h2>",
+      ">13. Planejamento dos exames</h2>",
+      ">14. Critérios de interpretação</h2>",
+      ">15. Condutas</h2>",
+      ">16. Atividades críticas e aptidões específicas</h2>",
+      ">17. Programa anual de ações de saúde</h2>",
+      ">18. Campanhas de saúde</h2>",
+      ">19. Imunização ligada a riscos ocupacionais</h2>",
+      ">20. Ações educativas</h2>",
+      ">21. Visitas e inspeções aos locais de trabalho</h2>",
+      ">22. Primeiros socorros e encaminhamentos</h2>",
+      ">23. Guarda da documentação e sigilo</h2>",
+      ">24. Responsabilidades</h2>",
+      ">25. Profissionais</h2>",
+      ">26. Cronograma nominal de exames</h2>",
+      ">27. Cronograma anual de ações</h2>",
+      ">28. Considerações finais</h2>",
+      ">29. Relatório analítico</h2>",
+      ">30. Anexos por GES</h2>",
+      ">31. Validação e assinatura</h2>",
+    ];
+    let last = -1;
+    for (const marker of order) {
+      const at = html.indexOf(marker);
+      expect([marker, at > last]).toEqual([marker, true]);
+      last = at;
+    }
+    expect(html).toContain('<a href="#anexo-1">Anexo I.1 — GES: Administrativo</a>');
+    expect(html).toContain('<a href="#imunizacao">');
+    // Todos os blocos do texto-base têm lugar: nada cai em "Textos complementares".
+    expect(html).not.toContain("Textos complementares");
+    for (const block of PCMSO_TEXT_BLOCKS)
+      expect(html).toContain(block.defaultBody.slice(0, 40).replace(/"/g, "&quot;"));
+    expect(pcmsoPdfPage(content()).marginTop).toBe("0.8");
+    expect(buildPcmsoPdfHeaderHtml(content(), options)).toContain(
+      'Página <span class="pageNumber">',
+    );
+  });
+
+  it("sumário: sem páginas na primeira passagem; com as páginas lidas do PDF na segunda", () => {
+    const ids = pcmsoTocAnchorIds(content());
+    expect(ids.slice(0, 3)).toEqual(["identificacao", "revisoes", "introducao"]);
+    expect(ids.slice(-4)).toEqual(["anexos", "anexo-1", "anexo-2", "assinatura"]);
+    expect(buildPcmsoPdfHtml(content(), options)).toContain(
+      '<a href="#introducao"><span class="n">1.</span> Introdução</a><span class="pg"></span>',
+    );
+    const tocPages = Object.fromEntries(ids.map((id, index) => [id, index + 2]));
+    const html = buildPcmsoPdfHtml(content(), { ...options, tocPages });
+    expect(html).toContain(
+      '<a href="#introducao"><span class="n">1.</span> Introdução</a><span class="pg">4</span>',
+    );
+    expect(html).toContain(`<span class="pg">${ids.length + 1}</span></li>`);
+    // Prévias antigas não têm sumário numerado.
+    expect(
+      pcmsoTocAnchorIds({ ...content(), schemaVersion: 6 } as ArchivedPcmsoContent),
+    ).toEqual([]);
+  });
+
+  it("anexo do GES sem risco declara a inexistência; o com risco traz categorias e exames", () => {
+    const html = buildPcmsoPdfHtml(content(), options);
+    const admin = html.slice(html.indexOf('id="anexo-1"'), html.indexOf('id="anexo-2"'));
+    expect(admin).toContain("GES: Administrativo");
+    expect(admin).toContain(
+      "<strong>Inexistência de riscos ocupacionais específicos.</strong>",
+    );
+    expect(admin).toContain("Sem exame no plano aprovado para este GES");
+    const production = html.slice(
+      html.indexOf('id="anexo-2"'),
+      html.indexOf('id="assinatura"'),
+    );
+    expect(production).toContain("GES: Produção");
+    expect(production).not.toContain("Inexistência");
+    expect(production).toContain("<td>Físico</td><td>Ruído fictício");
+    expect(production).toContain("<td>Periódico</td><td><strong>0281</strong>");
+    expect(production).toContain("A cada 12 meses");
+  });
+
+  it("sem dado e não se aplica em vez de conteúdo presumido; guarda de 240 meses", () => {
+    const html = buildPcmsoPdfHtml(content(), options);
+    expect(html).toMatch(/Endereço<\/td><td><span class="muted">sem dado/);
+    expect(html).toContain("primeira emissão");
+    expect(html).toMatch(
+      /Não se aplica\.<\/strong> O plano de exames aprovado não declara/,
+    );
+    expect(html).toContain("no mínimo 240 meses (20 anos) após o desligamento");
+    expect(html).toContain("não é transmitido ao Ministério da Saúde");
+    expect(html).toContain("Ciência do representante da organização (opcional");
+  });
+
+  it("não reproduz conteúdo revogado do modelo antigo (PPRA, semestral, RH, duas vias...)", () => {
+    const html = buildPcmsoPdfHtml(content(), options).toLowerCase();
+    for (const forbidden of [
+      "ppra",
+      "semestral",
+      "duas vias",
+      "psiquiátric",
+      "realocação",
+      "recursos humanos",
+      " rh ",
+      "antitetânica",
+      "febre amarela",
+      "pós-parto",
+      "gse",
+      "portaria nº 24",
+      "3.214",
+    ])
+      expect([forbidden, html.includes(forbidden)]).toEqual([forbidden, false]);
+  });
+});

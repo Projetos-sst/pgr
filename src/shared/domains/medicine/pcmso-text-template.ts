@@ -14,7 +14,7 @@ import { z } from "zod";
  * coordenador (DT-23) e ficam na seção própria. Mudar qualquer texto padrão exige trocar
  * `PCMSO_TEXT_TEMPLATE_VERSION` (a versão vai para o conteúdo arquivado da prévia).
  */
-export const PCMSO_TEXT_TEMPLATE_VERSION = "pcmso-texto-2026.12-3";
+export const PCMSO_TEXT_TEMPLATE_VERSION = "pcmso-texto-2026.12-4";
 
 export type PcmsoTextBlockKind = "fixed" | "editable";
 
@@ -123,6 +123,65 @@ export const PCMSO_TEXT_BLOCKS = [
     reference: "NR-7 7.5.1; 7.5.5",
     defaultBody:
       "O PCMSO é revisto sempre que houver mudança nos riscos identificados e classificados no PGR, quando o médico responsável identificar inconsistências no inventário de riscos ou quando os resultados do programa indicarem a necessidade de ajuste. Regra deste sistema: a troca do médico responsável é registrada como atualização administrativa do PCMSO, e não como revisão do programa. Cada revisão gera nova versão deste documento, e as versões anteriores são preservadas.",
+  },
+  // Blocos do PCMSO definitivo (modelo `pcmso-texto-2026.12-4`; estrutura da matriz dos modelos do
+  // médico, seção 6). Textos originais e não clínicos: nenhum exame, vacina, periodicidade ou
+  // número é afirmado aqui; o que depende do médico fica para o texto dele.
+  {
+    key: "introduction",
+    kind: "editable",
+    title: "Introdução",
+    reference: "NR-7",
+    defaultBody:
+      'Este documento apresenta o Programa de Controle Médico de Saúde Ocupacional (PCMSO) da organização identificada, elaborado pelo médico responsável a partir dos riscos ocupacionais identificados e classificados no Programa de Gerenciamento de Riscos (PGR). O programa é custeado pela organização, sem ônus para o empregado.\n\nO documento reúne o texto-base do programa, os dados da organização e da sua estrutura, o planejamento dos exames por tipo de exame ocupacional, os critérios e as condutas definidos pelo médico responsável, as ações de saúde do ciclo e, em anexo, um quadro por grupo de exposição similar (GES) com as funções, os riscos e os exames previstos. Os dados vêm dos cadastros do sistema na data de emissão; o que não estiver cadastrado aparece como "sem dado" ou "não se aplica", sem conteúdo presumido.',
+  },
+  {
+    key: "normative_references",
+    kind: "editable",
+    title: "Referências normativas",
+    reference: null,
+    defaultBody:
+      "NR-7 — Programa de Controle Médico de Saúde Ocupacional (redação da Portaria SEPRT nº 6.734/2020 e alterações posteriores).\nNR-1 — Disposições gerais e gerenciamento de riscos ocupacionais, que institui o Programa de Gerenciamento de Riscos (PGR).\nNR-4 — Serviços especializados em segurança e em medicina do trabalho, quanto ao grau de risco da atividade (Anexo I).\nResolução CFM nº 2.323/2022 — normas de atuação do médico na atenção à saúde do trabalhador.\nResolução CFM nº 2.217/2018 — Código de Ética Médica, quanto ao sigilo e ao prontuário.\nLei nº 13.787/2018 — digitalização e guarda de prontuário.\nLei nº 13.709/2018 — Lei Geral de Proteção de Dados Pessoais.\n\nAs normas citadas valem na redação vigente na data de emissão deste documento.",
+  },
+  {
+    key: "preventive_actions",
+    kind: "editable",
+    title: "Ações preventivas",
+    reference: "NR-7",
+    defaultBody:
+      "As ações preventivas do PCMSO têm caráter de rastreamento e de detecção precoce dos agravos à saúde relacionados ao trabalho. Compreendem os exames ocupacionais planejados por tipo de exame, a análise coletiva dos resultados, as ações de saúde do ciclo e a comunicação aos responsáveis pelo PGR das situações que indiquem a necessidade de reavaliar os riscos ou as medidas de prevenção. As medidas de prevenção dos riscos ocupacionais são as do PGR da organização.",
+  },
+  {
+    key: "immunization",
+    kind: "editable",
+    title: "Imunização ligada a riscos ocupacionais",
+    reference: "NR-7 7.3.2 l",
+    defaultBody:
+      "O PCMSO controla a imunização ativa dos empregados relacionada aos riscos ocupacionais sempre que houver recomendação do Ministério da Saúde. As vacinas indicadas são definidas pelo médico responsável para cada GES, a partir dos riscos do PGR e da recomendação vigente; não há vacinação genérica para todos os empregados. Este documento não contém dado individual de vacinação.\n\nEnquanto o médico responsável não descrever neste texto as vacinas indicadas por GES, o programa não lista vacina.",
+  },
+  {
+    key: "educational_actions",
+    kind: "editable",
+    title: "Ações educativas",
+    reference: "NR-1 1.4.1 b",
+    defaultBody:
+      "As ações educativas informam os empregados sobre os riscos ocupacionais dos seus locais de trabalho, as medidas de prevenção adotadas, os objetivos do PCMSO e os exames a que serão submetidos, e sobre o direito de conhecer os resultados dos próprios exames. Os temas, o público e a forma de cada ação são definidos pelo médico responsável e pela organização.",
+  },
+  {
+    key: "workplace_inspections",
+    kind: "editable",
+    title: "Visitas e inspeções aos locais de trabalho",
+    reference: "Resolução CFM nº 2.323/2022, art. 5º",
+    defaultBody:
+      "O médico responsável pelo PCMSO comparece aos locais de trabalho da organização com a regularidade necessária para conhecer os processos, os ambientes e os riscos das atividades. As visitas planejadas para o ciclo e as observações relevantes ao controle médico são descritas pelo médico responsável neste texto. Condições sanitárias e de conforto dos locais de trabalho são tratadas nas normas próprias e no PGR, e não neste programa.",
+  },
+  {
+    key: "final_considerations",
+    kind: "editable",
+    title: "Considerações finais",
+    reference: null,
+    defaultBody:
+      "Este PCMSO deve ser conhecido e atendido por todos os médicos que realizam os exames ocupacionais da organização (NR-7 7.5.4 d). Dúvidas sobre o programa, os exames ou as condutas são encaminhadas ao médico responsável. O programa é revisto nas situações descritas no controle de revisões, e cada versão assinada substitui a anterior, que permanece arquivada.",
   },
 ] as const satisfies readonly PcmsoTextBlockDefinition[];
 
