@@ -712,6 +712,30 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
           tx`update employee_absences set cancelled_at = now(), cancelled_by = 'staff', cancel_reason = 'Forjado fictício.', last_changed_by = 'staff' where id = ${long.id}`,
       ),
     ).rejects.toMatchObject({ code: "42501" });
+
+    // Q-10: vínculo do exame confirmado por outra transação depois de a correção começar. A
+    // correção espera a trava do funcionário, relê o afastamento e recusa pela regra (antes, lia
+    // "sem vínculo" antes da trava e só esbarrava na RLS, com FORBIDDEN).
+    const late = await examOf(I.employeeA, "return_to_work", "2026-02-12");
+    let settled = false;
+    let correction: Promise<unknown> = Promise.resolve();
+    await admin.begin(async (tx) => {
+      await tx`select pg_advisory_xact_lock(hashtextextended(${I.employeeA}, 0))`;
+      await tx`update employee_absences set return_exam_id = ${late.id} where id = ${long.id}`;
+      correction = correctReturn(staff, long.id, {
+        returnedOn: "2026-02-14",
+        reason: "Data digitada errada no registro.",
+      }).finally(() => {
+        settled = true;
+      });
+      correction.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      expect(settled).toBe(false);
+    });
+    await expect(correction).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/Desfaça o vínculo do exame de retorno/),
+    });
   });
 
   it("exame de retorno: exatamente 30 dias exige; afastamento aberto que já soma 30 dias fica pendente", async () => {
