@@ -42,5 +42,25 @@ export function signedAsoInsertRejected(error: unknown): never {
     throw new ValidationError("Este documento já foi substituído.");
   if (pg?.code === "23514" && pg.constraint_name === EXTERNAL_CONFERENCE_CONSTRAINT)
     throw new ValidationError(EXTERNAL_CONFERENCE_REJECTED_MESSAGE);
+  examinerPrerequisitesRejected(error);
   throw error;
+}
+
+/** Gatilho do backstop do fluxo A (NOB-110, auditoria C-02/C-09, migration 0107). */
+export const EXAMINER_PREREQUISITES_CONSTRAINT = "aso_examiner_prerequisites";
+
+/**
+ * Recusa do gatilho do fluxo A (prévia, confirmação do examinador, ASO assinado pelo examinador) →
+ * VALIDATION com a mensagem do banco (texto de produto, sem dado clínico). Outros erros: nada.
+ */
+export function examinerPrerequisitesRejected(error: unknown): void {
+  const pg = pgError(error) as {
+    code?: string;
+    constraint_name?: string;
+    message?: string;
+  } | null;
+  if (pg?.code === "23514" && pg.constraint_name === EXAMINER_PREREQUISITES_CONSTRAINT)
+    throw new ValidationError(
+      `Registro recusado pelo banco: ${pg.message ?? "o exame tem pendência clínica."}`,
+    );
 }

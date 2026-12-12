@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readJsonBody } from "@/shared/api/read-json-body";
 import { restHandler } from "@/shared/api/rest";
 import * as core from "@/shared/server/medicine/pcmso-coordinator-core";
 
@@ -17,7 +18,8 @@ export function GET(req: NextRequest, { params }: Ctx) {
 export function POST(req: NextRequest, { params }: Ctx) {
   return restHandler(
     req,
-    async (ctx) => core.designateCoordinator(ctx, (await params).id, await req.json()),
+    async (ctx) =>
+      core.designateCoordinator(ctx, (await params).id, await readJsonBody(req)),
     { status: 201 },
   );
 }

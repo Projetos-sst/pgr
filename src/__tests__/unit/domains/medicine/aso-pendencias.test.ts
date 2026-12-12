@@ -891,3 +891,101 @@ describe("exame clínico do plano não é complementar previsto (questionário d
     ]);
   });
 });
+
+/**
+ * NOB-110 (auditoria C-02, decisão de produto: "o ASO fica pendente até o exame ser realizado"):
+ * qualquer complementar registrado ou aproveitado com resultado pendente bloqueia, previsto ou não,
+ * com ou sem plano aprovado. Antes (6a9fffa6) o complementar fora do plano com resultado pendente
+ * não bloqueava e entrava no item d como realizado: as asserções abaixo falhariam ali.
+ */
+describe("C-02: resultado pendente registrado deixa o ASO pendente", () => {
+  const hemogram = (over: Record<string, unknown> = {}) => ({
+    procedureCode: "0693",
+    otherDescription: null,
+    performedAt: "2026-10-18",
+    resultStatus: "pending" as const,
+    resultInterpretation: null,
+    ...over,
+  });
+
+  it("fora do plano aprovado: bloqueia como pré-requisito clínico", () => {
+    const f = facts({
+      procedures: [
+        {
+          procedureCode: "0281",
+          otherDescription: null,
+          performedAt: "2026-10-18",
+          resultStatus: "available",
+          resultInterpretation: "normal",
+        },
+        hemogram(),
+      ],
+    });
+    expect(blocking(f)).toEqual(["result_pending_0693"]);
+    expect(asoClinicalPrerequisiteBlocks(asoReadiness(f)).map((i) => i.code)).toEqual([
+      "result_pending_0693",
+    ]);
+    expect(asoClinicalPrerequisiteMessage(asoReadiness(f))).toMatch(/resultado pendente/);
+  });
+
+  it("sem plano aprovado: bloqueia também", () => {
+    const f = facts({ plannedProcedures: null, procedures: [hemogram()] });
+    const item = asoReadiness(f).find((i) => i.code === "result_pending_0693");
+    expect(item).toMatchObject({ severity: "blocking" });
+    expect(item?.message).toMatch(/sem plano de exames aprovado/);
+  });
+
+  it("previsto com resultado pendente: só o bloqueio do plano (sem duplicar)", () => {
+    const f = facts({
+      procedures: [
+        {
+          procedureCode: "0281",
+          otherDescription: null,
+          performedAt: "2026-10-18",
+          resultStatus: "pending",
+          resultInterpretation: null,
+        },
+      ],
+    });
+    expect(blocking(f)).toEqual(["planned_result_pending_0281"]);
+  });
+
+  it("aproveitado com aceite e resultado pendente fora do plano: bloqueia; sem aceite, não", () => {
+    const pendingPrior = prior({
+      id: "p-hemo",
+      procedureCode: "0693",
+      resultStatus: "pending",
+    });
+    const accepted = facts({
+      plannedProcedures: null,
+      priorProcedures: [pendingPrior],
+      reuses: [reuse({ procedureCode: "0693", sourceProcedureId: "p-hemo" })],
+    });
+    expect(blocking(accepted)).toContain("result_pending_0693");
+    expect(
+      asoReadiness(accepted).find((i) => i.code === "result_pending_0693")?.message,
+    ).toMatch(/exame anterior de 2026-10-01/);
+    expect(
+      blocking(facts({ plannedProcedures: null, priorProcedures: [pendingPrior] })),
+    ).not.toContain("result_pending_0693");
+  });
+
+  it("item d nunca lista como realizado o complementar com resultado pendente", () => {
+    const f = facts({
+      plannedProcedures: null,
+      procedures: [
+        hemogram(),
+        {
+          procedureCode: "0281",
+          otherDescription: null,
+          performedAt: "2026-10-18",
+          resultStatus: "available",
+          resultInterpretation: "normal",
+        },
+      ],
+    });
+    expect(composeAso(f).procedures.complementary.map((c) => c.procedureCode)).toEqual([
+      "0281",
+    ]);
+  });
+});

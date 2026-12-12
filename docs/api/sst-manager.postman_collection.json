@@ -6872,7 +6872,7 @@
                 }
               ]
             },
-            "description": "Agregados (escritório) de um mês fechado e congelado (registros fora do prazo não entram): um valor por trabalhador (último check-in do mês), por pergunta, empresa e GES; workers (n), média/mediana/faixas (escala e horas, calculadas no banco) ou sim/não. Grupo com menos de minGroupSize trabalhadores → insufficient (GES suprimidos sem nome: uma linha others com dois ou mais); respostas todas iguais → homogeneous (só o n); grupo suprimido oculta o detalhamento da pergunta (withheld). Texto livre nunca. Sem interpretação. Resposta traz months (meses fechados disponíveis), month e graceDays."
+            "description": "Agregados (escritório) de um mês fechado e congelado (registros fora do prazo não entram): um valor por trabalhador (último check-in do mês), por pergunta, empresa e GES; workers (n), média/mediana/faixas (escala e horas, calculadas no banco) ou sim/não. Grupo com menos de minGroupSize trabalhadores → insufficient (GES suprimidos sem nome: uma linha others com dois ou mais); respostas todas iguais → homogeneous (só o n); grupo suprimido oculta o detalhamento da pergunta (withheld). Texto livre nunca. Sem interpretação. Resposta traz months (meses fechados disponíveis), month, graceDays e publication. NOB-110 (C-05): a primeira leitura do mês o publica (instantâneo imutável: janela, prazo, grupo mínimo, versão das regras e coorte sem identidade); as leituras seguintes devolvem o instantâneo, nunca o recálculo. Depois disso, mudar o período que altera a janela do mês ou registrar check-in/correção com data nele → 422."
           }
         }
       ]
@@ -12991,7 +12991,8 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"type\": \"S-2210\",\n  \"input\": {\n    \"cpf\": \"12345678901\",\n    \"dataAcidente\": \"2026-02-01\",\n    \"descricao\": \"Corte no dedo\"\n  }\n}"
-            }
+            },
+            "description": "NOB-110 (C-08): type S-2220 → 422; o S-2220 só é gerado a partir do ASO assinado (POST /health-exams/{id}/signed-asos/{signedId}/s2220). JSON malformado → 422."
           }
         },
         {
@@ -13020,7 +13021,8 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"type\": \"S-2240\",\n  \"input\": {\n    \"cpf\": \"12345678901\",\n    \"dataInicio\": \"2026-01-10\",\n    \"codigoAgenteNocivo\": \"01.01.001\",\n    \"unidadeMedida\": \"db_a\"\n  }\n}"
-            }
+            },
+            "description": "NOB-110 (C-08): type S-2220 → 422; o S-2220 só é gerado a partir do ASO assinado (POST /health-exams/{id}/signed-asos/{signedId}/s2220). JSON malformado → 422."
           }
         },
         {
@@ -13041,7 +13043,8 @@
               "raw": "{{baseUrl}}/api/v1/esocial-events/{{esocialEventId}}",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "esocial-events", "{{esocialEventId}}"]
-            }
+            },
+            "description": "Resposta traz stale e staleReasons. NOB-110 (C-08): S-2220 exige o ASO assinado visível (módulo Medicina da empresa; senão 404) e marca o rascunho desatualizado como na tela do ASO."
           }
         },
         {
@@ -13091,7 +13094,8 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"eventIds\": [\n    \"{{esocialEventId}}\"\n  ]\n}"
-            }
+            },
+            "description": "NOB-110 (C-08): S-2220 só entra com carimbo v2, ASO assinado visível e, com o exame travado, elegível e com o carimbo recalculado igual; senão 422 e nenhum evento do lote é enviado."
           }
         },
         {

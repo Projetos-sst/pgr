@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readJsonBody } from "@/shared/api/read-json-body";
 import { pageParamsFrom, restHandler } from "@/shared/api/rest";
 import * as repo from "@/shared/db/repositories/clinics";
 import {
@@ -32,7 +33,7 @@ export function POST(req: NextRequest) {
   return restHandler(
     req,
     async ({ tenantId }) => {
-      const input = clinicInputSchema.parse(await req.json());
+      const input = clinicInputSchema.parse(await readJsonBody(req));
       return repo.createClinic(tenantId, input);
     },
     { status: 201 },

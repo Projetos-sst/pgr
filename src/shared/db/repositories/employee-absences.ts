@@ -98,6 +98,18 @@ async function lockEmployee(tx: TenantTransaction, employeeId: string) {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${employeeId}, 0))`);
 }
 
+/**
+ * Lê o afastamento SOB a trava do funcionário (NOB-110, auditoria Q-10): a primeira leitura só dá o
+ * funcionário (imutável) para a trava; as regras usam a releitura, para um vínculo de exame ou
+ * um retorno confirmado por outra escrita entre a leitura e a trava não passar despercebido.
+ */
+async function lockedAbsenceTx(tx: TenantTransaction, ctx: TenantContext, id: string) {
+  const first = await absenceTx(tx, ctx.tenantId, id);
+  await assertCompanyModuleTx(tx, ctx.tenantId, first.companyId, "medicine");
+  await lockEmployee(tx, first.employeeId);
+  return absenceTx(tx, ctx.tenantId, id);
+}
+
 async function assertNoOverlapTx(
   tx: TenantTransaction,
   orgId: string,
@@ -290,15 +302,13 @@ export async function createEmployeeAbsence(
 }
 
 async function openAbsenceTx(tx: TenantTransaction, ctx: TenantContext, id: string) {
-  const row = await absenceTx(tx, ctx.tenantId, id);
-  await assertCompanyModuleTx(tx, ctx.tenantId, row.companyId, "medicine");
+  const row = await lockedAbsenceTx(tx, ctx, id);
   if (row.cancelledAt)
     throw new ValidationError("Afastamento cancelado não pode ser alterado.");
   if (row.returnedOn)
     throw new ValidationError(
       "Afastamento com retorno confirmado não pode ser alterado.",
     );
-  await lockEmployee(tx, row.employeeId);
   return row;
 }
 
@@ -414,8 +424,7 @@ export async function correctAbsenceReturn(
 ): Promise<AbsenceRow> {
   return auditedTenantWrite(ctx.tenantId, "medicine.absences.write_rejected", () =>
     actorTx(ctx, async (tx) => {
-      const row = await absenceTx(tx, ctx.tenantId, id);
-      await assertCompanyModuleTx(tx, ctx.tenantId, row.companyId, "medicine");
+      const row = await lockedAbsenceTx(tx, ctx, id);
       if (row.cancelledAt)
         throw new ValidationError("Afastamento cancelado não pode ser alterado.");
       if (!row.returnedOn)
@@ -429,7 +438,6 @@ export async function correctAbsenceReturn(
         throw new ValidationError(
           "O retorno precisa ser posterior ao início do afastamento.",
         );
-      await lockEmployee(tx, row.employeeId);
       const endsOn = addDays(returnedOn, -1);
       await assertNoOverlapTx(
         tx,
@@ -467,9 +475,7 @@ export async function linkAbsenceReturnExam(
 ): Promise<AbsenceRow> {
   return auditedTenantWrite(ctx.tenantId, "medicine.absences.write_rejected", () =>
     actorTx(ctx, async (tx) => {
-      const row = await absenceTx(tx, ctx.tenantId, id);
-      await assertCompanyModuleTx(tx, ctx.tenantId, row.companyId, "medicine");
-      await lockEmployee(tx, row.employeeId);
+      const row = await lockedAbsenceTx(tx, ctx, id);
       if (healthExamId === null) {
         if (row.cancelledAt)
           throw new ValidationError(RETURN_EXAM_LINK_REJECTION_MESSAGES.cancelled);

@@ -16,7 +16,8 @@
  * - coordenador signatário: nada automático — ele registra, pela conta dele, a avaliação dos
  *   resultados pelo próprio examinador (`examiner_attestation`); examinador do exame que não é o
  *   signatário não registra nada;
- * - ASO não efetivo não é entregue nem tem pedido de via física registrado;
+ * - ASO não efetivo não é entregue; o pedido de via física é sempre registrado (auditoria C-04:
+ *   antes era recusado, o que perdia a manifestação do trabalhador);
  * - complementares (previstos e alterados) gravados vêm da releitura com o exame travado;
  * - revogação volta a pendente; legado sem os 6 campos segue valendo, com aviso;
  * - SQL direto (gatilho e policies), REST, outro tenant 404 e perfil cliente 403. Dados fictícios.
@@ -390,12 +391,16 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
         code: "VALIDATION",
         message: expect.stringMatching(/não é efetivo/),
       });
-      // Pedido de via física também não (o ASO não é efetivo).
+      // NOB-110 (auditoria C-04): o pedido de via física é SEMPRE registrado — antes este teste
+      // exigia a recusa (comportamento defeituoso: a manifestação do trabalhador se perdia). A
+      // resposta orienta a resolver a pendência e não declara o ASO válido.
       await expect(
         registerDelivery(staff, e.id, physicalCopyRequest, null),
-      ).rejects.toMatchObject({
-        code: "VALIDATION",
-        message: expect.stringMatching(/não é efetivo.*pedido de via física/),
+      ).resolves.toMatchObject({
+        kind: "physical_copy_requested",
+        pendingNotice: expect.stringMatching(
+          /não torna o ASO válido.*aguarda a liberação pelo coordenador/,
+        ),
       });
       const forgeDelivery = (kind: string, method: string | null) =>
         runtime.begin(async (tx) => {
@@ -410,21 +415,22 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
       ).rejects.toMatchObject({
         code: "42501",
       });
-      await expect(forgeDelivery("physical_copy_requested", null)).rejects.toMatchObject({
-        code: "42501",
-      });
+      // SQL direto: o pedido entra (como no app); a disponibilização continua recusada.
+      await forgeDelivery("physical_copy_requested", null);
       expect(
-        Number(
-          (
-            await admin`select count(*)::int as n from aso_deliveries where health_exam_id=${e.id}`
-          )[0].n,
-        ),
-      ).toBe(0);
-      // Liberado pelo coordenador: o pedido de via física passa a ser aceito.
+        await admin`select kind from aso_deliveries where health_exam_id=${e.id} order by recorded_at`,
+      ).toEqual([
+        { kind: "physical_copy_requested" },
+        { kind: "physical_copy_requested" },
+      ]);
+      // Liberado pelo coordenador: a entrega passa a ser aceita; o pedido sai sem aviso.
       await releaseNow(coordinator, e.id, signed.id, justification);
-      await expect(
-        registerDelivery(staff, e.id, physicalCopyRequest, null),
-      ).resolves.toMatchObject({ kind: "physical_copy_requested" });
+      const copy = await registerDelivery(staff, e.id, physicalCopyRequest, null);
+      expect(copy).toMatchObject({ kind: "physical_copy_requested" });
+      expect(copy).not.toHaveProperty("pendingNotice");
+      await expect(registerDelivery(staff, e.id, delivery, null)).resolves.toMatchObject({
+        kind: "made_available",
+      });
     });
 
     it("coordenador em vigor libera: efetivo; o documento assinado fica idêntico", async () => {

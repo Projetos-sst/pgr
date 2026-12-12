@@ -36,7 +36,7 @@ import {
 import {
   describeDivergence,
   EXTERNAL_ASO_LEGACY_MESSAGE,
-  EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
+  externalNotEffectiveDeliveryMessage,
   EXTERNAL_ASO_PENDING_MESSAGE,
   EXTERNAL_ASO_REVIEW_PENDING_MESSAGE,
   EXTERNAL_ASO_RESULT_PENDING_MESSAGE,
@@ -991,11 +991,15 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             ))}
           </ul>
         ) : null}
-        {currentSigned && deliveryData && currentSigned.effective === false ? (
-          <p className="text-amber-900">{EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE}</p>
-        ) : null}
-        {currentSigned && deliveryData && currentSigned.effective !== false ? (
-          <AsoDeliveryForm examId={id} />
+        {currentSigned && deliveryData ? (
+          <AsoDeliveryForm
+            examId={id}
+            handOverBlocked={
+              currentSigned.effective === false
+                ? externalNotEffectiveDeliveryMessage(currentSigned.externalStatus)
+                : null
+            }
+          />
         ) : null}
       </section>
       {latest && !latest.ok ? (

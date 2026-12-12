@@ -197,7 +197,8 @@ const req = (
       ["0281", 1],
       ["0693", 1],
     ]);
-    expect(content.schemaVersion).toBe(3);
+    // v4 (NOB-110, auditoria C-06): supressão complementar sem depender dos valores.
+    expect(content.schemaVersion).toBe(4);
     // 2 procedimentos realizados no período (< 3): as quatro células "<3", nos procedimentos e nos
     // totais (A4: sem interpretação e pendente também, para nada se deduzir por subtração).
     expect(content.items.c).toMatchObject({

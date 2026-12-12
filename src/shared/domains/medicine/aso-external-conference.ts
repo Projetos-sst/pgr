@@ -462,7 +462,11 @@ export function externalConferenceStatus(
   activeRelease: { kind?: ExternalReleaseKind | null } | boolean | null,
   /** Complementar a revisar no estado ATUAL do exame (derivado na leitura). */
   reviewNeededNow = false,
-  /** Previsto não atendido ou resultado pendente no estado ATUAL do exame. */
+  /**
+   * Complementar com resultado pendente REGISTRADO no estado atual do exame (ou no aproveitado).
+   * Desde a auditoria C-03, nunca o previsto do plano de hoje (conferido só no registro e na
+   * liberação).
+   */
   resultPendingNow = false,
   /**
    * Há liberação não revogada, mas nenhuma revisou o conjunto de complementares de HOJE (ver
@@ -565,8 +569,28 @@ export const EXTERNAL_RELEASE_STATE_CHANGED_MESSAGE =
 export const EXTERNAL_RELEASE_NOTHING_TO_RELEASE_MESSAGE =
   "Não há pendência clínica a liberar: o ASO da clínica externa está conferido e nenhum complementar precisa de revisão.";
 
-export const EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE =
-  "O ASO assinado vigente tem pendência clínica sem liberação pelo coordenador do PCMSO: ele não é efetivo e não pode ser disponibilizado ao trabalhador nem ter pedido de via física registrado.";
+/**
+ * NOB-110 (auditoria C-03): a recusa cita a causa real da falta de efetividade (antes, toda recusa
+ * dizia "pendência clínica sem liberação", inclusive quando a causa era resultado pendente). A
+ * efetividade usa só fatos do próprio exame: plano e GES de hoje não entram.
+ */
+const NOT_EFFECTIVE_CAUSE: Partial<Record<ExternalConferenceStatus, string>> = {
+  pending_result:
+    "há complementar com resultado pendente registrado neste exame (ou no aproveitado). Atualize a situação do resultado quando ele estiver disponível",
+  pending_clinical_release:
+    "a pendência clínica apurada no registro (complementar alterado ou sem interpretação) aguarda a liberação pelo coordenador do PCMSO",
+  pending_clinical_review:
+    "há complementar a revisar (alterado ou sem interpretação) que nenhuma liberação clínica em vigor cobre. O coordenador do PCMSO precisa revisar os complementares de hoje",
+};
+
+export function externalNotEffectiveDeliveryMessage(
+  status: ExternalConferenceStatus | string | null | undefined,
+): string {
+  const cause =
+    NOT_EFFECTIVE_CAUSE[status as ExternalConferenceStatus] ?? "ele ainda não é efetivo";
+  // NOB-110 (auditoria C-04): o pedido de via física continua sendo registrado.
+  return `O ASO assinado vigente não é efetivo: ${cause}. Ele não pode ser disponibilizado ao trabalhador até a pendência ser resolvida; o pedido de via física continua sendo registrado.`;
+}
 
 export const EXTERNAL_RELEASE_FORBIDDEN_MESSAGE =
   "Só o médico coordenador do PCMSO com designação em vigor hoje na empresa do exame, pela conta vinculada e com identidade verificada, libera a pendência clínica do ASO externo. Papel no escritório, psicólogo ou outro médico (inclusive o examinador) não liberam.";

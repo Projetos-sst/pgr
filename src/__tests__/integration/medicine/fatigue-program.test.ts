@@ -31,6 +31,7 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import {
   FATIGUE_OTHER_GROUPS_LABEL,
   WORKER_PORTAL_UNAVAILABLE,
+  fatigueMonthEnd,
 } from "@/shared/domains/medicine/fatigue-program";
 import {
   createCheckin,
@@ -750,24 +751,35 @@ const questionsInput = {
     ])
       expect(body).not.toContain(hidden);
 
-    // Correção e check-in depois do prazo não mudam o mês fechado (registros fora do prazo não
-    // entram)...
-    const late = await createCheckin(coordinator, I.companyA, {
-      employeeId: GES_A_WORKERS[0],
-      checkinDate: `${CLOSED}-04`,
-      supersedesId: checkins[0],
-      answers: answersFor(version, { scale: 9, yes: true, hours: 5 }),
-    });
-    await record(GES_A_WORKERS[1], "25", { scale: 0, yes: false, hours: 1 });
+    // NOB-110 (auditoria C-05): a primeira leitura publicou o mês (instantâneo imutável). Correção
+    // e check-in novo com data no mês publicado são recusados, e o mês não muda. (Antes da C-05 o
+    // teste aceitava os dois e recalculava o mês: era o defeito.)
+    expect(aggregates.publication).toMatchObject({ version: 1, rulesVersion: 1 });
+    await expect(
+      createCheckin(coordinator, I.companyA, {
+        employeeId: GES_A_WORKERS[0],
+        checkinDate: `${CLOSED}-04`,
+        supersedesId: checkins[0],
+        answers: answersFor(version, { scale: 9, yes: true, hours: 5 }),
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(
+      record(GES_A_WORKERS[1], "25", { scale: 0, yes: false, hours: 1 }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
     expect(await getAggregates(staff, I.companyA, CLOSED)).toEqual(aggregates);
-    // ...e a correção feita dentro do prazo vale (o substituído sai).
-    await admin`update fatigue_checkins set recorded_at = ${`${CLOSED}-25T12:00:00-03:00`}::timestamptz where id = ${late.id}`;
-    expect(
-      (await getAggregates(staff, I.companyA, CLOSED)).questions[0].company,
-    ).toMatchObject({
-      workers: 9,
-      stats: { mean: 6 },
-    });
+    // As regras de cálculo (prazo, correção dentro do prazo, último por trabalhador) seguem as da
+    // 0105; conferidas na função interna de cálculo (só o owner a executa), sem publicar nada.
+    const compute = (minGroup: number) =>
+      admin`select * from public.fatigue_aggregate_compute('org_a', ${program.id}::uuid,
+        ${`${CLOSED}-01`}::date, ${fatigueMonthEnd(CLOSED)}::date,
+        ((${fatigueMonthEnd(CLOSED)}::date + 6)::timestamp at time zone 'America/Sao_Paulo'),
+        ${minGroup})` as unknown as Promise<Record<string, unknown>[]>;
+    // O owner também é recusado pelo gatilho (mês publicado).
+    await expect(
+      admin`insert into fatigue_checkins (org_id, company_id, program_id, version_id, employee_id, checkin_date, supersedes_id, recorded_by_medico_id, recorded_by)
+        select org_id, company_id, program_id, version_id, employee_id, checkin_date, id, recorded_by_medico_id, recorded_by
+          from fatigue_checkins where id = ${checkins[0]}`,
+    ).rejects.toMatchObject({ constraint_name: "fatigue_checkins_published_month" });
 
     // Homogeneidade: todos "sim" → só o n; escala toda igual → só o n; horas numa faixa só →
     // média e mediana sem faixas. Um GES insuficiente sozinho não ganha linha (nem nome).
@@ -831,28 +843,35 @@ const questionsInput = {
       expect(await cellsAs(actor, CLOSED)).toHaveLength(0);
     expect(await cellsAs("owner-b", CLOSED, "org_b")).toHaveLength(0);
 
-    // Com os grupos pequenos juntos ao GES A, o detalhamento aparece.
+    // Com os grupos pequenos juntos ao GES A, o detalhamento aparece (cálculo); o mês publicado
+    // continua o instantâneo (C-05: antes, a leitura recalculava com os dados de hoje).
     await admin`update fatigue_checkins set ges_id = ${I.gesA} where ges_id = ${GES_A2} or ges_id is null`;
-    const merged = await getAggregates(staff, I.companyA, CLOSED);
-    expect(merged.questions[0].breakdown).toEqual([
-      expect.objectContaining({ label: "GES A", status: "ok", workers: 9 }),
-    ]);
+    const mergedCells = await compute(5);
+    expect(
+      mergedCells.filter((c) => c.cell_group === "ges").map((c) => c.cell_workers),
+    ).toEqual([9, 9, 9]);
+    expect(await getAggregates(staff, I.companyA, CLOSED)).toEqual(aggregates);
 
-    // Grupo mínimo maior que a empresa: tudo insuficiente, sem linha de grupos.
+    // Grupo mínimo maior que a empresa: tudo insuficiente, sem linha de grupos (cálculo). Mudar o
+    // grupo mínimo do programa vale para os meses ainda não publicados: o publicado mantém o dele.
+    expect(
+      (await compute(10)).map((c) => [c.cell_group, c.cell_status, c.cell_workers]),
+    ).toEqual([
+      ["company", "insufficient", null],
+      ["company", "insufficient", null],
+      ["company", "insufficient", null],
+    ]);
     await saveProgram(coordinator, I.companyA, {
       ...programInput,
       periodStart: `${monthsBack(3)}-01`,
       minGroupSize: 10,
     });
     const strict = await getAggregates(staff, I.companyA, CLOSED);
-    for (const q of strict.questions) {
-      expect(q.company).toMatchObject({
-        status: "insufficient",
-        workers: null,
-        stats: null,
-      });
-      expect(q.breakdown).toEqual([]);
-    }
+    expect(strict).toEqual({
+      ...aggregates,
+      program: expect.objectContaining({ minGroupSize: 10 }),
+    });
+    expect(strict.minGroupSize).toBe(5);
 
     const res = await AGGREGATES(
       req(owner, "GET", undefined, `?month=${CLOSED}`),

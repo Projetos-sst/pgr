@@ -13,6 +13,11 @@ import {
   FATIGUE_OTHER_GROUPS_LABEL,
   FATIGUE_VERSION_IMMUTABLE,
   fatigueCheckinInputSchema,
+  FATIGUE_PUBLISHED_MONTH_CHECKIN_MESSAGE,
+  FATIGUE_PUBLISHED_WINDOW_MESSAGE,
+  fatigueMonthWindow,
+  fatiguePublishedMonthCheckinError,
+  fatiguePublishedWindowChangeError,
   fatigueMonthDeadline,
   fatigueMonthEnd,
   fatigueMonthSchema,
@@ -431,5 +436,83 @@ describe("supressão (segunda barreira do app)", () => {
       [FATIGUE_OTHER_GROUPS_LABEL, "insufficient", null, null],
     ]);
     expect(JSON.stringify(out)).not.toContain("Pátio");
+  });
+});
+
+describe("agregado publicado (NOB-110, auditoria C-05)", () => {
+  const published = [
+    { month: "2026-09", windowStart: "2026-09-01", windowEnd: "2026-09-30" },
+  ];
+
+  it("janela do mês = mês ∩ período", () => {
+    expect(
+      fatigueMonthWindow("2026-09", { periodStart: "2026-09-02", periodEnd: null }),
+    ).toEqual({
+      windowStart: "2026-09-02",
+      windowEnd: "2026-09-30",
+    });
+    expect(
+      fatigueMonthWindow("2026-09", {
+        periodStart: "2026-01-01",
+        periodEnd: "2026-09-15",
+      }),
+    ).toEqual({ windowStart: "2026-09-01", windowEnd: "2026-09-15" });
+    expect(
+      fatigueMonthWindow("2026-09", { periodStart: "2026-10-01", periodEnd: null }),
+    ).toBeNull();
+  });
+
+  it("recusa período que muda a janela de mês publicado (R-04: início no dia 2)", () => {
+    expect(
+      fatiguePublishedWindowChangeError(published, {
+        periodStart: "2026-09-02",
+        periodEnd: null,
+      }),
+    ).toBe(FATIGUE_PUBLISHED_WINDOW_MESSAGE);
+    expect(
+      fatiguePublishedWindowChangeError(published, {
+        periodStart: "2026-01-01",
+        periodEnd: "2026-09-29",
+      }),
+    ).toBe(FATIGUE_PUBLISHED_WINDOW_MESSAGE);
+    expect(
+      fatiguePublishedWindowChangeError(published, {
+        periodStart: "2026-10-01",
+        periodEnd: null,
+      }),
+    ).toBe(FATIGUE_PUBLISHED_WINDOW_MESSAGE);
+  });
+
+  it("aceita período que não toca mês publicado (controle)", () => {
+    expect(
+      fatiguePublishedWindowChangeError(published, {
+        periodStart: "2026-08-15",
+        periodEnd: null,
+      }),
+    ).toBeNull();
+    expect(
+      fatiguePublishedWindowChangeError(published, {
+        periodStart: "2026-01-01",
+        periodEnd: "2027-03-31",
+      }),
+    ).toBeNull();
+    expect(
+      fatiguePublishedWindowChangeError([], {
+        periodStart: "2026-09-02",
+        periodEnd: null,
+      }),
+    ).toBeNull();
+  });
+
+  it("check-in ou correção com data em mês publicado é recusado", () => {
+    expect(fatiguePublishedMonthCheckinError(["2026-09"], ["2026-09-10", null])).toBe(
+      FATIGUE_PUBLISHED_MONTH_CHECKIN_MESSAGE,
+    );
+    expect(
+      fatiguePublishedMonthCheckinError(["2026-09"], ["2026-10-02", "2026-09-30"]),
+    ).toBe(FATIGUE_PUBLISHED_MONTH_CHECKIN_MESSAGE);
+    expect(
+      fatiguePublishedMonthCheckinError(["2026-09"], ["2026-10-02", undefined]),
+    ).toBeNull();
   });
 });

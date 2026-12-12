@@ -9,6 +9,7 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -455,6 +456,13 @@ export const asoSignedDocuments = pgTable(
      * entram (não impedem entregar um ASO histórico). Linhas anteriores: preenchidas na 0106.
      */
     examFingerprint: text("exam_fingerprint"),
+    /**
+     * NOB-110 (auditoria M-02, 0107): versão da regra da impressão digital gravada. NULL = v1 (até a
+     * 0106, DateStyle fixado na função pela 0107, sem recálculo); 2 = v2 (`aso_exam_intrinsic_
+     * fingerprint_v2`, independente da sessão). A comparação usa a regra da versão gravada
+     * (`aso_exam_intrinsic_fingerprint_at`). Gravada pelo banco, nunca pelo cliente.
+     */
+    examFingerprintVersion: smallint("exam_fingerprint_version"),
   },
   (t) => [
     foreignKey({
@@ -523,6 +531,10 @@ export const asoSignedDocuments = pgTable(
         and (${t.docWorkerCpf} is null or ${t.docWorkerCpf} ~ '^[0-9]{11}$')
         and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[0-9]{14}$')
         and (${t.docExamType} is null or ${t.docExamType} in ('admissional','periodic','change_of_function','return_to_work','dismissal'))`,
+    ),
+    check(
+      "ck_aso_signed_fingerprint_version",
+      sql`${t.examFingerprintVersion} is null or (${t.examFingerprintVersion} = 2 and ${t.examFingerprint} is not null)`,
     ),
     check(
       "ck_aso_signed_doc_specific_aptitudes",
@@ -746,6 +758,16 @@ export const asoDeliveries = pgTable(
     // ASO efetivo (pendência clínica do ASO externo liberada, NOB-163 P4; desde a 0101 também a
     // revisão clínica derivada: complementar alterado ou sem interpretação depois do registro;
     // e nunca com resultado pendente no exame ou no aproveitado, mesmo com liberação).
+    // NOB-110 (auditoria C-03/C-11, 0107): só fatos do PRÓPRIO exame — o plano e o GES de hoje nunca
+    // entram (são conferidos no registro e na liberação). A disponibilização do fluxo B confere
+    // também o nome normalizado e as aptidões específicas (`aso_external_doc_diverges`) e, no
+    // legado, conclusão × apto/inapto: o SQL direto do app_runtime não aceita o que o app recusa.
+    // NOB-110 (auditoria C-10, 0107): a v2 da impressão inclui dispensas e revogações; no ASO v1
+    // (sem versão), que não as cobria, dispensa ou revogação registrada depois do registro do ASO
+    // impede disponibilizar — sem alterar o documento nem a impressão histórica.
+    // NOB-110 (auditoria C-04, 0107): o PEDIDO de via física é sempre registrado (documento vigente,
+    // trabalhador e hash conferidos), mesmo com pendência ou divergência; as condições de eficácia
+    // valem só para disponibilizar (`made_available`).
     pgPolicy("aso_deliveries_insert", {
       as: "restrictive",
       for: "insert",
@@ -759,7 +781,7 @@ export const asoDeliveries = pgTable(
           and s.health_exam_id = ${t.healthExamId} and s.file_sha256 = ${t.documentSha256})
         and (${t.kind} = 'voided' or not exists (select 1 from public.aso_signed_documents r
           where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedDocumentId}))
-        and (${t.kind} not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e
+        and (${t.kind} <> 'made_available' or exists (select 1 from public.aso_signed_documents e
           where e.id = ${t.signedDocumentId} and e.org_id = ${t.orgId}
             and (exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'
@@ -775,8 +797,20 @@ export const asoDeliveries = pgTable(
               or public.aso_external_conference_problem(e.org_id, e.health_exam_id, e.company_id,
                 e.doc_worker_name, e.doc_worker_cpf, e.doc_company_cnpj, e.doc_exam_type,
                 e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null)
+            and (${t.kind} <> 'made_available' or e.origin <> 'external_clinic' or e.doc_worker_name is null
+              or not public.aso_external_doc_diverges(e.org_id, e.health_exam_id, e.doc_worker_name,
+                e.doc_specific_aptitudes))
+            and (${t.kind} <> 'made_available' or e.origin <> 'external_clinic' or e.doc_worker_name is not null
+              or not exists (select 1 from public.health_exams hx where hx.id = e.health_exam_id
+                and hx.org_id = e.org_id and hx.aptitude::text in ('fit','unfit') and hx.aptitude::text <> e.conclusion))
+            and (${t.kind} <> 'made_available' or e.origin <> 'examiner'
+              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
-              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint(e.org_id, e.health_exam_id))))`,
+              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint_at(e.org_id, e.health_exam_id,
+                e.exam_fingerprint_version))
+            and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint_version is not null
+              or not exists (select 1 from public.aso_procedure_waivers w where w.org_id = e.org_id
+                and w.health_exam_id = e.health_exam_id and w.recorded_at > e.registered_at))))`,
     }),
   ],
 ).enableRLS();

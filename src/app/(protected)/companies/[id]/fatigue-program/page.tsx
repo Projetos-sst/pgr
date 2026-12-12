@@ -244,6 +244,14 @@ export default async function FatigueProgramPage({
               oculto para que o total da empresa não permita deduzi-lo. Texto livre não é
               agregado.
             </p>
+            {aggregates.data.publication ? (
+              <p className="text-text-subtle text-xs">
+                Agregado publicado (versão {aggregates.data.publication.version}): os
+                números deste mês ficam congelados desde a primeira leitura. Depois disso,
+                o período do programa não muda a janela do mês e não entra check-in nem
+                correção com data nele.
+              </p>
+            ) : null}
             {aggregates.data.months.length > 1 ? (
               <p className="flex flex-wrap gap-2 text-xs">
                 Outros meses fechados:

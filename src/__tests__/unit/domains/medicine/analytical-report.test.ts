@@ -10,6 +10,7 @@ import {
   countCats,
   countClinicalExams,
   countProcedureResults,
+  protectResultTable,
   suppressSmallCell,
   countProcedures,
   periodIssues,
@@ -186,10 +187,10 @@ describe("countProcedureResults (alínea c, v2/v3)", () => {
       },
       { procedureCode: "9999", otherDescription: "Exame fictício" },
     ]);
-    // Célula pequena (decisão de produto, LGPD; ANAMT-RQ-18): 1–2 alterados/normais saem "<3";
-    // procedimento com menos de 3 realizados tem as quatro células "<3". Supressão complementar
-    // (A4): "*" onde a subtração revelaria uma célula suprimida.
-    // 0281: alterados + normais = 5 − 1 − 1 = 3 com ambos "<3" (1–2) → 1+2 ou 2+1, nada a deduzir.
+    // Célula pequena (decisão de produto, LGPD; ANAMT-RQ-18): procedimento com menos de 3
+    // realizados tem as quatro células "<3"; alterados ou normais de 1 a 2 → alterados e normais
+    // "*" (v4, auditoria C-06: conjunto fixo, sem depender dos valores; antes, os dois saíam "<3").
+    // 0281: alterados + normais = 5 − 1 − 1 = 3, um deles de 1 a 2 → 1+2 ou 2+1, nada a deduzir.
     // Totais: toda coluna tem célula suprimida em algum procedimento → "*".
     expect(result).toEqual({
       altered: "*",
@@ -201,8 +202,8 @@ describe("countProcedureResults (alínea c, v2/v3)", () => {
           procedureCode: "0281",
           description: "Audiometria tonal ocupacional",
           performed: 5,
-          altered: "<3",
-          normal: "<3",
+          altered: "*",
+          normal: "*",
           withoutInterpretation: 1,
           resultPending: 1,
         },
@@ -276,7 +277,7 @@ describe("countProcedureResults (alínea c, v2/v3)", () => {
     expect(many.byProcedure[0]).toMatchObject({ altered: 3, normal: 4 });
   });
 
-  it('A4: o exemplo da revisão — 10 realizados, 8 normais, alterados "<3" — não revela mais os alterados', () => {
+  it("A4: o exemplo da revisão — 10 realizados, 8 normais, 2 alterados — não revela os alterados", () => {
     const rows = [
       ...Array.from({ length: 8 }, () => resultRow("0281", "normal")),
       resultRow("0281", "altered"),
@@ -285,8 +286,9 @@ describe("countProcedureResults (alínea c, v2/v3)", () => {
     const result = countProcedureResults(rows);
     expect(result.byProcedure[0]).toMatchObject({
       performed: 10,
-      altered: "<3",
-      // Antes: normal 8, sem interpretação 0, pendente 0 → alterados = 10 − 8 = 2.
+      altered: "*",
+      normal: "*",
+      // Antes da A4: normal 8, sem interpretação 0, pendente 0 → alterados = 10 − 8 = 2.
     });
     const published = RESULT_KEYS.filter(
       (k) => typeof result.byProcedure[0][k] === "number",
@@ -295,7 +297,31 @@ describe("countProcedureResults (alínea c, v2/v3)", () => {
     expect(derivableCells(result)).toEqual([]);
   });
 
-  it("A4: nenhuma célula suprimida é dedutível pelas somas das linhas e das colunas (força bruta)", () => {
+  it('C-06 (R-10): 10 realizados, 2 alterados, 4 normais, 4 sem interpretação — a posição do "*" não revela mais os alterados', () => {
+    const rows = (altered: number, normal: number) => [
+      ...Array.from({ length: altered }, () => resultRow("0281", "altered")),
+      ...Array.from({ length: normal }, () => resultRow("0281", "normal")),
+      ...Array.from({ length: 4 }, () => resultRow("0281", null)),
+    ];
+    const published = countProcedureResults(rows(2, 4));
+    // Antes (v3): "<3", "*", 4, 0 — com (1, 5) o "*" cairia em "sem interpretação", logo alterados = 2.
+    expect(published.byProcedure[0]).toMatchObject({
+      altered: "*",
+      normal: "*",
+      withoutInterpretation: 4,
+      resultPending: 0,
+    });
+    // A saída não depende de qual combinação compatível gerou a tabela.
+    for (const [a, n] of [
+      [1, 5],
+      [5, 1],
+      [4, 2],
+    ])
+      expect(countProcedureResults(rows(a, n))).toEqual(published);
+    expect(derivableCells(published)).toEqual([]);
+  });
+
+  it("A4/C-06: nenhuma célula suprimida é dedutível por quem conhece o algoritmo (força bruta, agrupando pela saída)", () => {
     // Gerador determinístico (sem Math.random): tabelas pequenas de 1 a 3 procedimentos.
     let seed = 20261210;
     const next = (n: number) => {
@@ -339,53 +365,52 @@ function resultRow(
 }
 
 /**
- * Verificador independente do algoritmo (força bruta): enumera todas as tabelas compatíveis com o
- * que foi publicado — realizados por procedimento (alínea b), células publicadas, "<3" (1–2; 0–2
- * com menos de 3 realizados), "*" (qualquer valor) e os totais como soma das colunas — e devolve
- * as células suprimidas que têm um único valor possível (dedutíveis).
+ * Verificador por força bruta que CONHECE o algoritmo (auditoria C-06): enumera todas as tabelas
+ * compatíveis com os realizados por procedimento (alínea b, públicos), fica só com as que o
+ * algoritmo publicaria exatamente como foi publicado (linha a linha e totais) e devolve as células
+ * suprimidas que têm um único valor possível nesse grupo (dedutíveis). Modelar "*" como "qualquer
+ * valor" sem a regra de escolha escondia a dedução pela posição do "*".
  */
 function derivableCells(result: ReturnType<typeof countProcedureResults>): string[] {
-  type Cell = number | string;
-  const rowOptions = (performed: number, cells: Cell[]) => {
-    const ranges = cells.map((cell) =>
-      typeof cell === "number"
-        ? [cell, cell]
-        : cell === "<3"
-          ? performed < 3
-            ? [0, Math.min(2, performed)]
-            : [1, 2]
-          : [0, performed],
-    );
+  type Counts = { performed: number } & Record<(typeof RESULT_KEYS)[number], number>;
+  const compositions = (performed: number): number[][] => {
     const out: number[][] = [];
-    const walk = (i: number, acc: number[], sum: number) => {
-      if (i === ranges.length) {
-        if (sum === performed) out.push(acc);
-        return;
-      }
-      for (let v = ranges[i][0]; v <= ranges[i][1] && sum + v <= performed; v++)
-        walk(i + 1, [...acc, v], sum + v);
-    };
-    walk(0, [], 0);
+    for (let a = 0; a <= performed; a++)
+      for (let n = 0; a + n <= performed; n++)
+        for (let w = 0; a + n + w <= performed; w++)
+          out.push([a, n, w, performed - a - n - w]);
     return out;
   };
+  const counts = (performed: number, v: number[]): Counts => ({
+    performed,
+    altered: v[0],
+    normal: v[1],
+    withoutInterpretation: v[2],
+    resultPending: v[3],
+  });
+  const same = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+    RESULT_KEYS.every((k) => a[k] === b[k]);
+  // A marcação de cada linha só depende da própria linha: candidatas = composições que o algoritmo
+  // publica igual à linha publicada.
   const procedures = result.byProcedure.map((p) => ({
     performed: p.performed,
-    options: rowOptions(
-      p.performed,
-      RESULT_KEYS.map((k) => p[k]),
-    ),
+    options: compositions(p.performed).filter((v) => {
+      const row = counts(p.performed, v);
+      return same(protectResultTable([row, row])[1], p);
+    }),
   }));
   const totalPerformed = procedures.reduce((t, p) => t + p.performed, 0);
-  const totalCells = RESULT_KEYS.map((k) => result[k] as Cell);
-  const totalOk = (sums: number[]) =>
-    rowOptions(totalPerformed, totalCells).some((o) => o.every((v, i) => v === sums[i]));
   const seen = new Map<string, Set<number>>();
   const note = (key: string, value: number) =>
     seen.set(key, (seen.get(key) ?? new Set()).add(value));
   const walk = (i: number, chosen: number[][]) => {
     if (i === procedures.length) {
       const sums = RESULT_KEYS.map((_, c) => chosen.reduce((t, row) => t + row[c], 0));
-      if (!totalOk(sums)) return;
+      const published = protectResultTable([
+        counts(totalPerformed, sums),
+        ...chosen.map((row, r) => counts(procedures[r].performed, row)),
+      ]);
+      if (!same(published[0], result)) return;
       chosen.forEach((row, r) => row.forEach((v, c) => note(`${r}:${c}`, v)));
       sums.forEach((v, c) => note(`total:${c}`, v));
       return;
@@ -405,8 +430,8 @@ function derivableCells(result: ReturnType<typeof countProcedureResults>): strin
 describe("composeAnalyticalReport", () => {
   it("c parcial (v2) por procedimento; d informação insuficiente, nunca zero; dispensa do 7.7.4 não presumida", () => {
     const content = composeAnalyticalReport(input());
-    expect(content.schemaVersion).toBe(3);
-    // v3 (A4): procedimentos com menos de 3 realizados têm as quatro células "<3"; nos totais, toda
+    expect(content.schemaVersion).toBe(4);
+    // v3 (A4), mantido na v4 (C-06): procedimentos com menos de 3 realizados têm as quatro células "<3"; nos totais, toda
     // coluna com célula suprimida sai "*".
     expect(content.items.c).toMatchObject({
       status: "partial",

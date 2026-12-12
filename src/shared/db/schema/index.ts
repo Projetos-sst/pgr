@@ -450,6 +450,7 @@ export {
   fatigueQuestions,
   fatigueCheckins,
   fatigueCheckinAnswers,
+  fatigueAggregatePublications,
   type FatigueProgram,
   type FatigueQuestionnaireVersion,
   type FatigueQuestion,

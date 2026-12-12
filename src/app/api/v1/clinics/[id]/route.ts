@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readJsonBody } from "@/shared/api/read-json-body";
 import { restHandler } from "@/shared/api/rest";
 import * as repo from "@/shared/db/repositories/clinics";
 import { clinicInputSchema } from "@/shared/domains/medicine/clinics";
@@ -22,7 +23,7 @@ export function GET(req: NextRequest, { params }: Ctx) {
 export function PUT(req: NextRequest, { params }: Ctx) {
   return restHandler(req, async ({ tenantId }) => {
     const { id } = await params;
-    const input = clinicInputSchema.parse(await req.json());
+    const input = clinicInputSchema.parse(await readJsonBody(req));
     const row = await repo.updateClinic(tenantId, id, input);
     if (!row) throw new NotFoundError();
     return row;

@@ -95,10 +95,12 @@ export const employeeChronicConditions = pgTable(
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
     }).onDelete("restrict"),
+    // NOB-110 (auditoria M-03): FK composta por org (era só `employee_id`). Base com linha
+    // legada incoerente: a 0107 cria esta FK NOT VALID e mantém a simples (ver a migration).
     foreignKey({
-      name: "fk_employee_chronic_conditions_employee",
-      columns: [t.employeeId],
-      foreignColumns: [employees.id],
+      name: "fk_employee_chronic_conditions_employee_org",
+      columns: [t.employeeId, t.orgId],
+      foreignColumns: [employees.id, employees.orgId],
     }).onDelete("restrict"),
     // Alvo da FK composta dos eventos (constraint, criada com a tabela, antes da FK).
     unique("uq_employee_chronic_conditions_identity").on(t.id, t.orgId, t.companyId),

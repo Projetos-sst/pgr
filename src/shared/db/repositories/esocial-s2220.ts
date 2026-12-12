@@ -17,6 +17,12 @@ import {
   s2220WithEventId,
 } from "@/shared/domains/esocial/s2220";
 import {
+  isS2220InputStampV2,
+  s2220CoordinatorOf,
+  s2220InputStamp,
+  s2220ProceduresOf,
+} from "@/shared/domains/esocial/s2220-stamp";
+import {
   ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
   signedCurrentRows,
 } from "@/shared/domains/medicine/aso-signed";
@@ -26,6 +32,7 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import {
   asoSignedDocuments,
   employees,
+  esocialConfig,
   esocialEvents,
   healthExams,
   type EsocialEvent,
@@ -33,6 +40,7 @@ import {
 import { withOrg, type TenantTransaction } from "../with-org";
 import { signedAsosOfExamForS2220Tx } from "./aso";
 import { auditedTenantWrite } from "./audited-write";
+import { coordinatorHistoryTx } from "./pcmso-coordinators";
 
 const WRITE_EVENT = "esocial.s2220.write_rejected";
 
@@ -125,6 +133,124 @@ export async function getS2220EventForSignedAso(
   });
 }
 
+type S2220ExamState = Awaited<ReturnType<typeof signedAsosOfExamForS2220Tx>>;
+
+/**
+ * Carimbo v2 dos dados de entrada do S-2220 do ASO assinado (NOB-110, auditoria Q-02/Q-03),
+ * recalculado na transação de quem chama, com o exame já lido (travado) em `state`: ambiente,
+ * matrícula, ASO assinado e coordenador lidos aqui; exame, trabalhador, empresa e procedimentos dos
+ * fatos relidos na mesma transação. `null` quando o ASO não é do exame.
+ */
+export async function s2220InputStampTx(
+  tx: TenantTransaction,
+  orgId: string,
+  state: Pick<S2220ExamState, "facts" | "rows">,
+  signedAsoId: string,
+): Promise<string | null> {
+  const row = state.rows.find((r) => r.id === signedAsoId);
+  if (!row) return null;
+  const { facts } = state;
+  const [config] = await tx
+    .select({ environment: esocialConfig.environment })
+    .from(esocialConfig)
+    .where(eq(esocialConfig.orgId, orgId))
+    .limit(1);
+  const [employee] = await tx
+    .select({ registration: employees.registration })
+    .from(employees)
+    .where(and(eq(employees.orgId, orgId), eq(employees.id, facts.exam.employeeId)))
+    .limit(1);
+  const history = await coordinatorHistoryTx(tx, orgId, row.companyId);
+  return s2220InputStamp({
+    // Sem configuração salva vale o padrão da tabela (homologação), como na geração.
+    environment: config?.environment ?? "homologation",
+    employer: { cnpj: facts.company.cnpj },
+    employee: { cpf: facts.employee.cpf, registration: employee?.registration ?? null },
+    exam: { examType: facts.exam.examType, performedAt: facts.exam.performedAt },
+    signedAso: {
+      signedOn: row.signedOn,
+      conclusion: row.conclusion,
+      signerName: row.signerName,
+      signerRegistration: row.signerRegistration,
+      signerUf: row.signerUf,
+    },
+    procedures: s2220ProceduresOf(facts).procedures,
+    coordinator: s2220CoordinatorOf(history, facts.exam.performedAt),
+  });
+}
+
+/**
+ * Carimbo v2 de hoje do S-2220 do ASO assinado (leitura: `stale` do rascunho), com o exame lido com
+ * FOR SHARE e a mesma conta da gravação.
+ */
+export async function loadS2220InputStamp(
+  ctx: TenantContext,
+  examId: string,
+  signedAsoId: string,
+): Promise<string | null> {
+  return withOrg(ctx.tenantId, async (tx) => {
+    await tx.execute(sql`select set_config('app.current_actor', ${ctx.userId}, true)`);
+    const state = await signedAsosOfExamForS2220Tx(tx, ctx, examId);
+    return s2220InputStampTx(tx, ctx.tenantId, state, signedAsoId);
+  });
+}
+
+/** C-08: S-2220 sem carimbo v2 (gerado pelo caminho genérico ou antes da v2) não sai do sistema. */
+export const S2220_NOT_VERIFIABLE_MESSAGE =
+  "S-2220 sem a conferência dos dados de entrada (gerado fora do ASO assinado ou antes dela): não é exportado nem entra em lote. Gere o S-2220 de novo a partir do ASO assinado.";
+/** C-08: os dados do S-2220 mudaram depois da geração; a exportação recusa. */
+export const S2220_CHANGED_BEFORE_EXPORT_MESSAGE =
+  "Os dados do S-2220 mudaram depois da geração: o evento não é exportado. Gere o S-2220 de novo a partir do ASO assinado.";
+
+/**
+ * Regra central da saída de um S-2220 (NOB-110, auditoria C-08), na transação de quem exporta: o
+ * evento precisa ter carimbo v2, apontar um ASO assinado visível (tenant e módulo Medicina) e, com
+ * o exame travado (mesmo lock da gravação + exame FOR SHARE), o ASO continuar elegível (vigente,
+ * efetivo, não desatualizado, comparável) e o carimbo recalculado ser o gravado. Qualquer falha →
+ * VALIDATION com o motivo; nada é exportado.
+ */
+export async function assertS2220ExportableTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  event: { id: string; referenceId: string | null; inputStamp: string | null },
+): Promise<void> {
+  const fail = (message: string, field = "s2220.export"): never => {
+    throw new ValidationError(message, { [field]: message });
+  };
+  if (!isS2220InputStampV2(event.inputStamp) || !event.referenceId)
+    fail(S2220_NOT_VERIFIABLE_MESSAGE, "s2220.not_verifiable");
+  const [doc] = await tx
+    .select({ examId: asoSignedDocuments.healthExamId })
+    .from(asoSignedDocuments)
+    .where(
+      and(
+        eq(asoSignedDocuments.orgId, ctx.tenantId),
+        eq(asoSignedDocuments.id, event.referenceId!),
+      ),
+    )
+    .limit(1);
+  if (!doc) fail(S2220_NOT_VERIFIABLE_MESSAGE, "s2220.not_verifiable");
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${s2220ExamLockKey(ctx.tenantId, doc!.examId)}, 0))`,
+  );
+  const state = await signedAsosOfExamForS2220Tx(tx, ctx, doc!.examId);
+  const item = state.items.find((i) => i.id === event.referenceId);
+  if (!item) fail(S2220_NOT_VERIFIABLE_MESSAGE, "s2220.not_verifiable");
+  const problems = s2220EligibilityProblems(item!, {
+    currentResolved: signedCurrentRows(state.items).length === 1,
+  });
+  if (problems.length)
+    throw new ValidationError(
+      s2220BlockedMessage(problems),
+      s2220ProblemFields(problems),
+    );
+  if (
+    (await s2220InputStampTx(tx, ctx.tenantId, state, event.referenceId!)) !==
+    event.inputStamp
+  )
+    fail(S2220_CHANGED_BEFORE_EXPORT_MESSAGE, "exam.changed_after_generation");
+}
+
 const MAX_ID_ATTEMPTS = 20;
 
 /**
@@ -183,8 +309,13 @@ export async function saveS2220Draft(
     signedAsoId: string;
     payload: string;
     eventId: string;
-    /** Carimbo dos dados do exame usados no XML e na conferência (`asoExamFactsStamp`). */
+    /** Carimbo dos dados do exame usados na conferência (`asoExamFactsStamp`). */
     factsStamp: string;
+    /**
+     * Carimbo v2 dos dados que foram ao XML (`s2220InputStamp`, auditoria Q-02): recalculado aqui,
+     * com o exame travado; diferente → recusa. É o carimbo gravado com o rascunho.
+     */
+    inputStamp: string;
   },
 ): Promise<{ id: string; replaced: boolean; xml: string; eventId: string }> {
   const orgId = ctx.tenantId;
@@ -194,11 +325,8 @@ export async function saveS2220Draft(
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${s2220ExamLockKey(orgId, input.examId)}, 0))`,
       );
-      const { items, factsStamp } = await signedAsosOfExamForS2220Tx(
-        tx,
-        ctx,
-        input.examId,
-      );
+      const state = await signedAsosOfExamForS2220Tx(tx, ctx, input.examId);
+      const { items, factsStamp } = state;
       const item = items.find((i) => i.id === input.signedAsoId);
       if (!item) throw new NotFoundError();
       const problems = s2220EligibilityProblems(item, {
@@ -209,7 +337,11 @@ export async function saveS2220Draft(
           s2220BlockedMessage(problems),
           s2220ProblemFields(problems),
         );
-      if (factsStamp !== input.factsStamp)
+      if (
+        factsStamp !== input.factsStamp ||
+        (await s2220InputStampTx(tx, orgId, state, input.signedAsoId)) !==
+          input.inputStamp
+      )
         throw new ValidationError(ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE, {
           "exam.changed": ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
         });
@@ -265,7 +397,7 @@ export async function saveS2220Draft(
       if (draft) {
         await tx
           .update(esocialEvents)
-          .set({ payload: xml, inputStamp: input.factsStamp, updatedAt: new Date() })
+          .set({ payload: xml, inputStamp: input.inputStamp, updatedAt: new Date() })
           .where(and(isS2220, eq(esocialEvents.id, draft.id)));
         // Legado com mais de um rascunho do mesmo ASO: fica um só.
         if (duplicates.length > 0)
@@ -288,8 +420,8 @@ export async function saveS2220Draft(
           payload: xml,
           referenceId: input.signedAsoId,
           status: "draft",
-          // A2: dados de entrada do rascunho; a leitura compara com os de hoje (`stale`).
-          inputStamp: input.factsStamp,
+          // A2/Q-02: dados de entrada do rascunho (v2); a leitura compara com os de hoje (`stale`).
+          inputStamp: input.inputStamp,
         })
         .returning({ id: esocialEvents.id });
       return { id: row.id, replaced: false, xml, eventId };

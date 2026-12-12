@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type {
   EsocialDashboard,
   EventListItem,
@@ -31,6 +32,7 @@ import {
 } from "../schema";
 import { withOrg } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
+import { assertS2220ExportableTx } from "./esocial-s2220";
 
 const WRITE_EVENT = "esocial.write_rejected";
 const countExpr = sql<number>`count(*)::int`;
@@ -318,17 +320,26 @@ export type SendBatchResult = { batchId: string; protocolNumber: string; count: 
  * Agrupa os eventos `pending` do tenant num lote e os marca `sent`, numa única
  * transação. Ignora ids que não pertençam ao tenant ou que não estejam
  * `pending` (defesa contra ids forjados/cross-tenant). Retorna null se nenhum
- * evento elegível.
+ * evento elegível. S-2220 (NOB-110, auditoria C-08) só entra pela regra central da saída
+ * (`assertS2220ExportableTx`: carimbo v2, ASO assinado visível e elegível com o exame travado,
+ * carimbo recalculado igual); qualquer S-2220 recusado recusa o lote inteiro.
  */
 export async function sendBatch(
-  orgId: string,
+  ctx: TenantContext,
   eventIds: string[],
 ): Promise<SendBatchResult | null> {
+  const orgId = ctx.tenantId;
   if (eventIds.length === 0) return null;
   return auditedTenantWrite(orgId, WRITE_EVENT, () =>
     withOrg(orgId, async (tx) => {
+      await tx.execute(sql`select set_config('app.current_actor', ${ctx.userId}, true)`);
       const eligible = await tx
-        .select({ id: esocialEvents.id })
+        .select({
+          id: esocialEvents.id,
+          eventType: esocialEvents.eventType,
+          referenceId: esocialEvents.referenceId,
+          inputStamp: esocialEvents.inputStamp,
+        })
         .from(esocialEvents)
         .where(
           and(
@@ -338,6 +349,8 @@ export async function sendBatch(
           ),
         );
       if (eligible.length === 0) return null;
+      for (const event of eligible)
+        if (event.eventType === "S-2220") await assertS2220ExportableTx(tx, ctx, event);
       const ids = eligible.map((e) => e.id);
       const protocolNumber = `PROT-${generateToken().slice(0, 16)}`;
       const now = new Date();
@@ -401,29 +414,28 @@ export async function queryBatchReturn(
   );
 }
 
-// Relatório: concatena os XMLs dos eventos filtrados num único blob de texto.
-export async function generateReport(
+/** Eventos com o XML para o relatório (a composição e a regra do S-2220 ficam no núcleo). */
+export async function listEventsWithPayload(
   orgId: string,
   params: ListFilters = {},
-): Promise<string> {
+): Promise<
+  Pick<EsocialEvent, "id" | "eventType" | "status" | "referenceId" | "payload">[]
+> {
   const filters: SQL[] = [eq(esocialEvents.orgId, orgId)];
   if (params.status) filters.push(eq(esocialEvents.status, params.status));
   if (params.eventType) filters.push(eq(esocialEvents.eventType, params.eventType));
   const where = and(...filters);
   return withOrg(orgId, async (tx) => {
-    const rows = await tx
+    return tx
       .select({
+        id: esocialEvents.id,
         eventType: esocialEvents.eventType,
         status: esocialEvents.status,
+        referenceId: esocialEvents.referenceId,
         payload: esocialEvents.payload,
       })
       .from(esocialEvents)
       .where(where)
       .orderBy(desc(esocialEvents.createdAt));
-    const header = `<!-- Relatório eSocial · ${rows.length} evento(s) -->`;
-    const body = rows
-      .map((r) => `<!-- ${r.eventType} · ${r.status} -->\n${r.payload}`)
-      .join("\n");
-    return `${header}\n${body}`;
   });
 }

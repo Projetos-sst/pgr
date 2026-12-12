@@ -5,6 +5,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   max,
@@ -20,6 +21,7 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
   alteredComplementary,
   pendingComplementaryForExternalAso,
+  ASO_RESULT_PENDING_MESSAGE,
   PROCEDURE_DELETE_REUSE_SOURCE_MESSAGE,
   PROCEDURE_DELETE_SIGNED_MESSAGE,
   plannedComplementaryStatus,
@@ -37,7 +39,10 @@ import {
   type ProcedureWaiverValues,
 } from "@/shared/domains/medicine/aso";
 import {
+  ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
   ASO_OUTDATED_DELIVERY_MESSAGE,
+  ASO_RESULT_PENDING_DELIVERY_MESSAGE,
+  physicalCopyPendingNotice,
   ASO_SIGNED_PREVIEW_STALE_MESSAGE,
   asoExamFactsStamp,
   currentSignedAso,
@@ -56,7 +61,7 @@ import {
   externalReleaseInForce,
   EXTERNAL_RELEASE_SUPERSEDED_REVOCATION,
   externalAsoModalityProblem,
-  EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
+  externalNotEffectiveDeliveryMessage,
   EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
   EXTERNAL_RELEASE_SELF_MESSAGE,
   EXTERNAL_RELEASE_STALE_MESSAGE,
@@ -83,7 +88,10 @@ import type {
 import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
-import { signedAsoInsertRejected } from "./aso-signed-errors";
+import {
+  examinerPrerequisitesRejected,
+  signedAsoInsertRejected,
+} from "./aso-signed-errors";
 import { ValidationError } from "@/shared/errors/validation-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
@@ -127,6 +135,7 @@ import {
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
+import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
 
 export type AsoDocumentSummary = Omit<AsoDocument, "content">;
 
@@ -727,6 +736,10 @@ export async function insertAsoDocument(
     () =>
       actorTx(ctx, async (tx) => {
         const exam = await findExam(tx, ctx.tenantId, examId);
+        // NOB-110 (auditoria C-02): resultado pendente registrado agora (conferido na transação,
+        // depois da composição montada fora dela) deixa o ASO pendente: não há prévia.
+        if (await registeredPendingTx(tx, ctx.tenantId, exam.id))
+          throw new ValidationError(ASO_RESULT_PENDING_MESSAGE);
         const [{ last }] = await tx
           .select({ last: max(docs.version) })
           .from(docs)
@@ -742,7 +755,12 @@ export async function insertAsoDocument(
             contentSha256: input.contentSha256,
             generatedBy: ctx.userId,
           })
-          .returning(summary);
+          .returning(summary)
+          .catch((error: unknown) => {
+            // C-09: o gatilho do backstop do fluxo A recusou (pendência apurada pelo banco).
+            examinerPrerequisitesRejected(error);
+            throw error;
+          });
         return created;
       }),
   );
@@ -904,6 +922,9 @@ export async function confirmExaminerConclusion(
         // NOB-110: com complementar previsto pendente ou exame clínico não presencial, o ASO
         // está pendente e não há conclusão a confirmar.
         if (prerequisiteProblem) throw new ValidationError(prerequisiteProblem);
+        // NOB-110 (auditoria C-02): o pendente registrado é conferido de novo com o exame travado.
+        if (await registeredPendingTx(tx, ctx.tenantId, exam.id))
+          throw new ValidationError(ASO_RESULT_PENDING_MESSAGE);
         const [row] = await tx
           .insert(conclusions)
           .values({
@@ -915,7 +936,11 @@ export async function confirmExaminerConclusion(
             examinerMedicoId: exam.doctorId,
             confirmedBy: ctx.userId,
           })
-          .returning();
+          .returning()
+          .catch((error: unknown) => {
+            examinerPrerequisitesRejected(error);
+            throw error;
+          });
         return row;
       }),
   );
@@ -1382,7 +1407,16 @@ function toSignedItem(
    * digital do conjunto de complementares de hoje (`aso_exam_review_fingerprint`), comparada com a
    * gravada em cada liberação (A1).
    */
-  now: { reviewNeeded: boolean; resultPending: boolean; fingerprint: string | null } = {
+  now: {
+    reviewNeeded: boolean;
+    resultPending: boolean;
+    fingerprint: string | null;
+    /**
+     * NOB-110 (auditoria C-02): complementar com resultado pendente REGISTRADO no exame ou no
+     * aproveitado (`aso_exam_has_pending_result`), em qualquer fluxo.
+     */
+    registeredPending?: boolean;
+  } = {
     reviewNeeded: false,
     resultPending: false,
     fingerprint: null,
@@ -1430,6 +1464,7 @@ function toSignedItem(
           }
         : null,
     clinicalPendencies: (row.clinicalPendencies as ExternalAsoDivergence[] | null) ?? [],
+    resultPending: now.registeredPending === true,
     externalStatus,
     effective: externalConferenceEffective(externalStatus),
     activeRelease: active
@@ -1567,6 +1602,105 @@ export async function loadAsoExamFactsStamp(
 }
 
 /**
+ * NOB-110 (auditoria C-01): carimbo de tudo o que a conferência do registro do ASO assinado usa —
+ * os fatos do exame (`asoExamFactsStamp`: exame, trabalhador com GES/função, empresa, examinador,
+ * complementares do exame e anteriores, dispensas e aproveitamentos vigentes, conclusão do
+ * examinador e aptidões específicas), a profissão do examinador, o plano aprovado aplicável (itens e
+ * atividades críticas) e a prévia mais recente do exame. O núcleo o lê ANTES de montar a composição
+ * e de enviar o arquivo; o registro o relê com o escopo travado (`lockRegistrationScopeTx`) e recusa
+ * se mudou: a composição conferida é a do estado em que o ASO é gravado.
+ */
+async function registrationStampTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+): Promise<string> {
+  const facts = await examFactsTx(tx, ctx, exam);
+  const companyId = exam.companyId ?? facts.employee.companyId;
+  const planItems = await approvedPlanItemsTx(tx, ctx.tenantId, companyId);
+  const planActivities = await approvedPlanCriticalActivitiesTx(
+    tx,
+    ctx.tenantId,
+    companyId,
+  );
+  const [latestPreview] = await tx
+    .select({ id: docs.id })
+    .from(docs)
+    .where(and(eq(docs.orgId, ctx.tenantId), eq(docs.healthExamId, exam.id)))
+    .orderBy(desc(docs.version))
+    .limit(1);
+  const ids = (rows: readonly { id: string }[] | null) =>
+    rows === null ? null : rows.map((r) => r.id).sort();
+  return JSON.stringify([
+    asoExamFactsStamp(facts),
+    facts.examiner?.profession ?? null,
+    ids(planItems),
+    ids(planActivities),
+    latestPreview?.id ?? null,
+  ]);
+}
+
+/** Carimbo do registro (C-01), numa transação própria: o núcleo o lê antes da composição. */
+export async function loadAsoRegistrationStamp(
+  ctx: TenantContext,
+  examId: string,
+): Promise<string> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    return registrationStampTx(tx, ctx, exam);
+  });
+}
+
+/**
+ * NOB-110 (auditoria C-01): protocolo de trava do registro do ASO assinado, antes de qualquer
+ * leitura. Ordem fixa (sem ciclo com as demais escritas):
+ * 1. trava consultiva da base médica da empresa (`lockMedicalRiskBasisTx`, a mesma da aprovação do
+ *    plano de exames): nenhum plano novo é aprovado no meio do registro;
+ * 2. `FOR UPDATE` em TODOS os exames do trabalhador na empresa do exame, em ordem de id (o próprio
+ *    exame incluído): toda escrita em complementares, dispensas, aproveitamentos, conclusão do
+ *    examinador, aptidões específicas e prévias trava o exame dela antes (FOR SHARE ou FOR UPDATE),
+ *    então espera este registro — inclusive a do complementar de outro exame que é aproveitado aqui
+ *    ou que conta como "em dia";
+ * 3. `FOR SHARE` no trabalhador (GES, função, desligamento e identidade usados na composição).
+ * Tudo na mesma conexão da transação (sem conexão aninhada).
+ */
+async function lockRegistrationScopeTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  examId: string,
+) {
+  const [identity] = await tx
+    .select({ employeeId: healthExams.employeeId, companyId: healthExams.companyId })
+    .from(healthExams)
+    .where(and(eq(healthExams.orgId, ctx.tenantId), eq(healthExams.id, examId)))
+    .limit(1);
+  if (!identity) throw new NotFoundError();
+  if (identity.companyId)
+    await lockMedicalRiskBasisTx(tx, ctx.tenantId, identity.companyId);
+  await tx
+    .select({ id: healthExams.id })
+    .from(healthExams)
+    .where(
+      and(
+        eq(healthExams.orgId, ctx.tenantId),
+        identity.companyId
+          ? and(
+              eq(healthExams.employeeId, identity.employeeId),
+              eq(healthExams.companyId, identity.companyId),
+            )
+          : eq(healthExams.id, examId),
+      ),
+    )
+    .orderBy(asc(healthExams.id))
+    .for("update");
+  await tx
+    .select({ id: employees.id })
+    .from(employees)
+    .where(and(eq(employees.orgId, ctx.tenantId), eq(employees.id, identity.employeeId)))
+    .for("share");
+}
+
+/**
  * Impressão digital do conjunto de complementares que a liberação do ASO externo revisa (A1): a
  * mesma função do banco que o gatilho grava na liberação e a policy de entrega compara (0106).
  */
@@ -1591,14 +1725,21 @@ async function signedItemsOfExamTx(
   const conferred = rows.some(
     (r) => r.origin === "external_clinic" && r.docWorkerName !== null,
   );
-  const state =
-    conferred && exam.companyId
-      ? await complementaryStateTx(tx, ctx, exam, exam.companyId)
-      : { pending: [], altered: [] };
+  // NOB-110 (auditoria C-03): a efetividade do ASO já registrado usa só fatos do PRÓPRIO exame —
+  // complementar registrado com resultado pendente (`aso_exam_has_pending_result`, a mesma função
+  // da policy de entrega) e complementar a revisar. O plano aprovado e o GES de hoje não entram: o
+  // "previsto não registrado" é conferido no registro e na liberação, nunca depois.
+  const registeredPending = rows.length
+    ? await registeredPendingTx(tx, ctx.tenantId, exam.id)
+    : false;
   const now = {
-    reviewNeeded: state.altered.length > 0,
-    resultPending: state.pending.length > 0,
+    reviewNeeded:
+      conferred && exam.companyId
+        ? (await alteredOfExamTx(tx, ctx, exam)).length > 0
+        : false,
+    resultPending: registeredPending,
     fingerprint: conferred ? await reviewFingerprintTx(tx, ctx.tenantId, exam.id) : null,
+    registeredPending,
   };
   return {
     rows,
@@ -1695,6 +1836,26 @@ export async function getSignedAso(
  * resultado PENDENTE (no exame ou aproveitado) e os a revisar: alterados ou sem interpretação
  * (NOB-163, P4).
  */
+/** Complementares a revisar (alterado ou sem interpretação), só com os fatos do exame (C-03). */
+async function alteredOfExamTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+) {
+  const data = await examFactsTx(tx, ctx, exam);
+  return alteredComplementary({
+    procedures: data.procedures.map((p) => ({
+      procedureCode: p.procedureCode,
+      otherDescription: p.otherDescription,
+      performedAt: p.performedAt,
+      resultStatus: p.resultStatus,
+      resultInterpretation: p.resultInterpretation,
+    })),
+    priorProcedures: data.priorProcedures,
+    reuses: data.reuses,
+  });
+}
+
 async function complementaryStateTx(
   tx: TenantTransaction,
   ctx: TenantContext,
@@ -1759,8 +1920,11 @@ export type SignedAsoFile = {
 /**
  * Registra o ASO assinado já gravado no storage. Confere no servidor (e a RLS confere de novo):
  * - fluxo A: examinador do exame com identidade verificada, CRM/UF do cadastro dele, prévia do
- *   mesmo exame, a mais recente, com o SHA-256 da composição atual (`currentPreviewSha256`,
- *   calculado pelo núcleo; `null` = conferência com bloqueio) e conclusão igual à da prévia;
+ *   mesmo exame, a mais recente, com o SHA-256 da composição atual (`examinerCheck.previewSha256`,
+ *   calculado pelo núcleo; `null` = conferência com bloqueio) e conclusão igual à da prévia. A
+ *   composição foi montada fora desta transação: o carimbo dos fatos lido ANTES dela
+ *   (`examinerCheck.factsStamp`) é relido aqui, com o escopo travado, e qualquer mudança recusa
+ *   (NOB-110, auditoria C-01) — a composição conferida é a do estado gravado;
  * - fluxo B: equipe do escritório (o portão do escritório já barrou cliente);
  * - um ASO vigente por exame: com vigente, o novo precisa substituí-lo, com motivo.
  */
@@ -1770,12 +1934,19 @@ export async function insertSignedAso(
   input: AsoSignedInput,
   file: SignedAsoFile,
   checkSignedOn: (performedAt: string) => string | null,
-  currentPreviewSha256: string | null,
-  /** Fluxo A: pré-requisitos clínicos pendentes (NOB-110), conferidos depois da autorização. */
-  prerequisiteProblem: string | null = null,
+  /** Fluxo A: o que o núcleo apurou fora da transação (`null` no fluxo B). */
+  examinerCheck: {
+    /** SHA-256 da composição atual; `null` = conferência com bloqueio. */
+    previewSha256: string | null;
+    /** Pré-requisitos clínicos pendentes (NOB-110), conferidos depois da autorização. */
+    prerequisiteProblem: string | null;
+    /** Carimbo do registro (`loadAsoRegistrationStamp`), lido antes da composição. */
+    factsStamp: string;
+  } | null,
 ): Promise<AsoSignedItem> {
   return auditedTenantWrite(ctx.tenantId, "medicine.aso_signed.register_rejected", () =>
     actorTx(ctx, async (tx) => {
+      await lockRegistrationScopeTx(tx, ctx, examId);
       const exam = await findExam(tx, ctx.tenantId, examId, { lock: true });
       const companyId = originCompany(exam);
       const dateProblem = checkSignedOn(exam.performedAt);
@@ -1872,8 +2043,20 @@ export async function insertSignedAso(
           )
           .limit(1);
         if (!preview) throw new ValidationError("A prévia informada não é deste exame.");
+        if (!examinerCheck)
+          throw new ValidationError(ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE, {
+            "exam.changed": ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
+          });
+        // NOB-110 (auditoria C-01): os fatos relidos com o escopo travado são os mesmos de quando a
+        // composição foi montada? Senão, a conferência (prévia × composição, pendências) não vale
+        // para o estado que seria gravado: recusa, e o núcleo remove o arquivo enviado.
+        if ((await registrationStampTx(tx, ctx, exam)) !== examinerCheck.factsStamp)
+          throw new ValidationError(ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE, {
+            "exam.changed": ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
+          });
         // NOB-110: o ASO está pendente (complementar previsto ou exame clínico não presencial).
-        if (prerequisiteProblem) throw new ValidationError(prerequisiteProblem);
+        if (examinerCheck.prerequisiteProblem)
+          throw new ValidationError(examinerCheck.prerequisiteProblem);
         // A prévia assinada é a mais recente do exame e ainda é a composição atual dos dados
         // (mesma regra do PCMSO): prévia antiga ou desatualizada não vira ASO oficial. A geração
         // de prévia lê o exame com FOR SHARE; aqui ele está com FOR UPDATE, então não há prévia
@@ -1884,8 +2067,8 @@ export async function insertSignedAso(
           .where(and(eq(docs.orgId, ctx.tenantId), eq(docs.healthExamId, exam.id)));
         if (
           preview.version !== last ||
-          !currentPreviewSha256 ||
-          preview.contentSha256 !== currentPreviewSha256
+          !examinerCheck.previewSha256 ||
+          preview.contentSha256 !== examinerCheck.previewSha256
         )
           throw new ValidationError(ASO_SIGNED_PREVIEW_STALE_MESSAGE);
         const previewConclusion = (
@@ -2340,6 +2523,11 @@ export type AsoDeliveryItem = Omit<
   occurredAt: string;
   recordedAt: string;
   hasEvidence: boolean;
+  /**
+   * Só na resposta do registro de um pedido de via física (auditoria C-04): o pedido foi
+   * registrado, mas o ASO vigente ainda não pode ser entregue — a orientação diz o que resolver.
+   */
+  pendingNotice?: string;
 };
 
 function toDeliveryItem(row: AsoDelivery): AsoDeliveryItem {
@@ -2449,7 +2637,18 @@ export async function insertAsoDelivery(
             recordedBy: ctx.userId,
           })
           .returning();
-        return toDeliveryItem(row);
+        // NOB-110 (auditoria C-04): o pedido fica registrado; se o ASO ainda não pode ser entregue,
+        // a resposta orienta a resolver a pendência sem declarar o documento válido.
+        const handOverProblem =
+          input.kind === "physical_copy_requested"
+            ? await handOverProblemTx(tx, ctx, exam, current)
+            : null;
+        return {
+          ...toDeliveryItem(row),
+          ...(handOverProblem
+            ? { pendingNotice: physicalCopyPendingNotice(handOverProblem) }
+            : {}),
+        };
       } catch (error) {
         deliveryRejected(error);
       }
@@ -2461,19 +2660,30 @@ export async function insertAsoDelivery(
  * ASO assinado vigente que pode receber o registro (`kind`), na transação de quem chama — a mesma
  * conferência antes do upload do comprovante (`assertAsoDeliverable`) e, com o exame travado, na
  * gravação:
- * - um só vigente; sem ASO assinado não há entrega (a prévia não é ASO);
- * - NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo — nem entrega nem
- *   pedido de via física;
- * - NOB-110 (A3, decisão de produto): DISPONIBILIZAR exige que o ASO ainda corresponda aos fatos
- *   INTRÍNSECOS do exame (`deliveryOutdatedTx`). Riscos do PGR, GES/função atuais, dados da empresa
- *   e itens do plano não impedem (ficam como aviso, MED-11). O pedido de via física nunca é recusado
- *   por desatualização: o trabalhador pede a cópia do próprio ASO.
+ * - um só vigente; sem ASO assinado não há entrega nem pedido (a prévia não é ASO);
+ * - DISPONIBILIZAR (`made_available`) exige ASO efetivo e ainda correspondente aos fatos do exame
+ *   (`handOverProblemTx`);
+ * - NOB-110 (auditoria C-04): o PEDIDO de via física (`physical_copy_requested`) é SEMPRE
+ *   registrado, mesmo com pendência ou divergência — é a manifestação do trabalhador (NR-7
+ *   7.5.19), não um ato clínico nem a entrega. Registrar o pedido não torna o ASO válido.
  */
 async function deliverableCurrentTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   exam: Awaited<ReturnType<typeof findExam>>,
   kind: AsoDeliveryInput["kind"],
+): Promise<AsoSignedDocument> {
+  const current = await currentSignedForDeliveryTx(tx, ctx, exam);
+  if (kind !== "made_available") return current;
+  const problem = await handOverProblemTx(tx, ctx, exam, current);
+  if (problem) throw new ValidationError(problem);
+  return current;
+}
+
+async function currentSignedForDeliveryTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
 ): Promise<AsoSignedDocument> {
   const signedRows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
   const currents = signedCurrentRows(signedRows);
@@ -2483,17 +2693,31 @@ async function deliverableCurrentTx(
     throw new ValidationError(
       "O exame não tem ASO assinado registrado. A prévia não é ASO e não pode ser entregue.",
     );
-  if (kind !== "made_available" && kind !== "physical_copy_requested") return current;
+  return current;
+}
+
+/**
+ * Por que o ASO vigente não pode ser DISPONIBILIZADO agora (`null` = pode):
+ * - não efetivo (fluxo B: resultado pendente registrado, liberação aguardada, revisão clínica);
+ * - NOB-110 (auditoria C-02): resultado pendente registrado depois do ASO do fluxo A;
+ * - NOB-110 (A3, decisão de produto): não corresponde mais aos fatos INTRÍNSECOS do exame
+ *   (`deliveryOutdatedTx`). Riscos do PGR, GES/função atuais, dados da empresa e itens do plano não
+ *   impedem (ficam como aviso, MED-11).
+ */
+async function handOverProblemTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+  current: AsoSignedDocument,
+): Promise<string | null> {
   const { items } = await signedItemsWithExamStateTx(tx, ctx, exam);
   const item = items.find((i) => i.id === current.id);
-  if (!item?.effective)
-    throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
-  if (
-    kind === "made_available" &&
-    (await deliveryOutdatedTx(tx, ctx.tenantId, exam, current, item))
-  )
-    throw new ValidationError(ASO_OUTDATED_DELIVERY_MESSAGE);
-  return current;
+  if (!item?.effective) return externalNotEffectiveDeliveryMessage(item?.externalStatus);
+  if (current.origin === "examiner" && item.resultPending)
+    return ASO_RESULT_PENDING_DELIVERY_MESSAGE;
+  if (await deliveryOutdatedTx(tx, ctx.tenantId, exam, current, item))
+    return ASO_OUTDATED_DELIVERY_MESSAGE;
+  return null;
 }
 
 /**
@@ -2511,11 +2735,19 @@ async function deliveryOutdatedTx(
   current: AsoSignedDocument,
   item: AsoSignedItem,
 ): Promise<boolean> {
-  if (current.origin === "examiner")
+  if (current.origin === "examiner") {
+    // C-10: ASO v1 (sem versão) não cobria dispensas; dispensa ou revogação depois do registro.
+    if (
+      current.examFingerprintVersion === null &&
+      (await waiverChangedAfterTx(tx, orgId, exam.id, current.registeredAt))
+    )
+      return true;
     return (
       current.examFingerprint !== null &&
-      current.examFingerprint !== (await intrinsicFingerprintTx(tx, orgId, exam.id))
+      current.examFingerprint !==
+        (await intrinsicFingerprintTx(tx, orgId, exam.id, current.examFingerprintVersion))
     );
+  }
   if (current.docWorkerName !== null)
     return (
       item.outdated === true ||
@@ -2527,14 +2759,60 @@ async function deliveryOutdatedTx(
   );
 }
 
-/** Impressão digital dos fatos intrínsecos do exame (A3, 0106). */
+/**
+ * NOB-110 (auditoria C-02): o exame tem complementar com resultado PENDENTE registrado — no próprio
+ * exame (previsto ou não) ou no aproveitado com aceite vigente? A mesma função do banco que o
+ * gatilho do registro e a policy de entrega usam (`aso_exam_has_pending_result`, 0101).
+ */
+async function registeredPendingTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<boolean> {
+  const [row] = (await tx.execute(
+    sql`select public.aso_exam_has_pending_result(${orgId}, ${examId}::uuid) as pending`,
+  )) as unknown as { pending: boolean }[];
+  return row?.pending === true;
+}
+
+/**
+ * NOB-110 (auditoria C-10): no ASO do fluxo A com impressão v1 (sem versão), que não cobria
+ * dispensas, houve dispensa ou revogação registrada depois do registro do ASO? A mesma condição da
+ * policy de entrega. O documento e a impressão histórica não mudam.
+ */
+async function waiverChangedAfterTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+  registeredAt: Date,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: waivers.id })
+    .from(waivers)
+    .where(
+      and(
+        eq(waivers.orgId, orgId),
+        eq(waivers.healthExamId, examId),
+        gt(waivers.recordedAt, registeredAt),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
+}
+
+/**
+ * Impressão digital dos fatos intrínsecos do exame (A3, 0106) pela regra da VERSÃO gravada no ASO
+ * (auditoria M-02, 0107): NULL = v1, 2 = v2 — a mesma função da policy de entrega. Impressões
+ * históricas nunca são recalculadas.
+ */
 async function intrinsicFingerprintTx(
   tx: TenantTransaction,
   orgId: string,
   examId: string,
+  version: number | null,
 ): Promise<string | null> {
   const [row] = (await tx.execute(
-    sql`select public.aso_exam_intrinsic_fingerprint(${orgId}, ${examId}::uuid) as fingerprint`,
+    sql`select public.aso_exam_intrinsic_fingerprint_at(${orgId}, ${examId}::uuid, ${version}::smallint) as fingerprint`,
   )) as unknown as { fingerprint: string | null }[];
   return row?.fingerprint ?? null;
 }

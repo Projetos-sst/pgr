@@ -47,9 +47,12 @@ const CLINICAL_FK_CONSTRAINTS = [
   // `hasAsoDocumentsTx`).
   "fk_aso_procedure_waivers_exam",
   // NOB-143: condições crônicas do prontuário barram a exclusão do funcionário e da empresa.
+  // NOB-110 (M-03): FK composta por org; a simples fica em base com legado incoerente.
+  "fk_employee_chronic_conditions_employee_org",
   "fk_employee_chronic_conditions_employee",
   "fk_employee_chronic_conditions_company",
   // NOB-142: check-ins de fadiga (dado clínico) barram a exclusão do funcionário e da empresa.
+  "fk_fatigue_checkins_employee_org",
   "fk_fatigue_checkins_employee",
   "fk_fatigue_checkins_program",
   "fk_fatigue_checkins_version",

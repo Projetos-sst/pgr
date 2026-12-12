@@ -6,6 +6,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   numeric,
   pgPolicy,
   pgTable,
@@ -355,10 +356,11 @@ export const fatigueCheckins = pgTable(
         fatigueQuestionnaireVersions.programId,
       ],
     }).onDelete("restrict"),
+    // NOB-110 (auditoria M-03): FK composta por org (era só `employee_id`).
     foreignKey({
-      name: "fk_fatigue_checkins_employee",
-      columns: [t.employeeId],
-      foreignColumns: [employees.id],
+      name: "fk_fatigue_checkins_employee_org",
+      columns: [t.employeeId, t.orgId],
+      foreignColumns: [employees.id, employees.orgId],
     }).onDelete("restrict"),
     foreignKey({
       name: "fk_fatigue_checkins_supersedes",
@@ -483,3 +485,101 @@ export const fatigueCheckinAnswers = pgTable(
 ).enableRLS();
 
 export type FatigueCheckinAnswer = InferSelectModel<typeof fatigueCheckinAnswers>;
+
+/** Conta da sessão é equipe do escritório (owner ou colaborador) do tenant. */
+const officeStaffActor = sql`exists (select 1 from public.org_memberships m
+        where m.org_id = current_setting('app.current_org', true)
+          and m.user_id = current_setting('app.current_actor', true)
+          and m.role in ('owner','org:admin','collaborator','org:member'))`;
+
+/**
+ * Agregado publicado de um mês fechado (NOB-110, auditoria C-05). Instantâneo imutável gravado na
+ * primeira leitura do mês pelo escritório (função `fatigue_program_aggregate_cells`, SECURITY
+ * DEFINER): janela efetiva (`window_start`/`window_end`), prazo de registro, grupo mínimo, versão
+ * das regras de supressão, a coorte (quantos trabalhadores e um resumo criptográfico dos check-ins
+ * que entraram, sem identidade) e as células já suprimidas. Toda leitura posterior do mês devolve
+ * o instantâneo, nunca o recálculo. Depois de publicado, o banco recusa mudança retroativa: janela
+ * do mês (período do programa), check-in novo ou correção com data na janela, e o próprio
+ * instantâneo (sem UPDATE). Nova publicação do mesmo mês = nova versão (só com outra versão das
+ * regras, sobre a mesma janela, o mesmo grupo mínimo e a mesma coorte). O `app_runtime` só lê as
+ * colunas sem a coorte; não grava (a publicação é da função).
+ */
+export const fatigueAggregatePublications = pgTable(
+  "fatigue_aggregate_publications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    companyId: uuid("company_id").notNull(),
+    programId: uuid("program_id").notNull(),
+    /** Primeiro dia do mês publicado. */
+    month: date("month").notNull(),
+    version: integer("version").notNull(),
+    rulesVersion: integer("rules_version").notNull(),
+    windowStart: date("window_start").notNull(),
+    windowEnd: date("window_end").notNull(),
+    deadline: timestamp("deadline", { withTimezone: true }).notNull(),
+    minGroupSize: integer("min_group_size").notNull(),
+    // Coorte (sem identidade; fora do GRANT do app_runtime).
+    cohortSize: integer("cohort_size").notNull(),
+    cohortDigest: text("cohort_digest").notNull(),
+    cells: jsonb("cells").notNull(),
+    publishedBy: text("published_by").notNull(),
+    publishedAt: timestamp("published_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "fk_fatigue_aggregate_publications_program",
+      columns: [t.programId, t.orgId, t.companyId],
+      foreignColumns: [
+        fatiguePrograms.id,
+        fatiguePrograms.orgId,
+        fatiguePrograms.companyId,
+      ],
+    }).onDelete("cascade"),
+    unique("uq_fatigue_aggregate_publications_version").on(
+      t.orgId,
+      t.programId,
+      t.month,
+      t.version,
+    ),
+    check("ck_fatigue_aggregate_publications_version", sql`${t.version} > 0`),
+    check(
+      "ck_fatigue_aggregate_publications_month",
+      sql`${t.month} = date_trunc('month', ${t.month})::date`,
+    ),
+    check(
+      "ck_fatigue_aggregate_publications_window",
+      sql`${t.windowStart} >= ${t.month} and ${t.windowEnd} >= ${t.windowStart} and ${t.windowEnd} < (${t.month} + interval '1 month')::date`,
+    ),
+    check(
+      "ck_fatigue_aggregate_publications_min_group",
+      sql`${t.minGroupSize} between 3 and 1000`,
+    ),
+    pgPolicy("fatigue_aggregate_publications_isolation", {
+      for: "all",
+      to: appRuntimeRole,
+      using: tenantScope,
+      withCheck: tenantScope,
+    }),
+    pgPolicy("fatigue_aggregate_publications_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: companyModuleScope(t.orgId, t.companyId, "medicine"),
+      withCheck: companyModuleScope(t.orgId, t.companyId, "medicine"),
+    }),
+    // Só a equipe do escritório lê (cliente: nada), como a função dos agregados.
+    pgPolicy("fatigue_aggregate_publications_office_read", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: officeStaffActor,
+    }),
+  ],
+).enableRLS();
+
+export type FatigueAggregatePublication = InferSelectModel<
+  typeof fatigueAggregatePublications
+>;

@@ -433,6 +433,60 @@ export function closedFatigueMonths(
   return months.reverse();
 }
 
+/**
+ * NOB-110 (auditoria C-05): agregado publicado. A primeira leitura de um mês fechado pelo escritório
+ * grava o instantâneo (janela, prazo, grupo mínimo, versão das regras e coorte); as leituras seguintes
+ * devolvem o instantâneo. Depois disso nada muda o mês: o período do programa não altera a janela de
+ * mês publicado e não entra check-in (nem correção) com data em mês publicado. O banco repete as
+ * duas recusas (gatilhos da 0107).
+ */
+export type FatiguePublishedWindow = {
+  /** Mês publicado (AAAA-MM). */
+  month: string;
+  windowStart: string;
+  windowEnd: string;
+};
+
+export const FATIGUE_PUBLISHED_WINDOW_MESSAGE =
+  "O período não pode mudar a janela de um mês com agregado já publicado (o agregado publicado não muda). Ajuste o período só a partir do primeiro mês ainda não publicado.";
+export const FATIGUE_PUBLISHED_MONTH_CHECKIN_MESSAGE =
+  "O mês deste check-in já tem agregado publicado: check-in ou correção com data nesse mês não é mais registrado (o agregado publicado não muda).";
+
+/** Janela efetiva do mês com o período dado (mês ∩ período); `null` se o mês sai do período. */
+export function fatigueMonthWindow(
+  month: string,
+  period: { periodStart: string; periodEnd: string | null },
+): { windowStart: string; windowEnd: string } | null {
+  const first = `${month}-01`;
+  const last = fatigueMonthEnd(month);
+  const windowStart = period.periodStart > first ? period.periodStart : first;
+  const windowEnd = period.periodEnd && period.periodEnd < last ? period.periodEnd : last;
+  return windowStart > windowEnd ? null : { windowStart, windowEnd };
+}
+
+/** O período novo altera a janela de algum mês publicado? Mensagem da recusa ou `null`. */
+export function fatiguePublishedWindowChangeError(
+  published: readonly FatiguePublishedWindow[],
+  period: { periodStart: string; periodEnd: string | null },
+): string | null {
+  const changed = published.some((p) => {
+    const w = fatigueMonthWindow(p.month, period);
+    return !w || w.windowStart !== p.windowStart || w.windowEnd !== p.windowEnd;
+  });
+  return changed ? FATIGUE_PUBLISHED_WINDOW_MESSAGE : null;
+}
+
+/** Check-in (ou o check-in que a correção substitui) com data em mês publicado? */
+export function fatiguePublishedMonthCheckinError(
+  publishedMonths: readonly string[],
+  dates: readonly (string | null | undefined)[],
+): string | null {
+  const months = new Set(publishedMonths);
+  return dates.some((d) => d && months.has(d.slice(0, 7)))
+    ? FATIGUE_PUBLISHED_MONTH_CHECKIN_MESSAGE
+    : null;
+}
+
 export type FatigueGroupKind = "company" | "ges" | "no_ges" | "others";
 export type FatigueCellStatus = "ok" | "homogeneous" | "insufficient" | "withheld";
 

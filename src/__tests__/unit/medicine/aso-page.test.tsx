@@ -1034,6 +1034,17 @@ describe("AsoPage", () => {
       });
     };
 
+    /** C-04: o formulário oferece só o pedido de via física (a entrega fica bloqueada). */
+    const expectOnlyPhysicalCopyRequest = () => {
+      expect(screen.getByText("O que registrar")).toBeInTheDocument();
+      expect(
+        screen.getByRole("option", { name: "Pedido de via física pelo trabalhador" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByRole("option", { name: "Entrega do ASO ao trabalhador" }),
+      ).not.toBeInTheDocument();
+    };
+
     it("pendência clínica: não efetivo, sem entrega; equipe não vê a liberação", async () => {
       withSigned(external);
       await renderPage();
@@ -1049,13 +1060,14 @@ describe("AsoPage", () => {
       ).toBeInTheDocument();
       expect(screen.getByText(/CPF \*\*\*\.\*\*\*\.\*\*\*-01/)).toBeInTheDocument();
       expect(
-        screen.getByText(/não é efetivo e não pode ser disponibilizado/),
+        screen.getByText(/não é efetivo: .*não pode ser disponibilizado ao trabalhador/),
       ).toBeInTheDocument();
       expect(
         screen.queryByRole("button", { name: "Liberar pendência clínica" }),
       ).not.toBeInTheDocument();
-      // Sem o formulário de entrega.
-      expect(screen.queryByText("O que registrar")).not.toBeInTheDocument();
+      // NOB-110 (auditoria C-04): sem entrega, mas o pedido de via física continua registrável
+      // (antes o formulário sumia e o pedido do trabalhador não podia ser registrado).
+      expectOnlyPhysicalCopyRequest();
     });
 
     it("coordenador em vigor vê a liberação, com a conclusão mantida no examinador", async () => {
@@ -1093,7 +1105,7 @@ describe("AsoPage", () => {
       expect(
         screen.getByText(/Liberado por Dra. Coordenadora Fictícia/),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/não é efetivo: /)).not.toBeInTheDocument();
       expect(screen.getByText("O que registrar")).toBeInTheDocument();
     });
 
@@ -1106,7 +1118,7 @@ describe("AsoPage", () => {
       await renderPage();
       // Continua pendente até o ato do próprio examinador-coordenador.
       expect(
-        screen.getByText(/não é efetivo e não pode ser disponibilizado/),
+        screen.getByText(/não é efetivo: .*não pode ser disponibilizado ao trabalhador/),
       ).toBeInTheDocument();
       expect(
         screen.getByRole("button", {
@@ -1141,7 +1153,7 @@ describe("AsoPage", () => {
       expect(
         screen.getByText(/Registrada por Dra\. Clínica Fictícia/),
       ).toBeInTheDocument();
-      expect(screen.queryByText(/não é efetivo e não pode/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/não é efetivo: /)).not.toBeInTheDocument();
     });
 
     it("resultado pendente hoje: pendente de resultado, sem entrega", async () => {
@@ -1153,7 +1165,10 @@ describe("AsoPage", () => {
       });
       await renderPage();
       expect(screen.getByText(/Pendente de resultado:/)).toBeInTheDocument();
-      expect(screen.queryByText("O que registrar")).not.toBeInTheDocument();
+      expect(
+        screen.getByText(/não é efetivo: há complementar com resultado pendente/),
+      ).toBeInTheDocument();
+      expectOnlyPhysicalCopyRequest();
     });
 
     it("interpretação mudou depois do registro: pendente de revisão clínica, sem entrega", async () => {
@@ -1165,7 +1180,7 @@ describe("AsoPage", () => {
       });
       await renderPage();
       expect(screen.getByText(/Pendente de revisão clínica/)).toBeInTheDocument();
-      expect(screen.queryByText("O que registrar")).not.toBeInTheDocument();
+      expectOnlyPhysicalCopyRequest();
     });
 
     it("interpretação do resultado: só para o examinador ou o coordenador em vigor", async () => {
