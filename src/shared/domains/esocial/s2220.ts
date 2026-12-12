@@ -505,6 +505,9 @@ export type S2220SignedAsoState = {
   notComparableReason?: "conference_blocked" | "reuse_after_preview";
   effective: boolean;
   externalStatus: string;
+  origin?: "examiner" | "external_clinic";
+  /** Resultado pendente registrado no exame ou no aproveitado (NOB-110, auditoria C-02). */
+  resultPending?: boolean;
 };
 
 const NOT_EFFECTIVE_MESSAGES: Record<string, string> = {
@@ -550,6 +553,14 @@ export function s2220EligibilityProblems(
         signed.notComparableReason === "reuse_after_preview"
           ? "Não foi possível conferir se o ASO assinado ainda corresponde ao exame (a prévia assinada é anterior ao aproveitamento de exame complementar aceito hoje). Registre a substituição do ASO antes de gerar o S-2220."
           : "Não foi possível conferir se o ASO assinado ainda corresponde ao exame (a conferência do ASO tem pendências).",
+    });
+  // NOB-110 (auditoria C-02): no fluxo A, o resultado pendente registrado depois do ASO também
+  // impede o S-2220 (no fluxo B ele já tira a efetividade: `pending_result`).
+  if (signed.origin === "examiner" && signed.resultPending === true)
+    problems.push({
+      code: "aso.result_pending",
+      message:
+        "Há complementar com resultado pendente neste exame (ou no aproveitado). O S-2220 só é gerado com o resultado disponível.",
     });
   if (!signed.effective)
     problems.push({

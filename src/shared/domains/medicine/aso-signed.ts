@@ -236,6 +236,12 @@ export type AsoSignedItem = {
   } | null;
   /** Fluxo B: pendências clínicas apuradas no registro (instantâneo); vazio sem pendência. */
   clinicalPendencies: ExternalAsoDivergence[];
+  /**
+   * NOB-110 (auditoria C-02): o exame tem hoje complementar com resultado pendente registrado (no
+   * exame ou aproveitado). O ASO não é disponibilizado nem gera S-2220 até o resultado estar
+   * disponível (o pedido de via física continua sendo registrado).
+   */
+  resultPending?: boolean;
   /** Situação da conferência do ASO externo (ver `externalConferenceStatus`). */
   externalStatus: ExternalConferenceStatus;
   /**
@@ -562,6 +568,10 @@ export const ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE =
  */
 export const ASO_OUTDATED_DELIVERY_MESSAGE =
   "O ASO assinado vigente não corresponde mais ao exame (dados clínicos do exame alterados depois da assinatura: tipo, data, examinador, aptidão, complementares ou resultados, aproveitamento, aptidões específicas): não pode ser disponibilizado ao trabalhador. O pedido de via física continua permitido. Registre a substituição (nova prévia assinada ou novo documento da clínica) e entregue a nova versão.";
+
+/** NOB-110 (auditoria C-02): resultado pendente registrado impede disponibilizar o ASO. */
+export const ASO_RESULT_PENDING_DELIVERY_MESSAGE =
+  "O ASO assinado vigente não pode ser disponibilizado ao trabalhador: há complementar com resultado pendente neste exame (ou no aproveitado). Atualize a situação do resultado quando ele estiver disponível; se o ASO não corresponder mais ao exame, registre a substituição. O pedido de via física continua sendo registrado.";
 
 /** Vigente do fluxo A com prévia v1–v3 e aproveitamento vigente hoje (A6). */
 export const ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE =

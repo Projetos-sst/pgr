@@ -1011,7 +1011,60 @@ export function plannedComplementaryStatus(
  * examinador e o registro do ASO assinado a partir da prévia (fluxo A).
  */
 const CLINICAL_PREREQUISITE_CODE =
-  /^(planned_not_done_|planned_result_pending_|clinical_exam_|specific_aptitude_missing_)/;
+  /^(planned_not_done_|planned_result_pending_|result_pending_|clinical_exam_|specific_aptitude_missing_)/;
+
+/**
+ * NOB-110 (auditoria C-02, decisão de produto, alinhada à resposta do médico do PCMSO: "o ASO fica
+ * pendente até o exame ser realizado"): QUALQUER complementar registrado no atendimento — previsto
+ * no plano ou não, com ou sem plano aprovado — ou aproveitado com aceite vigente, com resultado
+ * PENDENTE, deixa o ASO pendente (prévia, conferência, confirmação do examinador, registro, entrega
+ * e S-2220). Não é uma obrigação normativa universal: é a regra do produto. O complementar
+ * registrado por engano sai pelo fluxo formal que já existe (exclusão, permitida antes de qualquer
+ * ASO assinado); dispensa só por exceção normativa da lista fechada — não há dispensa genérica.
+ * Mesma regra da função `aso_exam_has_pending_result` do banco.
+ */
+export function registeredPendingComplementary(
+  facts: Pick<AsoFacts, "procedures" | "priorProcedures" | "reuses">,
+): {
+  procedureCode: string;
+  otherDescription: string | null;
+  label: string;
+  /** Exame anterior de onde o complementar foi aproveitado (é lá que o resultado se corrige). */
+  previousExam: { healthExamId: string | null; examPerformedAt: string } | null;
+}[] {
+  const reusedIds = new Set((facts.reuses ?? []).map((r) => r.sourceProcedureId));
+  const rows = [
+    ...facts.procedures.map((p) => ({ ...p, previousExam: null })),
+    ...(facts.priorProcedures ?? [])
+      .filter((p) => p.id && reusedIds.has(p.id))
+      .map((p) => ({
+        ...p,
+        previousExam: {
+          healthExamId: p.healthExamId ?? null,
+          examPerformedAt: p.examPerformedAt ?? p.performedAt,
+        },
+      })),
+  ].filter((p) => (p.resultStatus ?? "available") === "pending");
+  const byKey = new Map<
+    string,
+    ReturnType<typeof registeredPendingComplementary>[number]
+  >();
+  for (const p of rows) {
+    const key = procedureKey(p.procedureCode, p.otherDescription);
+    if (!byKey.has(key))
+      byKey.set(key, {
+        procedureCode: p.procedureCode,
+        otherDescription: p.otherDescription,
+        label: procedureLabel(p.procedureCode, p.otherDescription),
+        previousExam: p.previousExam,
+      });
+  }
+  return [...byKey.values()];
+}
+
+/** Resultado pendente registrado no exame (ou no aproveitado) deixa o ASO pendente (C-02). */
+export const ASO_RESULT_PENDING_MESSAGE =
+  "O ASO está pendente: há complementar registrado neste exame (ou aproveitado de exame anterior) com resultado pendente. Atualize a situação do resultado para disponível; se o registro foi feito por engano, exclua-o antes da assinatura do ASO.";
 
 export function asoClinicalPrerequisiteBlocks(items: AsoReadinessItem[]) {
   return items.filter(
@@ -1220,6 +1273,29 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
     }
   }
 
+  // NOB-110 (auditoria C-02): resultado pendente fora do plano aprovado (ou sem plano) também deixa
+  // o ASO pendente. O previsto pendente já bloqueou acima, com a mensagem do plano.
+  const plannedPending = new Set(
+    (planned ?? [])
+      .filter((p) => p.state === "result_pending")
+      .map((p) => procedureKey(p.procedureCode, p.otherDescription)),
+  );
+  const pendingCount = new Map<string, number>();
+  for (const p of registeredPendingComplementary(facts)) {
+    if (plannedPending.has(procedureKey(p.procedureCode, p.otherDescription))) continue;
+    const n = (pendingCount.get(p.procedureCode) ?? 0) + 1;
+    pendingCount.set(p.procedureCode, n);
+    const name = `${p.procedureCode} ${p.label}`;
+    block(
+      `result_pending_${p.procedureCode}${n > 1 ? `_${n}` : ""}`,
+      "d",
+      p.previousExam
+        ? `${name}: aproveitado do exame anterior de ${p.previousExam.examPerformedAt}, mas com resultado pendente. O ASO fica pendente até o resultado estar disponível: atualize a situação do resultado em Exames realizados no ASO daquele exame.`
+        : `${name}: registrado neste atendimento com resultado pendente${planned === null ? " (sem plano de exames aprovado)" : " (fora do plano aprovado)"}. O ASO fica pendente até o resultado estar disponível: atualize a situação do resultado em Exames realizados (nesta página). Se o registro foi feito por engano, exclua-o antes da assinatura do ASO.`,
+      "NR-7 7.5.19.1 d; decisão de produto (o ASO fica pendente até o exame ser realizado)",
+    );
+  }
+
   if (!facts.examiner)
     block(
       "examiner_missing",
@@ -1397,12 +1473,16 @@ function asoConclusion(facts: AsoFacts) {
  * resultado, situação do resultado ou justificativa de dispensa.
  */
 function asoComplementaryLines(facts: AsoFacts) {
-  const own = facts.procedures.map((p) => ({
-    procedureCode: p.procedureCode,
-    description: procedureLabel(p.procedureCode, p.otherDescription),
-    performedAt: p.performedAt,
-    origin: "this_exam" as "this_exam" | "previous_exam",
-  }));
+  // NOB-110 (auditoria C-02): o item d nunca lista como realizado um complementar com resultado
+  // pendente (a conferência já bloqueia a prévia; aqui é a defesa da composição pura).
+  const own = facts.procedures
+    .filter((p) => (p.resultStatus ?? "available") !== "pending")
+    .map((p) => ({
+      procedureCode: p.procedureCode,
+      description: procedureLabel(p.procedureCode, p.otherDescription),
+      performedAt: p.performedAt,
+      origin: "this_exam" as "this_exam" | "previous_exam",
+    }));
   const reused = (plannedComplementaryStatus(facts) ?? [])
     .filter((p) => p.state === "reused" && p.performedAt)
     .map((p) => ({

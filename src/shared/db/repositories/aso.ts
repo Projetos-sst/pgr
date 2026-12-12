@@ -20,6 +20,7 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
   alteredComplementary,
   pendingComplementaryForExternalAso,
+  ASO_RESULT_PENDING_MESSAGE,
   PROCEDURE_DELETE_REUSE_SOURCE_MESSAGE,
   PROCEDURE_DELETE_SIGNED_MESSAGE,
   plannedComplementaryStatus,
@@ -39,6 +40,7 @@ import {
 import {
   ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
   ASO_OUTDATED_DELIVERY_MESSAGE,
+  ASO_RESULT_PENDING_DELIVERY_MESSAGE,
   ASO_SIGNED_PREVIEW_STALE_MESSAGE,
   asoExamFactsStamp,
   currentSignedAso,
@@ -729,6 +731,10 @@ export async function insertAsoDocument(
     () =>
       actorTx(ctx, async (tx) => {
         const exam = await findExam(tx, ctx.tenantId, examId);
+        // NOB-110 (auditoria C-02): resultado pendente registrado agora (conferido na transação,
+        // depois da composição montada fora dela) deixa o ASO pendente: não há prévia.
+        if (await registeredPendingTx(tx, ctx.tenantId, exam.id))
+          throw new ValidationError(ASO_RESULT_PENDING_MESSAGE);
         const [{ last }] = await tx
           .select({ last: max(docs.version) })
           .from(docs)
@@ -906,6 +912,9 @@ export async function confirmExaminerConclusion(
         // NOB-110: com complementar previsto pendente ou exame clínico não presencial, o ASO
         // está pendente e não há conclusão a confirmar.
         if (prerequisiteProblem) throw new ValidationError(prerequisiteProblem);
+        // NOB-110 (auditoria C-02): o pendente registrado é conferido de novo com o exame travado.
+        if (await registeredPendingTx(tx, ctx.tenantId, exam.id))
+          throw new ValidationError(ASO_RESULT_PENDING_MESSAGE);
         const [row] = await tx
           .insert(conclusions)
           .values({
@@ -1384,7 +1393,16 @@ function toSignedItem(
    * digital do conjunto de complementares de hoje (`aso_exam_review_fingerprint`), comparada com a
    * gravada em cada liberação (A1).
    */
-  now: { reviewNeeded: boolean; resultPending: boolean; fingerprint: string | null } = {
+  now: {
+    reviewNeeded: boolean;
+    resultPending: boolean;
+    fingerprint: string | null;
+    /**
+     * NOB-110 (auditoria C-02): complementar com resultado pendente REGISTRADO no exame ou no
+     * aproveitado (`aso_exam_has_pending_result`), em qualquer fluxo.
+     */
+    registeredPending?: boolean;
+  } = {
     reviewNeeded: false,
     resultPending: false,
     fingerprint: null,
@@ -1432,6 +1450,7 @@ function toSignedItem(
           }
         : null,
     clinicalPendencies: (row.clinicalPendencies as ExternalAsoDivergence[] | null) ?? [],
+    resultPending: now.registeredPending === true,
     externalStatus,
     effective: externalConferenceEffective(externalStatus),
     activeRelease: active
@@ -1700,6 +1719,9 @@ async function signedItemsOfExamTx(
     reviewNeeded: state.altered.length > 0,
     resultPending: state.pending.length > 0,
     fingerprint: conferred ? await reviewFingerprintTx(tx, ctx.tenantId, exam.id) : null,
+    registeredPending: rows.length
+      ? await registeredPendingTx(tx, ctx.tenantId, exam.id)
+      : false,
   };
   return {
     rows,
@@ -2611,6 +2633,10 @@ async function deliverableCurrentTx(
   const item = items.find((i) => i.id === current.id);
   if (!item?.effective)
     throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
+  // NOB-110 (auditoria C-02): resultado pendente registrado depois do ASO do fluxo A também impede
+  // disponibilizar (o fluxo B já cai em `pending_result`, não efetivo).
+  if (kind === "made_available" && current.origin === "examiner" && item.resultPending)
+    throw new ValidationError(ASO_RESULT_PENDING_DELIVERY_MESSAGE);
   if (
     kind === "made_available" &&
     (await deliveryOutdatedTx(tx, ctx.tenantId, exam, current, item))
@@ -2648,6 +2674,22 @@ async function deliveryOutdatedTx(
     (exam.aptitude === "fit" || exam.aptitude === "unfit") &&
     exam.aptitude !== current.conclusion
   );
+}
+
+/**
+ * NOB-110 (auditoria C-02): o exame tem complementar com resultado PENDENTE registrado — no próprio
+ * exame (previsto ou não) ou no aproveitado com aceite vigente? A mesma função do banco que o
+ * gatilho do registro e a policy de entrega usam (`aso_exam_has_pending_result`, 0101).
+ */
+async function registeredPendingTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+): Promise<boolean> {
+  const [row] = (await tx.execute(
+    sql`select public.aso_exam_has_pending_result(${orgId}, ${examId}::uuid) as pending`,
+  )) as unknown as { pending: boolean }[];
+  return row?.pending === true;
 }
 
 /** Impressão digital dos fatos intrínsecos do exame (A3, 0106). */

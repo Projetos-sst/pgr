@@ -775,6 +775,8 @@ export const asoDeliveries = pgTable(
               or public.aso_external_conference_problem(e.org_id, e.health_exam_id, e.company_id,
                 e.doc_worker_name, e.doc_worker_cpf, e.doc_company_cnpj, e.doc_exam_type,
                 e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null)
+            and (${t.kind} <> 'made_available' or e.origin <> 'examiner'
+              or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
               or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint(e.org_id, e.health_exam_id))))`,
     }),
