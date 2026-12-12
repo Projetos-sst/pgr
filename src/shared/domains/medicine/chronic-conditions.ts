@@ -8,10 +8,16 @@
  * cada ano ou em intervalos menores, a critério do médico responsável" vale para o exame clínico
  * ocupacional e não é aplicada aqui). Dado de saúde sensível (LGPD art. 11): nunca vai ao ASO, ao
  * PCMSO, ao relatório analítico, a exportação, a IA ou a log.
+ *
+ * Sem periodicidade automática (NOB-110 F2c, D4.4): condição crônica não força o periódico de 12
+ * meses nem outro intervalo; a periodicidade confirmada pelo médico fica só no prontuário.
  */
 import { z } from "zod";
 
-import { todayInSaoPaulo } from "@/shared/dates";
+import { formatCivilDate, todayInSaoPaulo } from "@/shared/dates";
+
+import type { ClinicalAccessBasis } from "./clinical-record";
+import { addDays } from "./nr7-schedule-rules";
 
 export const CHRONIC_CONDITION_STATUSES = ["active", "controlled", "resolved"] as const;
 export type ChronicConditionStatus = (typeof CHRONIC_CONDITION_STATUSES)[number];
@@ -196,4 +202,44 @@ export const CHRONIC_EVENT_LABELS: Record<ChronicConditionEventView["kind"], str
   created: "Registrada",
   updated: "Atualizada",
   periodicity_confirmed: "Periodicidade confirmada",
+};
+
+/**
+ * Janela do médico examinador (NOB-110 F2c, D4.1): com exame NÃO anulado do trabalhador na empresa
+ * realizado nos últimos N dias (calendário de São Paulo), o examinador lê e grava as condições
+ * crônicas; depois, só o coordenador do PCMSO em vigor. Espelho de
+ * `public.chronic_examiner_window_days()` (0111), que é quem decide no banco; aqui só serve para o
+ * prazo exibido e a mensagem. Teste de contrato garante que os dois números são iguais.
+ */
+export const CHRONIC_EXAMINER_WINDOW_DAYS = 30;
+
+/** Último dia (inclusivo) do acesso do examinador pelo exame realizado em `performedOn`. */
+export function chronicAccessUntil(performedOn: string): string {
+  return addDays(performedOn, CHRONIC_EXAMINER_WINDOW_DAYS);
+}
+
+/** O exame de `performedOn` ainda dá acesso hoje (São Paulo)? O dia 30 entra; o 31 não. */
+export function isWithinChronicExaminerWindow(
+  performedOn: string,
+  today: string = todayInSaoPaulo(),
+): boolean {
+  return today <= chronicAccessUntil(performedOn);
+}
+
+/** Recusa do médico com acesso ao prontuário do exame, mas sem acesso às condições crônicas. */
+export function chronicAccessDeniedMessage(endedOn: string | null): string {
+  const keeper = "O coordenador do PCMSO em vigor mantém o acesso.";
+  return endedOn
+    ? `Acesso às condições crônicas encerrado em ${formatCivilDate(endedOn, "br")}: o médico examinador acessa por ${CHRONIC_EXAMINER_WINDOW_DAYS} dias a partir do seu exame não anulado mais recente deste trabalhador nesta empresa. ${keeper}`
+    : `Acesso às condições crônicas restrito: não há exame não anulado seu com este trabalhador nesta empresa nos últimos ${CHRONIC_EXAMINER_WINDOW_DAYS} dias. ${keeper}`;
+}
+
+/**
+ * Lista das condições com a base do acesso. `accessUntil`: último dia do acesso do examinador
+ * (`null` para o coordenador, sem prazo).
+ */
+export type ChronicConditionsList = {
+  basis: ClinicalAccessBasis;
+  accessUntil: string | null;
+  conditions: ChronicConditionView[];
 };

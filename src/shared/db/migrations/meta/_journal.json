@@ -778,6 +778,13 @@
       "when": 1797101098252,
       "tag": "0110_aso_registro_clinico_examinador",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1797104649999,
+      "tag": "0111_cronicas_acesso_minimo",
+      "breakpoints": true
     }
   ]
 }

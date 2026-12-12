@@ -18,7 +18,6 @@ import {
 } from "drizzle-orm/pg-core";
 
 import { appRuntimeRole } from "../roles";
-import { chronicClinicianFor } from "./chronic-conditions";
 import { companies } from "./companies";
 import { coordinatorAssignmentInForceToday } from "./coordinator-in-force";
 import { employees } from "./employees";
@@ -27,6 +26,32 @@ import { orgs } from "./orgs";
 
 const tenantScope = sql`org_id = current_setting('app.current_org', true)`;
 const actor = sql`current_setting('app.current_actor', true)`;
+
+/**
+ * Conta da sessão com acesso clínico aos check-ins de fadiga do trabalhador na empresa (NOB-142):
+ * profissional com identidade verificada (`actor_clinical_medico_ids`, NOB-158) que é o examinador
+ * de algum exame do trabalhador realizado NESTA empresa (sem limite de tempo) ou o coordenador do
+ * PCMSO da empresa com designação em vigor hoje, única (NOB-109). Era `chronicClinicianFor`; as
+ * condições crônicas passaram a ter janela do examinador (NOB-110 F2c, 0111) e a fadiga mantém o
+ * predicado antigo nesta fase (D4.3, decisão pendente de Carlos). SQL idêntico ao da 0105. Com
+ * `medico`, exige também que o profissional registrado na linha seja o da conta.
+ */
+export function fatigueClinicianFor(
+  orgId: SQLWrapper,
+  companyId: SQLWrapper,
+  employeeId: SQLWrapper,
+  medico?: SQLWrapper,
+): SQL {
+  const sameMedico = medico ? sql` and c.medico_id = ${medico}` : sql``;
+  return sql`exists (select 1 from public.actor_clinical_medico_ids(${orgId}) c(medico_id)
+        where true${sameMedico}
+          and (exists (select 1 from public.health_exams h
+                where h.org_id = ${orgId} and h.company_id = ${companyId}
+                  and h.employee_id = ${employeeId} and h.doctor_id = c.medico_id)
+            or exists (select 1 from public.pcmso_coordinator_assignments a
+                where a.org_id = ${orgId} and a.company_id = ${companyId} and a.medico_id = c.medico_id
+                  and ${coordinatorAssignmentInForceToday("a")})))`;
+}
 
 /**
  * Conta da sessão é a do coordenador do PCMSO da empresa com designação em vigor hoje e única
@@ -304,7 +329,7 @@ export type FatigueQuestion = InferSelectModel<typeof fatigueQuestions>;
 /**
  * Check-in de sono e jornada (NOB-142). Dado de saúde individual (LGPD art. 11): só o médico
  * examinador de algum exame do trabalhador na empresa ou o coordenador em vigor, com identidade
- * verificada, lê e grava (mesmo modelo das condições crônicas, `chronicClinicianFor`). O escritório
+ * verificada, lê e grava (`fatigueClinicianFor`, sem a janela das condições crônicas, D4.3). O escritório
  * vê só agregados de mês fechado com grupo mínimo (função `fatigue_program_aggregate_cells`). Nunca
  * vai ao ASO, ao PCMSO, a exportação ou a IA.
  * - `channel`: `health_team` (registro pela equipe de saúde). `worker_portal` fica recusado
@@ -404,14 +429,14 @@ export const fatigueCheckins = pgTable(
       as: "restrictive",
       for: "all",
       to: appRuntimeRole,
-      using: chronicClinicianFor(t.orgId, t.companyId, t.employeeId),
-      withCheck: chronicClinicianFor(t.orgId, t.companyId, t.employeeId),
+      using: fatigueClinicianFor(t.orgId, t.companyId, t.employeeId),
+      withCheck: fatigueClinicianFor(t.orgId, t.companyId, t.employeeId),
     }),
     pgPolicy("fatigue_checkins_insert", {
       as: "restrictive",
       for: "insert",
       to: appRuntimeRole,
-      withCheck: sql`${t.recordedBy} = ${actor} and ${chronicClinicianFor(t.orgId, t.companyId, t.employeeId, t.recordedByMedicoId)}`,
+      withCheck: sql`${t.recordedBy} = ${actor} and ${fatigueClinicianFor(t.orgId, t.companyId, t.employeeId, t.recordedByMedicoId)}`,
     }),
   ],
 ).enableRLS();

@@ -1,16 +1,20 @@
 import "server-only";
 
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
+import { ForbiddenError } from "@/shared/auth/errors";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type { ClinicalAccessBasis } from "@/shared/domains/medicine/clinical-record";
 import {
   checkPeriodicityConfirmation,
+  chronicAccessDeniedMessage,
+  chronicAccessUntil,
   effectiveFollowUpPeriodicity,
   keepsPeriodicityConfirmation,
   PERIODICITY_CONFIRMATION_MESSAGES,
   type ChronicConditionEventView,
+  type ChronicConditionsList,
   type ChronicConditionValues,
   type ChronicConditionView,
 } from "@/shared/domains/medicine/chronic-conditions";
@@ -23,27 +27,74 @@ import {
   employeeChronicConditions as conditions,
   type EmployeeChronicCondition,
 } from "../schema/chronic-conditions";
+import { healthExams } from "../schema/health-exams";
 import { medicos } from "../schema/medicos";
 import { auditedTenantWrite } from "./audited-write";
+import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import {
   actorTx,
   recordAccessTx,
   requireClinicalAccessTx,
   type ExamRef,
 } from "./clinical-records";
+import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
 
 /**
  * Condições crônicas do trabalhador (NOB-143), lidas e gravadas pelo prontuário do exame: a conta
- * precisa do acesso clínico ao exame (examinador ou coordenador vinculado, NOB-155) e a condição
- * pertence ao trabalhador do exame na empresa onde o exame foi feito (MED-07). As policies da
- * 0103 repetem a regra no banco. Toda leitura e gravação entra na trilha do prontuário, sem
+ * precisa do acesso clínico ao exame (examinador ou coordenador vinculado, NOB-155) e, para as
+ * condições, do acesso mínimo da 0111 (NOB-110 F2c): coordenador do PCMSO em vigor da empresa, ou
+ * examinador de exame NÃO anulado do trabalhador nesta empresa nos últimos 30 dias (D4.1; ler e
+ * gravar com o mesmo escopo, D4.2). A condição pertence ao trabalhador do exame na empresa onde o
+ * exame foi feito (MED-07). As policies repetem a regra no banco pela mesma função
+ * (`chronic_access_medico_ids`). Toda leitura e gravação entra na trilha do prontuário, sem
  * conteúdo.
  */
 type Access = {
   exam: ExamRef & { companyId: string };
   medicoId: string;
   basis: ClinicalAccessBasis;
+  /** Último dia do acesso do examinador; `null` para o coordenador. */
+  accessUntil: string | null;
 };
+
+/** Profissionais da conta com acesso às condições do trabalhador na empresa (função da 0111). */
+async function chronicAccessMedicoIdsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+  employeeId: string,
+): Promise<string[]> {
+  const rows = (await tx.execute(
+    sql`select medico_id from public.chronic_access_medico_ids(${orgId}, ${companyId}::uuid, ${employeeId}::uuid) as r(medico_id)`,
+  )) as unknown as { medico_id: string }[];
+  return rows.map((r) => r.medico_id);
+}
+
+/** Exame NÃO anulado mais recente do trabalhador na empresa feito por um destes profissionais. */
+async function latestOwnExamTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+  employeeId: string,
+  medicoIds: string[],
+): Promise<{ doctorId: string; performedAt: string } | null> {
+  if (medicoIds.length === 0) return null;
+  const [row] = await tx
+    .select({ doctorId: healthExams.doctorId, performedAt: healthExams.performedAt })
+    .from(healthExams)
+    .where(
+      and(
+        eq(healthExams.orgId, orgId),
+        eq(healthExams.companyId, companyId),
+        eq(healthExams.employeeId, employeeId),
+        inArray(healthExams.doctorId, medicoIds),
+        isNull(healthExams.annulledAt),
+      ),
+    )
+    .orderBy(desc(healthExams.performedAt), desc(healthExams.id))
+    .limit(1);
+  return row?.doctorId ? { doctorId: row.doctorId, performedAt: row.performedAt } : null;
+}
 
 async function chronicAccessTx(
   tx: TenantTransaction,
@@ -56,7 +107,40 @@ async function chronicAccessTx(
     throw new ValidationError(
       "Exame sem empresa de origem comprovada: as condições crônicas são registradas pelo prontuário de um exame com empresa de origem.",
     );
-  return { ...access, exam: { ...access.exam, companyId } };
+  const exam = { ...access.exam, companyId };
+  const { employeeId } = exam;
+  const allowed = await chronicAccessMedicoIdsTx(tx, ctx.tenantId, companyId, employeeId);
+  // Coordenador em vigor tem prioridade (sem prazo).
+  const assignment = await assignmentInForceTodayTx(tx, ctx.tenantId, companyId);
+  if (assignment && allowed.includes(assignment.medicoId))
+    return {
+      exam,
+      medicoId: assignment.medicoId,
+      basis: "coordinator",
+      accessUntil: null,
+    };
+  if (allowed.length > 0) {
+    const latest = await latestOwnExamTx(
+      tx,
+      ctx.tenantId,
+      companyId,
+      employeeId,
+      allowed,
+    );
+    if (latest)
+      return {
+        exam,
+        medicoId: latest.doctorId,
+        basis: "examiner",
+        accessUntil: chronicAccessUntil(latest.performedAt),
+      };
+  }
+  // Fora da janela ou só exame anulado: recusa com o prazo encerrado, sem lista nem contagem.
+  const clinical = await actorClinicalMedicoIdsTx(tx, ctx.tenantId);
+  const latest = await latestOwnExamTx(tx, ctx.tenantId, companyId, employeeId, clinical);
+  throw new ForbiddenError(
+    chronicAccessDeniedMessage(latest ? chronicAccessUntil(latest.performedAt) : null),
+  );
 }
 
 const createdBy = alias(medicos, "chronic_created_by");
@@ -205,16 +289,20 @@ async function eventTx(
   });
 }
 
-/** Condições do trabalhador do exame, na empresa do exame. Leitura registrada na trilha. */
+/**
+ * Condições do trabalhador do exame, na empresa do exame, com a base do acesso e o prazo do
+ * examinador (`accessUntil`). Leitura registrada na trilha.
+ */
 export async function listChronicConditions(
   ctx: TenantContext,
   examId: string,
-): Promise<{ basis: ClinicalAccessBasis; conditions: ChronicConditionView[] }> {
+): Promise<ChronicConditionsList> {
   return actorTx(ctx, async (tx) => {
     const access = await chronicAccessTx(tx, ctx, examId);
     await recordAccessTx(tx, ctx, access, "chronic_read");
     return {
       basis: access.basis,
+      accessUntil: access.accessUntil,
       conditions: await listTx(tx, ctx.tenantId, access),
     };
   });

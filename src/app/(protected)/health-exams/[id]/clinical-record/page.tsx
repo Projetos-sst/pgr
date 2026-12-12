@@ -59,7 +59,9 @@ export default async function ClinicalRecordPage({
   const restrictions = await listWorkRestrictionsAction(id);
   const restrictionRows = restrictions.ok ? restrictions.data : [];
   const current = restrictionRows[0];
-  // NOB-143: condições crônicas do trabalhador na empresa do exame (mesmo acesso clínico).
+  // NOB-143: condições crônicas do trabalhador na empresa do exame. NOB-110 F2c: acesso mínimo
+  // (coordenador em vigor ou examinador na janela de 30 dias); fora dele, só o aviso, sem lista
+  // nem contagem.
   const chronic = await listChronicConditionsAction(id);
 
   return (
@@ -126,11 +128,15 @@ export default async function ClinicalRecordPage({
         ) : null}
       </section>
       {chronic.ok ? (
-        <ChronicConditionsSection examId={id} items={chronic.data.conditions} />
+        <ChronicConditionsSection
+          examId={id}
+          items={chronic.data.conditions}
+          accessUntil={chronic.data.accessUntil}
+        />
       ) : (
         <section className="glass-card rounded-xl p-5 text-sm">
           <h2 className="text-text text-base font-semibold">Condições crônicas</h2>
-          <p role="alert" className="mt-2">
+          <p role="alert" className="mt-2 text-amber-900">
             {chronic.error.message}
           </p>
         </section>
