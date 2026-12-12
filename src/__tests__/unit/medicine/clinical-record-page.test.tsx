@@ -182,4 +182,40 @@ describe("ClinicalRecordPage", () => {
       screen.getByRole("button", { name: /Confirmar a periodicidade de 6 mes/ }),
     ).toBeInTheDocument();
   });
+
+  it("F2b: examinador sem nota própria vê o pedido de registro; com nota, não", async () => {
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { basis: "examiner", notes: [], examinerRecordAt: null },
+    });
+    await renderPage();
+    expect(
+      screen.getByText(/Registre o atendimento: o ASO não é assinado sem ele/),
+    ).toBeInTheDocument();
+  });
+
+  it("F2b: com a nota do examinador ou acesso como coordenador, sem o pedido", async () => {
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        basis: "examiner",
+        notes: [],
+        examinerRecordAt: "2026-10-20T12:00:00.000Z",
+      },
+    });
+    await renderPage();
+    expect(screen.queryByText(/Registre o atendimento/)).not.toBeInTheDocument();
+  });
+
+  it("F2b: coordenador não é cobrado pelo registro do examinador", async () => {
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { basis: "coordinator", notes: [], examinerRecordAt: null },
+    });
+    await renderPage();
+    expect(screen.queryByText(/Registre o atendimento/)).not.toBeInTheDocument();
+  });
 });

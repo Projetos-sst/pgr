@@ -471,11 +471,20 @@ export function StepNextButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function SubmitButton({ pending, label }: { pending: boolean; label: string }) {
+export function SubmitButton({
+  pending,
+  label,
+  disabled = false,
+}: {
+  pending: boolean;
+  label: string;
+  /** Envio indisponível por uma regra que a tela já explica (o servidor confere de novo). */
+  disabled?: boolean;
+}) {
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || disabled}
       className={`${actionButtonClass} btn-primary px-6 disabled:opacity-50`}
     >
       <svg

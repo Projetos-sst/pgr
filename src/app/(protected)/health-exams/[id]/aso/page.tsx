@@ -18,6 +18,12 @@ import {
   type PlannedComplementaryState,
 } from "@/shared/domains/medicine/aso";
 import {
+  CLINICAL_RECORD_STATUS_LABELS,
+  EXAMINER_CLINICAL_RECORD_MISSING_CODE,
+  EXAMINER_CLINICAL_RECORD_REFERENCE,
+  type ClinicalRecordStatus,
+} from "@/shared/domains/medicine/aso-clinical-record";
+import {
   ASO_DELIVERY_EVIDENCE_LABELS,
   ASO_DELIVERY_METHOD_LABELS,
   ASO_DELIVERY_STATE_LABELS,
@@ -106,6 +112,17 @@ import { AnnulledExamBanner } from "../../_components/annulled-exam-banner";
 export const dynamic = "force-dynamic";
 
 const STATUS_LABELS = { ok: "OK", warning: "Atenção", missing: "Pendente" } as const;
+
+/**
+ * Selo do registro clínico do ASO assinado (NOB-110, F2b). Legado sem registro fica em âmbar, nunca
+ * como erro: o documento continua acessível; posterior à assinatura fica em cinza.
+ */
+const CLINICAL_RECORD_STATUS_CLASSES: Record<ClinicalRecordStatus, string> = {
+  present: "text-emerald-800",
+  late: "text-slate-600",
+  missing: "text-amber-900",
+  not_applicable: "text-text-subtle",
+};
 
 const PLANNED_STATE_LABELS: Record<PlannedComplementaryState, string> = {
   performed: "Realizado neste exame",
@@ -353,6 +370,10 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
   const latest = docRows[0] ? await getAsoDocumentAction(docRows[0].id) : null;
   const blocking = readiness.data.items.filter((item) => item.severity === "blocking");
   const has = (code: string) => blocking.some((item) => item.code === code);
+  // NOB-110 (F2b): o examinador ainda não registrou o atendimento no prontuário (aviso da conferência).
+  const examinerRecordMissing = readiness.data.items.some(
+    (item) => item.code === EXAMINER_CLINICAL_RECORD_MISSING_CODE,
+  );
   const conclusionRows = conclusions.ok ? conclusions.data : [];
   const signedRows = signedDocs.ok ? signedDocs.data : [];
   const currentSigned = currentSignedAso(signedRows);
@@ -424,6 +445,22 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
           ))}
         </ul>
       </section>
+      {examinerRecordMissing ? (
+        <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
+          <h2 className="text-text text-base font-semibold">
+            Registro clínico do atendimento ({EXAMINER_CLINICAL_RECORD_REFERENCE})
+          </h2>
+          <p role="note" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+            Pendente: o médico examinador ainda não registrou o atendimento no prontuário
+            clínico deste exame. A prévia pode ser gerada; a confirmação de apto ou inapto
+            e o ASO assinado por ele só são aceitos depois do registro, feito pela conta
+            dele. O sistema não cria esse registro.{" "}
+            <a className="underline" href={`/health-exams/${id}/clinical-record`}>
+              Abrir o prontuário para registrar o atendimento
+            </a>
+          </p>
+        </section>
+      ) : null}
       {has("clinical_exam_modality_missing") || has("clinical_exam_remote") ? (
         <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
           <h2 className="text-text text-base font-semibold">Exame clínico presencial</h2>
@@ -772,6 +809,14 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                   CRM {doc.signerRegistration}/{doc.signerUf}
                 </span>
                 <span>Conferência: {doc.verificationReference}</span>
+                {doc.clinicalRecordStatus &&
+                doc.clinicalRecordStatus !== "not_applicable" ? (
+                  <span
+                    className={CLINICAL_RECORD_STATUS_CLASSES[doc.clinicalRecordStatus]}
+                  >
+                    {CLINICAL_RECORD_STATUS_LABELS[doc.clinicalRecordStatus]}
+                  </span>
+                ) : null}
                 {doc.replaceReason ? <span>Motivo: {doc.replaceReason}</span> : null}
                 {doc.docFacts ? (
                   <span className="text-xs">
@@ -891,6 +936,7 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             currentId={currentSigned?.id ?? null}
             examFacts={externalExam?.ok ? externalExam.data : null}
             requiredSpecificActivities={requiredActivities}
+            examinerRecordMissing={examinerRecordMissing}
           />
         ) : null}
       </section>

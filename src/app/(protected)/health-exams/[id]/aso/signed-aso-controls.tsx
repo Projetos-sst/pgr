@@ -11,6 +11,7 @@ import {
   type ExternalConferenceExamView,
   type ExternalReleaseKind,
 } from "@/shared/domains/medicine/aso-external-conference";
+import { ASO_SIGNED_EXAMINER_RECORD_MISSING_MESSAGE } from "@/shared/domains/medicine/aso-clinical-record";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   ASO_SIGNATURE_METHOD_LABELS,
@@ -192,10 +193,16 @@ export function SignedAsoForm({
   currentId,
   examFacts = null,
   requiredSpecificActivities = [],
+  examinerRecordMissing = false,
 }: {
   examId: string;
   previews: PreviewOption[];
   currentId: string | null;
+  /**
+   * NOB-110 (F2b): o médico examinador ainda não registrou o atendimento no prontuário. O registro
+   * do fluxo A fica indisponível, com o motivo e o atalho (o servidor e o banco recusam de novo).
+   */
+  examinerRecordMissing?: boolean;
   /** Atividades críticas do plano aprovado: a aptidão precisa constar no ASO externo. */
   requiredSpecificActivities?: readonly SpecificActivityCode[];
   /** Dados do exame para comparar com o ASO externo (`null` quando a leitura falhou). */
@@ -317,6 +324,14 @@ export function SignedAsoForm({
             Só a prévia mais recente, ainda igual aos dados do exame, pode ser registrada
             como assinada. Se o exame mudou depois dela, gere uma nova prévia e assine-a.
           </p>
+          {examinerRecordMissing ? (
+            <p role="note" className="rounded-lg bg-amber-50 p-3 text-amber-900">
+              {ASO_SIGNED_EXAMINER_RECORD_MISSING_MESSAGE}{" "}
+              <a className="underline" href={`/health-exams/${examId}/clinical-record`}>
+                Abrir o prontuário do exame
+              </a>
+            </p>
+          ) : null}
         </>
       ) : null}
       <SelectField
@@ -508,6 +523,7 @@ export function SignedAsoForm({
       </label>
       <SubmitButton
         pending={pending}
+        disabled={origin === "examiner" && examinerRecordMissing}
         label={currentId ? "Registrar substituição" : "Registrar ASO assinado"}
       />
     </form>
