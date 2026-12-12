@@ -6247,7 +6247,7 @@
     },
     {
       "name": "Condições crônicas (NOB-143)",
-      "description": "Condições crônicas do trabalhador no prontuário segregado, pelo exame. Só a conta vinculada ao examinador ou ao coordenador do PCMSO (devUser = conta do médico); owner/colaborador/cliente → 403; outro tenant → 404. Dado de saúde sensível: nunca no ASO, PCMSO, relatório ou exportação. Sem DELETE (condição superada = resolved).",
+      "description": "Condições crônicas do trabalhador no prontuário segregado, pelo exame (devUser = conta do médico). Acesso mínimo (NOB-110 F2c, migration 0111): o coordenador do PCMSO em vigor da empresa (sem prazo) ou o examinador com exame NÃO anulado do trabalhador na empresa nos últimos 30 dias (data de São Paulo; ler e gravar com o mesmo escopo). Examinador fora da janela ou só com exame anulado, ex-coordenador, owner/colaborador/cliente → 403; outro tenant → 404. Sem periodicidade automática: condição crônica não força o periódico de 12 meses; a periodicidade sugerida só vale confirmada pelo médico e fica no prontuário. Dado de saúde sensível: nunca no ASO, PCMSO, relatório ou exportação. Sem DELETE (condição superada = resolved).",
       "item": [
         {
           "name": "GET /health-exams/{id}/chronic-conditions",
@@ -6282,7 +6282,43 @@
                 "chronic-conditions"
               ]
             },
-            "description": "Condições do trabalhador do exame na empresa do exame. Leitura auditada (chronic_read) na trilha do prontuário, sem conteúdo."
+            "description": "Condições do trabalhador do exame na empresa do exame: { basis: examiner|coordinator, accessUntil, conditions[] }. accessUntil = último dia do acesso do examinador (exame não anulado mais recente + 30 dias); null para o coordenador. Leitura auditada (chronic_read) na trilha do prontuário, sem conteúdo."
+          }
+        },
+        {
+          "name": "GET /health-exams/{id}/chronic-conditions (examinador fora da janela → 403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/chronic-conditions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "chronic-conditions"
+              ]
+            },
+            "description": "Use devUser = conta de um examinador cujo exame não anulado mais recente do trabalhador nesta empresa tem mais de 30 dias (ou só exame anulado). Resposta 403 FORBIDDEN com a mensagem \"Acesso às condições crônicas encerrado em dd/mm/aaaa … O coordenador do PCMSO em vigor mantém o acesso.\", sem lista nem contagem. O mesmo vale para POST, GET/PUT da condição e a confirmação da periodicidade."
           }
         },
         {
