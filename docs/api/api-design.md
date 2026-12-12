@@ -1151,6 +1151,18 @@ Composição do PCMSO (NOB-151) a partir do que já foi validado e aprovado (`do
 - campanhas de saúde da empresa no ciclo (conteúdo v6, NOB-108; ver "Campanhas de saúde");
 - **seções pendentes**: etapas que a conferência marca como `not_available`, sem texto inventado.
 
+**PCMSO definitivo (conteúdo v7, NOB-110).** `PCMSO_CONTENT_SCHEMA_VERSION = 7` acrescenta chaves ao conteúdo arquivado, sem mudar as da v6 (o fluxo assinado continua lendo `groups`). Construtores puros em `domains/medicine/pcmso-definitive.ts`; estrutura lida por `repositories/pcmso-structure.ts` (`withOrg` + módulo `medicine`). **Zero migration e nenhum endpoint novo**: os blocos novos usam os endpoints de texto-base (a chave é validada pelo catálogo; o CHECK de `pcmso_text_blocks.block_key` é só formato).
+
+- `identification`: nome fantasia, endereço em uma linha e telefone da empresa (`null` = "sem dado");
+- `establishments` (unidades de trabalho), `workSchedules` (jornada do vínculo GES × função, senão a da função; ausente = "sem dado") e `headcount` (previsto na estrutura do PGR × ativos no cadastro, por GES e função; as diferenças são **apontadas, nunca ajustadas**);
+- `gesAnnexes`: um quadro por GES (estrutura, riscos e plano, casados pelo nome): unidade, funções, riscos validados por categoria (ordem do PGR-e; o mesmo risco em várias funções vira uma linha com as funções) com agravos, e exames do plano aprovado por tipo de exame com periodicidade. GES sem risco validado traz "Inexistência de riscos ocupacionais específicos"; sem item de plano, nenhum exame é presumido;
+- `revisionHistory`: PCMSOs assinados (versão, data, natureza "Emissão" ou o tipo de substituição, motivo, signatário);
+- `recordRetention`: piso de guarda de 240 meses (NR-7 7.6.1.1; Lei 13.787/2018, art. 6º), o mesmo da trava de exclusão;
+- `annualActionSchedule`: meses do ciclo com os periódicos previstos por mês (atrasados fora da contagem, apontados à parte), campanhas, próximo relatório analítico (último `periodEnd` + 12 meses) e revisão como texto;
+- `analyticalReportOwnership`: o relatório analítico é documento da organização, não é enviado ao Ministério da Saúde.
+
+Blocos de texto novos (editáveis, `pcmso-texto-2026.12-4`): `introduction`, `normative_references`, `preventive_actions`, `immunization` (nenhuma vacina listada até o médico descrever), `educational_actions`, `workplace_inspections`, `final_considerations`. Os 12 blocos anteriores não mudaram de texto. Conteúdo revogado do modelo antigo (PPRA, periodicidade semestral universal, exames genéricos por função, comunicação de alterações ao RH) não entra.
+
 Tabela `pcmso_documents` (migration `0063_pcmso_documents`):
 
 - cada geração é uma versão **arquivada e imutável**, com conteúdo JSON e `content_sha256` (JSON com chaves ordenadas);
@@ -1211,6 +1223,7 @@ Prévias v1 a v3 arquivadas não são recompostas; a tela e o PDF omitem o que e
 - HTML puro e escapado; capa (empresa, CNPJ, logo válido, coordenador com CRM/UF e RQE, data de emissão = `generatedAt`, ciclo), sumário, seções, tabela GES × função (riscos, exames e periodicidade), citação do relatório ou "pendente", seções pendentes e bloco de assinatura com linha em branco (nunca assinatura simulada);
 - faixa e marca d'água "PRÉVIA — sem validade como PCMSO assinado"; rodapé em toda página com a faixa e "Página X de Y" (`footer.html` do Gotenberg; A4, margens no formulário);
 - logo lido do storage só na impressão; caminho fora do leiaute do tenant, formato não raster ou falha → PDF sem logo.
+- **v7 (PCMSO definitivo):** capa, página de identificação e controle de revisões, sumário, 29 seções numeradas, "Anexos por GES" (nova página, um anexo por GES) e "Validação e assinatura" (linha em branco do médico e linha opcional de ciência da organização). Cabeçalho em toda página (`header.html`: "PCMSO · NR-7", empresa, CNPJ, versão da prévia, data e "Página X de Y"; margem superior 0,8 pol.), rodapé com a faixa de prévia, marcadores do PDF (`generateDocumentOutline`) e sumário com o número da página: segunda passagem com as páginas lidas dos destinos nomeados do PDF da primeira (`integrations/pdf/named-destinations.ts`); se algum destino falta, fica a primeira passagem, sem número. Tabelas quebram entre páginas com o cabeçalho repetido. Prévias v1–v6 renderizam como antes (uma passagem, sem cabeçalho, mesma página).
 
 **Relação com o PCMSO assinado (NOB-166).** O registro do assinado se liga à prévia pelo `preview_sha256` = `content_sha256` do conteúdo arquivado, não pelo hash dos bytes de um PDF. O PDF é regenerado a cada download do mesmo conteúdo arquivado; o HTML é determinístico, mas os bytes do PDF podem variar entre versões do Chromium. A semântica do fluxo assinado não mudou.
 
