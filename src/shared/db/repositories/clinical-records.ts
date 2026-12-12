@@ -76,6 +76,10 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_employee_absences_employee",
   "fk_employee_absences_company",
   "fk_accidents_company",
+  // NOB-110 (F2d, 0112): complementar sem exame clínico (e, por ele, os recibos de entrega do
+  // resultado) não sai por cascata com o funcionário nem com a empresa.
+  "fk_standalone_procedures_employee",
+  "fk_standalone_procedures_company",
 ];
 
 /**
