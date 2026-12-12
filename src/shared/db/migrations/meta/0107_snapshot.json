@@ -11453,6 +11453,206 @@
       "checkConstraints": {},
       "isRLSEnabled": true
     },
+    "public.fatigue_aggregate_publications": {
+      "name": "fatigue_aggregate_publications",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "org_id": {
+          "name": "org_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "company_id": {
+          "name": "company_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "program_id": {
+          "name": "program_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "month": {
+          "name": "month",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rules_version": {
+          "name": "rules_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_end": {
+          "name": "window_end",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "deadline": {
+          "name": "deadline",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "min_group_size": {
+          "name": "min_group_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cohort_size": {
+          "name": "cohort_size",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cohort_digest": {
+          "name": "cohort_digest",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cells": {
+          "name": "cells",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_by": {
+          "name": "published_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "published_at": {
+          "name": "published_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "fatigue_aggregate_publications_org_id_orgs_id_fk": {
+          "name": "fatigue_aggregate_publications_org_id_orgs_id_fk",
+          "tableFrom": "fatigue_aggregate_publications",
+          "tableTo": "orgs",
+          "columnsFrom": [
+            "org_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "fk_fatigue_aggregate_publications_program": {
+          "name": "fk_fatigue_aggregate_publications_program",
+          "tableFrom": "fatigue_aggregate_publications",
+          "tableTo": "fatigue_programs",
+          "columnsFrom": [
+            "program_id",
+            "org_id",
+            "company_id"
+          ],
+          "columnsTo": [
+            "id",
+            "org_id",
+            "company_id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "uq_fatigue_aggregate_publications_version": {
+          "name": "uq_fatigue_aggregate_publications_version",
+          "nullsNotDistinct": false,
+          "columns": [
+            "org_id",
+            "program_id",
+            "month",
+            "version"
+          ]
+        }
+      },
+      "policies": {
+        "fatigue_aggregate_publications_isolation": {
+          "name": "fatigue_aggregate_publications_isolation",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "org_id = current_setting('app.current_org', true)",
+          "withCheck": "org_id = current_setting('app.current_org', true)"
+        },
+        "fatigue_aggregate_publications_module_access": {
+          "name": "fatigue_aggregate_publications_module_access",
+          "as": "RESTRICTIVE",
+          "for": "ALL",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "exists (select 1 from public.company_modules cm where cm.org_id = \"fatigue_aggregate_publications\".\"org_id\" and cm.company_id = \"fatigue_aggregate_publications\".\"company_id\" and cm.module = 'medicine' and cm.enabled = true)",
+          "withCheck": "exists (select 1 from public.company_modules cm where cm.org_id = \"fatigue_aggregate_publications\".\"org_id\" and cm.company_id = \"fatigue_aggregate_publications\".\"company_id\" and cm.module = 'medicine' and cm.enabled = true)"
+        },
+        "fatigue_aggregate_publications_office_read": {
+          "name": "fatigue_aggregate_publications_office_read",
+          "as": "RESTRICTIVE",
+          "for": "SELECT",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "exists (select 1 from public.org_memberships m\n        where m.org_id = current_setting('app.current_org', true)\n          and m.user_id = current_setting('app.current_actor', true)\n          and m.role in ('owner','org:admin','collaborator','org:member'))"
+        }
+      },
+      "checkConstraints": {
+        "ck_fatigue_aggregate_publications_version": {
+          "name": "ck_fatigue_aggregate_publications_version",
+          "value": "\"fatigue_aggregate_publications\".\"version\" > 0"
+        },
+        "ck_fatigue_aggregate_publications_month": {
+          "name": "ck_fatigue_aggregate_publications_month",
+          "value": "\"fatigue_aggregate_publications\".\"month\" = date_trunc('month', \"fatigue_aggregate_publications\".\"month\")::date"
+        },
+        "ck_fatigue_aggregate_publications_window": {
+          "name": "ck_fatigue_aggregate_publications_window",
+          "value": "\"fatigue_aggregate_publications\".\"window_start\" >= \"fatigue_aggregate_publications\".\"month\" and \"fatigue_aggregate_publications\".\"window_end\" >= \"fatigue_aggregate_publications\".\"window_start\" and \"fatigue_aggregate_publications\".\"window_end\" < (\"fatigue_aggregate_publications\".\"month\" + interval '1 month')::date"
+        },
+        "ck_fatigue_aggregate_publications_min_group": {
+          "name": "ck_fatigue_aggregate_publications_min_group",
+          "value": "\"fatigue_aggregate_publications\".\"min_group_size\" between 3 and 1000"
+        }
+      },
+      "isRLSEnabled": true
+    },
     "public.fatigue_checkin_answers": {
       "name": "fatigue_checkin_answers",
       "schema": "",

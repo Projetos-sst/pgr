@@ -9,6 +9,8 @@ import {
   buildFatigueAggregates,
   checkinDateError,
   closedFatigueMonths,
+  fatiguePublishedMonthCheckinError,
+  fatiguePublishedWindowChangeError,
   currentPublishedVersion,
   newDraftError,
   nextVersionNumber,
@@ -22,6 +24,7 @@ import {
   type FatigueGroupKind,
   type FatigueCellStatus,
   type FatigueProgramValues,
+  type FatiguePublishedWindow,
   type FatigueQuestionKind,
   type FatigueQuestionnaireDraftValues,
   type FatigueScope,
@@ -35,6 +38,7 @@ import { withOrg, type TenantTransaction } from "../with-org";
 import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
 import {
+  fatigueAggregatePublications as publications,
   fatigueCheckinAnswers as answers,
   fatigueCheckins as checkins,
   fatiguePrograms as programs,
@@ -141,6 +145,26 @@ async function requireProgramTx(tx: TenantTransaction, orgId: string, companyId:
   return program;
 }
 
+/**
+ * NOB-110 (auditoria C-05): meses do programa com agregado publicado e a janela de cada um (só as
+ * colunas que o `app_runtime` lê: a coorte fica fora do GRANT).
+ */
+async function publishedWindowsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  programId: string,
+): Promise<FatiguePublishedWindow[]> {
+  const rows = await tx
+    .selectDistinct({
+      month: publications.month,
+      windowStart: publications.windowStart,
+      windowEnd: publications.windowEnd,
+    })
+    .from(publications)
+    .where(and(eq(publications.orgId, orgId), eq(publications.programId, programId)));
+  return rows.map((r) => ({ ...r, month: r.month.slice(0, 7) }));
+}
+
 /** GES da empresa (para o público-alvo e os rótulos dos agregados). */
 async function companyGesTx(tx: TenantTransaction, orgId: string, companyId: string) {
   return tx
@@ -214,6 +238,13 @@ export async function saveFatigueProgram(
       };
       const existing = await programTx(tx, ctx.tenantId, companyId);
       if (existing) {
+        // C-05: o período não muda a janela de mês já publicado (o gatilho da 0107 repete).
+        const windowError = fatiguePublishedWindowChangeError(
+          await publishedWindowsTx(tx, ctx.tenantId, existing.id),
+          values,
+        );
+        if (windowError)
+          throw new ValidationError(windowError, { periodStart: windowError });
         const [updated] = await tx
           .update(programs)
           .set({ ...fields, updatedAt: new Date() })
@@ -832,6 +863,7 @@ export async function insertFatigueCheckin(
           "Respostas incompletas ou inválidas.",
           normalized.fields,
         );
+      let supersededDate: string | null = null;
       if (values.supersedesId) {
         const [previous] = await checkinsTx(tx, ctx.tenantId, companyId, {
           checkinId: values.supersedesId,
@@ -849,7 +881,15 @@ export async function insertFatigueCheckin(
             "Este check-in já foi corrigido: corrija o registro mais recente.",
             { supersedesId: "Check-in já corrigido." },
           );
+        supersededDate = previous.checkinDate;
       }
+      // C-05: mês com agregado publicado não recebe check-in nem correção (gatilho da 0107 repete).
+      const publishedError = fatiguePublishedMonthCheckinError(
+        (await publishedWindowsTx(tx, ctx.tenantId, program.id)).map((p) => p.month),
+        [values.checkinDate, supersededDate],
+      );
+      if (publishedError)
+        throw new ValidationError(publishedError, { checkinDate: publishedError });
       const [created] = await tx
         .insert(checkins)
         .values({
@@ -907,8 +947,20 @@ export type FatigueAggregatesView = {
   months: string[];
   /** Mês exibido (padrão: o fechado mais recente); null sem mês fechado. */
   month: string | null;
+  /** Grupo mínimo do mês exibido (o do instantâneo publicado); sem mês, o do programa. */
   minGroupSize: number | null;
   graceDays: number;
+  /**
+   * NOB-110 (auditoria C-05): instantâneo publicado do mês exibido (gravado na primeira leitura e
+   * imutável); `null` sem mês exibido.
+   */
+  publication: {
+    version: number;
+    publishedAt: string;
+    windowStart: string;
+    windowEnd: string;
+    rulesVersion: number;
+  } | null;
   questions: FatigueAggregateQuestion[];
 };
 
@@ -919,6 +971,8 @@ const toNumber = (value: number | string | null) =>
  * Agregados de um mês fechado (padrão: o mais recente), por empresa e por GES, calculados e
  * suprimidos pela função do banco (só números agregados, nunca valores individuais) e com a
  * supressão reaplicada pelo app. Mês aberto, no prazo de registro ou fora do período → VALIDATION.
+ * NOB-110 (auditoria C-05): a função publica o mês na primeira leitura (instantâneo imutável) e
+ * devolve sempre o instantâneo; o app reaplica a supressão com o grupo mínimo do instantâneo.
  */
 export async function getFatigueAggregates(
   ctx: TenantContext,
@@ -934,6 +988,7 @@ export async function getFatigueAggregates(
       month: null,
       minGroupSize: program?.minGroupSize ?? null,
       graceDays: FATIGUE_LATE_GRACE_DAYS,
+      publication: null,
       questions: [],
     };
     if (!program) return empty;
@@ -953,6 +1008,25 @@ export async function getFatigueAggregates(
             cell_no, cell_mean, cell_median, array_to_json(cell_buckets) as cell_buckets
           from public.fatigue_program_aggregate_cells(${program.id}::uuid, ${`${selected}-01`}::date)`,
     )) as unknown as CellRow[];
+    const [publication] = await tx
+      .select({
+        version: publications.version,
+        publishedAt: publications.publishedAt,
+        windowStart: publications.windowStart,
+        windowEnd: publications.windowEnd,
+        rulesVersion: publications.rulesVersion,
+        minGroupSize: publications.minGroupSize,
+      })
+      .from(publications)
+      .where(
+        and(
+          eq(publications.orgId, ctx.tenantId),
+          eq(publications.programId, program.id),
+          eq(publications.month, `${selected}-01`),
+        ),
+      )
+      .orderBy(desc(publications.version))
+      .limit(1);
     const published = (await versionsTx(tx, ctx.tenantId, program.id)).filter(
       (v) => v.status === "published",
     );
@@ -963,11 +1037,21 @@ export async function getFatigueAggregates(
       ...empty,
       months,
       month: selected,
+      minGroupSize: publication?.minGroupSize ?? program.minGroupSize,
+      publication: publication
+        ? {
+            version: publication.version,
+            publishedAt: publication.publishedAt.toISOString(),
+            windowStart: publication.windowStart,
+            windowEnd: publication.windowEnd,
+            rulesVersion: publication.rulesVersion,
+          }
+        : null,
       questions: buildFatigueAggregates({
         questions: published.flatMap((v) =>
           v.questions.map((q) => ({ ...q, version: v.version })),
         ),
-        minGroupSize: program.minGroupSize,
+        minGroupSize: publication?.minGroupSize ?? program.minGroupSize,
         gesNames,
         cells: cells.map((c) => ({
           group: c.cell_group,

@@ -346,4 +346,441 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
                 e.exam_fingerprint_version))
             and ("aso_deliveries"."kind" <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint_version is not null
               or not exists (select 1 from public.aso_procedure_waivers w where w.org_id = e.org_id
-                and w.health_exam_id = e.health_exam_id and w.recorded_at > e.registered_at)))));
+                and w.health_exam_id = e.health_exam_id and w.recorded_at > e.registered_at)))));--> statement-breakpoint
+CREATE TABLE "fatigue_aggregate_publications" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"org_id" text NOT NULL,
+	"company_id" uuid NOT NULL,
+	"program_id" uuid NOT NULL,
+	"month" date NOT NULL,
+	"version" integer NOT NULL,
+	"rules_version" integer NOT NULL,
+	"window_start" date NOT NULL,
+	"window_end" date NOT NULL,
+	"deadline" timestamp with time zone NOT NULL,
+	"min_group_size" integer NOT NULL,
+	"cohort_size" integer NOT NULL,
+	"cohort_digest" text NOT NULL,
+	"cells" jsonb NOT NULL,
+	"published_by" text NOT NULL,
+	"published_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "uq_fatigue_aggregate_publications_version" UNIQUE("org_id","program_id","month","version"),
+	CONSTRAINT "ck_fatigue_aggregate_publications_version" CHECK ("fatigue_aggregate_publications"."version" > 0),
+	CONSTRAINT "ck_fatigue_aggregate_publications_month" CHECK ("fatigue_aggregate_publications"."month" = date_trunc('month', "fatigue_aggregate_publications"."month")::date),
+	CONSTRAINT "ck_fatigue_aggregate_publications_window" CHECK ("fatigue_aggregate_publications"."window_start" >= "fatigue_aggregate_publications"."month" and "fatigue_aggregate_publications"."window_end" >= "fatigue_aggregate_publications"."window_start" and "fatigue_aggregate_publications"."window_end" < ("fatigue_aggregate_publications"."month" + interval '1 month')::date),
+	CONSTRAINT "ck_fatigue_aggregate_publications_min_group" CHECK ("fatigue_aggregate_publications"."min_group_size" between 3 and 1000)
+);
+--> statement-breakpoint
+ALTER TABLE "fatigue_aggregate_publications" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "fatigue_aggregate_publications" ADD CONSTRAINT "fatigue_aggregate_publications_org_id_orgs_id_fk" FOREIGN KEY ("org_id") REFERENCES "public"."orgs"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "fatigue_aggregate_publications" ADD CONSTRAINT "fk_fatigue_aggregate_publications_program" FOREIGN KEY ("program_id","org_id","company_id") REFERENCES "public"."fatigue_programs"("id","org_id","company_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE POLICY "fatigue_aggregate_publications_isolation" ON "fatigue_aggregate_publications" AS PERMISSIVE FOR ALL TO "app_runtime" USING (org_id = current_setting('app.current_org', true)) WITH CHECK (org_id = current_setting('app.current_org', true));--> statement-breakpoint
+CREATE POLICY "fatigue_aggregate_publications_module_access" ON "fatigue_aggregate_publications" AS RESTRICTIVE FOR ALL TO "app_runtime" USING (exists (select 1 from public.company_modules cm where cm.org_id = "fatigue_aggregate_publications"."org_id" and cm.company_id = "fatigue_aggregate_publications"."company_id" and cm.module = 'medicine' and cm.enabled = true)) WITH CHECK (exists (select 1 from public.company_modules cm where cm.org_id = "fatigue_aggregate_publications"."org_id" and cm.company_id = "fatigue_aggregate_publications"."company_id" and cm.module = 'medicine' and cm.enabled = true));--> statement-breakpoint
+CREATE POLICY "fatigue_aggregate_publications_office_read" ON "fatigue_aggregate_publications" AS RESTRICTIVE FOR SELECT TO "app_runtime" USING (exists (select 1 from public.org_memberships m
+        where m.org_id = current_setting('app.current_org', true)
+          and m.user_id = current_setting('app.current_actor', true)
+          and m.role in ('owner','org:admin','collaborator','org:member')));--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): agregado publicado da fadiga. O app_runtime só lê (sem a
+-- coorte: cohort_size e cohort_digest ficam fora do GRANT); a gravação é da função de publicação
+-- (SECURITY DEFINER). Publicado é imutável: nenhum UPDATE, nem do owner (gatilho); nova publicação
+-- do mês é nova versão.
+REVOKE ALL ON public.fatigue_aggregate_publications FROM app_runtime;--> statement-breakpoint
+GRANT SELECT (id, org_id, company_id, program_id, month, version, rules_version, window_start, window_end, deadline, min_group_size, cells, published_by, published_at) ON public.fatigue_aggregate_publications TO app_runtime;--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.fatigue_aggregate_publications_immutable() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+  RAISE EXCEPTION 'Agregado publicado do programa de fadiga é imutável: nova publicação cria nova versão.'
+    USING ERRCODE = '23514', CONSTRAINT = 'fatigue_aggregate_publication_immutable';
+END $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_aggregate_publications_immutable() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER fatigue_aggregate_publications_immutable BEFORE UPDATE ON public.fatigue_aggregate_publications
+  FOR EACH ROW EXECUTE FUNCTION public.fatigue_aggregate_publications_immutable();--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): coorte de um mês (um check-in por trabalhador: o último do mês
+-- não substituído dentro do prazo, registrado até o prazo, com data na janela). Mesma regra da 0105.
+-- Interna: sem EXECUTE para o app_runtime (só a função de publicação, como owner, a chama).
+CREATE OR REPLACE FUNCTION public.fatigue_aggregate_cohort(p_org text, p_program uuid, p_from date,
+  p_to date, p_deadline timestamptz)
+RETURNS TABLE (checkin_id uuid, ges_id uuid)
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT DISTINCT ON (c.employee_id) c.id, c.ges_id
+    FROM public.fatigue_checkins c
+   WHERE c.org_id = p_org AND c.program_id = p_program
+     AND c.checkin_date BETWEEN p_from AND p_to
+     AND c.recorded_at < p_deadline
+     AND NOT EXISTS (SELECT 1 FROM public.fatigue_checkins s
+                      WHERE s.org_id = c.org_id AND s.supersedes_id = c.id
+                        AND s.recorded_at < p_deadline)
+   ORDER BY c.employee_id, c.checkin_date DESC, c.recorded_at DESC, c.id DESC
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_aggregate_cohort(text, uuid, date, date, timestamptz) FROM PUBLIC;--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): células de uma coorte com o grupo mínimo dado. Regras de
+-- supressão da 0105, versão 1 (as mesmas, só com janela, prazo e grupo mínimo explícitos). Interna.
+CREATE OR REPLACE FUNCTION public.fatigue_aggregate_compute(p_org text, p_program uuid, p_from date,
+  p_to date, p_deadline timestamptz, p_min_group integer)
+RETURNS TABLE (cell_group text, cell_ges_id uuid, cell_question_id uuid, cell_status text,
+  cell_workers integer, cell_yes integer, cell_no integer, cell_mean numeric, cell_median numeric,
+  cell_buckets integer[])
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $fn$
+  WITH latest AS (
+    SELECT co.checkin_id AS id, co.ges_id
+      FROM public.fatigue_aggregate_cohort(p_org, p_program, p_from, p_to, p_deadline) co
+  ), answer_values AS (
+    SELECT l.ges_id, a.question_id, q.kind,
+           CASE WHEN q.kind = 'yes_no' THEN (CASE WHEN a.value_bool THEN 1 ELSE 0 END)::numeric
+                ELSE a.value_number END AS value
+      FROM latest l
+      JOIN public.fatigue_checkin_answers a ON a.checkin_id = l.id AND a.org_id = p_org
+      JOIN public.fatigue_questions q ON q.id = a.question_id AND q.org_id = a.org_id
+     WHERE q.kind <> 'free_text'
+  ), bucketed AS (
+    SELECT v.ges_id, v.question_id, v.kind, v.value,
+           CASE WHEN v.kind = 'scale_0_10' THEN
+                  CASE WHEN v.value < 3 THEN 1 WHEN v.value < 5 THEN 2 WHEN v.value < 7 THEN 3
+                       WHEN v.value < 9 THEN 4 ELSE 5 END
+                WHEN v.kind = 'hours' THEN
+                  CASE WHEN v.value < 4 THEN 1 WHEN v.value < 6 THEN 2 WHEN v.value < 8 THEN 3
+                       WHEN v.value < 10 THEN 4 WHEN v.value < 12 THEN 5 ELSE 6 END
+           END AS bucket
+      FROM answer_values v
+  ), grouped AS (
+    SELECT 'company'::text AS grp, NULL::uuid AS ges, b.question_id AS qid, b.kind, b.value, b.bucket
+      FROM bucketed b
+    UNION ALL
+    SELECT CASE WHEN b.ges_id IS NULL THEN 'no_ges' ELSE 'ges' END, b.ges_id, b.question_id,
+           b.kind, b.value, b.bucket
+      FROM bucketed b
+  ), cells AS (
+    SELECT g.grp, g.ges, g.qid, g.kind,
+           count(*)::int AS workers,
+           count(*) FILTER (WHERE g.value = 1)::int AS n_yes,
+           count(*) FILTER (WHERE g.value = 0)::int AS n_no,
+           round(avg(g.value), 2) AS mean_value,
+           round((percentile_cont(0.5) WITHIN GROUP (ORDER BY g.value::double precision))::numeric, 2)
+             AS median_value,
+           min(g.value) = max(g.value) AS homogeneous,
+           count(DISTINCT g.bucket)::int AS used_buckets,
+           CASE WHEN g.kind = 'scale_0_10' THEN
+                  ARRAY[count(*) FILTER (WHERE g.bucket = 1), count(*) FILTER (WHERE g.bucket = 2),
+                        count(*) FILTER (WHERE g.bucket = 3), count(*) FILTER (WHERE g.bucket = 4),
+                        count(*) FILTER (WHERE g.bucket = 5)]::int[]
+                ELSE
+                  ARRAY[count(*) FILTER (WHERE g.bucket = 1), count(*) FILTER (WHERE g.bucket = 2),
+                        count(*) FILTER (WHERE g.bucket = 3), count(*) FILTER (WHERE g.bucket = 4),
+                        count(*) FILTER (WHERE g.bucket = 5), count(*) FILTER (WHERE g.bucket = 6)]::int[]
+           END AS buckets
+      FROM grouped g
+     GROUP BY g.grp, g.ges, g.qid, g.kind
+  ), flagged AS (
+    SELECT c.*, c.workers >= p_min_group AS sufficient FROM cells c
+  ), classified AS (
+    SELECT f.*,
+           CASE WHEN NOT f.sufficient THEN 'insufficient'
+                WHEN f.grp <> 'company' AND EXISTS (
+                  SELECT 1 FROM flagged o
+                   WHERE o.qid = f.qid AND o.grp <> 'company' AND (NOT o.sufficient OR o.homogeneous))
+                  THEN 'withheld'
+                WHEN f.homogeneous THEN 'homogeneous'
+                ELSE 'ok' END AS status,
+           CASE WHEN f.grp = 'company' THEN f.used_buckets > 1
+                ELSE NOT EXISTS (SELECT 1 FROM flagged o
+                                  WHERE o.qid = f.qid AND o.grp <> 'company' AND o.used_buckets <= 1)
+           END AS show_buckets
+      FROM flagged f
+  )
+  SELECT c.grp, c.ges, c.qid, c.status,
+         CASE WHEN c.status IN ('ok','homogeneous') THEN c.workers END,
+         CASE WHEN c.status = 'ok' AND c.kind = 'yes_no' THEN c.n_yes END,
+         CASE WHEN c.status = 'ok' AND c.kind = 'yes_no' THEN c.n_no END,
+         CASE WHEN c.status = 'ok' AND c.kind <> 'yes_no' THEN c.mean_value END,
+         CASE WHEN c.status = 'ok' AND c.kind <> 'yes_no' THEN c.median_value END,
+         CASE WHEN c.status = 'ok' AND c.kind <> 'yes_no' AND c.show_buckets THEN c.buckets END
+    FROM classified c
+   WHERE c.grp = 'company' OR c.status <> 'insufficient'
+  UNION ALL
+  SELECT 'others', NULL::uuid, c.qid, 'insufficient', NULL::int, NULL::int, NULL::int,
+         NULL::numeric, NULL::numeric, NULL::int[]
+    FROM classified c
+   WHERE c.grp <> 'company' AND c.status = 'insufficient'
+   GROUP BY c.qid
+  HAVING count(*) >= 2
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_aggregate_compute(text, uuid, date, date, timestamptz, integer) FROM PUBLIC;--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): agregados de mês fechado = o instantâneo publicado. Mesma
+-- assinatura e mesmas conferências da 0105 (tenant da sessão, módulo, papel de escritório; mês
+-- fechado; mês dentro do período na primeira publicação). Na primeira leitura do mês grava o
+-- instantâneo (versão 1) com a janela, o prazo, o grupo mínimo e a coorte de hoje; nas seguintes,
+-- devolve o instantâneo, nunca o recálculo. Versão das regras diferente da gravada: nova versão do
+-- mês sobre a MESMA janela, o MESMO grupo mínimo e a MESMA coorte (coorte diferente → recusa). A
+-- publicação trava o programa (FOR NO KEY UPDATE), serializando com a reconfiguração do período e
+-- com check-ins (FOR SHARE). Agora VOLATILE (grava). Sem tenant na sessão: nada.
+CREATE OR REPLACE FUNCTION public.fatigue_program_aggregate_cells(p_program_id uuid, p_month date)
+RETURNS TABLE (cell_group text, cell_ges_id uuid, cell_question_id uuid, cell_status text,
+  cell_workers integer, cell_yes integer, cell_no integer, cell_mean numeric, cell_median numeric,
+  cell_buckets integer[])
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+DECLARE
+  c_rules CONSTANT integer := 1;
+  v_org text := current_setting('app.current_org', true);
+  v_actor text := current_setting('app.current_actor', true);
+  m_start date := date_trunc('month', p_month)::date;
+  m_end date := (date_trunc('month', p_month) + interval '1 month' - interval '1 day')::date;
+  prog record;
+  pub record;
+  coh record;
+  v_from date;
+  v_to date;
+  v_deadline timestamptz;
+  v_cells jsonb;
+BEGIN
+  IF coalesce(v_org, '') = '' OR coalesce(v_actor, '') = '' OR p_month IS NULL THEN
+    RETURN;
+  END IF;
+  PERFORM 1 FROM public.fatigue_programs p
+   WHERE p.id = p_program_id AND p.org_id = v_org
+     AND EXISTS (SELECT 1 FROM public.company_modules cm
+                  WHERE cm.org_id = p.org_id AND cm.company_id = p.company_id
+                    AND cm.module = 'medicine' AND cm.enabled = true)
+     AND EXISTS (SELECT 1 FROM public.org_memberships m
+                  WHERE m.org_id = p.org_id AND m.user_id = v_actor
+                    AND m.role IN ('owner','org:admin','collaborator','org:member'));
+  IF NOT FOUND OR NOT ((now() AT TIME ZONE 'America/Sao_Paulo')::date > m_end + 5) THEN
+    RETURN;
+  END IF;
+  SELECT x.* INTO pub FROM public.fatigue_aggregate_publications x
+   WHERE x.org_id = v_org AND x.program_id = p_program_id AND x.month = m_start
+   ORDER BY x.version DESC LIMIT 1;
+  IF NOT FOUND OR pub.rules_version <> c_rules THEN
+    PERFORM pg_advisory_xact_lock(hashtextextended(
+      'fatigue-aggregate-publication:' || v_org || ':' || p_program_id::text || ':' || m_start::text, 0));
+    SELECT p.company_id, p.period_start, p.period_end, p.min_group_size INTO prog
+      FROM public.fatigue_programs p
+     WHERE p.id = p_program_id AND p.org_id = v_org
+       FOR NO KEY UPDATE;
+    SELECT x.* INTO pub FROM public.fatigue_aggregate_publications x
+     WHERE x.org_id = v_org AND x.program_id = p_program_id AND x.month = m_start
+     ORDER BY x.version DESC LIMIT 1;
+    IF NOT FOUND THEN
+      IF m_end < prog.period_start OR (prog.period_end IS NOT NULL AND m_start > prog.period_end) THEN
+        RETURN;
+      END IF;
+      v_from := greatest(m_start, prog.period_start);
+      v_to := least(m_end, coalesce(prog.period_end, m_end));
+      v_deadline := ((m_end + 6)::timestamp AT TIME ZONE 'America/Sao_Paulo');
+      SELECT count(*)::int AS n,
+             encode(sha256(convert_to(coalesce(string_agg(co.checkin_id::text, ',' ORDER BY co.checkin_id::text), ''), 'UTF8')), 'hex') AS digest
+        INTO coh
+        FROM public.fatigue_aggregate_cohort(v_org, p_program_id, v_from, v_to, v_deadline) co;
+      SELECT coalesce(jsonb_agg(to_jsonb(c)), '[]'::jsonb) INTO v_cells
+        FROM public.fatigue_aggregate_compute(v_org, p_program_id, v_from, v_to, v_deadline,
+                                              prog.min_group_size) c;
+      INSERT INTO public.fatigue_aggregate_publications (org_id, company_id, program_id, month,
+        version, rules_version, window_start, window_end, deadline, min_group_size, cohort_size,
+        cohort_digest, cells, published_by)
+      VALUES (v_org, prog.company_id, p_program_id, m_start, 1, c_rules, v_from, v_to, v_deadline,
+        prog.min_group_size, coh.n, coh.digest, v_cells, v_actor)
+      RETURNING * INTO pub;
+    ELSIF pub.rules_version <> c_rules THEN
+      SELECT count(*)::int AS n,
+             encode(sha256(convert_to(coalesce(string_agg(co.checkin_id::text, ',' ORDER BY co.checkin_id::text), ''), 'UTF8')), 'hex') AS digest
+        INTO coh
+        FROM public.fatigue_aggregate_cohort(v_org, p_program_id, pub.window_start, pub.window_end,
+                                             pub.deadline) co;
+      IF coh.digest <> pub.cohort_digest THEN
+        RAISE EXCEPTION 'A coorte do agregado publicado mudou: a nova versão não é publicada.'
+          USING ERRCODE = '23514', CONSTRAINT = 'fatigue_aggregate_cohort_changed';
+      END IF;
+      SELECT coalesce(jsonb_agg(to_jsonb(c)), '[]'::jsonb) INTO v_cells
+        FROM public.fatigue_aggregate_compute(v_org, p_program_id, pub.window_start, pub.window_end,
+                                              pub.deadline, pub.min_group_size) c;
+      INSERT INTO public.fatigue_aggregate_publications (org_id, company_id, program_id, month,
+        version, rules_version, window_start, window_end, deadline, min_group_size, cohort_size,
+        cohort_digest, cells, published_by)
+      VALUES (v_org, pub.company_id, p_program_id, m_start, pub.version + 1, c_rules, pub.window_start,
+        pub.window_end, pub.deadline, pub.min_group_size, coh.n, coh.digest, v_cells, v_actor)
+      RETURNING * INTO pub;
+    END IF;
+  END IF;
+  RETURN QUERY
+    SELECT x.cell_group, x.cell_ges_id, x.cell_question_id, x.cell_status, x.cell_workers,
+           x.cell_yes, x.cell_no, x.cell_mean, x.cell_median, x.cell_buckets
+      FROM jsonb_to_recordset(pub.cells) AS x(cell_group text, cell_ges_id uuid,
+        cell_question_id uuid, cell_status text, cell_workers integer, cell_yes integer,
+        cell_no integer, cell_mean numeric, cell_median numeric, cell_buckets integer[]);
+END
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_program_aggregate_cells(uuid, date) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.fatigue_program_aggregate_cells(uuid, date) TO app_runtime;--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): o dia cai num mês com agregado publicado do programa? Usada
+-- pelos gatilhos quando quem grava é o app_runtime (a publicação pode não estar visível para ele
+-- pela RLS de leitura). SECURITY DEFINER: só responde no tenant da sessão (sem tenant ou outro
+-- tenant → recusa, auditoria M-01).
+CREATE OR REPLACE FUNCTION public.fatigue_month_published(p_org text, p_program uuid, p_day date)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF coalesce(current_setting('app.current_org', true), '') = ''
+     OR p_org IS DISTINCT FROM current_setting('app.current_org', true) THEN
+    RAISE EXCEPTION 'Consulta de agregado publicado só no tenant da sessão.' USING ERRCODE = '42501';
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM public.fatigue_aggregate_publications pub
+                  WHERE pub.org_id = p_org AND pub.program_id = p_program
+                    AND pub.month = date_trunc('month', p_day)::date);
+END
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_month_published(text, uuid, date) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.fatigue_month_published(text, uuid, date) TO app_runtime;--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): a mudança de período altera a janela de algum mês publicado?
+-- (Janela do mês = mês ∩ período do programa.) Mesmas regras de tenant da anterior.
+CREATE OR REPLACE FUNCTION public.fatigue_published_window_changed(p_org text, p_program uuid,
+  p_start date, p_end date)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF coalesce(current_setting('app.current_org', true), '') = ''
+     OR p_org IS DISTINCT FROM current_setting('app.current_org', true) THEN
+    RAISE EXCEPTION 'Consulta de agregado publicado só no tenant da sessão.' USING ERRCODE = '42501';
+  END IF;
+  RETURN EXISTS (
+    SELECT 1 FROM public.fatigue_aggregate_publications pub
+     WHERE pub.org_id = p_org AND pub.program_id = p_program
+       AND (greatest(pub.month, p_start) IS DISTINCT FROM pub.window_start
+         OR least((pub.month + interval '1 month' - interval '1 day')::date,
+                  coalesce(p_end, (pub.month + interval '1 month' - interval '1 day')::date))
+            IS DISTINCT FROM pub.window_end));
+END
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_published_window_changed(text, uuid, date, date) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.fatigue_published_window_changed(text, uuid, date, date) TO app_runtime;--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): depois da publicação, o período do programa não muda a janela
+-- de nenhum mês publicado (o owner também passa por aqui; o app_runtime consulta pela função).
+CREATE OR REPLACE FUNCTION public.fatigue_programs_published_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  changed boolean;
+BEGIN
+  IF (NEW.period_start, NEW.period_end) IS NOT DISTINCT FROM (OLD.period_start, OLD.period_end) THEN
+    RETURN NEW;
+  END IF;
+  IF current_user = 'app_runtime' THEN
+    changed := public.fatigue_published_window_changed(NEW.org_id, NEW.id, NEW.period_start, NEW.period_end);
+  ELSE
+    changed := EXISTS (
+      SELECT 1 FROM public.fatigue_aggregate_publications pub
+       WHERE pub.org_id = NEW.org_id AND pub.program_id = NEW.id
+         AND (greatest(pub.month, NEW.period_start) IS DISTINCT FROM pub.window_start
+           OR least((pub.month + interval '1 month' - interval '1 day')::date,
+                    coalesce(NEW.period_end, (pub.month + interval '1 month' - interval '1 day')::date))
+              IS DISTINCT FROM pub.window_end));
+  END IF;
+  IF changed THEN
+    RAISE EXCEPTION 'O período do programa não muda a janela de mês com agregado publicado.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_programs_published_window';
+  END IF;
+  RETURN NEW;
+END $$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fatigue_programs_published_guard() FROM PUBLIC;--> statement-breakpoint
+DROP TRIGGER IF EXISTS fatigue_programs_published_guard ON public.fatigue_programs;--> statement-breakpoint
+CREATE TRIGGER fatigue_programs_published_guard BEFORE UPDATE ON public.fatigue_programs
+  FOR EACH ROW EXECUTE FUNCTION public.fatigue_programs_published_guard();--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-05): gatilho do check-in da 0105 + recusa de check-in novo (ou
+-- correção) com data em mês com agregado publicado, e de correção que substitui check-in de mês
+-- publicado. Respostas só nascem com o check-in na mesma transação (policy da 0105); UPDATE e
+-- DELETE de check-ins e respostas não têm GRANT para o app_runtime.
+CREATE OR REPLACE FUNCTION public.fatigue_checkins_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  prog record;
+  ver record;
+  emp record;
+  prev record;
+  prev_date date;
+  published boolean;
+BEGIN
+  IF NEW.channel = 'worker_portal' THEN
+    RAISE EXCEPTION 'Portal do trabalhador indisponível (NOB-122/123).'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_worker_portal_unavailable';
+  END IF;
+  NEW.recorded_at := now();
+  PERFORM public.fatigue_checkin_lock(NEW.org_id, NEW.program_id, NEW.version_id);
+  SELECT p.enabled, p.scope, p.target_ges_ids, p.period_start, p.period_end INTO prog
+    FROM public.fatigue_programs p
+   WHERE p.id = NEW.program_id AND p.org_id = NEW.org_id AND p.company_id = NEW.company_id;
+  IF NOT FOUND OR NOT prog.enabled THEN
+    RAISE EXCEPTION 'Programa de fadiga desligado ou inexistente: check-in não registrado.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_program_enabled';
+  END IF;
+  SELECT v.status, v.version INTO ver
+    FROM public.fatigue_questionnaire_versions v
+   WHERE v.id = NEW.version_id AND v.org_id = NEW.org_id AND v.program_id = NEW.program_id;
+  IF NOT FOUND OR ver.status <> 'published' OR EXISTS (
+       SELECT 1 FROM public.fatigue_questionnaire_versions n
+        WHERE n.org_id = NEW.org_id AND n.program_id = NEW.program_id
+          AND n.status = 'published' AND n.version > ver.version) THEN
+    RAISE EXCEPTION 'O check-in usa a versão publicada vigente do questionário.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_current_version';
+  END IF;
+  IF NEW.checkin_date < prog.period_start
+     OR (prog.period_end IS NOT NULL AND NEW.checkin_date > prog.period_end)
+     OR NEW.checkin_date > (now() at time zone 'America/Sao_Paulo')::date THEN
+    RAISE EXCEPTION 'Data do check-in fora do período do programa ou no futuro.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_period';
+  END IF;
+  SELECT e.company_id, e.ges_id INTO emp
+    FROM public.employees e
+   WHERE e.id = NEW.employee_id AND e.org_id = NEW.org_id;
+  IF NOT FOUND OR emp.company_id <> NEW.company_id THEN
+    RAISE EXCEPTION 'Funcionário não pertence à empresa do programa.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_employee';
+  END IF;
+  IF prog.scope = 'ges' AND (emp.ges_id IS NULL OR NOT (emp.ges_id = ANY (prog.target_ges_ids))) THEN
+    RAISE EXCEPTION 'Funcionário fora do público-alvo do programa.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_scope';
+  END IF;
+  NEW.ges_id := emp.ges_id;
+  IF NEW.supersedes_id IS NOT NULL THEN
+    SELECT c.employee_id, c.program_id, c.checkin_date INTO prev
+      FROM public.fatigue_checkins c
+     WHERE c.id = NEW.supersedes_id AND c.org_id = NEW.org_id;
+    IF NOT FOUND OR prev.employee_id <> NEW.employee_id OR prev.program_id <> NEW.program_id THEN
+      RAISE EXCEPTION 'A correção substitui um check-in do mesmo trabalhador no mesmo programa.'
+        USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_supersedes_scope';
+    END IF;
+    prev_date := prev.checkin_date;
+  END IF;
+  IF current_user = 'app_runtime' THEN
+    published := public.fatigue_month_published(NEW.org_id, NEW.program_id, NEW.checkin_date)
+      OR (prev_date IS NOT NULL
+          AND public.fatigue_month_published(NEW.org_id, NEW.program_id, prev_date));
+  ELSE
+    published := EXISTS (
+      SELECT 1 FROM public.fatigue_aggregate_publications pub
+       WHERE pub.org_id = NEW.org_id AND pub.program_id = NEW.program_id
+         AND (pub.month = date_trunc('month', NEW.checkin_date)::date
+           OR pub.month = date_trunc('month', prev_date)::date));
+  END IF;
+  IF published THEN
+    RAISE EXCEPTION 'O mês do check-in já tem agregado publicado: check-in ou correção nesse mês não é registrado.'
+      USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_published_month';
+  END IF;
+  RETURN NEW;
+END $$;
