@@ -43,7 +43,10 @@ import {
 } from "@/shared/integrations/storage/documents-storage";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
 import { listEvents } from "@/shared/db/repositories/esocial-events";
-import { saveS2220Draft } from "@/shared/db/repositories/esocial-s2220";
+import {
+  loadS2220InputStamp,
+  saveS2220Draft,
+} from "@/shared/db/repositories/esocial-s2220";
 import { loadAsoExamFactsStamp } from "@/shared/db/repositories/aso";
 import { registerSignedAso } from "@/shared/server/medicine/aso-signed-core";
 import { addProcedure, generateDocument } from "@/shared/server/medicine/aso-core";
@@ -299,6 +302,7 @@ const params = (id: string, signedId: string) => ({
         payload: generated.xml,
         eventId: generated.eventId!,
         factsStamp: await loadAsoExamFactsStamp(staff, examId),
+        inputStamp: (await loadS2220InputStamp(staff, examId, first))!,
       }),
     ).rejects.toMatchObject({
       code: "VALIDATION",
@@ -318,6 +322,7 @@ const params = (id: string, signedId: string) => ({
       staleReasons: [],
     });
     const stampBefore = await loadAsoExamFactsStamp(staff, examId);
+    const inputStampBefore = (await loadS2220InputStamp(staff, examId, signedId))!;
 
     // (b) Edição do exame entre a conferência e a gravação que não desatualiza o ASO externo
     // (complementar normal novo): o carimbo relido na transação difere → recusa, nada gravado.
@@ -333,6 +338,7 @@ const params = (id: string, signedId: string) => ({
         payload: "<eSocial>alterado</eSocial>",
         eventId: generated.eventId!,
         factsStamp: stampBefore,
+        inputStamp: inputStampBefore,
       }),
     ).rejects.toMatchObject({
       code: "VALIDATION",
@@ -380,12 +386,89 @@ const params = (id: string, signedId: string) => ({
         payload: "<eSocial>alterado</eSocial>",
         eventId: generated.eventId!,
         factsStamp: await loadAsoExamFactsStamp(staff, examId),
+        inputStamp: (await loadS2220InputStamp(staff, examId, signedId))!,
       }),
     ).rejects.toMatchObject({
       code: "VALIDATION",
       fields: { "aso.outdated": expect.any(String) },
     });
     expect((await events(signedId))[0].payload).toBe(regenerated);
+  });
+
+  it("Q-02/Q-03: o carimbo v2 cobre os fatos do XML e só eles; v1 legado segue a regra antiga", async () => {
+    const { examId, signedId } = await signedAso();
+    const generated = await generateS2220FromSignedAso(staff, examId, signedId, {});
+    const stored = async () =>
+      (
+        await admin`select input_stamp from esocial_events where reference_id = ${signedId}`
+      )[0].input_stamp as string;
+    const generatedStamp = await stored();
+    expect(generatedStamp).toMatch(/^s2220-v2:[0-9a-f]{64}$/);
+    const staleNow = async () => (await getS2220ForSignedAso(staff, examId, signedId))!;
+    expect(await staleNow()).toMatchObject({ stale: false, staleReasons: [] });
+
+    // Q-03: exame posterior do trabalhador na mesma empresa, com complementar, não vai ao XML deste
+    // S-2220: o rascunho segue em dia (antes, o carimbo incluía os complementares de todos os
+    // outros exames e o marcava desatualizado).
+    const later = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      doctorId: EXTERNAL_EXAMINER,
+      examType: "periodic",
+      performedAt: "2026-11-05",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    } as Parameters<typeof createHealthExam>[1]);
+    await addProcedure(coordinator, later.id, {
+      code: "0693",
+      performedAt: "2026-11-04",
+      resultInterpretation: "altered",
+    });
+    expect(await staleNow()).toMatchObject({ stale: false, staleReasons: [] });
+
+    // Q-02: fatos do XML fora do carimbo antigo — matrícula, ambiente e coordenador (respMonit).
+    const changed = {
+      stale: true,
+      staleReasons: [expect.objectContaining({ code: "exam.changed_after_generation" })],
+    };
+    await admin`update employees set registration = 'MAT-A-002' where id = ${I.employeeA}`;
+    expect(await staleNow()).toMatchObject(changed);
+    // Gravação com a conferência feita antes da mudança da matrícula: o carimbo v2 é recalculado
+    // na transação travada e recusa (o carimbo dos fatos do ASO não mudou).
+    await expect(
+      saveS2220Draft(staff, {
+        examId,
+        signedAsoId: signedId,
+        payload: generated.xml,
+        eventId: generated.eventId!,
+        factsStamp: await loadAsoExamFactsStamp(staff, examId),
+        inputStamp: generatedStamp,
+      }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "exam.changed": expect.any(String) },
+    });
+    expect(await stored()).toBe(generatedStamp);
+    await admin`update employees set registration = 'MAT-A-001' where id = ${I.employeeA}`;
+    expect(await staleNow()).toMatchObject({ stale: false });
+    await admin`insert into esocial_config (org_id, environment) values ('org_a', 'production')`;
+    expect(await staleNow()).toMatchObject(changed);
+    await admin`delete from esocial_config where org_id = 'org_a'`;
+    expect(await staleNow()).toMatchObject({ stale: false });
+    await admin`update medicos set name = 'Dra. Coordenadora Fictícia Renomeada' where id = ${COORDINATOR}`;
+    expect(await staleNow()).toMatchObject(changed);
+    await admin`update medicos set name = 'Dra. Coordenadora Fictícia' where id = ${COORDINATOR}`;
+    expect(await staleNow()).toMatchObject({ stale: false });
+
+    // Legado: rascunho com carimbo v1 (fatos do ASO, 0106) é comparado pela regra antiga, nunca
+    // recalculado em silêncio pela nova.
+    await admin`update esocial_events set input_stamp = ${await loadAsoExamFactsStamp(staff, examId)} where reference_id = ${signedId}`;
+    expect(await staleNow()).toMatchObject({ stale: false });
+    await addProcedure(coordinator, later.id, {
+      code: "0281",
+      performedAt: "2026-11-04",
+      resultInterpretation: "normal",
+    });
+    expect(await staleNow()).toMatchObject(changed);
   });
 
   it("fluxo A: o registro do substituto apaga só o RASCUNHO do S-2220 do substituído", async () => {

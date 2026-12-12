@@ -14,11 +14,15 @@ import {
   s2220EligibilityProblems,
   s2220GenerateInputSchema,
   s2220ProblemFields,
-  type S2220Coordinator,
   type S2220GenerateInput,
   type S2220Problem,
-  type S2220Procedure,
 } from "@/shared/domains/esocial/s2220";
+import {
+  isS2220InputStampV2,
+  s2220CoordinatorOf,
+  s2220InputStamp,
+  s2220ProceduresOf,
+} from "@/shared/domains/esocial/s2220-stamp";
 import {
   S2220_NO_SCHEMA_MESSAGE,
   s2220SchemaLabel,
@@ -28,7 +32,6 @@ import {
   asoExamFactsStamp,
   signedCurrentRows,
 } from "@/shared/domains/medicine/aso-signed";
-import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -76,7 +79,7 @@ export type S2220Draft = {
 
 /** A2: os dados de entrada do evento mudaram depois da geração do rascunho. */
 export const S2220_INPUT_CHANGED_MESSAGE =
-  "Os dados do exame mudaram depois da geração do rascunho (complementar, resultado, aproveitamento, conclusão, examinador, trabalhador ou empresa). Gere o S-2220 novamente.";
+  "Os dados do S-2220 mudaram depois da geração do rascunho (ambiente, empresa, CPF ou matrícula do trabalhador, exame, procedimentos, ASO assinado ou coordenador do PCMSO). Gere o S-2220 novamente.";
 /** A2: rascunho anterior ao carimbo dos dados de entrada (0106). */
 export const S2220_DRAFT_WITHOUT_STAMP_MESSAGE =
   "Rascunho gerado antes da conferência dos dados de entrada: não é possível saber se ainda corresponde ao exame. Gere o S-2220 novamente.";
@@ -102,58 +105,20 @@ async function eligibleSignedAso(ctx: TenantContext, examId: string, signedId: s
 }
 
 /**
- * Procedimentos do S-2220: os do exame e os aproveitados de exame anterior (aceite vigente, NR-7
- * 7.5.17), com a data em que foram feitos. Só código, descrição do "outros" e data: nenhuma
- * situação ou interpretação de resultado sai daqui.
+ * Procedimentos do S-2220 (do exame e aproveitados, `s2220ProceduresOf`). NOB-110 (A5): aceite
+ * vigente que aponta complementar inexistente (legado anterior à 0106) não é descartado em silêncio:
+ * o S-2220 não sai até o coordenador revogar o aproveitamento.
  */
-function s2220Procedures(
-  facts: Awaited<ReturnType<typeof asoRepo.loadAsoExamFacts>>,
-): S2220Procedure[] {
-  const own = facts.procedures.map((p) => ({
-    id: p.id,
-    procedureCode: p.procedureCode,
-    otherDescription: p.otherDescription,
-    performedAt: p.performedAt,
-  }));
-  const reused = facts.reuses.map((r) => {
-    const source = facts.priorProcedures.find((p) => p.id === r.sourceProcedureId);
-    // NOB-110 (A5): aceite vigente que aponta complementar inexistente (legado anterior à 0106) não
-    // é descartado em silêncio: o S-2220 não sai até o coordenador revogar o aproveitamento.
-    if (!source)
-      blocked([
-        {
-          code: "procedure.reuse_source_missing",
-          message: `O aproveitamento aceito do procedimento ${r.procedureCode} aponta um complementar que não existe mais. Peça ao médico responsável pelo PCMSO a revogação do aproveitamento antes de gerar o S-2220.`,
-        },
-      ]);
-    return {
-      id: source.id,
-      procedureCode: source.procedureCode,
-      otherDescription: source.otherDescription,
-      performedAt: source.performedAt,
-    };
-  });
-  return [...own, ...reused];
-}
-
-/** Coordenador do PCMSO em vigor na data do exame (o mesmo do ASO). */
-async function coordinatorOn(
-  ctx: TenantContext,
-  companyId: string,
-  day: string,
-): Promise<S2220Coordinator> {
-  const inForce = coordinatorInForceOn(
-    await listCoordinatorAssignments(ctx, companyId),
-    day,
-  );
-  if (inForce.kind === "none") return { kind: "none" };
-  if (inForce.kind === "overlap") return { kind: "overlap" };
-  return {
-    kind: "in_force",
-    name: inForce.assignment.medicoName,
-    crm: inForce.assignment.medicoCrm,
-    uf: inForce.assignment.medicoRegistrationUf,
-  };
+function s2220Procedures(facts: Awaited<ReturnType<typeof asoRepo.loadAsoExamFacts>>) {
+  const { procedures, missingSources } = s2220ProceduresOf(facts);
+  if (missingSources.length)
+    blocked(
+      missingSources.map((code) => ({
+        code: "procedure.reuse_source_missing",
+        message: `O aproveitamento aceito do procedimento ${code} aponta um complementar que não existe mais. Peça ao médico responsável pelo PCMSO a revogação do aproveitamento antes de gerar o S-2220.`,
+      })),
+    );
+  return procedures;
 }
 
 /**
@@ -186,19 +151,18 @@ export async function generateS2220FromSignedAso(
   const [employee, otherDtAsos, coordinator] = await Promise.all([
     repo.loadEmployeeS2220Facts(ctx, facts.exam.employeeId),
     repo.listOtherS2220DtAsos(ctx.tenantId, facts.exam.employeeId, exam),
-    coordinatorOn(ctx, row.companyId, facts.exam.performedAt),
+    listCoordinatorAssignments(ctx, row.companyId).then((history) =>
+      s2220CoordinatorOf(history, facts.exam.performedAt),
+    ),
   ]);
   const today = todayInSaoPaulo();
-  const result = buildS2220FromSignedAso({
+  // NOB-110 (Q-02/Q-03): os fatos que vão ao XML, com o carimbo v2 deles (gravado com o rascunho e
+  // recalculado na transação que grava).
+  const xmlFacts = {
     // Sem configuração salva vale o padrão da tabela (homologação), nunca produção presumida.
     environment: config?.environment ?? "homologation",
     employer: { cnpj: facts.company.cnpj },
-    employee: {
-      cpf: facts.employee.cpf,
-      registration: employee.registration,
-      admissionDate: employee.admissionDate,
-    },
-    otherDtAsos,
+    employee: { cpf: facts.employee.cpf, registration: employee.registration },
     exam: { examType: facts.exam.examType, performedAt: facts.exam.performedAt },
     signedAso: {
       signedOn: row.signedOn,
@@ -209,6 +173,11 @@ export async function generateS2220FromSignedAso(
     },
     procedures: s2220Procedures(facts),
     coordinator,
+  } as const;
+  const result = buildS2220FromSignedAso({
+    ...xmlFacts,
+    employee: { ...xmlFacts.employee, admissionDate: employee.admissionDate },
+    otherDtAsos,
     audiometryOrders: body.audiometryOrders,
     generatedAt: new Date(),
     today,
@@ -230,6 +199,7 @@ export async function generateS2220FromSignedAso(
     payload: result.xml,
     eventId: result.eventId,
     factsStamp,
+    inputStamp: s2220InputStamp(xmlFacts),
   });
   return {
     xml: saved.xml,
@@ -265,14 +235,20 @@ export async function getS2220ForSignedAso(
           currentResolved: signedCurrentRows(items).length === 1,
         })
       : [{ code: "aso.missing", message: "ASO assinado não encontrado." }];
-    // A2: dados de entrada do rascunho × os de hoje (mesmo carimbo da geração).
-    const stampNow = await asoRepo.loadAsoExamFactsStamp(ctx, exam);
+    // A2/Q-02: dados de entrada do rascunho × os de hoje, pela regra da versão do carimbo gravado:
+    // v2 (fatos do XML) pela conta da gravação; v1 (fatos do ASO, 0106) pela regra antiga — nunca
+    // recalculado em silêncio pela nova; sem carimbo, não verificável.
     if (event.inputStamp === null)
       staleReasons.push({
         code: "draft.without_input_stamp",
         message: S2220_DRAFT_WITHOUT_STAMP_MESSAGE,
       });
-    else if (event.inputStamp !== stampNow)
+    else if (
+      event.inputStamp !==
+      (isS2220InputStampV2(event.inputStamp)
+        ? await repo.loadS2220InputStamp(ctx, exam, row.id)
+        : await asoRepo.loadAsoExamFactsStamp(ctx, exam))
+    )
       staleReasons.push({
         code: "exam.changed_after_generation",
         message: S2220_INPUT_CHANGED_MESSAGE,

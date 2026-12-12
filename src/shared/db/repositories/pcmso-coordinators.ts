@@ -78,7 +78,12 @@ function flatten(r: {
   return { ...assignment, ...medico };
 }
 
-async function historyTx(tx: TenantTransaction, orgId: string, companyId: string) {
+/** Histórico de designações da empresa na transação de quem chama (S-2220, NOB-110 Q-02). */
+export async function coordinatorHistoryTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+) {
   const rows = await tx
     .select(rowSelection)
     .from(assignments)
@@ -98,7 +103,7 @@ export async function listCoordinatorAssignments(
 ): Promise<CoordinatorAssignmentRow[]> {
   return actorTx(ctx, async (tx) => {
     await assertCompany(tx, ctx.tenantId, companyId);
-    return historyTx(tx, ctx.tenantId, companyId);
+    return coordinatorHistoryTx(tx, ctx.tenantId, companyId);
   });
 }
 
