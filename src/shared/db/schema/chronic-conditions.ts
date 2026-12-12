@@ -16,7 +16,6 @@ import {
 
 import { appRuntimeRole } from "../roles";
 import { companies } from "./companies";
-import { coordinatorAssignmentInForceToday } from "./coordinator-in-force";
 import { employees } from "./employees";
 import { companyModuleScope } from "./module-policy";
 import { orgs } from "./orgs";
@@ -25,35 +24,31 @@ const tenantScope = sql`org_id = current_setting('app.current_org', true)`;
 const actor = sql`current_setting('app.current_actor', true)`;
 
 /**
- * Conta da sessão com acesso clínico às condições crônicas do trabalhador na empresa (NOB-143):
- * profissional com identidade verificada (função central `actor_clinical_medico_ids`, NOB-158)
- * que é o examinador de algum exame do trabalhador realizado NESTA empresa ou o coordenador do
- * PCMSO da empresa com designação em vigor hoje, única (NOB-109). É o mesmo modelo do prontuário
- * do exame (`clinicianFor`, NOB-155) e da área clínica do afastamento, por empresa (MED-07).
- * Papel no escritório (owner, colaborador) não substitui o vínculo. Com `medico`, exige também
- * que o profissional registrado na linha seja o da conta.
+ * Conta da sessão com acesso clínico às condições crônicas do trabalhador na empresa (NOB-143;
+ * NOB-110 F2c, mínimo privilégio, 0111): a função `chronic_access_medico_ids` do banco devolve os
+ * profissionais da conta (identidade verificada, `actor_clinical_medico_ids`, NOB-158) que são
+ * - examinador de exame NÃO anulado do trabalhador nesta empresa realizado nos últimos
+ *   `chronic_examiner_window_days()` dias (30, data de São Paulo; D4.1), ou
+ * - coordenador do PCMSO da empresa com designação em vigor hoje, única (NOB-109), com o
+ *   trabalhador coerente com a empresa (C-14).
+ * Ler e gravar têm o mesmo escopo (D4.2). Papel no escritório (owner, colaborador) não substitui o
+ * vínculo. Com `medico`, exige também que o profissional registrado na linha seja um desses.
+ * Sessão sem tenant ou de outro tenant: conjunto vazio (nunca erro dentro da policy).
  */
-export function chronicClinicianFor(
+export function chronicReaderFor(
   orgId: SQLWrapper,
   companyId: SQLWrapper,
   employeeId: SQLWrapper,
   medico?: SQLWrapper,
 ): SQL {
-  const sameMedico = medico ? sql` and c.medico_id = ${medico}` : sql``;
-  return sql`exists (select 1 from public.actor_clinical_medico_ids(${orgId}) c(medico_id)
-        where true${sameMedico}
-          and (exists (select 1 from public.health_exams h
-                where h.org_id = ${orgId} and h.company_id = ${companyId}
-                  and h.employee_id = ${employeeId} and h.doctor_id = c.medico_id)
-            or exists (select 1 from public.pcmso_coordinator_assignments a
-                where a.org_id = ${orgId} and a.company_id = ${companyId} and a.medico_id = c.medico_id
-                  and ${coordinatorAssignmentInForceToday("a")})))`;
+  const sameMedico = medico ? sql` and r.medico_id = ${medico}` : sql``;
+  return sql`exists (select 1 from public.chronic_access_medico_ids(${orgId}, ${companyId}, ${employeeId}) r(medico_id) where true${sameMedico})`;
 }
 
 /**
  * Condições crônicas do trabalhador no prontuário segregado (NOB-143, NR-7 7.5.8 II a 1). Dado
- * de saúde sensível (LGPD art. 11): só o médico examinador ou o coordenador vinculado lê e grava
- * (servidor e RLS). Nunca vai ao ASO, ao PCMSO, ao relatório analítico ou a exportação.
+ * de saúde sensível (LGPD art. 11): só o médico examinador (exame não anulado na janela, 0111) ou
+ * o coordenador vinculado em vigor lê e grava (servidor e RLS, `chronicReaderFor`). Nunca vai ao ASO, ao PCMSO, ao relatório analítico ou a exportação.
  * - `description`: texto livre escrito pelo médico; `icd10_code` opcional, só formato;
  * - `follow_up_periodicity_months`: periodicidade de acompanhamento SUGERIDA. Só vale depois de
  *   confirmada por médico (`periodicity_confirmed_*`); mudar o valor desfaz a confirmação
@@ -150,22 +145,22 @@ export const employeeChronicConditions = pgTable(
       as: "restrictive",
       for: "all",
       to: appRuntimeRole,
-      using: chronicClinicianFor(t.orgId, t.companyId, t.employeeId),
-      withCheck: chronicClinicianFor(t.orgId, t.companyId, t.employeeId),
+      using: chronicReaderFor(t.orgId, t.companyId, t.employeeId),
+      withCheck: chronicReaderFor(t.orgId, t.companyId, t.employeeId),
     }),
     // Inclusão em nome da conta e do profissional dela; a confirmação é um ato separado.
     pgPolicy("employee_chronic_conditions_insert", {
       as: "restrictive",
       for: "insert",
       to: appRuntimeRole,
-      withCheck: sql`${t.createdBy} = ${actor} and ${t.updatedBy} = ${actor} and ${t.periodicityConfirmedBy} is null and ${t.createdByMedicoId} = ${t.updatedByMedicoId} and ${chronicClinicianFor(t.orgId, t.companyId, t.employeeId, t.createdByMedicoId)}`,
+      withCheck: sql`${t.createdBy} = ${actor} and ${t.updatedBy} = ${actor} and ${t.periodicityConfirmedBy} is null and ${t.createdByMedicoId} = ${t.updatedByMedicoId} and ${chronicReaderFor(t.orgId, t.companyId, t.employeeId, t.createdByMedicoId)}`,
     }),
     pgPolicy("employee_chronic_conditions_update", {
       as: "restrictive",
       for: "update",
       to: appRuntimeRole,
       using: sql`true`,
-      withCheck: sql`${t.updatedBy} = ${actor} and ${chronicClinicianFor(t.orgId, t.companyId, t.employeeId, t.updatedByMedicoId)}`,
+      withCheck: sql`${t.updatedBy} = ${actor} and ${chronicReaderFor(t.orgId, t.companyId, t.employeeId, t.updatedByMedicoId)}`,
     }),
   ],
 ).enableRLS();

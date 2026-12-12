@@ -19,6 +19,8 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 }));
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
+import { todayInSaoPaulo } from "@/shared/dates";
+import { addDays } from "@/shared/domains/medicine/nr7-schedule-rules";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import {
@@ -74,6 +76,9 @@ const COORDINATOR = "aaaaaaaa-0000-4000-8000-000000000081";
 const EXAMINER = "aaaaaaaa-0000-4000-8000-000000000082";
 const OTHER_DOCTOR = "aaaaaaaa-0000-4000-8000-000000000083";
 const MARK = "EXEMPLO-CONDICAO-CRONICA-SIGILOSA";
+// NOB-110 F2c (0111): o examinador só acessa com exame não anulado dos últimos 30 dias; as datas
+// fixas antigas (2026-10-20, 2026-11-20) saíram da janela. Datas relativas a hoje (São Paulo).
+const daysAgo = (n: number) => addDays(todayInSaoPaulo(), -n);
 
 const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
   new NextRequest("http://localhost/api/v1/health-exams", {
@@ -137,7 +142,7 @@ const params2 = (id: string, conditionId: string) => ({
       employeeId: I.employeeA,
       doctorId: EXAMINER,
       examType: "periodic",
-      performedAt: "2026-10-20",
+      performedAt: daysAgo(10),
       aptitude: "fit",
       clinicalExamModality: "in_person",
     });
@@ -513,7 +518,7 @@ const params2 = (id: string, conditionId: string) => ({
       employeeId: I.employeeA,
       doctorId: EXAMINER_A2,
       examType: "periodic",
-      performedAt: "2026-11-20",
+      performedAt: daysAgo(5),
       aptitude: "fit",
       clinicalExamModality: "in_person",
     });
