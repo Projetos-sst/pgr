@@ -750,6 +750,9 @@ export const asoDeliveries = pgTable(
     // entram (são conferidos no registro e na liberação). A disponibilização do fluxo B confere
     // também o nome normalizado e as aptidões específicas (`aso_external_doc_diverges`) e, no
     // legado, conclusão × apto/inapto: o SQL direto do app_runtime não aceita o que o app recusa.
+    // NOB-110 (auditoria C-04, 0107): o PEDIDO de via física é sempre registrado (documento vigente,
+    // trabalhador e hash conferidos), mesmo com pendência ou divergência; as condições de eficácia
+    // valem só para disponibilizar (`made_available`).
     pgPolicy("aso_deliveries_insert", {
       as: "restrictive",
       for: "insert",
@@ -763,7 +766,7 @@ export const asoDeliveries = pgTable(
           and s.health_exam_id = ${t.healthExamId} and s.file_sha256 = ${t.documentSha256})
         and (${t.kind} = 'voided' or not exists (select 1 from public.aso_signed_documents r
           where r.org_id = ${t.orgId} and r.replaces_id = ${t.signedDocumentId}))
-        and (${t.kind} not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e
+        and (${t.kind} <> 'made_available' or exists (select 1 from public.aso_signed_documents e
           where e.id = ${t.signedDocumentId} and e.org_id = ${t.orgId}
             and (exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'

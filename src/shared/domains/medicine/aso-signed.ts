@@ -573,6 +573,14 @@ export const ASO_OUTDATED_DELIVERY_MESSAGE =
 export const ASO_RESULT_PENDING_DELIVERY_MESSAGE =
   "O ASO assinado vigente não pode ser disponibilizado ao trabalhador: há complementar com resultado pendente neste exame (ou no aproveitado). Atualize a situação do resultado quando ele estiver disponível; se o ASO não corresponder mais ao exame, registre a substituição. O pedido de via física continua sendo registrado.";
 
+/**
+ * NOB-110 (auditoria C-04): o pedido de via física foi registrado, mas o ASO vigente ainda não pode
+ * ser entregue. Orienta a resolver a pendência; nunca declara o documento válido.
+ */
+export function physicalCopyPendingNotice(handOverProblem: string): string {
+  return `Pedido de via física registrado. O registro do pedido não torna o ASO válido nem conta como entrega. ${handOverProblem}`;
+}
+
 /** Vigente do fluxo A com prévia v1–v3 e aproveitamento vigente hoje (A6). */
 export const ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE =
   "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a prévia assinada é de versão anterior ao registro de aproveitamento de exame complementar, e hoje o exame tem aproveitamento aceito. Registre a substituição do ASO a partir de uma nova prévia; até lá, entrega e S-2220 ficam bloqueados.";

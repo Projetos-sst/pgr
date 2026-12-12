@@ -358,5 +358,44 @@ const handOver = {
         ),
       ).toMatchObject({ ok: false, code: "42501" });
     });
+
+    it("C-04: com divergência (nome) ou resultado pendente, o pedido de via física é registrado (app e SQL) com orientação; a entrega não", async () => {
+      await approvePlan([], "Plano fictício.");
+      const { exam, signed } = await effectiveExternalAso();
+      await admin`update employees set full_name='Outra Pessoa Fictícia' where id=${I.employeeA}`;
+      const copy = await registerDelivery(staff, exam.id, physicalCopyRequest, null);
+      expect(copy).toMatchObject({
+        kind: "physical_copy_requested",
+        pendingNotice: expect.stringMatching(
+          /não torna o ASO válido nem conta como entrega/,
+        ),
+      });
+      expect(
+        await settle(
+          forge(exam.id, signed.id, signed.fileSha256, "physical_copy_requested", null),
+        ),
+      ).toEqual({ ok: true });
+      const hemogram = await addProcedure(staff, exam.id, {
+        code: "0693",
+        performedAt: "2026-10-19",
+      });
+      await setProcedureResultStatus(staff, exam.id, hemogram.id, {
+        resultStatus: "pending",
+      });
+      await expect(
+        registerDelivery(staff, exam.id, physicalCopyRequest, null),
+      ).resolves.toMatchObject({
+        pendingNotice: expect.stringMatching(/resultado pendente/),
+      });
+      expect(
+        await settle(registerDelivery(staff, exam.id, handOver, null)),
+      ).toMatchObject({
+        ok: false,
+        code: "VALIDATION",
+      });
+      expect(
+        await admin`select kind from aso_deliveries where health_exam_id=${exam.id}`,
+      ).toHaveLength(3);
+    });
   },
 );

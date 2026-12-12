@@ -585,11 +585,11 @@ const NOT_EFFECTIVE_CAUSE: Partial<Record<ExternalConferenceStatus, string>> = {
 
 export function externalNotEffectiveDeliveryMessage(
   status: ExternalConferenceStatus | string | null | undefined,
-  kind: "made_available" | "physical_copy_requested" = "made_available",
 ): string {
   const cause =
     NOT_EFFECTIVE_CAUSE[status as ExternalConferenceStatus] ?? "ele ainda não é efetivo";
-  return `O ASO assinado vigente não é efetivo: ${cause}. Ele não pode ser disponibilizado ao trabalhador${kind === "physical_copy_requested" ? " nem ter pedido de via física registrado" : ""}.`;
+  // NOB-110 (auditoria C-04): o pedido de via física continua sendo registrado.
+  return `O ASO assinado vigente não é efetivo: ${cause}. Ele não pode ser disponibilizado ao trabalhador até a pendência ser resolvida; o pedido de via física continua sendo registrado.`;
 }
 
 export const EXTERNAL_RELEASE_FORBIDDEN_MESSAGE =

@@ -991,13 +991,15 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
             ))}
           </ul>
         ) : null}
-        {currentSigned && deliveryData && currentSigned.effective === false ? (
-          <p className="text-amber-900">
-            {externalNotEffectiveDeliveryMessage(currentSigned.externalStatus)}
-          </p>
-        ) : null}
-        {currentSigned && deliveryData && currentSigned.effective !== false ? (
-          <AsoDeliveryForm examId={id} />
+        {currentSigned && deliveryData ? (
+          <AsoDeliveryForm
+            examId={id}
+            handOverBlocked={
+              currentSigned.effective === false
+                ? externalNotEffectiveDeliveryMessage(currentSigned.externalStatus)
+                : null
+            }
+          />
         ) : null}
       </section>
       {latest && !latest.ok ? (

@@ -41,6 +41,7 @@ import {
   ASO_EXAM_CHANGED_DURING_WRITE_MESSAGE,
   ASO_OUTDATED_DELIVERY_MESSAGE,
   ASO_RESULT_PENDING_DELIVERY_MESSAGE,
+  physicalCopyPendingNotice,
   ASO_SIGNED_PREVIEW_STALE_MESSAGE,
   asoExamFactsStamp,
   currentSignedAso,
@@ -2509,6 +2510,11 @@ export type AsoDeliveryItem = Omit<
   occurredAt: string;
   recordedAt: string;
   hasEvidence: boolean;
+  /**
+   * Só na resposta do registro de um pedido de via física (auditoria C-04): o pedido foi
+   * registrado, mas o ASO vigente ainda não pode ser entregue — a orientação diz o que resolver.
+   */
+  pendingNotice?: string;
 };
 
 function toDeliveryItem(row: AsoDelivery): AsoDeliveryItem {
@@ -2618,7 +2624,18 @@ export async function insertAsoDelivery(
             recordedBy: ctx.userId,
           })
           .returning();
-        return toDeliveryItem(row);
+        // NOB-110 (auditoria C-04): o pedido fica registrado; se o ASO ainda não pode ser entregue,
+        // a resposta orienta a resolver a pendência sem declarar o documento válido.
+        const handOverProblem =
+          input.kind === "physical_copy_requested"
+            ? await handOverProblemTx(tx, ctx, exam, current)
+            : null;
+        return {
+          ...toDeliveryItem(row),
+          ...(handOverProblem
+            ? { pendingNotice: physicalCopyPendingNotice(handOverProblem) }
+            : {}),
+        };
       } catch (error) {
         deliveryRejected(error);
       }
@@ -2630,19 +2647,30 @@ export async function insertAsoDelivery(
  * ASO assinado vigente que pode receber o registro (`kind`), na transação de quem chama — a mesma
  * conferência antes do upload do comprovante (`assertAsoDeliverable`) e, com o exame travado, na
  * gravação:
- * - um só vigente; sem ASO assinado não há entrega (a prévia não é ASO);
- * - NOB-163 (P4): ASO externo com pendência clínica sem liberação não é efetivo — nem entrega nem
- *   pedido de via física;
- * - NOB-110 (A3, decisão de produto): DISPONIBILIZAR exige que o ASO ainda corresponda aos fatos
- *   INTRÍNSECOS do exame (`deliveryOutdatedTx`). Riscos do PGR, GES/função atuais, dados da empresa
- *   e itens do plano não impedem (ficam como aviso, MED-11). O pedido de via física nunca é recusado
- *   por desatualização: o trabalhador pede a cópia do próprio ASO.
+ * - um só vigente; sem ASO assinado não há entrega nem pedido (a prévia não é ASO);
+ * - DISPONIBILIZAR (`made_available`) exige ASO efetivo e ainda correspondente aos fatos do exame
+ *   (`handOverProblemTx`);
+ * - NOB-110 (auditoria C-04): o PEDIDO de via física (`physical_copy_requested`) é SEMPRE
+ *   registrado, mesmo com pendência ou divergência — é a manifestação do trabalhador (NR-7
+ *   7.5.19), não um ato clínico nem a entrega. Registrar o pedido não torna o ASO válido.
  */
 async function deliverableCurrentTx(
   tx: TenantTransaction,
   ctx: TenantContext,
   exam: Awaited<ReturnType<typeof findExam>>,
   kind: AsoDeliveryInput["kind"],
+): Promise<AsoSignedDocument> {
+  const current = await currentSignedForDeliveryTx(tx, ctx, exam);
+  if (kind !== "made_available") return current;
+  const problem = await handOverProblemTx(tx, ctx, exam, current);
+  if (problem) throw new ValidationError(problem);
+  return current;
+}
+
+async function currentSignedForDeliveryTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
 ): Promise<AsoSignedDocument> {
   const signedRows = await signedOfExamTx(tx, ctx.tenantId, exam.id);
   const currents = signedCurrentRows(signedRows);
@@ -2652,23 +2680,31 @@ async function deliverableCurrentTx(
     throw new ValidationError(
       "O exame não tem ASO assinado registrado. A prévia não é ASO e não pode ser entregue.",
     );
-  if (kind !== "made_available" && kind !== "physical_copy_requested") return current;
+  return current;
+}
+
+/**
+ * Por que o ASO vigente não pode ser DISPONIBILIZADO agora (`null` = pode):
+ * - não efetivo (fluxo B: resultado pendente registrado, liberação aguardada, revisão clínica);
+ * - NOB-110 (auditoria C-02): resultado pendente registrado depois do ASO do fluxo A;
+ * - NOB-110 (A3, decisão de produto): não corresponde mais aos fatos INTRÍNSECOS do exame
+ *   (`deliveryOutdatedTx`). Riscos do PGR, GES/função atuais, dados da empresa e itens do plano não
+ *   impedem (ficam como aviso, MED-11).
+ */
+async function handOverProblemTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+  current: AsoSignedDocument,
+): Promise<string | null> {
   const { items } = await signedItemsWithExamStateTx(tx, ctx, exam);
   const item = items.find((i) => i.id === current.id);
-  if (!item?.effective)
-    throw new ValidationError(
-      externalNotEffectiveDeliveryMessage(item?.externalStatus, kind),
-    );
-  // NOB-110 (auditoria C-02): resultado pendente registrado depois do ASO do fluxo A também impede
-  // disponibilizar (o fluxo B já cai em `pending_result`, não efetivo).
-  if (kind === "made_available" && current.origin === "examiner" && item.resultPending)
-    throw new ValidationError(ASO_RESULT_PENDING_DELIVERY_MESSAGE);
-  if (
-    kind === "made_available" &&
-    (await deliveryOutdatedTx(tx, ctx.tenantId, exam, current, item))
-  )
-    throw new ValidationError(ASO_OUTDATED_DELIVERY_MESSAGE);
-  return current;
+  if (!item?.effective) return externalNotEffectiveDeliveryMessage(item?.externalStatus);
+  if (current.origin === "examiner" && item.resultPending)
+    return ASO_RESULT_PENDING_DELIVERY_MESSAGE;
+  if (await deliveryOutdatedTx(tx, ctx.tenantId, exam, current, item))
+    return ASO_OUTDATED_DELIVERY_MESSAGE;
+  return null;
 }
 
 /**

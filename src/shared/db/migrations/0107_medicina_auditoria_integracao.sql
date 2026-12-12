@@ -128,7 +128,7 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
           and s.health_exam_id = "aso_deliveries"."health_exam_id" and s.file_sha256 = "aso_deliveries"."document_sha256")
         and ("aso_deliveries"."kind" = 'voided' or not exists (select 1 from public.aso_signed_documents r
           where r.org_id = "aso_deliveries"."org_id" and r.replaces_id = "aso_deliveries"."signed_document_id"))
-        and ("aso_deliveries"."kind" not in ('made_available','physical_copy_requested') or exists (select 1 from public.aso_signed_documents e
+        and ("aso_deliveries"."kind" <> 'made_available' or exists (select 1 from public.aso_signed_documents e
           where e.id = "aso_deliveries"."signed_document_id" and e.org_id = "aso_deliveries"."org_id"
             and (exists (select 1 from public.aso_external_releases rl
               where rl.org_id = e.org_id and rl.signed_aso_id = e.id and rl.action = 'released'
