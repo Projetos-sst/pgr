@@ -5,6 +5,7 @@ import {
   asc,
   desc,
   eq,
+  gt,
   inArray,
   isNull,
   max,
@@ -2734,12 +2735,19 @@ async function deliveryOutdatedTx(
   current: AsoSignedDocument,
   item: AsoSignedItem,
 ): Promise<boolean> {
-  if (current.origin === "examiner")
+  if (current.origin === "examiner") {
+    // C-10: ASO v1 (sem versão) não cobria dispensas; dispensa ou revogação depois do registro.
+    if (
+      current.examFingerprintVersion === null &&
+      (await waiverChangedAfterTx(tx, orgId, exam.id, current.registeredAt))
+    )
+      return true;
     return (
       current.examFingerprint !== null &&
       current.examFingerprint !==
         (await intrinsicFingerprintTx(tx, orgId, exam.id, current.examFingerprintVersion))
     );
+  }
   if (current.docWorkerName !== null)
     return (
       item.outdated === true ||
@@ -2765,6 +2773,31 @@ async function registeredPendingTx(
     sql`select public.aso_exam_has_pending_result(${orgId}, ${examId}::uuid) as pending`,
   )) as unknown as { pending: boolean }[];
   return row?.pending === true;
+}
+
+/**
+ * NOB-110 (auditoria C-10): no ASO do fluxo A com impressão v1 (sem versão), que não cobria
+ * dispensas, houve dispensa ou revogação registrada depois do registro do ASO? A mesma condição da
+ * policy de entrega. O documento e a impressão histórica não mudam.
+ */
+async function waiverChangedAfterTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+  registeredAt: Date,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: waivers.id })
+    .from(waivers)
+    .where(
+      and(
+        eq(waivers.orgId, orgId),
+        eq(waivers.healthExamId, examId),
+        gt(waivers.recordedAt, registeredAt),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
 
 /**

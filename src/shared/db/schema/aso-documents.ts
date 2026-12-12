@@ -762,6 +762,9 @@ export const asoDeliveries = pgTable(
     // entram (são conferidos no registro e na liberação). A disponibilização do fluxo B confere
     // também o nome normalizado e as aptidões específicas (`aso_external_doc_diverges`) e, no
     // legado, conclusão × apto/inapto: o SQL direto do app_runtime não aceita o que o app recusa.
+    // NOB-110 (auditoria C-10, 0107): a v2 da impressão inclui dispensas e revogações; no ASO v1
+    // (sem versão), que não as cobria, dispensa ou revogação registrada depois do registro do ASO
+    // impede disponibilizar — sem alterar o documento nem a impressão histórica.
     // NOB-110 (auditoria C-04, 0107): o PEDIDO de via física é sempre registrado (documento vigente,
     // trabalhador e hash conferidos), mesmo com pendência ou divergência; as condições de eficácia
     // valem só para disponibilizar (`made_available`).
@@ -804,7 +807,10 @@ export const asoDeliveries = pgTable(
               or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
               or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint_at(e.org_id, e.health_exam_id,
-                e.exam_fingerprint_version))))`,
+                e.exam_fingerprint_version))
+            and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint_version is not null
+              or not exists (select 1 from public.aso_procedure_waivers w where w.org_id = e.org_id
+                and w.health_exam_id = e.health_exam_id and w.recorded_at > e.registered_at))))`,
     }),
   ],
 ).enableRLS();

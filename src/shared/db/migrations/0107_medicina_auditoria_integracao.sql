@@ -11,7 +11,9 @@ ALTER FUNCTION public.aso_exam_intrinsic_fingerprint(text, uuid) SET timezone = 
 -- com to_char('YYYY-MM-DD'), DateStyle e fuso fixos na função (ISO, UTC). Mesmos fatos da v1 (tipo,
 -- data, modalidade, examinador, aptidão, conclusões do examinador, aptidões específicas e trocas de
 -- examinador, complementares e aproveitamentos). ASO do fluxo A registrado a partir da 0107 grava a
--- v2 com exam_fingerprint_version = 2. SECURITY INVOKER: lê com a RLS de quem consulta.
+-- v2 com exam_fingerprint_version = 2. Pela auditoria C-10, a v2 inclui também as dispensas e
+-- revogações e, havendo dispensa, a data de desligamento: dispensa revogada (ou que perde efeito)
+-- depois da assinatura desatualiza o ASO. SECURITY INVOKER: lê com a RLS de quem consulta.
 CREATE OR REPLACE FUNCTION public.aso_exam_intrinsic_fingerprint_v2(p_org text, p_exam uuid)
 RETURNS text
 LANGUAGE sql
@@ -45,6 +47,21 @@ AS $fn$
        WHERE ev.org_id = p_org AND ev.health_exam_id = p_exam AND ev.kind = 'examiner_changed'
       UNION ALL
       SELECT 'f:' || public.aso_exam_review_fingerprint(p_org, p_exam)
+      -- C-10: dispensas e revogações (todas as linhas, só inclusão) e, havendo dispensa, a data de
+      -- desligamento do trabalhador (referência da janela do Anexo II 4.1.1).
+      UNION ALL
+      SELECT 'w:' || w.id::text || ':' || w.action || ':' || w.procedure_code || ':'
+             || coalesce(w.other_description, '-') || ':' || coalesce(w.reason_category, '-') || ':'
+             || coalesce(w.normative_ref, '-') || ':' || coalesce(w.revokes_id::text, '-')
+        FROM public.aso_procedure_waivers w
+       WHERE w.org_id = p_org AND w.health_exam_id = p_exam
+      UNION ALL
+      SELECT 'd:' || coalesce(to_char(emp.dismissal_date, 'YYYY-MM-DD'), '-')
+        FROM public.health_exams h
+        JOIN public.employees emp ON emp.id = h.employee_id AND emp.org_id = h.org_id
+       WHERE h.org_id = p_org AND h.id = p_exam
+         AND EXISTS (SELECT 1 FROM public.aso_procedure_waivers w2
+                      WHERE w2.org_id = p_org AND w2.health_exam_id = p_exam)
     ) items
 $fn$;
 --> statement-breakpoint
@@ -326,4 +343,7 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
               or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and ("aso_deliveries"."kind" <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
               or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint_at(e.org_id, e.health_exam_id,
-                e.exam_fingerprint_version)))));
+                e.exam_fingerprint_version))
+            and ("aso_deliveries"."kind" <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint_version is not null
+              or not exists (select 1 from public.aso_procedure_waivers w where w.org_id = e.org_id
+                and w.health_exam_id = e.health_exam_id and w.recorded_at > e.registered_at)))));
