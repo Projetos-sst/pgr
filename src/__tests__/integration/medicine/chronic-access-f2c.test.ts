@@ -20,16 +20,30 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 }));
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import { todayInSaoPaulo } from "@/shared/dates";
+import { formatCivilDate, todayInSaoPaulo } from "@/shared/dates";
+import { CHRONIC_EXAMINER_WINDOW_DAYS } from "@/shared/domains/medicine/chronic-conditions";
 import { addDays } from "@/shared/domains/medicine/nr7-schedule-rules";
-import { annulHealthExam, createHealthExam } from "@/shared/db/repositories/health-exams";
 import {
+  annulHealthExam,
+  createHealthExam,
+  reinstateHealthExam,
+} from "@/shared/db/repositories/health-exams";
+import {
+  confirmChronicPeriodicity,
   createChronicCondition,
   getChronicCondition,
   listChronicConditions,
   updateChronicCondition,
 } from "@/shared/server/medicine/chronic-conditions-core";
 import { listChronicConditionsAction } from "@/shared/server/actions/medicine/chronic-conditions";
+import { getLiveNominalSchedule } from "@/shared/server/medicine/nominal-schedule-core";
+import {
+  approve,
+  createDraft,
+  decideItem,
+  getPlan,
+} from "@/shared/server/medicine/exam-plan-core";
+import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import {
   GET as LIST,
   POST as CREATE,
@@ -178,11 +192,39 @@ const params2 = (id: string, conditionId: string) => ({
       const row = await createChronicCondition(examiner, exam.id, {
         description: `${MARK} condição recente`,
       });
-      expect((await listChronicConditions(examiner, exam.id)).conditions).toHaveLength(1);
-      expect((await LIST(req(examiner), params(exam.id))).status).toBe(200);
+      const listed = await listChronicConditions(examiner, exam.id);
+      expect(listed).toMatchObject({
+        basis: "examiner",
+        accessUntil: addDays(daysAgo(10), CHRONIC_EXAMINER_WINDOW_DAYS),
+      });
+      expect(listed.conditions).toHaveLength(1);
+      const res = await LIST(req(examiner), params(exam.id));
+      expect(res.status).toBe(200);
+      expect((await res.json()).accessUntil).toBe(daysAgo(-20));
       expect((await SHOW(req(examiner), params2(exam.id, row.id))).status).toBe(200);
+      expect(
+        (
+          await UPDATE(
+            req(examiner, "PUT", { description: "Atualizada pelo REST, fictícia." }),
+            params2(exam.id, row.id),
+          )
+        ).status,
+      ).toBe(200);
       expect(await visibleTo("examiner")).toBe(1);
       expect(await forgeUpdate("examiner", EXAMINER, row.id)).toBe(1);
+      // Coordenador: sem prazo.
+      expect(await listChronicConditions(coordinator, exam.id)).toMatchObject({
+        basis: "coordinator",
+        accessUntil: null,
+      });
+      // Trilha: a base registrada é a do acesso às condições.
+      const trail = await admin<{ actor_user_id: string; basis: string }[]>`
+        select distinct actor_user_id, basis from clinical_record_access_events
+         where action in ('chronic_read','chronic_recorded') order by actor_user_id`;
+      expect(trail).toEqual([
+        { actor_user_id: "coord", basis: "coordinator" },
+        { actor_user_id: "examiner", basis: "examiner" },
+      ]);
     });
 
     it("examinador só com exame de 31+ dias: sem acesso (servidor, Action, REST e SQL direto)", async () => {
@@ -209,7 +251,11 @@ const params2 = (id: string, conditionId: string) => ({
       expect(JSON.stringify(action)).not.toContain(MARK);
       const res = await LIST(req(examiner), params(old.id));
       expect(res.status).toBe(403);
-      expect(JSON.stringify(await res.json())).not.toContain(MARK);
+      const body = JSON.stringify(await res.json());
+      expect(body).not.toContain(MARK);
+      // Mensagem própria: prazo encerrado ontem (31 - 30 = 1 dia atrás), sem lista nem contagem.
+      expect(body).toContain(`encerrado em ${formatCivilDate(daysAgo(1), "br")}`);
+      expect(body).toContain("coordenador do PCMSO em vigor");
       expect((await SHOW(req(examiner), params2(old.id, row.id))).status).toBe(403);
       expect(
         (await CREATE(req(examiner, "POST", { description: "x" }), params(old.id)))
@@ -341,6 +387,122 @@ const params2 = (id: string, conditionId: string) => ({
         return tx`select count(*)::int as n from employee_chronic_conditions`;
       });
       expect((noTenant as unknown as { n: number }[])[0].n).toBe(0);
+    });
+
+    it("anulação reativada (0108) devolve o acesso; anulada de novo, tira", async () => {
+      const exam = await examOn(daysAgo(3));
+      await createChronicCondition(examiner, exam.id, { description: "Fictícia." });
+      await annulHealthExam(
+        staff,
+        exam.id,
+        "Exame lançado no trabalhador errado, fictício.",
+      );
+      expect(await visibleTo("examiner")).toBe(0);
+      await reinstateHealthExam(owner, exam.id, "Anulação feita por engano, fictício.");
+      expect(await visibleTo("examiner")).toBe(1);
+      expect((await listChronicConditions(examiner, exam.id)).conditions).toHaveLength(1);
+    });
+
+    it("contrato TS x SQL, função SECURITY INVOKER com search_path fixo e EXECUTE só para o app_runtime", async () => {
+      const [{ days }] = (await asRuntime(
+        "examiner",
+        (tx) => tx`select public.chronic_examiner_window_days() as days`,
+      )) as unknown as { days: number }[];
+      expect(days).toBe(CHRONIC_EXAMINER_WINDOW_DAYS);
+      const fns = await admin<
+        {
+          proname: string;
+          prosecdef: boolean;
+          proconfig: string[];
+          public_exec: boolean;
+          runtime_exec: boolean;
+        }[]
+      >`select proname, prosecdef, proconfig,
+          has_function_privilege('public', p.oid, 'EXECUTE') as public_exec,
+          has_function_privilege('app_runtime', p.oid, 'EXECUTE') as runtime_exec
+          from pg_proc p where pronamespace = 'public'::regnamespace
+           and proname in ('chronic_access_medico_ids', 'chronic_examiner_window_days')
+         order by proname`;
+      expect(fns).toEqual([
+        {
+          proname: "chronic_access_medico_ids",
+          prosecdef: false,
+          proconfig: ["search_path=public, pg_temp"],
+          public_exec: false,
+          runtime_exec: true,
+        },
+        {
+          proname: "chronic_examiner_window_days",
+          prosecdef: false,
+          proconfig: ["search_path=public, pg_temp"],
+          public_exec: false,
+          runtime_exec: true,
+        },
+      ]);
+      // Outro tenant ou sem tenant: conjunto vazio, sem erro.
+      const exam = await examOn(daysAgo(1));
+      const ids = (org: string | null) =>
+        runtime
+          .begin(async (tx) => {
+            if (org !== null)
+              await tx`select set_config('app.current_org', ${org}, true)`;
+            await tx`select set_config('app.current_actor', 'examiner', true)`;
+            return tx`select count(*)::int as n from public.chronic_access_medico_ids('org_a', ${I.companyA}::uuid, ${I.employeeA}::uuid)`;
+          })
+          .then((rows) => (rows as unknown as { n: number }[])[0].n);
+      expect(await ids("org_a")).toBe(1);
+      expect(await ids("org_b")).toBe(0);
+      expect(await ids("")).toBe(0);
+      expect(await ids(null)).toBe(0);
+      expect(exam.id).toBeTruthy();
+    });
+
+    it("fadiga (D4.3): o predicado antigo continua, sem a janela das condições crônicas", async () => {
+      const policies = await admin<
+        { policyname: string; qual: string | null; with_check: string | null }[]
+      >`
+        select policyname, qual, with_check from pg_policies
+         where tablename = 'fatigue_checkins' and policyname in ('fatigue_checkins_clinician', 'fatigue_checkins_insert')`;
+      expect(policies).toHaveLength(2);
+      for (const p of policies) {
+        const text = `${p.qual ?? ""} ${p.with_check ?? ""}`;
+        expect(text).not.toContain("chronic_access_medico_ids");
+        expect(text).toContain("actor_clinical_medico_ids");
+        expect(text).not.toContain("annulled_at");
+      }
+    });
+
+    it("cronograma (D4.4): condição crônica ativa com periodicidade confirmada não muda o cronograma nominal", async () => {
+      await admin`update companies set cnae='4120-4', main_activity='Construção de edifícios', risk_grade=3 where id=${I.companyA}`;
+      await admin`update risks set noxious_agent_code='02.01.001', possible_injuries='Perda auditiva induzida por ruído' where id=${I.riskA}`;
+      await admin`update employees set admission_date='2025-03-10' where id=${I.employeeA}`;
+      const source = await registerMedicalRiskSource(owner, I.companyA, {
+        kind: "internal",
+        pgrId: I.pgrA,
+      });
+      await admin`update medical_risk_entries set status='validated', reviewed_by='prof', reviewed_at=now() where source_id=${source.id}`;
+      const plan = await createDraft(staff, I.companyA);
+      const [item] = (await getPlan(staff, plan.id)).items;
+      await decideItem(coordinator, plan.id, item.id, {
+        decision: "kept",
+        periodicity: "Admissional, anual e demissional",
+      });
+      await approve(coordinator, plan.id, { note: "Aprovação fictícia." });
+      const exam = await examOn(daysAgo(3));
+      const before = await getLiveNominalSchedule(owner, I.companyA);
+      expect(before.plan).not.toBeNull();
+      expect(before.schedule.rows.length).toBeGreaterThan(0);
+      const row = await createChronicCondition(examiner, exam.id, {
+        description: `${MARK} condição ativa`,
+        status: "active",
+        followUpPeriodicityMonths: 6,
+      });
+      await confirmChronicPeriodicity(coordinator, exam.id, row.id, {
+        followUpPeriodicityMonths: 6,
+      });
+      const after = await getLiveNominalSchedule(owner, I.companyA);
+      expect(after).toEqual(before);
+      expect(JSON.stringify(after)).not.toContain(MARK);
     });
   },
 );
