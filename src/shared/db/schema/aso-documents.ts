@@ -746,6 +746,10 @@ export const asoDeliveries = pgTable(
     // ASO efetivo (pendência clínica do ASO externo liberada, NOB-163 P4; desde a 0101 também a
     // revisão clínica derivada: complementar alterado ou sem interpretação depois do registro;
     // e nunca com resultado pendente no exame ou no aproveitado, mesmo com liberação).
+    // NOB-110 (auditoria C-03/C-11, 0107): só fatos do PRÓPRIO exame — o plano e o GES de hoje nunca
+    // entram (são conferidos no registro e na liberação). A disponibilização do fluxo B confere
+    // também o nome normalizado e as aptidões específicas (`aso_external_doc_diverges`) e, no
+    // legado, conclusão × apto/inapto: o SQL direto do app_runtime não aceita o que o app recusa.
     pgPolicy("aso_deliveries_insert", {
       as: "restrictive",
       for: "insert",
@@ -775,6 +779,12 @@ export const asoDeliveries = pgTable(
               or public.aso_external_conference_problem(e.org_id, e.health_exam_id, e.company_id,
                 e.doc_worker_name, e.doc_worker_cpf, e.doc_company_cnpj, e.doc_exam_type,
                 e.doc_exam_date, e.signer_registration, e.signer_uf, e.conclusion) is null)
+            and (${t.kind} <> 'made_available' or e.origin <> 'external_clinic' or e.doc_worker_name is null
+              or not public.aso_external_doc_diverges(e.org_id, e.health_exam_id, e.doc_worker_name,
+                e.doc_specific_aptitudes))
+            and (${t.kind} <> 'made_available' or e.origin <> 'external_clinic' or e.doc_worker_name is not null
+              or not exists (select 1 from public.health_exams hx where hx.id = e.health_exam_id
+                and hx.org_id = e.org_id and hx.aptitude::text in ('fit','unfit') and hx.aptitude::text <> e.conclusion))
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner'
               or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null

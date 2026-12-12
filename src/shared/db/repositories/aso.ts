@@ -59,7 +59,7 @@ import {
   externalReleaseInForce,
   EXTERNAL_RELEASE_SUPERSEDED_REVOCATION,
   externalAsoModalityProblem,
-  EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE,
+  externalNotEffectiveDeliveryMessage,
   EXTERNAL_RELEASE_FORBIDDEN_MESSAGE,
   EXTERNAL_RELEASE_SELF_MESSAGE,
   EXTERNAL_RELEASE_STALE_MESSAGE,
@@ -1711,17 +1711,21 @@ async function signedItemsOfExamTx(
   const conferred = rows.some(
     (r) => r.origin === "external_clinic" && r.docWorkerName !== null,
   );
-  const state =
-    conferred && exam.companyId
-      ? await complementaryStateTx(tx, ctx, exam, exam.companyId)
-      : { pending: [], altered: [] };
+  // NOB-110 (auditoria C-03): a efetividade do ASO já registrado usa só fatos do PRÓPRIO exame —
+  // complementar registrado com resultado pendente (`aso_exam_has_pending_result`, a mesma função
+  // da policy de entrega) e complementar a revisar. O plano aprovado e o GES de hoje não entram: o
+  // "previsto não registrado" é conferido no registro e na liberação, nunca depois.
+  const registeredPending = rows.length
+    ? await registeredPendingTx(tx, ctx.tenantId, exam.id)
+    : false;
   const now = {
-    reviewNeeded: state.altered.length > 0,
-    resultPending: state.pending.length > 0,
+    reviewNeeded:
+      conferred && exam.companyId
+        ? (await alteredOfExamTx(tx, ctx, exam)).length > 0
+        : false,
+    resultPending: registeredPending,
     fingerprint: conferred ? await reviewFingerprintTx(tx, ctx.tenantId, exam.id) : null,
-    registeredPending: rows.length
-      ? await registeredPendingTx(tx, ctx.tenantId, exam.id)
-      : false,
+    registeredPending,
   };
   return {
     rows,
@@ -1818,6 +1822,26 @@ export async function getSignedAso(
  * resultado PENDENTE (no exame ou aproveitado) e os a revisar: alterados ou sem interpretação
  * (NOB-163, P4).
  */
+/** Complementares a revisar (alterado ou sem interpretação), só com os fatos do exame (C-03). */
+async function alteredOfExamTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  exam: Awaited<ReturnType<typeof findExam>>,
+) {
+  const data = await examFactsTx(tx, ctx, exam);
+  return alteredComplementary({
+    procedures: data.procedures.map((p) => ({
+      procedureCode: p.procedureCode,
+      otherDescription: p.otherDescription,
+      performedAt: p.performedAt,
+      resultStatus: p.resultStatus,
+      resultInterpretation: p.resultInterpretation,
+    })),
+    priorProcedures: data.priorProcedures,
+    reuses: data.reuses,
+  });
+}
+
 async function complementaryStateTx(
   tx: TenantTransaction,
   ctx: TenantContext,
@@ -2632,7 +2656,9 @@ async function deliverableCurrentTx(
   const { items } = await signedItemsWithExamStateTx(tx, ctx, exam);
   const item = items.find((i) => i.id === current.id);
   if (!item?.effective)
-    throw new ValidationError(EXTERNAL_ASO_NOT_EFFECTIVE_DELIVERY_MESSAGE);
+    throw new ValidationError(
+      externalNotEffectiveDeliveryMessage(item?.externalStatus, kind),
+    );
   // NOB-110 (auditoria C-02): resultado pendente registrado depois do ASO do fluxo A também impede
   // disponibilizar (o fluxo B já cai em `pending_result`, não efetivo).
   if (kind === "made_available" && current.origin === "examiner" && item.resultPending)

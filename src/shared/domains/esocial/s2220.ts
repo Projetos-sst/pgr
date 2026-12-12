@@ -516,7 +516,7 @@ const NOT_EFFECTIVE_MESSAGES: Record<string, string> = {
   pending_clinical_review:
     "O ASO de clínica externa tem complementar a revisar (alterado ou sem interpretação) sem liberação clínica.",
   pending_result:
-    "O ASO de clínica externa tem complementar previsto não atendido ou com resultado pendente.",
+    "O ASO de clínica externa tem complementar com resultado pendente registrado no exame (ou no aproveitado).",
 };
 
 /**
