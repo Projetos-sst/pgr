@@ -1,3 +1,94 @@
+-- Custom (NOB-110, auditoria M-02): a impressão digital intrínseca v1 (0106) convertia a data do
+-- exame com ::text, que segue o DateStyle da sessão. Fixar o DateStyle da função ('ISO, MDY', o
+-- padrão do servidor com que a 0106 calculou e gravou as impressões existentes) torna a v1
+-- determinística sem recalcular nada: os ASOs registrados com a v1 continuam comparados pela regra
+-- deles. Nenhuma impressão histórica é reescrita.
+ALTER FUNCTION public.aso_exam_intrinsic_fingerprint(text, uuid) SET datestyle = 'ISO, MDY';
+--> statement-breakpoint
+ALTER FUNCTION public.aso_exam_intrinsic_fingerprint(text, uuid) SET timezone = 'UTC';
+--> statement-breakpoint
+-- Custom (NOB-110, auditoria M-02): impressão digital intrínseca v2, independente da sessão: data
+-- com to_char('YYYY-MM-DD'), DateStyle e fuso fixos na função (ISO, UTC). Mesmos fatos da v1 (tipo,
+-- data, modalidade, examinador, aptidão, conclusões do examinador, aptidões específicas e trocas de
+-- examinador, complementares e aproveitamentos). ASO do fluxo A registrado a partir da 0107 grava a
+-- v2 com exam_fingerprint_version = 2. SECURITY INVOKER: lê com a RLS de quem consulta.
+CREATE OR REPLACE FUNCTION public.aso_exam_intrinsic_fingerprint_v2(p_org text, p_exam uuid)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+SET datestyle = 'ISO, MDY'
+SET timezone = 'UTC'
+AS $fn$
+  SELECT encode(sha256(convert_to(
+           'v2|' || coalesce(string_agg(item, '|' ORDER BY item COLLATE "C"), ''), 'UTF8')), 'hex')
+    FROM (
+      SELECT 'e:' || h.exam_type::text || ':' || to_char(h.performed_at, 'YYYY-MM-DD') || ':'
+             || coalesce(h.clinical_exam_modality, '-') || ':' || coalesce(h.doctor_id::text, '-')
+             || ':' || h.aptitude::text AS item
+        FROM public.health_exams h
+       WHERE h.org_id = p_org AND h.id = p_exam
+      UNION ALL
+      SELECT 'c:' || c.id::text || ':' || c.conclusion || ':' || c.recorded_aptitude || ':'
+             || c.examiner_medico_id::text
+        FROM public.aso_examiner_conclusions c
+       WHERE c.org_id = p_org AND c.health_exam_id = p_exam
+      UNION ALL
+      SELECT 'a:' || a.id::text || ':' || a.activity_code || ':' || a.result || ':'
+             || a.recorded_by_medico_id::text
+        FROM public.health_exam_specific_aptitudes a
+       WHERE a.org_id = p_org AND a.health_exam_id = p_exam
+      UNION ALL
+      SELECT 'x:' || ev.id::text
+        FROM public.health_exam_specific_aptitude_events ev
+       WHERE ev.org_id = p_org AND ev.health_exam_id = p_exam AND ev.kind = 'examiner_changed'
+      UNION ALL
+      SELECT 'f:' || public.aso_exam_review_fingerprint(p_org, p_exam)
+    ) items
+$fn$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.aso_exam_intrinsic_fingerprint_v2(text, uuid) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.aso_exam_intrinsic_fingerprint_v2(text, uuid) TO app_runtime;
+--> statement-breakpoint
+-- Custom (NOB-110, auditoria M-02): impressão de hoje pela regra da versão gravada no ASO. NULL na
+-- versão = v1 (ASO registrado até a 0106, inclusive os que receberam na 0106 a impressão do dia).
+-- Versão desconhecida devolve NULL: não verificável, a comparação falha (lado seguro).
+CREATE OR REPLACE FUNCTION public.aso_exam_intrinsic_fingerprint_at(
+  p_org text, p_exam uuid, p_version smallint)
+RETURNS text
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT CASE coalesce(p_version, 1)
+    WHEN 1 THEN public.aso_exam_intrinsic_fingerprint(p_org, p_exam)
+    WHEN 2 THEN public.aso_exam_intrinsic_fingerprint_v2(p_org, p_exam)
+    ELSE NULL
+  END
+$fn$;
+--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.aso_exam_intrinsic_fingerprint_at(text, uuid, smallint) FROM PUBLIC;
+--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.aso_exam_intrinsic_fingerprint_at(text, uuid, smallint) TO app_runtime;
+--> statement-breakpoint
+-- Custom (NOB-110, auditoria M-02): o registro do fluxo A grava a v2 e a versão. O cliente não
+-- escolhe (valores enviados são sobrescritos); fluxo B fica NULL nas duas colunas.
+CREATE OR REPLACE FUNCTION public.aso_signed_exam_fingerprint() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NEW.origin = 'examiner' THEN
+    NEW.exam_fingerprint := public.aso_exam_intrinsic_fingerprint_v2(NEW.org_id, NEW.health_exam_id);
+    NEW.exam_fingerprint_version := 2;
+  ELSE
+    NEW.exam_fingerprint := NULL;
+    NEW.exam_fingerprint_version := NULL;
+  END IF;
+  RETURN NEW;
+END $$;
+--> statement-breakpoint
 -- Custom (NOB-110, auditoria 12/12, C-02 e C-09; criada antes dos gatilhos que a usam): problema
 -- clínico que impede o ato do fluxo A (prévia, confirmação de apto/inapto pelo examinador e
 -- registro do ASO assinado pelo examinador), ou NULL. Decisão de produto (resposta do médico do
@@ -198,6 +289,8 @@ REVOKE ALL ON FUNCTION public.aso_external_doc_diverges(text, uuid, text, jsonb)
 --> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.aso_external_doc_diverges(text, uuid, text, jsonb) TO app_runtime;
 --> statement-breakpoint
+ALTER TABLE "aso_signed_documents" ADD COLUMN "exam_fingerprint_version" smallint;--> statement-breakpoint
+ALTER TABLE "aso_signed_documents" ADD CONSTRAINT "ck_aso_signed_fingerprint_version" CHECK ("aso_signed_documents"."exam_fingerprint_version" is null or ("aso_signed_documents"."exam_fingerprint_version" = 2 and "aso_signed_documents"."exam_fingerprint" is not null));--> statement-breakpoint
 ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHECK ("aso_deliveries"."recorded_by" = current_setting('app.current_actor', true)
         and exists (select 1 from public.org_memberships om where om.org_id = "aso_deliveries"."org_id"
           and om.user_id = current_setting('app.current_actor', true) and om.role in ('owner','collaborator','org:admin','org:member'))
@@ -232,4 +325,5 @@ ALTER POLICY "aso_deliveries_insert" ON "aso_deliveries" TO app_runtime WITH CHE
             and ("aso_deliveries"."kind" <> 'made_available' or e.origin <> 'examiner'
               or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and ("aso_deliveries"."kind" <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
-              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint(e.org_id, e.health_exam_id)))));
+              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint_at(e.org_id, e.health_exam_id,
+                e.exam_fingerprint_version)))));

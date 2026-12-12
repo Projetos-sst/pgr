@@ -2737,7 +2737,8 @@ async function deliveryOutdatedTx(
   if (current.origin === "examiner")
     return (
       current.examFingerprint !== null &&
-      current.examFingerprint !== (await intrinsicFingerprintTx(tx, orgId, exam.id))
+      current.examFingerprint !==
+        (await intrinsicFingerprintTx(tx, orgId, exam.id, current.examFingerprintVersion))
     );
   if (current.docWorkerName !== null)
     return (
@@ -2766,14 +2767,19 @@ async function registeredPendingTx(
   return row?.pending === true;
 }
 
-/** Impressão digital dos fatos intrínsecos do exame (A3, 0106). */
+/**
+ * Impressão digital dos fatos intrínsecos do exame (A3, 0106) pela regra da VERSÃO gravada no ASO
+ * (auditoria M-02, 0107): NULL = v1, 2 = v2 — a mesma função da policy de entrega. Impressões
+ * históricas nunca são recalculadas.
+ */
 async function intrinsicFingerprintTx(
   tx: TenantTransaction,
   orgId: string,
   examId: string,
+  version: number | null,
 ): Promise<string | null> {
   const [row] = (await tx.execute(
-    sql`select public.aso_exam_intrinsic_fingerprint(${orgId}, ${examId}::uuid) as fingerprint`,
+    sql`select public.aso_exam_intrinsic_fingerprint_at(${orgId}, ${examId}::uuid, ${version}::smallint) as fingerprint`,
   )) as unknown as { fingerprint: string | null }[];
   return row?.fingerprint ?? null;
 }

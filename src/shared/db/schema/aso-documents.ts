@@ -9,6 +9,7 @@ import {
   jsonb,
   pgPolicy,
   pgTable,
+  smallint,
   text,
   timestamp,
   unique,
@@ -455,6 +456,13 @@ export const asoSignedDocuments = pgTable(
      * entram (não impedem entregar um ASO histórico). Linhas anteriores: preenchidas na 0106.
      */
     examFingerprint: text("exam_fingerprint"),
+    /**
+     * NOB-110 (auditoria M-02, 0107): versão da regra da impressão digital gravada. NULL = v1 (até a
+     * 0106, DateStyle fixado na função pela 0107, sem recálculo); 2 = v2 (`aso_exam_intrinsic_
+     * fingerprint_v2`, independente da sessão). A comparação usa a regra da versão gravada
+     * (`aso_exam_intrinsic_fingerprint_at`). Gravada pelo banco, nunca pelo cliente.
+     */
+    examFingerprintVersion: smallint("exam_fingerprint_version"),
   },
   (t) => [
     foreignKey({
@@ -523,6 +531,10 @@ export const asoSignedDocuments = pgTable(
         and (${t.docWorkerCpf} is null or ${t.docWorkerCpf} ~ '^[0-9]{11}$')
         and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[0-9]{14}$')
         and (${t.docExamType} is null or ${t.docExamType} in ('admissional','periodic','change_of_function','return_to_work','dismissal'))`,
+    ),
+    check(
+      "ck_aso_signed_fingerprint_version",
+      sql`${t.examFingerprintVersion} is null or (${t.examFingerprintVersion} = 2 and ${t.examFingerprint} is not null)`,
     ),
     check(
       "ck_aso_signed_doc_specific_aptitudes",
@@ -791,7 +803,8 @@ export const asoDeliveries = pgTable(
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner'
               or not public.aso_exam_has_pending_result(e.org_id, e.health_exam_id))
             and (${t.kind} <> 'made_available' or e.origin <> 'examiner' or e.exam_fingerprint is null
-              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint(e.org_id, e.health_exam_id))))`,
+              or e.exam_fingerprint = public.aso_exam_intrinsic_fingerprint_at(e.org_id, e.health_exam_id,
+                e.exam_fingerprint_version))))`,
     }),
   ],
 ).enableRLS();
