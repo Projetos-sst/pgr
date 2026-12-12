@@ -11,7 +11,11 @@
  * Saída: prévia simples, prévia multissetor (com plano por tipo de exame, cronograma nominal de
  * ~25 trabalhadores fictícios e campanhas de saúde do ciclo), `cronograma-exemplo.pdf` (só o
  * cronograma da multissetor) e `campanhas-exemplo.pdf` (plano anual de campanhas da empresa
- * EXEMPLO multissetor, NOB-108).
+ * EXEMPLO multissetor, NOB-108). PCMSO definitivo (conteúdo v7): `pcmso-definitivo-com-riscos.pdf`
+ * (GES com riscos e um GES sem risco, estrutura, efetivo, revisões e anexos por GES) e
+ * `pcmso-definitivo-sem-riscos.pdf` (empresa cujos GES não têm risco validado), com CNPJ zerado,
+ * CRM "00000/XX" e nomes marcados FICTÍCIO/EXEMPLO. Todas as prévias v7 saem com o cabeçalho de
+ * identificação e paginação, o rodapé de prévia e os marcadores do PDF, como no app.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,9 +48,16 @@ import {
 } from "../../src/shared/domains/medicine/health-campaign-catalog";
 import {
   buildPcmsoPdfFooterHtml,
+  buildPcmsoPdfHeaderHtml,
   buildPcmsoPdfHtml,
+  isDefinitivePcmso,
   PCMSO_PDF_PAGE,
+  pcmsoPdfPage,
+  pcmsoTocAnchorIds,
+  type ArchivedPcmsoContent,
 } from "../../src/shared/domains/medicine/pcmso-pdf-template";
+import { pdfNamedDestinationPages } from "../../src/shared/integrations/pdf/named-destinations";
+import type { PcmsoStructureSources } from "../../src/shared/domains/medicine/pcmso-definitive";
 import {
   getPcmsoTextBlock,
   PCMSO_TEXT_TEMPLATE_VERSION,
@@ -747,7 +758,306 @@ const multi: PcmsoCompositionInput = {
   pendingSections: pending,
 };
 
+// ── PCMSO definitivo (v7): dados obviamente fictícios ──────────────────────────────────────
+const FICTITIOUS_CNPJ = "00000000000000";
+const fictitiousCoordinator = {
+  ...coordinator,
+  name: "Dra. FICTÍCIA Coordenadora (EXEMPLO)",
+  crm: "00000",
+  registrationUf: "XX",
+  rqe: "00000",
+};
+const fictitiousExaminers = [
+  { name: "Dra. FICTÍCIA Coordenadora (EXEMPLO)", registration: "CRM 00000/XX" },
+  { name: "Dr. FICTÍCIO Examinador (EXEMPLO)", registration: "CRM 00001/XX" },
+];
+const fictitiousAddress = {
+  street: "Rua Fictícia de Exemplo",
+  number: "0",
+  complement: null,
+  district: "Bairro Exemplo",
+  city: "Cidade Fictícia",
+  state: "XX",
+  zipCode: "00000000",
+};
+
+/** Estrutura da metalúrgica EXEMPLO: os setores com risco + um GES sem risco validado. */
+const ALMOXARIFADO = "Almoxarifado";
+const definitiveStructure: PcmsoStructureSources = {
+  workUnits: [
+    {
+      name: "Unidade fabril FICTÍCIA (EXEMPLO)",
+      type: "branch",
+      status: "active",
+      city: "Cidade Fictícia",
+      state: "XX",
+    },
+    {
+      name: "Depósito FICTÍCIO (EXEMPLO)",
+      type: "workfront",
+      status: "active",
+      city: "Cidade Fictícia",
+      state: "XX",
+    },
+  ],
+  ges: [
+    ...sectors.map(([name], i) => ({
+      id: gesIdOf(i),
+      name,
+      workUnitName: "Unidade fabril FICTÍCIA (EXEMPLO)",
+    })),
+    { id: "ges-almox", name: ALMOXARIFADO, workUnitName: "Depósito FICTÍCIO (EXEMPLO)" },
+  ],
+  gesJobRoles: [
+    ...sectors.flatMap(([, roles], i) =>
+      roles.map((role, r) => ({
+        gesId: gesIdOf(i),
+        jobRoleTitle: role,
+        // Previsto fictício; uma função sem jornada para mostrar o "sem dado".
+        workerCount:
+          (WORKERS.filter(([, s, f]) => s === i && f === r).length || 1) +
+          (r === 0 ? 1 : 0),
+        workSchedule:
+          i === 2 && r === 1
+            ? null
+            : i === 4
+              ? "Turnos alternados 06h–14h / 14h–22h (EXEMPLO)"
+              : "Segunda a sexta, 07h–16h48, 1h de intervalo (EXEMPLO)",
+      })),
+    ),
+    {
+      gesId: "ges-almox",
+      jobRoleTitle: "Almoxarife",
+      workerCount: 1,
+      workSchedule: "Segunda a sexta, 08h–17h (EXEMPLO)",
+    },
+  ],
+};
+
+const definitiveWithRisks: PcmsoCompositionInput = {
+  ...multi,
+  company: {
+    ...multi.company,
+    razaoSocial: "EXEMPLO Indústria Metalúrgica FICTÍCIA S.A.",
+    cnpj: FICTITIOUS_CNPJ,
+    cnae: "2511-0/00",
+  },
+  companyLogo: null,
+  coordinator: fictitiousCoordinator,
+  examiners: fictitiousExaminers,
+  identification: {
+    nomeFantasia: "Metalúrgica FICTÍCIA (EXEMPLO)",
+    phone: "(00) 0000-0000",
+    address: fictitiousAddress,
+  },
+  structure: definitiveStructure,
+  plan: {
+    ...multi.plan,
+    approvedByName: fictitiousCoordinator.name,
+    // GES sem risco: só o exame clínico, com a periodicidade decidida pela coordenadora.
+    items: [
+      ...multi.plan.items,
+      clinicalExam(ALMOXARIFADO, "Almoxarife", 24, {
+        clinicName: CLINIC_CENTER,
+        gesId: "ges-almox",
+      }),
+    ],
+  },
+  scheduleSources: {
+    ...multi.scheduleSources!,
+    employees: [
+      ...multiEmployees,
+      {
+        id: "e-m-almox",
+        name: "Almoxarife FICTÍCIO (EXEMPLO)",
+        status: "active",
+        gesId: "ges-almox",
+        gesName: ALMOXARIFADO,
+        jobRoleTitle: "Almoxarife",
+        admissionDate: "2023-05-02",
+      },
+    ].filter((e) => e.status === "active"),
+  },
+  interpretationCriteria: multi.interpretationCriteria.map((c) => ({
+    ...c,
+    authorName: fictitiousCoordinator.name,
+  })),
+  textBlocks: (multi.textBlocks ?? []).map((b) => ({
+    ...b,
+    authorName: fictitiousCoordinator.name,
+  })),
+  signedRevisions: [
+    {
+      previewVersion: 1,
+      signedOn: "2026-01-20",
+      signerName: fictitiousCoordinator.name,
+      signerRegistration: "00000",
+      signerUf: "XX",
+      replacesId: null,
+      changeKind: null,
+      replaceReason: null,
+    },
+    {
+      previewVersion: 3,
+      signedOn: "2026-07-14",
+      signerName: fictitiousCoordinator.name,
+      signerRegistration: "00000",
+      signerUf: "XX",
+      replacesId: "assinado-1",
+      changeKind: "clinical_revision",
+      replaceReason: "Novo risco químico validado no PGR da Pintura (EXEMPLO).",
+    },
+  ],
+};
+
+const definitiveWithoutRisks: PcmsoCompositionInput = {
+  cycleStart: "2026-12-01",
+  company: {
+    razaoSocial: "EXEMPLO Escritório FICTÍCIO de Serviços Ltda",
+    cnpj: FICTITIOUS_CNPJ,
+    cnae: "8211-3/00",
+    mainActivity: "Serviços combinados de escritório (EXEMPLO)",
+    riskGrade: 1,
+    activeEmployees: 4,
+  },
+  coordinator: fictitiousCoordinator,
+  riskSources: [
+    {
+      id: "s-exemplo-sem-risco",
+      kind: "internal",
+      origin: "PGR interno",
+      title: "PGR EXEMPLO do escritório FICTÍCIO",
+      version: "Revisão 1",
+      reference: "pgr-exemplo-sem-risco",
+      documentDate: "2026-11-05",
+      preparedBy: "Técnica de segurança FICTÍCIA (EXEMPLO)",
+      validatedRisks: 0,
+      lastValidatedOn: null,
+    },
+  ],
+  risks: [],
+  plan: {
+    id: "p-exemplo-sem-risco",
+    version: 1,
+    approvedAt: "2026-11-25T13:00:00.000Z",
+    approvedByName: fictitiousCoordinator.name,
+    items: [
+      clinicalExam("Administrativo", "", 24, {
+        clinicName: CLINIC_CENTER,
+        gesId: "ges-adm",
+      }),
+      clinicalExam("Recepção", "", 24, { clinicName: null, gesId: "ges-rec" }),
+    ],
+  },
+  scheduleSources: {
+    companyId: "c-exemplo-sem-risco",
+    today: "2026-12-01",
+    employees: [
+      [
+        "e-r1",
+        "Trabalhadora FICTÍCIA 1 (EXEMPLO)",
+        "ges-adm",
+        "Administrativo",
+        "Assistente administrativo",
+        "2022-03-01",
+      ],
+      [
+        "e-r2",
+        "Trabalhador FICTÍCIO 2 (EXEMPLO)",
+        "ges-adm",
+        "Administrativo",
+        "Assistente administrativo",
+        "2025-08-11",
+      ],
+      [
+        "e-r3",
+        "Trabalhadora FICTÍCIA 3 (EXEMPLO)",
+        "ges-rec",
+        "Recepção",
+        "Recepcionista",
+        "2024-01-15",
+      ],
+      [
+        "e-r4",
+        "Trabalhador FICTÍCIO 4 (EXEMPLO)",
+        "ges-rec",
+        "Recepção",
+        "Recepcionista",
+        "2026-12-10",
+      ],
+    ].map(([id, name, gesId, gesName, jobRoleTitle, admissionDate]) => ({
+      id,
+      name,
+      status: "active",
+      gesId,
+      gesName,
+      jobRoleTitle,
+      admissionDate,
+    })),
+    examsByEmployee: {
+      "e-r1": [{ performedAt: "2025-03-02", companyId: "c-exemplo-sem-risco" }],
+      "e-r2": [{ performedAt: "2025-08-05", companyId: "c-exemplo-sem-risco" }],
+      "e-r3": [{ performedAt: "2026-01-10", companyId: "c-exemplo-sem-risco" }],
+    },
+  },
+  examiners: fictitiousExaminers,
+  identification: {
+    nomeFantasia: null,
+    phone: null,
+    address: fictitiousAddress,
+  },
+  structure: {
+    workUnits: [
+      {
+        name: "Escritório FICTÍCIO (EXEMPLO)",
+        type: "branch",
+        status: "active",
+        city: "Cidade Fictícia",
+        state: "XX",
+      },
+    ],
+    ges: [
+      {
+        id: "ges-adm",
+        name: "Administrativo",
+        workUnitName: "Escritório FICTÍCIO (EXEMPLO)",
+      },
+      { id: "ges-rec", name: "Recepção", workUnitName: "Escritório FICTÍCIO (EXEMPLO)" },
+    ],
+    gesJobRoles: [
+      {
+        gesId: "ges-adm",
+        jobRoleTitle: "Assistente administrativo",
+        workerCount: 2,
+        workSchedule: "Segunda a sexta, 09h–18h (EXEMPLO)",
+      },
+      {
+        gesId: "ges-rec",
+        jobRoleTitle: "Recepcionista",
+        workerCount: 2,
+        workSchedule: null,
+      },
+    ],
+  },
+  signedRevisions: [],
+  interpretationCriteria: [],
+  analyticalReport: null,
+  pendingSections: pending,
+};
+
 const samples = [
+  {
+    file: "pcmso-definitivo-com-riscos.pdf",
+    input: definitiveWithRisks,
+    logo: fictitiousLogoDataUrl(),
+    version: 5,
+  },
+  {
+    file: "pcmso-definitivo-sem-riscos.pdf",
+    input: definitiveWithoutRisks,
+    logo: null,
+    version: 1,
+  },
   { file: "pcmso-exemplo-simples.pdf", input: simple, logo: null, version: 1 },
   {
     file: "pcmso-exemplo-multissetor.pdf",
@@ -842,12 +1152,25 @@ tr.cancelled td { color: #94a3b8; text-decoration: line-through; }
 </body></html>`;
 }
 
-async function convert(gotenberg: string, html: string, footer: string | null) {
+async function convert(
+  gotenberg: string,
+  html: string,
+  footer: string | null,
+  definitive: { header: string; content: ArchivedPcmsoContent } | null = null,
+) {
   const form = new FormData();
   form.append("files", new Blob([html], { type: "text/html" }), "index.html");
+  if (definitive)
+    form.append(
+      "files",
+      new Blob([definitive.header], { type: "text/html" }),
+      "header.html",
+    );
   if (footer)
     form.append("files", new Blob([footer], { type: "text/html" }), "footer.html");
-  for (const [key, value] of Object.entries(PCMSO_PDF_PAGE)) form.append(key, value);
+  const page = definitive ? pcmsoPdfPage(definitive.content) : PCMSO_PDF_PAGE;
+  for (const [key, value] of Object.entries(page)) form.append(key, value);
+  if (definitive) form.append("generateDocumentOutline", "true");
   const response = await fetch(`${gotenberg}/forms/chromium/convert/html`, {
     method: "POST",
     body: form,
@@ -863,6 +1186,7 @@ async function main() {
   mkdirSync(dir, { recursive: true });
   for (const sample of samples) {
     const content = composePcmso(sample.input);
+    const archived = content as unknown as ArchivedPcmsoContent;
     const options = {
       logoDataUrl: sample.logo,
       version: sample.version,
@@ -870,12 +1194,27 @@ async function main() {
       generatedAt: "2026-12-01T13:00:00.000Z",
       scheduleOnly: "scheduleOnly" in sample ? sample.scheduleOnly : false,
     };
-    const html = buildPcmsoPdfHtml(content, options);
+    let html = buildPcmsoPdfHtml(archived, options);
+    const header = buildPcmsoPdfHeaderHtml(archived, options);
     const target = resolve(dir, sample.file);
-    writeFileSync(
-      target,
-      await convert(gotenberg, html, buildPcmsoPdfFooterHtml(content, options)),
-    );
+    const render = (body: string) =>
+      convert(
+        gotenberg,
+        body,
+        buildPcmsoPdfFooterHtml(archived, options),
+        !options.scheduleOnly && header && isDefinitivePcmso(archived)
+          ? { header, content: archived }
+          : null,
+      );
+    let pdf = await render(html);
+    // Mesma segunda passagem do app (pcmso-pdf-core): páginas do sumário pelos destinos nomeados.
+    const ids = options.scheduleOnly ? [] : pcmsoTocAnchorIds(archived);
+    const pages = ids.length ? pdfNamedDestinationPages(pdf) : {};
+    if (ids.length && ids.every((id) => pages[id])) {
+      html = buildPcmsoPdfHtml(archived, { ...options, tocPages: pages });
+      pdf = await render(html);
+    }
+    writeFileSync(target, pdf);
     writeFileSync(target.replace(/\.pdf$/, ".html"), html);
     console.log(target);
   }
