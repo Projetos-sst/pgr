@@ -360,7 +360,8 @@ export type SignedAsoComparison = {
    * `false` quando a comparação não é possível agora: fluxo A com bloqueio na conferência (não há
    * composição atual; a conferência mostra os bloqueios) ou prévia v1–v3, que não registrava
    * aproveitamento, diante de um aproveitamento vigente hoje (A6). Não é marcado como
-   * desatualizado, mas bloqueia entrega e S-2220 como o desatualizado.
+   * desatualizado e bloqueia o S-2220 (como o desatualizado). A entrega NÃO é decidida aqui: ela
+   * só é recusada por fato intrínseco do exame (impressão digital, A3; auditoria Q-08).
    */
   comparable: boolean;
   /** Só com `comparable: false`. */
@@ -583,11 +584,11 @@ export function physicalCopyPendingNotice(handOverProblem: string): string {
 
 /** Vigente do fluxo A com prévia v1–v3 e aproveitamento vigente hoje (A6). */
 export const ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE =
-  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a prévia assinada é de versão anterior ao registro de aproveitamento de exame complementar, e hoje o exame tem aproveitamento aceito. Registre a substituição do ASO a partir de uma nova prévia; até lá, entrega e S-2220 ficam bloqueados.";
+  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a prévia assinada é de versão anterior ao registro de aproveitamento de exame complementar, e hoje o exame tem aproveitamento aceito. O S-2220 fica bloqueado até a substituição do ASO a partir de uma nova prévia. A disponibilização ao trabalhador segue a conferência dos fatos do exame (impressão digital): se ela também mudou, a entrega é recusada.";
 
 /** Vigente do fluxo A sem comparação possível agora (conferência com bloqueio). */
 export const ASO_SIGNED_NOT_COMPARABLE_MESSAGE =
-  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a conferência do ASO tem pendências (veja acima). Resolvidas as pendências, a comparação volta a ser feita.";
+  "Não foi possível conferir se o ASO assinado vigente ainda corresponde ao exame: a conferência do ASO tem pendências (veja acima). Resolvidas as pendências, a comparação volta a ser feita. Até lá, o S-2220 fica bloqueado; a disponibilização ao trabalhador segue a conferência dos fatos do exame (impressão digital).";
 
 /** Documento assinado vigente já existe: o novo registro precisa ser a substituição dele. */
 export const SIGNED_CURRENT_EXISTS_MESSAGE =

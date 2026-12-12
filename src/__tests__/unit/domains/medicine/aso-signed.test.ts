@@ -12,6 +12,8 @@ import {
   signedCurrentRows,
   signedAsoOutdated,
   signedOnProblem,
+  ASO_SIGNED_NOT_COMPARABLE_MESSAGE,
+  ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE,
 } from "@/shared/domains/medicine/aso-signed";
 
 const PREVIEW = "11111111-1111-4111-8111-111111111111";
@@ -230,7 +232,8 @@ describe("signedAsoOutdated (MED-11)", () => {
       signedAsoOutdated(signedA, { preview, current: current(v4), conclusion: "fit" }),
     ).toEqual({ outdated: false, comparable: true });
     // A6: prévia v1–v3 não registrava aproveitamento; com aproveitamento vigente hoje a comparação
-    // não é possível (lado seguro: não comparável, bloqueia entrega e S-2220).
+    // não é possível (lado seguro: não comparável, bloqueia o S-2220; a entrega segue a impressão
+    // digital dos fatos intrínsecos, auditoria Q-08).
     const withReuse = {
       ...v4,
       procedures: {
@@ -436,4 +439,19 @@ describe("asoExamFactsStamp (NOB-110, A2/A3)", () => {
     ] as AsoExamStampFacts[])
       expect(asoExamFactsStamp(changed)).not.toBe(base);
   });
+});
+
+/**
+ * NOB-110 (auditoria Q-08): o "não comparável" bloqueia o S-2220, não a entrega (que só é recusada
+ * por fato intrínseco, impressão digital). Antes os textos diziam que a entrega ficava bloqueada.
+ */
+describe("Q-08: textos do não comparável coerentes com o comportamento", () => {
+  it.each([ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE, ASO_SIGNED_NOT_COMPARABLE_MESSAGE])(
+    "%s",
+    (message) => {
+      expect(message).toMatch(/S-2220 fica bloqueado/);
+      expect(message).not.toMatch(/entrega e S-2220 ficam bloqueados/);
+      expect(message).toMatch(/impressão digital/);
+    },
+  );
 });
