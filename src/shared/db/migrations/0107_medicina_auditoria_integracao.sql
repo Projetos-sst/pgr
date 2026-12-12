@@ -702,6 +702,48 @@ REVOKE ALL ON FUNCTION public.fatigue_programs_published_guard() FROM PUBLIC;-->
 DROP TRIGGER IF EXISTS fatigue_programs_published_guard ON public.fatigue_programs;--> statement-breakpoint
 CREATE TRIGGER fatigue_programs_published_guard BEFORE UPDATE ON public.fatigue_programs
   FOR EACH ROW EXECUTE FUNCTION public.fatigue_programs_published_guard();--> statement-breakpoint
+-- Custom (NOB-110, auditoria M-01/C-15): a trava do check-in (SECURITY DEFINER, EXECUTE para o
+-- app_runtime) recusa sessão sem tenant (app.current_org ausente ou vazio) e org diferente do
+-- tenant da sessão, em vez de travar linhas de qualquer org. O gatilho do check-in só a chama
+-- quando quem grava é o app_runtime (o owner trava direto, sem a função).
+CREATE OR REPLACE FUNCTION public.fatigue_checkin_lock(p_org_id text, p_program_id uuid, p_version_id uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF coalesce(current_setting('app.current_org', true), '') = ''
+     OR p_org_id IS DISTINCT FROM current_setting('app.current_org', true) THEN
+    RAISE EXCEPTION 'Trava do check-in de fadiga só no tenant da sessão.' USING ERRCODE = '42501';
+  END IF;
+  PERFORM 1 FROM public.fatigue_questionnaire_versions v
+    WHERE v.id = p_version_id AND v.org_id = p_org_id FOR SHARE;
+  PERFORM 1 FROM public.fatigue_programs p
+    WHERE p.id = p_program_id AND p.org_id = p_org_id FOR SHARE;
+END $$;--> statement-breakpoint
+-- Custom (NOB-110, auditoria M-01): irmã SECURITY DEFINER com EXECUTE para o app_runtime. Antes
+-- respondia falso fora do tenant (e, com org e tenant vazios, poderia responder); agora recusa
+-- (42501) sessão sem tenant ou org diferente do tenant da sessão. Só o gatilho de exclusão de
+-- exame do app_runtime a chama, sempre com a org da linha (que a RLS já igualou ao tenant).
+CREATE OR REPLACE FUNCTION public.health_exam_is_active_reuse_source(p_org text, p_exam uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+BEGIN
+  IF coalesce(current_setting('app.current_org', true), '') = ''
+     OR p_org IS DISTINCT FROM current_setting('app.current_org', true) THEN
+    RAISE EXCEPTION 'Consulta de aproveitamento só no tenant da sessão.' USING ERRCODE = '42501';
+  END IF;
+  RETURN EXISTS (SELECT 1 FROM public.aso_procedure_reuses r
+                   JOIN public.health_exam_procedures p
+                     ON p.id = r.source_procedure_id AND p.org_id = r.org_id
+                  WHERE r.org_id = p_org AND p.org_id = p_org AND p.health_exam_id = p_exam
+                    AND r.action = 'accepted'
+                    AND NOT EXISTS (SELECT 1 FROM public.aso_procedure_reuses v
+                                     WHERE v.org_id = r.org_id AND v.revokes_id = r.id));
+END
+$fn$;--> statement-breakpoint
 -- Custom (NOB-110, auditoria C-05): gatilho do check-in da 0105 + recusa de check-in novo (ou
 -- correção) com data em mês com agregado publicado, e de correção que substitui check-in de mês
 -- publicado. Respostas só nascem com o check-in na mesma transação (policy da 0105); UPDATE e
@@ -721,7 +763,15 @@ BEGIN
       USING ERRCODE = '23514', CONSTRAINT = 'fatigue_checkins_worker_portal_unavailable';
   END IF;
   NEW.recorded_at := now();
-  PERFORM public.fatigue_checkin_lock(NEW.org_id, NEW.program_id, NEW.version_id);
+  -- M-01: o app_runtime trava pela função (tenant da sessão obrigatório); o owner trava direto.
+  IF current_user = 'app_runtime' THEN
+    PERFORM public.fatigue_checkin_lock(NEW.org_id, NEW.program_id, NEW.version_id);
+  ELSE
+    PERFORM 1 FROM public.fatigue_questionnaire_versions v
+      WHERE v.id = NEW.version_id AND v.org_id = NEW.org_id FOR SHARE;
+    PERFORM 1 FROM public.fatigue_programs p
+      WHERE p.id = NEW.program_id AND p.org_id = NEW.org_id FOR SHARE;
+  END IF;
   SELECT p.enabled, p.scope, p.target_ges_ids, p.period_start, p.period_end INTO prog
     FROM public.fatigue_programs p
    WHERE p.id = NEW.program_id AND p.org_id = NEW.org_id AND p.company_id = NEW.company_id;
