@@ -206,6 +206,10 @@ export async function updateCompany(
   );
 }
 
+/** Mensagem genérica: não revela qual registro de saúde existe (NOB-110, F2a). */
+export const COMPANY_WITH_HEALTH_HISTORY_MESSAGE =
+  "Empresa com histórico de saúde registrado (exames, ASO, afastamentos, acidentes ou prontuário) não é excluída: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação da empresa para inativa.";
+
 export async function deleteCompany(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.companies.write_rejected", async () => {
     try {
@@ -217,11 +221,10 @@ export async function deleteCompany(orgId: string, id: string): Promise<boolean>
         return rows.length > 0;
       });
     } catch (error) {
-      // Prontuário (condições crônicas, check-ins de fadiga...) barra a cascata pela FK RESTRICT.
+      // Histórico de saúde (exames, ASO, afastamentos, acidentes, prontuário...) barra a cascata
+      // pela FK RESTRICT (NR-7 7.6.1.1; 0108).
       if (isClinicalHistoryFkViolation(error))
-        throw new EntityInUseError(
-          "Empresa com histórico médico registrado não pode ser excluída.",
-        );
+        throw new EntityInUseError(COMPANY_WITH_HEALTH_HISTORY_MESSAGE);
       throw error;
     }
   });

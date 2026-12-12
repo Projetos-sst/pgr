@@ -540,7 +540,12 @@ const jsonReq = (ctx: TenantContext, body?: unknown) =>
 
       // Interpretação mudada depois da liberação (alterado → normal): também volta a pendente, e a
       // liberação pode ser renovada mesmo sem alterado hoje (a pendência foi registrada).
-      await admin`delete from health_exam_procedures where health_exam_id=${e.id} and procedure_code='1448'`;
+      // Rebobina o estado do teste: o complementar novo sai como dono, sem os gatilhos (NOB-110, F2a:
+      // complementar com resultado não é apagado por nenhum papel; aqui é só montagem do cenário).
+      await admin.begin(async (tx) => {
+        await tx`set local session_replication_role = replica`;
+        await tx`delete from health_exam_procedures where health_exam_id=${e.id} and procedure_code='1448'`;
+      });
       await setProcedureResultStatus(coordinator, e.id, procedure.id, {
         resultInterpretation: "normal",
       });

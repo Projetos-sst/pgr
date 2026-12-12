@@ -206,6 +206,11 @@ const settle = <T>(p: Promise<T>) =>
     it("(b) complementar previsto excluído durante o envio: recusado", async () => {
       const { exam, proc, preview } = await examWithPreview();
       (putSignedAsoObject as jest.Mock).mockImplementationOnce(async () => {
+        // NOB-110 (F2a, D2.7): complementar com resultado é prontuário e não sai; para excluir
+        // durante o envio, o resultado volta antes a pendente (os dois atos são a edição concorrente).
+        await setProcedureResultStatus(staff, exam.id, proc.id, {
+          resultStatus: "pending",
+        });
         await removeProcedure(staff, exam.id, proc.id);
       });
       const outcome = await settle(

@@ -322,11 +322,13 @@ export {
 export {
   healthExams,
   healthExamProcedures,
+  healthRecordLifecycleEvents,
   examType,
   examAptitude,
   type HealthExam,
   type NewHealthExam,
   type HealthExamProcedure,
+  type HealthRecordLifecycleEvent,
 } from "./health-exams";
 export {
   medicalRiskAbsenceDeclarations,

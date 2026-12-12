@@ -29,6 +29,7 @@ import {
 import { employees } from "../schema/employees";
 import { healthExams } from "../schema/health-exams";
 import { medicos } from "../schema/medicos";
+import { activeHealthExam } from "./health-exams";
 import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { assertCompanyModuleTx } from "./company-modules";
@@ -183,6 +184,7 @@ async function returnExamsTx(
         eq(healthExams.orgId, orgId),
         eq(healthExams.employeeId, employeeId),
         eq(healthExams.examType, "return_to_work"),
+        activeHealthExam(),
       ),
     )
     .orderBy(desc(healthExams.performedAt));
@@ -489,10 +491,16 @@ export async function linkAbsenceReturnExam(
             performedAt: healthExams.performedAt,
           })
           .from(healthExams)
+          // Só exame ativo (NOB-110, F2a); a trava compartilhada serializa com a anulação.
           .where(
-            and(eq(healthExams.orgId, ctx.tenantId), eq(healthExams.id, healthExamId)),
+            and(
+              eq(healthExams.orgId, ctx.tenantId),
+              eq(healthExams.id, healthExamId),
+              activeHealthExam(),
+            ),
           )
-          .limit(1);
+          .limit(1)
+          .for("share");
         if (!exam)
           throw new ReferenceNotFoundError("Exame não encontrado neste escritório.");
         const check = checkReturnExamLink(row, exam);

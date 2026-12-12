@@ -101,6 +101,7 @@ import {
   SignedAsoForm,
 } from "./signed-aso-controls";
 import { S2220Panel } from "./s2220-controls";
+import { AnnulledExamBanner } from "../../_components/annulled-exam-banner";
 
 export const dynamic = "force-dynamic";
 
@@ -399,6 +400,10 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
         title={`ASO — ${EXAM_TYPE_LABELS[exam.data.examType]} de ${exam.data.performedAt}`}
         backHref={`/health-exams/${id}/edit`}
         description="Conferência do conteúdo mínimo do ASO (NR-7 7.5.19.1) e prévias arquivadas, montadas só com os dados cadastrados."
+      />
+      <AnnulledExamBanner
+        annulledAt={exam.data.annulledAt}
+        reason={exam.data.annulmentReason}
       />
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">Conferência (NR-7 7.5.19.1)</h2>

@@ -74,12 +74,12 @@ export const employeeAbsences = pgTable(
       name: "fk_employee_absences_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       name: "fk_employee_absences_employee",
       columns: [t.employeeId],
       foreignColumns: [employees.id],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     unique("uq_employee_absences_identity").on(t.id, t.orgId, t.companyId),
     // Mesmo tenant do afastamento. A migração troca o "set null" pela forma com coluna
     // (`ON DELETE SET NULL (return_exam_id)`): zerar o org violaria o NOT NULL.

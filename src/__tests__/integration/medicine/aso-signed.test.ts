@@ -34,7 +34,7 @@ import {
 } from "@/shared/integrations/storage/documents-storage";
 import {
   createHealthExam,
-  deleteHealthExam,
+  annulHealthExam,
   updateHealthExam,
 } from "@/shared/db/repositories/health-exams";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
@@ -812,12 +812,16 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       [first.id, second.id],
       [second.id, null],
     ]);
-    // O substituído continua acessível; o histórico bloqueia a exclusão do exame.
+    // O substituído continua acessível; com ASO assinado o registro do exame nem é anulado
+    // (NOB-110, F2a, D2.6: o ASO tem fluxo próprio de substituição; exame nunca é excluído).
     await expect(signedAsoDownload(staff, first.id)).resolves.toMatchObject({
       url: expect.any(String),
     });
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
+    await expect(
+      annulHealthExam(staff, exam.id, "Tentativa de anular exame com ASO assinado."),
+    ).rejects.toMatchObject({
       code: "IN_USE",
+      message: expect.stringMatching(/ASO assinado/),
     });
   });
 

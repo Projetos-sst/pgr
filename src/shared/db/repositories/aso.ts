@@ -169,6 +169,7 @@ async function findExam(
       aptitude: healthExams.aptitude,
       companyOrigin: healthExams.companyOrigin,
       clinicalExamModality: healthExams.clinicalExamModality,
+      annulledAt: healthExams.annulledAt,
     })
     .from(healthExams)
     .where(and(eq(healthExams.orgId, orgId), eq(healthExams.id, examId)))
@@ -177,6 +178,15 @@ async function findExam(
   if (!exam) throw new NotFoundError();
   if (exam.companyId) await assertCompanyModuleTx(tx, orgId, exam.companyId, "medicine");
   return exam;
+}
+
+/** Anulação e reativação do exame (NOB-110, F2a): a mesma trava das escritas do ASO (F1). */
+export function lockExamForLifecycleTx(
+  tx: TenantTransaction,
+  orgId: string,
+  examId: string,
+) {
+  return findExam(tx, orgId, examId, { lock: true });
 }
 
 /** Exame com empresa de origem comprovada; sem ela, nada do ASO é gravado (MED-07). */
@@ -322,6 +332,8 @@ async function examFactsTx(
             eq(procedures.companyId, exam.companyId),
             eq(healthExams.employeeId, exam.employeeId),
             ne(procedures.healthExamId, exam.id),
+            // Exame anulado não é fonte de complementar anterior (NOB-110, F2a).
+            isNull(healthExams.annulledAt),
           ),
         )
     : [];
@@ -1301,6 +1313,7 @@ export async function insertProcedureReuse(
           and(
             eq(procedures.orgId, ctx.tenantId),
             eq(procedures.id, input.sourceProcedureId),
+            isNull(healthExams.annulledAt),
           ),
         )
         .limit(1);

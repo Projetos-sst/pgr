@@ -57,6 +57,23 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_fatigue_checkins_program",
   "fk_fatigue_checkins_version",
   "fk_fatigue_checkin_answers_question",
+  // NOB-110 (F2a, 0108): exame, complementar, aptidões, cadeia do ASO, afastamento e acidente não
+  // saem por cascata (NR-7 7.6.1 e 7.6.1.1). A mensagem é genérica: não diz qual registro existe.
+  "fk_health_exams_employee",
+  "fk_health_exams_company",
+  "fk_health_exam_procedures_exam",
+  "fk_health_exam_specific_aptitudes_exam",
+  "fk_health_exam_specific_aptitude_events_exam",
+  "fk_aso_documents_company",
+  "fk_aso_examiner_conclusions_company",
+  "fk_aso_signed_company",
+  "fk_aso_deliveries_company",
+  "fk_aso_procedure_waivers_company",
+  "fk_aso_procedure_reuses_company",
+  "fk_aso_external_releases_company",
+  "fk_employee_absences_employee",
+  "fk_employee_absences_company",
+  "fk_accidents_company",
 ];
 
 /**
