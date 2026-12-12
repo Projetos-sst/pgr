@@ -297,6 +297,10 @@ function scopeBoundTables(policies: ScopePolicy[]): Set<string> {
     await grant({ user: X.scoped, company: X.companyA2, area: "safety" });
     await grant({ user: X.healthOnly, company: I.companyA, area: "health" });
     await admin`delete from work_units where id = ${X.workUnitA_2}`;
+    // NOB-110 (F2a, 0108): exame e acidente são registro de saúde e seguram a empresa (FKs RESTRICT).
+    // O teste é sobre a cascata dos escopos: os registros fictícios da A2 saem antes, como dono.
+    await admin`delete from accidents where id = ${X.accidentA2}`;
+    await admin`delete from health_exams where company_id = ${X.companyA2} or employee_id = ${X.employeeA2}`;
     await admin`delete from companies where id = ${X.companyA2}`;
     await admin`delete from org_memberships where user_id = ${X.healthOnly}`;
     expect(await admin`select id from member_access_scopes`).toHaveLength(0);
