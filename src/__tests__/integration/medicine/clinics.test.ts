@@ -30,6 +30,10 @@ import {
 import { GET as LIST, POST as CREATE } from "@/app/api/v1/clinics/route";
 import { DELETE, GET as SHOW, PUT } from "@/app/api/v1/clinics/[id]/route";
 import { GET as DEPENDENTS } from "@/app/api/v1/clinics/[id]/dependents/route";
+import { POST as CREATE_MEDICO } from "@/app/api/v1/medicos/route";
+import { PUT as UPDATE_MEDICO } from "@/app/api/v1/medicos/[id]/route";
+import { POST as DESIGNATE } from "@/app/api/v1/companies/[id]/pcmso-coordinators/route";
+import { PUT as CLOSE_COORDINATOR } from "@/app/api/v1/pcmso-coordinators/[id]/route";
 import { CLINIC_CNPJ_TAKEN_MESSAGE } from "@/shared/domains/medicine/clinics";
 import { adminClient, applyMigrations, appRuntimeClient } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -189,6 +193,34 @@ const byId = (id: string) => ({ params: Promise.resolve({ id }) });
     expect((await DELETE(req(client, "DELETE"), byId(id))).status).toBe(403);
     expect((await DELETE(req(owner, "DELETE"), byId(id))).status).toBe(204);
     expect((await SHOW(req(owner), byId(id))).status).toBe(404);
+  });
+
+  it("REST: JSON malformado → 422 (não 500) em clínicas, médicos e coordenadores (NOB-110, Q-07)", async () => {
+    const broken = (method: string) =>
+      new NextRequest("http://localhost/api/v1/clinics", {
+        method,
+        body: "{ isto não é JSON",
+        headers: {
+          "content-type": "application/json",
+          "x-dev-tenant": owner.tenantId,
+          "x-dev-user": owner.userId,
+          "x-dev-role": owner.role,
+        },
+      });
+    const id = "00000000-0000-4000-8000-000000000001";
+    for (const res of [
+      await CREATE(broken("POST")),
+      await PUT(broken("PUT"), byId(id)),
+      await CREATE_MEDICO(broken("POST")),
+      await UPDATE_MEDICO(broken("PUT"), byId(id)),
+      await DESIGNATE(broken("POST"), byId(I.companyA)),
+      await CLOSE_COORDINATOR(broken("PUT"), byId(id)),
+    ]) {
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({
+        error: { message: "Corpo JSON inválido." },
+      });
+    }
   });
 
   it("clínica indicada no plano de exames: dependentes e exclusão recusada (IN_USE)", async () => {
