@@ -5,6 +5,7 @@ import { officeAction } from "@/shared/server/office-action";
 import {
   addClinicalNote,
   getClinicalAccess,
+  getExaminerClinicalRecord,
   listClinicalAccessEvents,
   listWorkRestrictions,
   readClinicalRecord,
@@ -16,6 +17,13 @@ const recordPath = (examId: string) => `/health-exams/${examId}/clinical-record`
 export async function getClinicalAccessAction(examId: string) {
   return officeAction("medicine.clinical_record.access", (ctx) =>
     getClinicalAccess(ctx, examId),
+  );
+}
+
+// NOB-110 (F2b): o examinador já registrou o atendimento? Só a existência e a data (sem conteúdo).
+export async function getClinicalRecordStatusAction(examId: string) {
+  return officeAction("medicine.clinical_record.status", (ctx) =>
+    getExaminerClinicalRecord(ctx, examId),
   );
 }
 
