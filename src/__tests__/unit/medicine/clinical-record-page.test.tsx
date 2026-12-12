@@ -31,9 +31,10 @@ jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   recordWorkRestrictionAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/medicine/chronic-conditions", () => ({
-  listChronicConditionsAction: jest
-    .fn()
-    .mockResolvedValue({ ok: true, data: { basis: "examiner", conditions: [] } }),
+  listChronicConditionsAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: { basis: "examiner", accessUntil: null, conditions: [] },
+  }),
   createChronicConditionAction: jest.fn(),
   updateChronicConditionAction: jest.fn(),
   confirmChronicPeriodicityAction: jest.fn(),
@@ -45,7 +46,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   (listChronicConditionsAction as jest.Mock).mockResolvedValue({
     ok: true,
-    data: { basis: "examiner", conditions: [] },
+    data: { basis: "examiner", accessUntil: null, conditions: [] },
   });
   (getHealthExamAction as jest.Mock).mockResolvedValue({
     ok: true,
@@ -149,6 +150,7 @@ describe("ClinicalRecordPage", () => {
       ok: true,
       data: {
         basis: "coordinator",
+        accessUntil: null,
         conditions: [
           {
             id: "c1",
@@ -217,5 +219,75 @@ describe("ClinicalRecordPage", () => {
     });
     await renderPage();
     expect(screen.queryByText(/Registre o atendimento/)).not.toBeInTheDocument();
+  });
+
+  it("F2c: examinador na janela vê até quando acessa as condições crônicas", async () => {
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        basis: "examiner",
+        notes: [],
+        examinerRecordAt: "2026-10-20T12:00:00.000Z",
+      },
+    });
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (listChronicConditionsAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { basis: "examiner", accessUntil: "2026-11-19", conditions: [] },
+    });
+    await renderPage();
+    expect(
+      screen.getByText(/Seu acesso às condições crônicas termina em 19\/11\/2026/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Registrar condição" }),
+    ).toBeInTheDocument();
+  });
+
+  it("F2c: coordenador sem aviso de prazo", async () => {
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { basis: "coordinator", notes: [], examinerRecordAt: null },
+    });
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (listChronicConditionsAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { basis: "coordinator", accessUntil: null, conditions: [] },
+    });
+    await renderPage();
+    expect(
+      screen.queryByText(/acesso às condições crônicas termina/),
+    ).not.toBeInTheDocument();
+  });
+
+  it("F2c: examinador fora da janela vê só o aviso de acesso encerrado, sem lista, contagem nem formulário", async () => {
+    (readClinicalRecordAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: {
+        basis: "examiner",
+        notes: [],
+        examinerRecordAt: "2026-10-20T12:00:00.000Z",
+      },
+    });
+    (listWorkRestrictionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (listChronicConditionsAction as jest.Mock).mockResolvedValue({
+      ok: false,
+      error: {
+        code: "FORBIDDEN",
+        message:
+          "Acesso às condições crônicas encerrado em 19/11/2026: o médico examinador acessa por 30 dias a partir do seu exame não anulado mais recente deste trabalhador nesta empresa. O coordenador do PCMSO em vigor mantém o acesso.",
+      },
+    });
+    await renderPage();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /Acesso às condições crônicas encerrado em 19\/11\/2026/,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(/coordenador do PCMSO em vigor/);
+    expect(
+      screen.queryByText("Nenhuma condição crônica registrada."),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Registrar condição" }),
+    ).not.toBeInTheDocument();
   });
 });

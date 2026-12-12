@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 
 import {
   CHRONIC_CONDITION_STATUS_LABELS,
+  CHRONIC_EXAMINER_WINDOW_DAYS,
   CHRONIC_CONDITION_STATUSES,
   FOLLOW_UP_PERIODICITY_MAX_MONTHS,
   type ChronicConditionView,
@@ -182,21 +183,32 @@ function ConditionItem({ examId, item }: { examId: string; item: ChronicConditio
 }
 
 /**
- * Condições crônicas do trabalhador (NOB-143), dentro do prontuário: só o médico examinador ou o
- * coordenador vinculado vê esta seção. O sistema não diagnostica nem decide periodicidade; a
+ * Condições crônicas do trabalhador (NOB-143), dentro do prontuário: só o coordenador do PCMSO em
+ * vigor ou o médico examinador com exame não anulado dos últimos 30 dias (NOB-110 F2c) vê esta
+ * seção; o examinador vê até quando. O sistema não diagnostica nem decide periodicidade; a
  * periodicidade sugerida só vale depois de confirmada por médico.
  */
 export function ChronicConditionsSection({
   examId,
   items,
+  accessUntil,
 }: {
   examId: string;
   items: ChronicConditionView[];
+  /** Último dia do acesso do examinador; `null` para o coordenador (sem prazo). */
+  accessUntil: string | null;
 }) {
   const { pending, feedback, run } = useSubmit();
   return (
     <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
       <h2 className="text-text text-base font-semibold">Condições crônicas</h2>
+      {accessUntil ? (
+        <p className="rounded-lg bg-amber-50 p-3 text-amber-900">
+          Seu acesso às condições crônicas termina em {fmt(accessUntil)} (
+          {CHRONIC_EXAMINER_WINDOW_DAYS} dias após o seu exame mais recente deste
+          trabalhador). Depois, o coordenador do PCMSO em vigor mantém o acesso.
+        </p>
+      ) : null}
       <p className="text-text-subtle">
         Dado de saúde sigiloso do trabalhador nesta empresa: não aparece no ASO, no PCMSO,
         no relatório analítico nem para o RH. A periodicidade de acompanhamento é decisão
