@@ -174,6 +174,8 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
       data.employee,
     ),
     specificAptitudes: data.specificAptitudes,
+    // NOB-110 (F2b): só a existência e a data da nota do examinador (aviso na conferência).
+    examinerRecordAt: data.examinerRecordAt,
   };
 }
 

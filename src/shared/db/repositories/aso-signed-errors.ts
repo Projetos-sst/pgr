@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ForbiddenError } from "@/shared/auth/errors";
+import { EXAMINER_RECORD_CONSTRAINTS } from "@/shared/domains/medicine/aso-clinical-record";
 import { ValidationError } from "@/shared/errors/validation-error";
 
 import { signedCurrentConflict } from "./signed-current";
@@ -46,6 +47,10 @@ export function signedAsoInsertRejected(error: unknown): never {
   throw error;
 }
 
+/** Exame anulado (NOB-110, F2a, 0108): continua no prontuário, mas não recebe ASO nem confirmação. */
+export const ASO_EXAM_ANNULLED_MESSAGE =
+  "O registro deste exame foi anulado: ele continua no prontuário, mas não recebe ASO assinado nem confirmação de apto ou inapto.";
+
 /** Gatilho do backstop do fluxo A (NOB-110, auditoria C-02/C-09, migration 0107). */
 export const EXAMINER_PREREQUISITES_CONSTRAINT = "aso_examiner_prerequisites";
 
@@ -62,5 +67,19 @@ export function examinerPrerequisitesRejected(error: unknown): void {
   if (pg?.code === "23514" && pg.constraint_name === EXAMINER_PREREQUISITES_CONSTRAINT)
     throw new ValidationError(
       `Registro recusado pelo banco: ${pg.message ?? "o exame tem pendência clínica."}`,
+    );
+  // NOB-110 (F2a, 0108): gatilho do exame anulado (backstop da conferência do repositório).
+  if (pg?.code === "23514" && pg.constraint_name === "health_exam_annulled")
+    throw new ValidationError(ASO_EXAM_ANNULLED_MESSAGE);
+  // NOB-110 (F2b, migration 0110): ASO do fluxo A ou confirmação sem o registro clínico do
+  // examinador.
+  const constraint = pg?.constraint_name;
+  if (
+    pg?.code === "23514" &&
+    constraint &&
+    Object.hasOwn(EXAMINER_RECORD_CONSTRAINTS, constraint)
+  )
+    throw new ValidationError(
+      EXAMINER_RECORD_CONSTRAINTS[constraint as keyof typeof EXAMINER_RECORD_CONSTRAINTS],
     );
 }
