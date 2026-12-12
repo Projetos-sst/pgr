@@ -6206,6 +6206,42 @@
             },
             "description": "Trilha de acesso ao prontuário (quem, base, ação, quando), sem conteúdo. Só owner; demais → 403."
           }
+        },
+        {
+          "name": "GET /health-exams/{id}/clinical-record-status",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/clinical-record-status",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "clinical-record-status"
+              ]
+            },
+            "description": "Situação do registro clínico do atendimento pelo médico examinador atual (NOB-110 F2b; NR-7 7.6.1, CEM art. 87): { examinerRecord: present|missing, firstRecordedAt, examinerAssigned }. Sem conteúdo, autor nem quantidade de notas; não entra na trilha de acesso. Equipe do escritório lê (owner, colaborador); cliente → 403; outro tenant → 404. Sem o registro, o ASO assinado do fluxo A e a confirmação de apto/inapto respondem 422."
+          }
         }
       ]
     },
@@ -8695,6 +8731,154 @@
               "path": ["api", "v1", "health-exams", "{{healthExamId}}", "signed-asos"]
             },
             "description": "Registra o PDF assinado (≤ 25 MB). origin=examiner exige previewDocumentId, examinador verificado, CRM/UF do examinador e a conclusão da prévia; origin=external_clinic (equipe do escritório) não usa prévia. verificationReference obrigatória. Com documento vigente: replacesId + replaceReason. 201. O sistema não assina."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos (fluxo A sem registro clínico → 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                },
+                {
+                  "key": "origin",
+                  "value": "examiner",
+                  "type": "text"
+                },
+                {
+                  "key": "previewDocumentId",
+                  "value": "{{asoDocumentId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "signatureMethod",
+                  "value": "icp_brasil",
+                  "type": "text"
+                },
+                {
+                  "key": "verificationReference",
+                  "value": "Verificador ITI, relatório fictício",
+                  "type": "text"
+                },
+                {
+                  "key": "signerName",
+                  "value": "Dr. Examinador Fictício",
+                  "type": "text"
+                },
+                {
+                  "key": "signerRegistration",
+                  "value": "12345",
+                  "type": "text",
+                  "description": "Numero do CRM; ponto, hifen, barra e espaco sao aceitos e ignorados na conferencia (NOB-110). No fluxo examiner, confere com o cadastro do examinador pela forma canonica (zeros a esquerda contam) e o documento grava o CRM/UF como estao no cadastro; cadastro com letras no CRM (ex.: 12345-MA) e recusado ate o escritorio corrigir o cadastro. Letras aqui sao recusadas (a UF vai em signerUf)."
+                },
+                {
+                  "key": "signerUf",
+                  "value": "MA",
+                  "type": "text"
+                },
+                {
+                  "key": "conclusion",
+                  "value": "fit",
+                  "type": "text"
+                },
+                {
+                  "key": "signedOn",
+                  "value": "2026-10-21",
+                  "type": "text"
+                },
+                {
+                  "key": "docWorkerName",
+                  "value": "Func A",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docWorkerCpf",
+                  "value": "123.456.789-01",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docCompanyCnpj",
+                  "value": "11.222.333/0001-81",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docExamType",
+                  "value": "admissional",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "docExamDate",
+                  "value": "2026-10-20",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (obrigatório): como impresso no ASO externo (conferência de 6 campos, NOB-163 P4)."
+                },
+                {
+                  "key": "replacesId",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "replaceReason",
+                  "value": "",
+                  "type": "text"
+                },
+                {
+                  "key": "docAptitude_height_work",
+                  "value": "fit",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (opcional): aptidão específica como impressa no ASO externo (fit|unfit). Obrigatória quando o plano aprovado declara a atividade crítica para o GES/função; sem ela → 422 (NR-7 7.5.19.2, NOB-110)."
+                },
+                {
+                  "key": "docAptitude_confined_space",
+                  "value": "fit",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (opcional): aptidão específica como impressa no ASO externo (fit|unfit). Obrigatória quando o plano aprovado declara a atividade crítica para o GES/função; sem ela → 422 (NR-7 7.5.19.2, NOB-110)."
+                },
+                {
+                  "key": "docAptitude_ionizing_radiation",
+                  "value": "fit",
+                  "type": "text",
+                  "disabled": true,
+                  "description": "Só no fluxo external_clinic (opcional): aptidão específica como impressa no ASO externo (fit|unfit). Obrigatória quando o plano aprovado declara a atividade crítica para o GES/função; sem ela → 422 (NR-7 7.5.19.2, NOB-110)."
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health-exams", "{{healthExamId}}", "signed-asos"]
+            },
+            "description": "Fluxo A (origin=examiner) quando o médico examinador do exame ainda não registrou o atendimento no prontuário (POST /health-exams/{id}/clinical-notes pela conta dele): 422 VALIDATION, nada é gravado e o PDF enviado é removido (NOB-110 F2b, migration 0110; NR-7 7.6.1, CEM art. 87). Nota da coordenação não conta. A prévia não é bloqueada (só aviso na conferência). SQL direto do app_runtime: 23514, constraint aso_signed_examiner_record. Confira antes com GET /health-exams/{id}/clinical-record-status."
           }
         },
         {
