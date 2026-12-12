@@ -44,7 +44,7 @@ function clinicianFor(orgId: SQLWrapper, examId: SQLWrapper, medico?: SQLWrapper
  * coordenador da empresa lê e grava (servidor e RLS). Só inclusão: correção é um novo registro, e
  * o histórico fica. `legacy_exam_notes` são as antigas observações de `health_exams.notes`,
  * migradas pela 0067 sem autoria médica presumida. A FK não cascateia: exame com prontuário não
- * é apagado (guarda do prontuário, NR-7 7.4.5).
+ * é apagado (guarda do prontuário, NR-7 7.6.1.1).
  */
 export const healthExamClinicalNotes = pgTable(
   "health_exam_clinical_notes",

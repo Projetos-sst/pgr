@@ -201,7 +201,35 @@ export type HealthExamListItem = {
   performedAt: string;
   validUntil: string | null;
   aptitude: ExamAptitude;
+  /** Anulação auditada (NOB-110, F2a): ausente/`null` = registro ativo. Anulados só com `includeAnnulled`. */
+  annulledAt?: Date | null;
 };
+
+// ── Anulação auditada (NOB-110, F2a) ─────────────────────────────────────────
+
+/**
+ * Motivo da anulação ou da reativação do registro do exame (NR-7 7.6.1: o exame é prontuário e
+ * não é apagado; a anulação guarda quem, quando e por quê). Mesmos limites do banco.
+ */
+export const healthExamAnnulmentSchema = z.object({
+  reason: z
+    .string("Informe o motivo.")
+    .trim()
+    .min(10, "Descreva o motivo com ao menos 10 caracteres.")
+    .max(2000, "O motivo tem no máximo 2000 caracteres."),
+});
+export type HealthExamAnnulmentInput = z.input<typeof healthExamAnnulmentSchema>;
+
+/** `DELETE` do exame (mantido para não quebrar clientes, D2.8): sempre recusado. */
+export const HEALTH_EXAM_DELETE_REPLACED_MESSAGE =
+  "O registro do exame é prontuário (NR-7 7.6.1) e não é excluído. Use a anulação, com motivo: o registro sai dos fluxos ativos e continua no prontuário.";
+
+/** `includeAnnulled` da listagem: só "true" liga (ausente ou "false" = só ativos). */
+export const includeAnnulledSchema = z.preprocess(
+  (value) =>
+    value === "true" ? true : value === "false" || value == null ? false : value,
+  z.boolean("Use true ou false em includeAnnulled."),
+);
 
 // ── Filtros da listagem ──────────────────────────────────────────────────────
 
@@ -219,4 +247,5 @@ export const healthExamListFiltersSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     examTypeSchema.optional(),
   ),
+  includeAnnulled: includeAnnulledSchema.optional(),
 });

@@ -49,6 +49,7 @@ import {
 import { ges } from "../schema/ges";
 import { healthExams } from "../schema/health-exams";
 import { medicos } from "../schema/medicos";
+import { activeHealthExam } from "./health-exams";
 import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { assertCompanyModuleTx } from "./company-modules";
@@ -616,6 +617,8 @@ async function requireFatigueClinicianTx(
         eq(healthExams.companyId, companyId),
         inArray(healthExams.doctorId, clinical),
         employeeId ? eq(healthExams.employeeId, employeeId) : undefined,
+        // Exame anulado não dá acesso de examinador (NOB-110, F2a).
+        activeHealthExam(),
       ),
     )
     .limit(1);
@@ -789,7 +792,7 @@ export async function getFatigueCheckinContext(ctx: TenantContext, companyId: st
     );
     const examinedBy =
       access.basis === "examiner"
-        ? sql`exists (select 1 from ${healthExams} h where h.org_id = ${employees.orgId} and h.company_id = ${companyId} and h.employee_id = ${employees.id} and h.doctor_id = ${access.medicoId})`
+        ? sql`exists (select 1 from ${healthExams} h where h.org_id = ${employees.orgId} and h.company_id = ${companyId} and h.employee_id = ${employees.id} and h.doctor_id = ${access.medicoId} and h.annulled_at is null)`
         : undefined;
     const people = await tx
       .select({ id: employees.id, name: employees.fullName, gesId: employees.gesId })

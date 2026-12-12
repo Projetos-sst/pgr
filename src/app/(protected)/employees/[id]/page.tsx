@@ -32,6 +32,8 @@ import { getCompanyModuleOverviewAction } from "@/shared/server/actions/platform
 import { listAbsencesAction } from "@/shared/server/actions/medicine/absences";
 import { AbsencesSection } from "./_components/absences-section";
 import { listHealthExamsAction } from "@/shared/server/actions/pgr/health-exams";
+import { getEmployeeHealthRecordGuardAction } from "@/shared/server/actions/retention/retention";
+import { HealthRecordGuardCard } from "./_components/health-record-guard-card";
 import {
   OccupationalHealthSection,
   type MedicineModuleState,
@@ -111,6 +113,11 @@ export default async function EmployeeDetailPage({
   // Afastamentos (NOB-139): só com Medicina habilitada na empresa; sem dado clínico.
   const absencesResult =
     medicineState === "enabled" ? await listAbsencesAction(employee.id) : null;
+  // Guarda do prontuário (NOB-110, F2a): só datas e bases normativas.
+  const guardResult =
+    medicineState === "enabled"
+      ? await getEmployeeHealthRecordGuardAction(employee.id)
+      : null;
 
   const trainingRows = trainingRecordsResult.ok ? trainingRecordsResult.data.rows : [];
   const trainingOptions = trainingOptionsResult.ok ? trainingOptionsResult.data : [];
@@ -354,6 +361,13 @@ export default async function EmployeeDetailPage({
         today={todayInSaoPaulo()}
         dismissal={dismissal}
       />
+
+      {guardResult ? (
+        <HealthRecordGuardCard
+          guard={guardResult.ok ? guardResult.data : null}
+          loadError={guardResult.ok ? null : guardResult.error.message}
+        />
+      ) : null}
 
       {absencesResult ? (
         <AbsencesSection

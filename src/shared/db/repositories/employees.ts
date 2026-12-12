@@ -226,6 +226,10 @@ export async function updateEmployee(
   );
 }
 
+/** Mensagem genérica: não revela qual registro de saúde existe (NOB-110, F2a). */
+export const EMPLOYEE_WITH_HEALTH_HISTORY_MESSAGE =
+  "Funcionário com histórico de saúde registrado (exames, prontuário, afastamentos ou restrição) não é excluído: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação para desligado.";
+
 export async function deleteEmployee(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.employees.write_rejected", async () => {
     try {
@@ -242,11 +246,10 @@ export async function deleteEmployee(orgId: string, id: string): Promise<boolean
         return rows.length > 0;
       });
     } catch (error) {
-      // Prontuário e comunicação de restrição (NOB-155) barram a cascata pela FK RESTRICT.
+      // Exames, prontuário, afastamentos e comunicação de restrição barram a cascata pela FK
+      // RESTRICT (NOB-155; NOB-110 F2a, 0108).
       if (isClinicalHistoryFkViolation(error))
-        throw new EntityInUseError(
-          "Funcionário com histórico médico registrado (prontuário ou restrição) não pode ser excluído; altere a situação para desligado.",
-        );
+        throw new EntityInUseError(EMPLOYEE_WITH_HEALTH_HISTORY_MESSAGE);
       throw error;
     }
   });

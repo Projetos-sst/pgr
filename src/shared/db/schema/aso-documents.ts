@@ -52,10 +52,12 @@ export const asoDocuments = pgTable(
   },
   (t) => [
     unique("uq_aso_documents_version").on(t.orgId, t.healthExamId, t.version),
+    // Nome explícito na 0108 (RESTRICT): o gerado passava de 63 caracteres em outras tabelas.
     foreignKey({
+      name: "fk_aso_documents_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       columns: [t.healthExamId, t.orgId, t.companyId],
       foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
@@ -113,10 +115,12 @@ export const asoExaminerConclusions = pgTable(
     confirmedAt: timestamp("confirmed_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
+    // Nome explícito na 0108 (RESTRICT): o gerado tinha 65 caracteres e o Postgres o truncava.
     foreignKey({
+      name: "fk_aso_examiner_conclusions_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       columns: [t.healthExamId, t.orgId, t.companyId],
       foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
@@ -203,7 +207,7 @@ export const asoProcedureWaivers = pgTable(
       name: "fk_aso_procedure_waivers_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       name: "fk_aso_procedure_waivers_exam",
       columns: [t.healthExamId, t.orgId, t.companyId],
@@ -316,7 +320,7 @@ export const asoProcedureReuses = pgTable(
       name: "fk_aso_procedure_reuses_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       name: "fk_aso_procedure_reuses_exam",
       columns: [t.healthExamId, t.orgId, t.companyId],
@@ -469,7 +473,7 @@ export const asoSignedDocuments = pgTable(
       name: "fk_aso_signed_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       name: "fk_aso_signed_exam",
       columns: [t.healthExamId, t.orgId, t.companyId],
@@ -646,7 +650,7 @@ export const asoDeliveries = pgTable(
       name: "fk_aso_deliveries_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       name: "fk_aso_deliveries_exam",
       columns: [t.healthExamId, t.orgId, t.companyId],
@@ -875,7 +879,7 @@ export const asoExternalReleases = pgTable(
       name: "fk_aso_external_releases_company",
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     foreignKey({
       name: "fk_aso_external_releases_exam",
       columns: [t.healthExamId, t.orgId, t.companyId],

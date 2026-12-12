@@ -26,6 +26,8 @@ import { PageHeader, PrimaryLink } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import { HealthExamForm } from "../../_components/health-exam-form";
 import { HealthExamIcon } from "../../_components/health-exam-icon";
+import { AnnulHealthExam } from "../../_components/annul-health-exam";
+import { AnnulledExamBanner } from "../../_components/annulled-exam-banner";
 
 export const dynamic = "force-dynamic";
 
@@ -100,6 +102,14 @@ export default async function EditHealthExamPage({
           </PrimaryLink>
         }
       />
+      <AnnulledExamBanner annulledAt={exam.annulledAt} reason={exam.annulmentReason} />
+      <div className="flex justify-end">
+        <AnnulHealthExam
+          id={exam.id}
+          annulledAt={exam.annulledAt}
+          canReinstate={role === "owner"}
+        />
+      </div>
       <HealthExamForm
         id={exam.id}
         employees={employees}

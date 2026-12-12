@@ -508,3 +508,13 @@ describe("examProcedureInputSchema", () => {
     ).toBe(false);
   });
 });
+
+describe("exame anulado (NOB-110, F2a)", () => {
+  it("bloqueia o ASO com exam_annulled; o exame ativo não bloqueia", () => {
+    const base = facts();
+    expect(blocking(base)).not.toContain("exam_annulled");
+    expect(blocking(facts({ exam: { ...base.exam, annulled: true } }))).toContain(
+      "exam_annulled",
+    );
+  });
+});

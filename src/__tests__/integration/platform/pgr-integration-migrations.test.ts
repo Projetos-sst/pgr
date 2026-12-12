@@ -178,6 +178,10 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
               // NOB-110 (0097): modalidade do exame clínico; legado fica NULL (nada é presumido)
               // e o ASO bloqueia até a equipe informar.
               "clinical_exam_modality",
+              // NOB-110 (0108): anulação auditada no lugar de DELETE; legado fica sem anulação.
+              "annulled_at",
+              "annulled_by",
+              "annulment_reason",
             ],
             // NOB-111 (0079): proveniência do PGR externo; legado fica vazio, nada é presumido.
             medical_risk_sources: ["document_date", "prepared_by", "review_due_on"],
@@ -211,6 +215,10 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
             await db`select count(*) filter (where company_id is null and company_origin is null)::int as unverified, count(*)::int as total from health_exams`;
           expect(total).toBeGreaterThan(0);
           expect(unverified).toBe(total);
+          // NOB-110 (0108): nenhum exame antigo fica anulado pelo upgrade.
+          expect(
+            await db`select count(*)::int as n from health_exams where annulled_at is not null or annulled_by is not null or annulment_reason is not null`,
+          ).toEqual([{ n: 0 }]);
           // NOB-155: cada observação antiga está no prontuário do mesmo exame e tenant, sem perda,
           // sem autoria presumida, com a data da última alteração do exame; o campo antigo ficou vazio.
           expect(notesBefore.length).toBeGreaterThan(0);

@@ -142,3 +142,46 @@ describe("marcos e rótulos da simulação", () => {
     expect(discardGateLabel({ allowed: true })).toContain("continua manual");
   });
 });
+
+describe("piso dos registros de saúde (NOB-110, F2a, NR-7 7.6.1.1)", () => {
+  const legacy = {
+    ...terms,
+    categories: [
+      terms.categories[0],
+      {
+        category: "health_records" as const,
+        retentionMonths: 60,
+        startingPoint: "document_issue" as const,
+      },
+    ],
+  };
+
+  it("versão legada abaixo do piso: o cálculo usa 240 meses após o desligamento", () => {
+    const [, health] = computeRetentionSchedule(legacy, {
+      employee_termination: "2000-01-31",
+      document_issue: "1999-01-01",
+    });
+    expect(health).toMatchObject({
+      retentionMonths: 240,
+      startingPoint: "employee_termination",
+      eligibleOn: "2020-01-31",
+    });
+  });
+
+  it("aprovada com registros de saúde abaixo do piso: descarte de saúde bloqueado", () => {
+    const below: RetentionPolicyState = { ...approved, healthRecordsBelowFloor: true };
+    const [pgr, health] = computeRetentionSchedule(legacy, {
+      contract_end: "2000-01-31",
+      employee_termination: "2000-01-31",
+    });
+    expect(discardGate(below, health, "2099-01-01")).toEqual({
+      allowed: false,
+      reason: "below_normative_floor",
+    });
+    // As demais categorias seguem a regra de sempre.
+    expect(discardGate(below, pgr, "2099-01-01")).toEqual({ allowed: true });
+    expect(discardGateLabel({ allowed: false, reason: "below_normative_floor" })).toMatch(
+      /piso normativo/,
+    );
+  });
+});

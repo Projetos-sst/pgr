@@ -29,6 +29,7 @@ import {
   type PcmsoAnalyticalReport,
   type PcmsoAnalyticalReportEvent,
 } from "../schema/pcmso-analytical-reports";
+import { activeHealthExam } from "./health-exams";
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
@@ -107,6 +108,7 @@ export async function loadAnalyticalReportData(
           eq(healthExams.orgId, ctx.tenantId),
           eq(healthExams.companyId, companyId),
           inPeriod,
+          activeHealthExam(),
         ),
       );
     const [{ unverified }] = await tx
@@ -125,6 +127,7 @@ export async function loadAnalyticalReportData(
           isNull(healthExams.companyId),
           eq(employees.companyId, companyId),
           inPeriod,
+          activeHealthExam(),
         ),
       );
     const procedureRows = await tx

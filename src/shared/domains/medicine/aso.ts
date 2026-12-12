@@ -267,6 +267,8 @@ export type AsoFacts = {
     companyId: string | null;
     /** `null` = exame anterior à 0097, sem modalidade informada (nada é presumido). */
     clinicalExamModality: ClinicalExamModality | null;
+    /** Registro do exame anulado (NOB-110, F2a): não serve ao ASO. Fora do conteúdo e do hash. */
+    annulled?: boolean;
   };
   /** Confirmação vigente do examinador para "apto com restrição" (conta vinculada). */
   examinerConclusion: {
@@ -1097,6 +1099,13 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
     reference = REF,
   ) => items.push({ code, item, severity: "warning", message, reference });
 
+  if (facts.exam.annulled)
+    block(
+      "exam_annulled",
+      "company_of_exam",
+      "O registro deste exame foi anulado: ele continua no prontuário, mas não serve ao ASO.",
+      "NR-7 7.6.1",
+    );
   if (facts.exam.companyId === null)
     block(
       "exam_company_unverified",

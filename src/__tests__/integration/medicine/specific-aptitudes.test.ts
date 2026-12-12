@@ -33,10 +33,7 @@ jest.mock("@/shared/integrations/storage/documents-storage", () => {
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type { AsoContent } from "@/shared/domains/medicine/aso";
-import {
-  createHealthExam,
-  deleteHealthExam,
-} from "@/shared/db/repositories/health-exams";
+import { createHealthExam, annulHealthExam } from "@/shared/db/repositories/health-exams";
 import {
   putSignedAsoObject,
   removeDocumentObject,
@@ -861,10 +858,21 @@ const pdf = (text = "ASO assinado fictício") =>
     expect(after.recorded_by).toBe("examiner");
     expect(new Date(after.recorded_at).getFullYear()).toBeGreaterThan(2000);
 
-    expect(await deleteHealthExam("org_a", exam.id)).toBe(true);
+    // NOB-110 (F2a): o exame não é apagado (antes a cascata levava aptidões e eventos); a anulação
+    // preserva aptidões e histórico (FK RESTRICT, 0108).
+    await expect(
+      annulHealthExam(staff, exam.id, "Exame registrado para o trabalhador errado."),
+    ).resolves.toMatchObject({ action: "annulled" });
     expect(
-      await admin`select id from health_exam_specific_aptitude_events where health_exam_id=${exam.id}`,
-    ).toHaveLength(0);
+      (
+        await admin`select id from health_exam_specific_aptitude_events where health_exam_id=${exam.id}`
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(
+      (
+        await admin`select id from health_exam_specific_aptitudes where health_exam_id=${exam.id}`
+      ).length,
+    ).toBeGreaterThan(0);
   });
 
   it("fluxo B: plano com atividade crítica e trabalhador sem GES → 422", async () => {

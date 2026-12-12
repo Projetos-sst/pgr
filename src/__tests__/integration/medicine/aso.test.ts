@@ -17,10 +17,7 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { asoContentHash, type AsoContent } from "@/shared/domains/medicine/aso";
-import {
-  createHealthExam,
-  deleteHealthExam,
-} from "@/shared/db/repositories/health-exams";
+import { createHealthExam, annulHealthExam } from "@/shared/db/repositories/health-exams";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import { linkByInvitation as link } from "../_helpers/professional-link";
@@ -254,9 +251,20 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       "0281",
       "9999",
     ]);
-    await removeProcedure(staff, exam.id, added.id);
-    expect(await listProcedures(staff, exam.id)).toHaveLength(1);
+    // NOB-110 (F2a, D2.7): complementar com resultado registrado é prontuário e não é excluído (antes
+    // era removido); só o registro com resultado pendente sai (digitado por engano).
     await expect(removeProcedure(staff, exam.id, added.id)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/prontuário/),
+    });
+    const pending = await addProcedure(staff, exam.id, {
+      code: "0295",
+      performedAt: "2026-10-19",
+      resultStatus: "pending",
+    });
+    await removeProcedure(staff, exam.id, pending.id);
+    expect(await listProcedures(staff, exam.id)).toHaveLength(2);
+    await expect(removeProcedure(staff, exam.id, pending.id)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
   });
@@ -528,14 +536,25 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
             values ('org_a', ${I.companyA}, ${exam.id}, 9, 'issued', '{}', ${"a".repeat(64)}, 'staff')`,
       ),
     ).rejects.toMatchObject({ code: "23514" });
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
-      code: "IN_USE",
-    });
+    // NOB-110 (F2a): exame nenhum é excluído pelo app (REVOKE DELETE, 0108); antes a prévia barrava
+    // com IN_USE e o exame sem prévia era apagado. Agora a correção é a anulação, com motivo.
+    await expect(
+      asStaff((tx) => tx`delete from health_exams where id = ${exam.id}`),
+    ).rejects.toMatchObject({ code: "42501" });
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
       code: "IN_USE",
     });
-    // Exame sem prévia continua excluível.
-    expect(await deleteHealthExam("org_a", noExaminer.id)).toBe(true);
+    await expect(
+      annulHealthExam(staff, noExaminer.id, "Exame registrado em duplicidade."),
+    ).resolves.toMatchObject({ action: "annulled" });
+    // Exame anulado não recebe prévia (gatilho health_exam_not_annulled_guard).
+    await expect(
+      asStaff(
+        (tx) =>
+          tx`insert into aso_documents (org_id, company_id, health_exam_id, version, content, content_sha256, generated_by)
+            values ('org_a', ${I.companyA}, ${noExaminer.id}, 1, '{}', ${"a".repeat(64)}, 'staff')`,
+      ),
+    ).rejects.toMatchObject({ code: "23514", constraint_name: "health_exam_annulled" });
   });
 
   it("isolamento, módulo e perfil cliente; REST", async () => {
@@ -547,7 +566,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       params,
     );
     expect(added.status).toBe(201);
-    const { id: procedureId } = await added.json();
+    const { id: availableId } = await added.json();
     expect((await LIST_PROCEDURES(req(staff), params)).status).toBe(200);
     expect((await READINESS(req(staff), params)).status).toBe(200);
     const created = await GENERATE(req(staff, "POST"), params);
@@ -557,6 +576,18 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     const shown = await SHOW_DOC(req(staff), { params: Promise.resolve({ id: docId }) });
     expect(shown.status).toBe(200);
     expect(JSON.stringify(await shown.json())).not.toContain(SECRET_NOTE);
+    // NOB-110 (F2a, D2.7): só o complementar com resultado pendente é removível (204); o com
+    // resultado registrado é prontuário (409).
+    const pendingAdded = await ADD_PROCEDURE(
+      req(staff, "POST", {
+        code: "0295",
+        performedAt: "2026-10-18",
+        resultStatus: "pending",
+      }),
+      params,
+    );
+    expect(pendingAdded.status).toBe(201);
+    const { id: procedureId } = await pendingAdded.json();
     expect(
       (
         await REMOVE_PROCEDURE(req(staff, "DELETE"), {
@@ -564,6 +595,13 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         })
       ).status,
     ).toBe(204);
+    expect(
+      (
+        await REMOVE_PROCEDURE(req(staff, "DELETE"), {
+          params: Promise.resolve({ id: exam.id, procedureId: availableId }),
+        })
+      ).status,
+    ).toBe(409);
     // Outro tenant e perfil cliente.
     expect((await READINESS(req(ownerB), params)).status).toBe(404);
     expect(

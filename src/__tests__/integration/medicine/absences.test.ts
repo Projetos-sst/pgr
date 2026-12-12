@@ -20,10 +20,7 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 }));
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import {
-  createHealthExam,
-  deleteHealthExam,
-} from "@/shared/db/repositories/health-exams";
+import { createHealthExam, annulHealthExam } from "@/shared/db/repositories/health-exams";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import {
   addClinicalNote,
@@ -611,8 +608,12 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       ),
     ).rejects.toMatchObject({ code: "42501" });
 
-    // Exame apagado: o vínculo é desfeito (SET NULL só da coluna) e a pendência volta.
-    expect(await deleteHealthExam("org_a", exam.id)).toBe(true);
+    // NOB-110 (F2a): o exame de retorno é prontuário e não é apagado (antes, a exclusão desfazia o
+    // vínculo por SET NULL). Com o vínculo, nem a anulação passa; desfazer o vínculo é ato explícito.
+    await expect(
+      annulHealthExam(staff, exam.id, "Exame registrado por engano no retorno."),
+    ).rejects.toMatchObject({ code: "IN_USE" });
+    await linkReturnExam(staff, long.id, { healthExamId: null });
     const after = await getAbsence(staff, long.id);
     expect(after).toMatchObject({
       returnExamId: null,
@@ -627,11 +628,9 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       "return_exam_linked",
       "return_exam_unlinked",
     ]);
-    // O vínculo desfeito pela exclusão fica no histórico, com o exame e o motivo.
     expect(after.events.at(-1)).toMatchObject({
       returnExamId: exam.id,
-      reason: "Exame de retorno excluído do cadastro de exames.",
-      actorUserId: "system:health_exam_deleted",
+      actorUserId: "staff",
     });
 
     // Correção da data do retorno (sem vínculo): motivo obrigatório, sem sobrepor outro

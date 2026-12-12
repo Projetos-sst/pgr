@@ -21,7 +21,6 @@ import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
   createHealthExam,
-  deleteHealthExam,
   getHealthExamById,
   listHealthExams,
 } from "@/shared/db/repositories/health-exams";
@@ -534,10 +533,11 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     const updated = await UPDATE_EXAM(req(owner, "PUT", { ...body, notes: "" }), p);
     expect(updated.status).toBe(200);
     expect(JSON.stringify(await updated.json())).not.toMatch(/"notes"\s*:/);
-    // Exame e funcionário com prontuário não são apagados; o prontuário fica íntegro.
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
-      code: "IN_USE",
-    });
+    // Exame e funcionário com prontuário não são apagados; o prontuário fica íntegro. NOB-110 (F2a):
+    // exame nenhum é excluído pelo app (REVOKE DELETE, 0108; antes: IN_USE pela FK do prontuário).
+    await expect(
+      asRuntime("staff", (tx) => tx`delete from health_exams where id = ${exam.id}`),
+    ).rejects.toMatchObject({ code: "42501" });
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
       code: "IN_USE",
     });

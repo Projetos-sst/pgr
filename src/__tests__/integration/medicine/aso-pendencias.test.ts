@@ -40,7 +40,7 @@ import { asoContentHash, type AsoContent } from "@/shared/domains/medicine/aso";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import {
   createHealthExam,
-  deleteHealthExam,
+  annulHealthExam,
   updateHealthExam,
 } from "@/shared/db/repositories/health-exams";
 import { downloadCompanyLogo } from "@/shared/integrations/storage/company-logo-storage";
@@ -542,11 +542,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       ["revoked", null],
     ]);
 
-    // Aproveitamento é ato clínico: exame e funcionário não são excluídos.
-    await expect(deleteHealthExam("org_a", admission.id)).rejects.toMatchObject({
-      code: "IN_USE",
-      message: expect.stringMatching(/aproveitamento/),
-    });
+    // Aproveitamento é ato clínico: o exame não é excluído. NOB-110 (F2a): exame nenhum é excluído
+    // pelo app (REVOKE DELETE na 0108); antes a recusa vinha da conferência do aproveitamento.
+    await expect(
+      asRuntime("staff", (tx) => tx`delete from health_exams where id = ${admission.id}`),
+    ).rejects.toMatchObject({ code: "42501" });
   });
 
   it("A5: o exame de ORIGEM de um aproveitamento vigente não é excluído (app → IN_USE; SQL direto do app_runtime → 23503)", async () => {
@@ -556,25 +556,30 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       sourceProcedureId: proc.id,
       justification: REUSE_TEXT,
     });
-    // A FK health_exam_procedures → health_exams é CASCADE e a ação referencial roda como dono da
-    // tabela: o gatilho do complementar (0101) não barra; o de health_exams (0106) barra.
-    await expect(deleteHealthExam("org_a", source.id)).rejects.toMatchObject({
+    // NOB-110 (F2a): o exame não é excluído pelo app (REVOKE DELETE, 0108; antes o gatilho da 0106
+    // barrava com 23503 health_exams_in_use) e a anulação da ORIGEM também é recusada enquanto o
+    // aceite valer.
+    await expect(
+      annulHealthExam(staff, source.id, "Audiometria registrada no exame errado."),
+    ).rejects.toMatchObject({
       code: "IN_USE",
-      message: expect.stringMatching(/aproveitamento de exame complementar/),
+      message: expect.stringMatching(/aproveitado/),
     });
     await expect(
       asRuntime("staff", (tx) => tx`delete from health_exams where id = ${source.id}`),
-    ).rejects.toMatchObject({ code: "23503", constraint_name: "health_exams_in_use" });
+    ).rejects.toMatchObject({ code: "42501" });
     const [{ n }] =
       await admin`select count(*)::int as n from health_exam_procedures where id = ${proc.id}`;
     expect(n).toBe(1);
     expect(await blocking(admission.id)).toEqual([]);
 
-    // Revogado o aceite, a origem volta a ser excluível (nada mais depende dela).
+    // Revogado o aceite, a origem volta a ser anulável (nada mais depende dela); nunca apagada.
     await revokeProcedureReuse(doctor, admission.id, accepted.id, {
       justification: "Exposição mudou: refazer a audiometria.",
     });
-    await expect(deleteHealthExam("org_a", source.id)).resolves.toBe(true);
+    await expect(
+      annulHealthExam(staff, source.id, "Audiometria registrada no exame errado."),
+    ).resolves.toMatchObject({ action: "annulled" });
   });
 
   it("aproveitamento recusado fora dos 90 dias (NR-7 7.5.17), de outra empresa (MED-07) ou fora do admissional", async () => {
@@ -826,11 +831,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       ["revoked", null],
     ]);
 
-    // Dispensa é ato clínico: exame e funcionário não são excluídos.
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
-      code: "IN_USE",
-      message: expect.stringMatching(/dispensa médica/),
-    });
+    // Dispensa é ato clínico: exame e funcionário não são excluídos (NOB-110, F2a: exame nenhum é
+    // excluído pelo app; REVOKE DELETE na 0108).
+    await expect(
+      asRuntime("staff", (tx) => tx`delete from health_exams where id = ${exam.id}`),
+    ).rejects.toMatchObject({ code: "42501" });
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
       code: "IN_USE",
       message: expect.stringMatching(/dispensa médica/),

@@ -111,6 +111,7 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
       aptitude: data.exam.aptitude,
       companyId: data.exam.companyId,
       clinicalExamModality: data.exam.clinicalExamModality ?? null,
+      annulled: data.exam.annulledAt != null,
     },
     examinerConclusion: data.examinerConclusion
       ? {

@@ -60,7 +60,7 @@ export const healthExamSpecificAptitudes = pgTable(
         name: "fk_health_exam_specific_aptitudes_exam",
         columns: [t.healthExamId, t.orgId, t.companyId],
         foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
-      }).onDelete("cascade"),
+      }).onDelete("restrict"),
       unique("uq_health_exam_specific_aptitudes").on(
         t.orgId,
         t.healthExamId,
@@ -153,7 +153,7 @@ export const healthExamSpecificAptitudeEvents = pgTable(
       name: "fk_health_exam_specific_aptitude_events_exam",
       columns: [t.healthExamId, t.orgId, t.companyId],
       foreignColumns: [healthExams.id, healthExams.orgId, healthExams.companyId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     index("idx_health_exam_specific_aptitude_events_exam").on(
       t.orgId,
       t.healthExamId,

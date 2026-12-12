@@ -16,6 +16,7 @@ import { employees } from "../schema/employees";
 import { ges } from "../schema/ges";
 import { healthExamProcedures, healthExams } from "../schema/health-exams";
 import { jobRoles } from "../schema/job-roles";
+import { activeHealthExam } from "./health-exams";
 import { assertCompanyModuleTx } from "./company-modules";
 
 /**
@@ -77,6 +78,7 @@ export async function loadNominalScheduleSources(
               eq(healthExams.orgId, ctx.tenantId),
               eq(healthExams.companyId, companyId),
               inArray(healthExams.employeeId, ids),
+              activeHealthExam(),
             ),
           )
           .groupBy(healthExams.employeeId)
@@ -110,6 +112,7 @@ export async function loadNominalScheduleSources(
               eq(healthExamProcedures.orgId, ctx.tenantId),
               eq(healthExamProcedures.companyId, companyId),
               inArray(healthExams.employeeId, ids),
+              activeHealthExam(),
             ),
           )
           .groupBy(
