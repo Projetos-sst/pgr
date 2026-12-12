@@ -438,31 +438,34 @@ description }] }` na voz imperativa, sem repetir os itens que a OS já tem. **N�
 | Modo                  | Quando                                                      | Como                                                                                         | Tenant/papel                                   |
 | --------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | **Auth real (Clerk)** | qualquer ambiente, **default**; **obrigatório em produção** | cookie `__session` (ou `Authorization: Bearer <session token>`) + cookie `tenant_active_org` | resolvidos por `requireOfficeStaff()` (sessão) |
-| **Bypass DEV**        | só local/homolog, opt-in                                    | headers `x-dev-tenant`, `x-dev-role` (`owner\|collaborator\|client`), `x-dev-user`           | injetados; **não** toca no Clerk               |
+| **Bypass DEV**        | só máquina local, opt-in                                    | headers `x-dev-tenant`, `x-dev-role` (`owner\|collaborator\|client`), `x-dev-user`           | injetados; **não** toca no Clerk               |
 
-O bypass é ligado por **env** e tem **kill-switch duro em produção**:
+O bypass é ligado por **env** e só funciona em **máquina local**. Ele tem kill-switch duro em qualquer deploy, de homologação ou de produção:
 
 ```bash
-# local / homolog (.env.local)
-APP_ENV=local              # ou: homolog
+# máquina local (.env.local), servidor com `npm run dev`
+APP_ENV=local              # aceitos: local | development | test
 DEV_API_AUTH_BYPASS=true   # libera /api/v1 sem token Clerk
 DEV_TENANT_ID=<orgId>      # tenant injetado (pode vir do header x-dev-tenant)
 DEV_ROLE=owner
 
-# produção
-APP_ENV=production         # DEV_API_AUTH_BYPASS é IGNORADO; /api/v1 exige sessão Clerk
-
-# APP_ENV ausente ou vazio  # DEV_API_AUTH_BYPASS também é IGNORADO (falha fechada)
+# homologação (APP_ENV=sandbox) e produção (APP_ENV=production)
+# DEV_API_AUTH_BYPASS é IGNORADO; /api/v1 exige sessão Clerk real
 ```
 
-- O predicado é único (`src/shared/api/dev-bypass.ts`, usado pelo `proxy.ts` e pelo
-  `restHandler`): liga só com `APP_ENV` **definido e não vazio**, diferente de `production`
-  (sem diferenciar maiúsculas, ignorando espaços), **e** `DEV_API_AUTH_BYPASS=true` exato.
-- Em produção, ou com `APP_ENV` ausente/vazio, `isDevAuthBypassEnabled()` é sempre `false`,
-  e o middleware (`proxy.ts`) **não** torna `/api/v1` público — Clerk protege normalmente.
-- Em local/homolog com a flag, o middleware libera `/api/v1` e o handler resolve o contexto pelos
-  headers `x-dev-*` (ou envs `DEV_*`). Permite testar isolamento trocando `x-dev-tenant` e o gate
-  de papel com `x-dev-role: client` (→ `403`).
+O predicado é único (`src/shared/api/dev-bypass.ts`), usado pelo `proxy.ts` e pelo `restHandler`. Ele liga **só** quando todas as condições abaixo valem ao mesmo tempo:
+
+1. `DEV_API_AUTH_BYPASS=true`, com o valor exato.
+2. `APP_ENV` está numa lista fechada de ambientes locais: `local`, `development` ou `test`. A comparação ignora maiúsculas e espaços. Com `sandbox`, `homolog`, `production`, ausente ou vazio, o bypass fica desligado.
+3. `NODE_ENV` é diferente de `production`. Todo `next build` ou `vercel build`, inclusive o do CD, fixa `production`. Por isso **nenhum deploy liga o bypass**, e `next start` local também não.
+4. Não existe marcador de plataforma hospedada: `VERCEL`, `VERCEL_ENV`, `VERCEL_URL`, `NETLIFY`, `AWS_LAMBDA_FUNCTION_NAME`, `K_SERVICE`, `RENDER`, `FLY_APP_NAME` ou `RAILWAY_ENVIRONMENT`.
+
+Fora disso, `isDevAuthBypassEnabled()` é `false`, e o middleware (`proxy.ts`) **não** torna `/api/v1` público. O Clerk protege normalmente.
+
+Na máquina local, com a flag, o middleware libera `/api/v1` e o handler resolve o contexto pelos headers `x-dev-*` (ou pelas envs `DEV_*`). Isso permite testar o isolamento trocando `x-dev-tenant` e testar o gate de papel com `x-dev-role: client` (resposta `403`).
+
+Para testar a **homologação**, use a auth real: cookie `__session`, ou `Authorization: Bearer`.
+
 - **Auth real** (`/api/me` e o caminho default) usa a **org ativa do Clerk** via `requireOrgContext`
   para `/api/me`, enquanto `/api/v1` usa o **tenant interno** (Modelo B) via `requireOfficeStaff`.
 
