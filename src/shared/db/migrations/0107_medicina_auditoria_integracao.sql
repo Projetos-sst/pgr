@@ -946,3 +946,21 @@ REVOKE ALL ON FUNCTION public.employee_chronic_conditions_employee_guard() FROM 
 CREATE TRIGGER employee_chronic_conditions_employee_guard
   BEFORE INSERT OR UPDATE OF employee_id, company_id, org_id ON public.employee_chronic_conditions
   FOR EACH ROW EXECUTE FUNCTION public.employee_chronic_conditions_employee_guard();
+--> statement-breakpoint
+-- Custom (NOB-110, auditoria C-17/M-07): mesma regra da 0097, agora com search_path fixo (era a
+-- única função nova sem ele). Segue SECURITY INVOKER: só lê a própria tabela, que a policy de
+-- INSERT não pode consultar (recursão de RLS).
+CREATE OR REPLACE FUNCTION public.aso_procedure_waivers_revoke_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+BEGIN
+  IF NEW.action = 'revoked' AND NOT EXISTS (
+    SELECT 1 FROM public.aso_procedure_waivers w
+    WHERE w.id = NEW.revokes_id AND w.org_id = NEW.org_id AND w.health_exam_id = NEW.health_exam_id
+      AND w.action = 'waived' AND w.procedure_code = NEW.procedure_code
+      AND w.other_description IS NOT DISTINCT FROM NEW.other_description
+  ) THEN
+    RAISE EXCEPTION 'A revogação precisa apontar uma dispensa do mesmo procedimento no mesmo exame.' USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END
+$$;
