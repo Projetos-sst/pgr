@@ -68,6 +68,7 @@ import {
 } from "@/shared/server/esocial/esocial-events-core";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
+import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -599,6 +600,8 @@ const params = (id: string, signedId: string) => ({
       aptitude: "unfit",
       clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
+    // F2b (0110): o examinador registra o atendimento no prontuário (pré-requisito do fluxo A).
+    await recordExaminerNote(admin, e.id);
     const preview = await generateDocument(staff, e.id);
     const fields = {
       origin: "examiner",
