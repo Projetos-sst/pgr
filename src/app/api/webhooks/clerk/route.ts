@@ -15,6 +15,8 @@ const HTTP_STATUS_BY_RESULT: Record<ClerkSyncResult["status"], number> = {
   ok: 200,
   ignored: 200,
   invalid_payload: 400,
+  // Escritório com prontuário sob guarda (NOB-110, F2a): recusado e registrado; 200 encerra o reenvio.
+  retained: 200,
 };
 
 export async function POST(req: NextRequest): Promise<Response> {
