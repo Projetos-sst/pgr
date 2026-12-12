@@ -1,4 +1,5 @@
 import {
+  HEALTH_RECORDS_FLOOR_MESSAGE,
   PROPOSED_RETENTION_TERMS,
   RETENTION_CATEGORIES,
   RETENTION_CATEGORY_CATALOG,
@@ -142,5 +143,66 @@ describe("política de guarda: estado", () => {
     expect(
       retentionPolicyStateLabel(retentionPolicyState({ ...version, status: "approved" })),
     ).toBe("Aprovada (versão 2)");
+  });
+});
+
+describe("piso dos registros de saúde (NOB-110, F2a, NR-7 7.6.1.1)", () => {
+  const withHealth = (
+    retentionMonths: number,
+    startingPoint = "employee_termination",
+  ) => ({
+    status: "proposed",
+    terms: {
+      ...PROPOSED_RETENTION_TERMS,
+      categories: PROPOSED_RETENTION_TERMS.categories.map((row) =>
+        row.category === "health_records"
+          ? { ...row, retentionMonths, startingPoint }
+          : row,
+      ),
+    },
+  });
+
+  it("239 meses → erro; 240 → ok", () => {
+    const below = retentionPolicyVersionSchema.safeParse(withHealth(239));
+    expect(below.success).toBe(false);
+    expect(below.error?.issues.map((i) => i.message)).toContain(
+      HEALTH_RECORDS_FLOOR_MESSAGE,
+    );
+    expect(retentionPolicyVersionSchema.safeParse(withHealth(240)).success).toBe(true);
+    expect(retentionPolicyVersionSchema.safeParse(withHealth(480)).success).toBe(true);
+  });
+
+  it("marco diferente do desligamento → erro", () => {
+    expect(
+      retentionPolicyVersionSchema.safeParse(withHealth(300, "document_issue")).success,
+    ).toBe(false);
+  });
+
+  it("estado aprovado marca a versão legada abaixo do piso, sem reescrevê-la", () => {
+    const legacy = {
+      ...PROPOSED_RETENTION_TERMS,
+      categories: PROPOSED_RETENTION_TERMS.categories.map((row) =>
+        row.category === "health_records" ? { ...row, retentionMonths: 60 } : row,
+      ),
+    };
+    const state = retentionPolicyState({
+      status: "approved",
+      version: 3,
+      termsSha256: "c".repeat(64),
+      terms: legacy,
+    });
+    expect(state).toMatchObject({ status: "approved", healthRecordsBelowFloor: true });
+    expect(retentionPolicyStateLabel(state)).toMatch(/abaixo do piso/);
+    expect(
+      retentionPolicyState({
+        status: "approved",
+        version: 4,
+        termsSha256: "d".repeat(64),
+        terms: PROPOSED_RETENTION_TERMS,
+      }),
+    ).not.toHaveProperty("healthRecordsBelowFloor");
+    expect(RETENTION_CATEGORY_CATALOG.health_records.records.join(" ")).toMatch(
+      /NR-7 7\.6\.1\.1/,
+    );
   });
 });

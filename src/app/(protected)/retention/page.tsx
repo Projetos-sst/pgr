@@ -67,6 +67,14 @@ export default async function RetentionPage({
             ? `Aprovada por ${current?.approverName} (${current?.approverRole}) em ${formatCivilDate(current?.approvedOn, "br")}. Registro: ${current?.approvalReference}`
             : "Prazos e avisos abaixo são provisórios (proposta da SEG-12). Enquanto não houver versão aprovada, todo descarte fica bloqueado."}
         </p>
+        {state.status === "approved" && state.healthRecordsBelowFloor ? (
+          <p role="alert" className="text-accent-amber-strong text-sm font-semibold">
+            A versão aprovada tem registros de saúde abaixo do piso normativo (240 meses
+            após o desligamento, NR-7 7.6.1.1). O cálculo abaixo já usa o piso e o
+            descarte de registros de saúde fica bloqueado. Registre e aprove uma nova
+            versão.
+          </p>
+        ) : null}
       </section>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         <h2 className="font-semibold">Registros abrangidos</h2>

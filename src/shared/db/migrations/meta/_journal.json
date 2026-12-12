@@ -764,6 +764,13 @@
       "when": 1797096424873,
       "tag": "0108_medicina_guarda_anulacao",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1797097716005,
+      "tag": "0109_retencao_piso_saude",
+      "breakpoints": true
     }
   ]
 }
