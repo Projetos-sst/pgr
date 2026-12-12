@@ -771,6 +771,13 @@
       "when": 1797097716005,
       "tag": "0109_retencao_piso_saude",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797101098252,
+      "tag": "0110_aso_registro_clinico_examinador",
+      "breakpoints": true
     }
   ]
 }

@@ -101,6 +101,11 @@ export type ClinicalNoteView = {
 export type ClinicalRecordView = {
   basis: ClinicalAccessBasis;
   notes: ClinicalNoteView[];
+  /**
+   * NOB-110 (F2b): primeira nota do médico examinador ATUAL do exame (ISO), ou `null`. Sem ela, a
+   * tela pede ao examinador o registro do atendimento (o ASO do fluxo A depende dele).
+   */
+  examinerRecordAt?: string | null;
 };
 
 /** Comunicação ao RH: só a restrição funcional, a autoria e a data. */

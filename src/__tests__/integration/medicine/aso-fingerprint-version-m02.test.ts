@@ -40,6 +40,7 @@ import {
 } from "@/shared/server/medicine/exam-plan-core";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
+import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -143,6 +144,8 @@ const examinerFields = (previewDocumentId: string) => ({
     /** Exame com 0281 previsto e realizado (normal) e prévia gerada. */
     const examWithPreview = async () => {
       const exam = await createHealthExam("org_a", examInput);
+      // F2b (0110): o examinador registra o atendimento no prontuário (pré-requisito do fluxo A).
+      await recordExaminerNote(admin, exam.id);
       const proc = await addProcedure(examiner, exam.id, {
         code: "0281",
         performedAt: "2026-10-19",

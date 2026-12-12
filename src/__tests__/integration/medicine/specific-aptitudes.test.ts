@@ -83,6 +83,7 @@ import { POST as WITHDRAW_PREVIOUS } from "@/app/api/v1/exam-plans/[id]/critical
 import { POST as POST_SIGNED } from "@/app/api/v1/health-exams/[id]/signed-asos/route";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
+import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -200,8 +201,8 @@ const pdf = (text = "ASO assinado fictício") =>
     return plan;
   };
 
-  const newExam = (overrides: Record<string, unknown> = {}) =>
-    createHealthExam("org_a", {
+  const newExam = async (overrides: Record<string, unknown> = {}) => {
+    const exam = await createHealthExam("org_a", {
       employeeId: I.employeeA,
       doctorId: EXAMINER,
       examType: "periodic",
@@ -210,6 +211,10 @@ const pdf = (text = "ASO assinado fictício") =>
       clinicalExamModality: "in_person",
       ...overrides,
     } as Parameters<typeof createHealthExam>[1]);
+    // F2b (0110): o examinador registra o atendimento no prontuário (pré-requisito do fluxo A).
+    await recordExaminerNote(admin, exam.id);
+    return exam;
+  };
 
   const blocking = async (examId: string) =>
     (await getAsoReadiness(staff, examId)).items

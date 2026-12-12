@@ -56,6 +56,7 @@ import { GET as DOWNLOAD } from "@/app/api/v1/signed-asos/[id]/download/route";
 import { registerDelivery } from "@/shared/server/medicine/aso-delivery-core";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
+import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -193,6 +194,8 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       aptitude: "unfit",
       clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
+    // F2b (0110): o examinador registra o atendimento no prontuário (pré-requisito do fluxo A).
+    await recordExaminerNote(admin, exam.id);
     const preview = await generateDocument(staff, exam.id);
     return { exam, preview };
   };
@@ -326,6 +329,8 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     // Examinador trocado para a coordenadora (verificada): ela não registra a partir da v2, que
     // nomeia o examinador anterior, mesmo com o CRM dela e a conclusão da prévia.
     await edit({ aptitude: "fit", doctorId: COORDINATOR });
+    // F2b (0110): a nova examinadora registra o atendimento, para a recusa ser a da prévia.
+    await recordExaminerNote(admin, exam.id, "doctor");
     const asCoordinator = {
       conclusion: "fit",
       signerName: "Dra. Coordenadora Fictícia",
@@ -536,6 +541,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       aptitude: "unfit",
       clinicalExamModality: "in_person",
     } as Parameters<typeof createHealthExam>[1]);
+    await recordExaminerNote(admin, exam.id);
     const procedure = await addProcedure(examiner, exam.id, {
       code: "0281",
       performedAt: "2026-10-19",
@@ -646,6 +652,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
       "org_a",
       examInput(EXAMINER, "fit_with_restrictions"),
     );
+    await recordExaminerNote(admin, restricted.id);
     await confirmExaminerConclusion(examiner, restricted.id, { conclusion: "fit" });
     await expect(
       updateHealthExam(

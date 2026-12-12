@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
+import { EXAMINER_CLINICAL_RECORD_REFERENCE } from "@/shared/domains/medicine/aso-clinical-record";
 import {
   CLINICAL_ACCESS_BASIS_LABELS,
   CLINICAL_NOTE_ORIGIN_LABELS,
@@ -68,6 +69,13 @@ export default async function ClinicalRecordPage({
         Acesso como {CLINICAL_ACCESS_BASIS_LABELS[record.data.basis].toLowerCase()}. Esta
         leitura fica registrada na trilha de acesso, sem o conteúdo.
       </p>
+      {record.data.basis === "examiner" && record.data.examinerRecordAt === null ? (
+        <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          Registre o atendimento: o ASO não é assinado sem ele. A confirmação de apto ou
+          inapto e o registro do ASO assinado por você dependem da sua observação clínica
+          deste exame ({EXAMINER_CLINICAL_RECORD_REFERENCE}).
+        </p>
+      ) : null}
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">Observações clínicas</h2>
         {record.data.notes.length ? (

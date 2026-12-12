@@ -23,7 +23,9 @@ import {
 } from "../schema/clinical-records";
 import { healthExams } from "../schema/health-exams";
 import { medicos } from "../schema/medicos";
+import type { ExaminerClinicalRecordView } from "@/shared/domains/medicine/aso-clinical-record";
 import { auditedTenantWrite } from "./audited-write";
+import { examinerNoteAtTx } from "./examiner-clinical-record";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
 
@@ -229,7 +231,33 @@ export async function readClinicalRecord(
   return actorTx(ctx, async (tx) => {
     const access = await requireClinicalAccessTx(tx, ctx, examId);
     await recordAccessTx(tx, ctx, access, "read");
-    return { basis: access.basis, notes: await listNotesTx(tx, ctx.tenantId, examId) };
+    const examinerRecordAt = await examinerNoteAtTx(tx, ctx.tenantId, examId);
+    return {
+      basis: access.basis,
+      notes: await listNotesTx(tx, ctx.tenantId, examId),
+      examinerRecordAt: examinerRecordAt?.toISOString() ?? null,
+    };
+  });
+}
+
+/**
+ * NOB-110 (F2b, NR-7 7.6.1; CEM art. 87): o médico examinador do exame já registrou o atendimento
+ * no prontuário? A equipe do escritório lê (o ASO do fluxo A depende disso), sem conteúdo, autor
+ * nem quantidade de notas: só a existência e a data da primeira nota do examinador atual. Não entra
+ * na trilha de acesso ao prontuário (nada do prontuário é aberto). Outro tenant → 404.
+ */
+export async function getExaminerClinicalRecord(
+  ctx: TenantContext,
+  examId: string,
+): Promise<ExaminerClinicalRecordView> {
+  return actorTx(ctx, async (tx) => {
+    const exam = await examTx(tx, ctx.tenantId, examId);
+    const at = exam.doctorId ? await examinerNoteAtTx(tx, ctx.tenantId, exam.id) : null;
+    return {
+      examinerRecord: at ? "present" : "missing",
+      firstRecordedAt: at?.toISOString() ?? null,
+      examinerAssigned: exam.doctorId !== null,
+    };
   });
 }
 

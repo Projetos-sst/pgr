@@ -89,6 +89,7 @@ import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import {
+  ASO_EXAM_ANNULLED_MESSAGE,
   examinerPrerequisitesRejected,
   signedAsoInsertRejected,
 } from "./aso-signed-errors";
@@ -136,6 +137,11 @@ import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
+import { examinerNoteAtTx } from "./examiner-clinical-record";
+import {
+  clinicalRecordStatus,
+  examinerClinicalRecordProblem,
+} from "@/shared/domains/medicine/aso-clinical-record";
 
 export type AsoDocumentSummary = Omit<AsoDocument, "content">;
 
@@ -236,6 +242,12 @@ export type AsoExamFacts = {
   examinerConclusion: AsoExaminerConclusion | null;
   /** Aptidões para atividades específicas do examinador atual (NR-7 7.5.19.2). */
   specificAptitudes: { activityCode: string; result: "fit" | "unfit" }[];
+  /**
+   * NOB-110 (F2b): primeira nota clínica do examinador atual no prontuário (ISO), ou `null`. Só a
+   * existência e a data. Fora do carimbo dos fatos (`asoExamFactsStamp`): é monotônica e o registro
+   * a confere de novo com o exame travado.
+   */
+  examinerRecordAt: string | null;
 };
 
 /** Dados cadastrados do exame para o ASO, numa transação. Nunca lê `notes` para fora daqui. */
@@ -365,6 +377,8 @@ async function examFactsTx(
     reuses: activeReuses,
     examinerConclusion: conclusion ?? null,
     specificAptitudes: await currentSpecificAptitudesTx(tx, ctx.tenantId, exam),
+    examinerRecordAt:
+      (await examinerNoteAtTx(tx, ctx.tenantId, exam.id))?.toISOString() ?? null,
   };
 }
 
@@ -931,12 +945,21 @@ export async function confirmExaminerConclusion(
           throw new ForbiddenError(
             "Somente o médico examinador deste exame, com acesso vinculado e identidade verificada, pode confirmar apto ou inapto.",
           );
+        // NOB-110 (F2a/F2b): exame anulado não recebe confirmação (o gatilho da 0108 repete).
+        if (exam.annulledAt) throw new ValidationError(ASO_EXAM_ANNULLED_MESSAGE);
         // NOB-110: com complementar previsto pendente ou exame clínico não presencial, o ASO
         // está pendente e não há conclusão a confirmar.
         if (prerequisiteProblem) throw new ValidationError(prerequisiteProblem);
         // NOB-110 (auditoria C-02): o pendente registrado é conferido de novo com o exame travado.
         if (await registeredPendingTx(tx, ctx.tenantId, exam.id))
           throw new ValidationError(ASO_RESULT_PENDING_MESSAGE);
+        // NOB-110 (F2b, D3.1/D3.2; NR-7 7.6.1, CEM art. 87): sem o registro clínico do atendimento
+        // pelo próprio examinador, não há conclusão a confirmar. O gatilho da 0110 repete a regra.
+        const recordProblem = examinerClinicalRecordProblem(
+          await examinerNoteAtTx(tx, ctx.tenantId, exam.id),
+          "conclusion",
+        );
+        if (recordProblem) throw new ValidationError(recordProblem);
         const [row] = await tx
           .insert(conclusions)
           .values({
@@ -1429,6 +1452,11 @@ function toSignedItem(
      * aproveitado (`aso_exam_has_pending_result`), em qualquer fluxo.
      */
     registeredPending?: boolean;
+    /**
+     * NOB-110 (F2b): primeira nota clínica do examinador atual (`null` = sem nota). Ausente = não
+     * apurado (o item sai sem `clinicalRecordStatus`).
+     */
+    examinerRecordAt?: Date | null;
   } = {
     reviewNeeded: false,
     resultPending: false,
@@ -1478,6 +1506,15 @@ function toSignedItem(
         : null,
     clinicalPendencies: (row.clinicalPendencies as ExternalAsoDivergence[] | null) ?? [],
     resultPending: now.registeredPending === true,
+    // F2b: situação do registro clínico derivada na leitura (nada é gravado para o legado).
+    ...(now.examinerRecordAt !== undefined
+      ? {
+          clinicalRecordStatus: clinicalRecordStatus(
+            { origin: row.origin, registeredAt: row.registeredAt },
+            now.examinerRecordAt,
+          ),
+        }
+      : {}),
     externalStatus,
     effective: externalConferenceEffective(externalStatus),
     activeRelease: active
@@ -1753,6 +1790,10 @@ async function signedItemsOfExamTx(
     resultPending: registeredPending,
     fingerprint: conferred ? await reviewFingerprintTx(tx, ctx.tenantId, exam.id) : null,
     registeredPending,
+    // F2b: só quando há ASO do fluxo A (o B é sempre "não se aplica").
+    examinerRecordAt: rows.some((r) => r.origin === "examiner")
+      ? await examinerNoteAtTx(tx, ctx.tenantId, exam.id)
+      : null,
   };
   return {
     rows,
@@ -1967,6 +2008,8 @@ export async function insertSignedAso(
 
       // Fluxo B: o signatário como consta no documento da clínica externa.
       let signer = { registration: input.signerRegistration, uf: input.signerUf };
+      // Fluxo A (F2b): primeira nota clínica do examinador, lida com o exame travado.
+      let examinerRecordAt: Date | null = null;
       // Fluxo B (NOB-163, P4): conferência de 6 campos (inclusive a conclusão) e dos complementares
       // previstos com o exame travado. Divergência ou complementar previsto pendente recusa o
       // registro; complementar alterado ou sem interpretação é a única pendência clínica. Mesmo
@@ -2070,6 +2113,16 @@ export async function insertSignedAso(
         // NOB-110: o ASO está pendente (complementar previsto ou exame clínico não presencial).
         if (examinerCheck.prerequisiteProblem)
           throw new ValidationError(examinerCheck.prerequisiteProblem);
+        // NOB-110 (F2b, D3.1/D3.2/D3.4; NR-7 7.6.1, CEM art. 87): o ASO do fluxo A (inclusive a
+        // substituição) só é registrado com o registro clínico do atendimento feito pelo próprio
+        // examinador do exame. Lido com o exame travado; a nota é só de inclusão (monotônica). O
+        // gatilho da 0110 repete a regra no banco.
+        examinerRecordAt = await examinerNoteAtTx(tx, ctx.tenantId, exam.id);
+        const recordProblem = examinerClinicalRecordProblem(
+          examinerRecordAt,
+          "signed_aso",
+        );
+        if (recordProblem) throw new ValidationError(recordProblem);
         // A prévia assinada é a mais recente do exame e ainda é a composição atual dos dados
         // (mesma regra do PCMSO): prévia antiga ou desatualizada não vira ASO oficial. A geração
         // de prévia lê o exame com FOR SHARE; aqui ele está com FOR UPDATE, então não há prévia
@@ -2093,6 +2146,8 @@ export async function insertSignedAso(
           );
       }
 
+      // NOB-110 (F2a/F2b): exame anulado não recebe ASO assinado (o gatilho da 0108 repete).
+      if (exam.annulledAt) throw new ValidationError(ASO_EXAM_ANNULLED_MESSAGE);
       const existing = await signedOfExamTx(tx, ctx.tenantId, exam.id);
       const currents = signedCurrentRows(existing);
       if (currents.length > 1) throw new DuplicateError(SIGNED_CURRENT_AMBIGUOUS_MESSAGE);
@@ -2153,7 +2208,12 @@ export async function insertSignedAso(
             clinicalPendencies: clinical.length ? clinical : null,
           })
           .returning();
-        return toSignedItem(row, [...existing, row]);
+        return toSignedItem(row, [...existing, row], [], {
+          reviewNeeded: false,
+          resultPending: false,
+          fingerprint: null,
+          examinerRecordAt,
+        });
       } catch (error) {
         signedAsoInsertRejected(error);
       }

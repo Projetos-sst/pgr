@@ -296,6 +296,85 @@ describe("AsoPage", () => {
       screen.getByRole("button", { name: "Registrar substituição" }),
     ).toBeInTheDocument();
   });
+  it("F2b: sem registro clínico do examinador, a conferência mostra a pendência com o atalho e o registro do fluxo A fica indisponível", async () => {
+    const items = [
+      {
+        code: "examiner_clinical_record_missing",
+        item: "g" as const,
+        severity: "warning" as const,
+        message: "O médico examinador ainda não registrou o atendimento.",
+        reference: "NR-7 7.6.1; CEM art. 87",
+      },
+    ];
+    (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { items, checklist: asoChecklist(items) },
+    });
+    (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [DOC] });
+    (getAsoDocumentAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { ...DOC, content },
+    });
+    await renderPage();
+    expect(
+      screen.getByRole("heading", { name: /Registro clínico do atendimento/ }),
+    ).toBeInTheDocument();
+    const shortcut = screen.getByRole("link", {
+      name: "Abrir o prontuário para registrar o atendimento",
+    });
+    expect(shortcut).toHaveAttribute("href", `/health-exams/${EXAM}/clinical-record`);
+    // A prévia continua oferecida (só aviso).
+    expect(screen.getByRole("button", { name: /Gerar/ })).toBeInTheDocument();
+    // Fluxo A escolhido: motivo, atalho e envio indisponível.
+    fireEvent.change(screen.getByLabelText(/Origem do documento assinado/), {
+      target: { value: "examiner" },
+    });
+    expect(
+      screen.getByRole("link", { name: "Abrir o prontuário do exame" }),
+    ).toHaveAttribute("href", `/health-exams/${EXAM}/clinical-record`);
+    expect(screen.getByRole("button", { name: "Registrar ASO assinado" })).toBeDisabled();
+    // Fluxo B não depende do prontuário da plataforma.
+    fireEvent.change(screen.getByLabelText(/Origem do documento assinado/), {
+      target: { value: "external_clinic" },
+    });
+    expect(screen.getByRole("button", { name: "Registrar ASO assinado" })).toBeEnabled();
+  });
+
+  it("F2b: selo do registro clínico por ASO assinado; legado ausente em âmbar, nunca como erro", async () => {
+    (getAsoReadinessAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { items: [], checklist: asoChecklist([]) },
+    });
+    (listAsoDocumentsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    const signed = {
+      ...SIGNED_FOR_LOAD_ERROR,
+      origin: "examiner",
+      previewDocumentId: "d1",
+      signatureMethod: "icp_brasil",
+    };
+    (listSignedAsosAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: [
+        { ...signed, id: "s1", replacedById: "s2", clinicalRecordStatus: "missing" },
+        {
+          ...signed,
+          id: "s2",
+          replacesId: "s1",
+          replaceReason: "Correção fictícia.",
+          clinicalRecordStatus: "present",
+        },
+      ],
+    });
+    await renderPage();
+    const legacy = screen.getByText("Registro clínico: ausente (legado)");
+    expect(legacy).toHaveClass("text-amber-900");
+    expect(legacy.closest("[role=alert]")).toBeNull();
+    expect(screen.getByText("Registro clínico: presente")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", { name: /Registro clínico do atendimento/ }),
+    ).not.toBeInTheDocument();
+  });
+
   it("S-2220 (NOB-140): ASO vigente oferece gerar sem transmissão, pede a ordem da audiometria e mostra o evento atual", async () => {
     (getAsoReadinessAction as jest.Mock).mockResolvedValue({
       ok: true,

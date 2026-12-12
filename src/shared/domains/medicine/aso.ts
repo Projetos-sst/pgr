@@ -10,6 +10,11 @@ import {
   type ExamAptitude,
   type ExamType,
 } from "../pgr/health-exams";
+import {
+  EXAMINER_CLINICAL_RECORD_MISSING_CODE,
+  EXAMINER_CLINICAL_RECORD_REFERENCE,
+  EXAMINER_CLINICAL_RECORD_WARNING,
+} from "./aso-clinical-record";
 import { stableStringify } from "./pcmso-composition";
 import {
   getProcedure,
@@ -358,6 +363,12 @@ export type AsoFacts = {
    * conta dele). Ausente = nenhuma. Nunca derivam a aptidão geral.
    */
   specificAptitudes?: { activityCode: string; result: SpecificAptitudeResult }[];
+  /**
+   * NOB-110 (F2b, NR-7 7.6.1; CEM art. 87): data da primeira nota clínica do médico examinador
+   * ATUAL do exame no prontuário (`health_exam_examiner_note_at`); `null` = sem registro. Ausente =
+   * não apurado. Só a existência e a data, nunca o conteúdo. Fora do conteúdo e do hash da prévia.
+   */
+  examinerRecordAt?: string | null;
 };
 
 export type PriorProcedure = {
@@ -1366,6 +1377,16 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
       "NR-7 7.5.19.1 f; MED-01",
     );
 
+  // NOB-110 (F2b, D3.1): sem o registro clínico do examinador, a prévia só avisa; a confirmação de
+  // apto/inapto e o ASO assinado do fluxo A é que são recusados (repositório e banco, 0110).
+  if (facts.examiner && facts.examinerRecordAt === null)
+    warn(
+      EXAMINER_CLINICAL_RECORD_MISSING_CODE,
+      "g",
+      EXAMINER_CLINICAL_RECORD_WARNING,
+      EXAMINER_CLINICAL_RECORD_REFERENCE,
+    );
+
   warn(
     "signature_unavailable",
     "g",
@@ -1568,8 +1589,13 @@ export function composeAso(facts: AsoFacts) {
         note: "Assinatura do médico examinador pendente: não há mecanismo de assinatura verificável no sistema (MED-12).",
       },
     },
+    // O aviso do registro clínico (F2b) é da conferência, não do documento: o ASO não fala do
+    // prontuário, e registrar o atendimento depois não desatualiza a prévia já gerada.
     warnings: readiness
-      .filter((i) => i.severity === "warning")
+      .filter(
+        (i) =>
+          i.severity === "warning" && i.code !== EXAMINER_CLINICAL_RECORD_MISSING_CODE,
+      )
       .map(({ code, message, reference }) => ({ code, message, reference })),
   };
 }

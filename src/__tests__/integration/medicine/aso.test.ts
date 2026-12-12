@@ -59,6 +59,7 @@ import {
   POST as CONFIRM_CONCLUSION,
 } from "@/app/api/v1/health-exams/[id]/examiner-conclusions/route";
 import { adminClient, applyMigrations } from "../_helpers/db";
+import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -180,6 +181,8 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     if (clinicalNote)
       await admin`insert into health_exam_clinical_notes (org_id, health_exam_id, origin, content)
         values ('org_a', ${exam.id}, 'legacy_exam_notes', ${SECRET_NOTE})`;
+    // F2b (0110): o examinador registra o atendimento no prontuário (pré-requisito do fluxo A).
+    await recordExaminerNote(admin, exam.id);
     return exam;
   };
 
