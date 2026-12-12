@@ -21,7 +21,7 @@ membro desse papel e não tem escrita nas verificações nem leitura da designa�
 
 ## 2. Conta de login do operador (infraestrutura)
 
-Feito pela infraestrutura (Douglas), por ambiente, com a conta administrativa do banco, **fora** do
+Feito pelo Carlos, por ambiente, com a conta administrativa do banco, **fora** do
 app e das migrations:
 
 ```sql
