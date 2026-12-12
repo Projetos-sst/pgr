@@ -169,6 +169,25 @@ async function planTx(tx: TenantTransaction, orgId: string, planId: string) {
   return plan;
 }
 
+/**
+ * Trava a linha do plano (NOB-110, auditoria Q-09) para as escritas da coordenadora: aprovação e
+ * mudanças do rascunho (itens e atividades críticas) passam a ser serializadas, e a aprovação
+ * confere as atividades e os itens que valem no momento do UPDATE do status. Chamada depois de
+ * conferir a coordenadora (o FOR NO KEY UPDATE passa pela policy de UPDATE do plano, só dela);
+ * relê o status sob a trava (aprovado/substituído no meio → recusa).
+ */
+async function lockDraftPlanTx(tx: TenantTransaction, orgId: string, planId: string) {
+  const [locked] = await tx
+    .select()
+    .from(plans)
+    .where(and(eq(plans.orgId, orgId), eq(plans.id, planId)))
+    .limit(1)
+    .for("no key update");
+  if (!locked) throw new ForbiddenError();
+  assertDraft(locked);
+  return locked;
+}
+
 function assertDraft(plan: MedicalExamPlan) {
   if (plan.status !== "draft")
     throw new ValidationError(
@@ -519,6 +538,7 @@ export async function decideExamPlanItem(
       const plan = await planTx(tx, ctx.tenantId, planId);
       assertDraft(plan);
       await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+      await lockDraftPlanTx(tx, ctx.tenantId, planId);
       const [current] = await tx
         .select()
         .from(items)
@@ -614,6 +634,7 @@ export async function addExamPlanItem(
           const plan = await planTx(tx, ctx.tenantId, planId);
           assertDraft(plan);
           await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          await lockDraftPlanTx(tx, ctx.tenantId, planId);
           // Acrescentado conta como mantido.
           assertPeriodicMonths({
             decision: "kept",
@@ -686,6 +707,7 @@ export async function approveExamPlan(
       const plan = await planTx(tx, ctx.tenantId, planId);
       assertDraft(plan);
       const { medicoId } = await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+      await lockDraftPlanTx(tx, ctx.tenantId, planId);
       await lockMedicalRiskBasisTx(tx, ctx.tenantId, plan.companyId);
       const live = await liveMedicalRiskBasisTx(tx, ctx.tenantId, plan.companyId);
       const basis = planBasisStatus(plan.basedOn, live);
@@ -774,6 +796,7 @@ export async function addExamPlanCriticalActivity(
           const plan = await planTx(tx, ctx.tenantId, planId);
           assertDraft(plan);
           await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+          await lockDraftPlanTx(tx, ctx.tenantId, planId);
           const [created] = await tx
             .insert(criticalActivities)
             .values({
@@ -836,6 +859,7 @@ export async function removeExamPlanCriticalActivity(
         if (!current) throw new NotFoundError();
         assertDraft(plan);
         await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        await lockDraftPlanTx(tx, ctx.tenantId, planId);
         const [removed] = await tx
           .delete(criticalActivities)
           .where(
@@ -874,6 +898,7 @@ export async function copyPreviousCriticalActivities(
         const plan = await planTx(tx, ctx.tenantId, planId);
         assertDraft(plan);
         await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        await lockDraftPlanTx(tx, ctx.tenantId, planId);
         const approved = await approvedPlanIdTx(tx, ctx.tenantId, plan.companyId);
         const previous = approved
           ? await planActivitiesTx(tx, ctx.tenantId, approved.id)
@@ -935,6 +960,7 @@ export async function withdrawPreviousCriticalActivity(
         const plan = await planTx(tx, ctx.tenantId, planId);
         assertDraft(plan);
         await assertActorIsCompanyCoordinator(tx, ctx, plan.companyId);
+        await lockDraftPlanTx(tx, ctx.tenantId, planId);
         const planEvents = await tx
           .select()
           .from(events)

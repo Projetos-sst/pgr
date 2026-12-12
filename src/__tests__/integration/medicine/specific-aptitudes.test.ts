@@ -707,6 +707,34 @@ const pdf = (text = "ASO assinado fictício") =>
     expect((await getPlan(staff, v3.id)).criticalActivities).toEqual([]);
   });
 
+  it("Q-09: a aprovação trava o plano e confere as atividades críticas depois da trava", async () => {
+    await approvedPlan(["height_work"]);
+    const v2 = await draftPlan();
+    await copyPreviousCriticalActivities(coordinator, v2.id);
+    // Remoção concorrente da atividade levada (trava do plano + DELETE, confirmados depois de a
+    // aprovação começar). Antes, a aprovação lia as atividades sem trava e aprovava sem a
+    // "retirada com motivo"; agora espera a trava e vê a remoção.
+    let settled = false;
+    let approval: Promise<unknown> = Promise.resolve();
+    await admin.begin(async (tx) => {
+      await tx`select 1 from medical_exam_plans where id = ${v2.id} for update`;
+      await tx`delete from medical_exam_plan_critical_activities where plan_id = ${v2.id}`;
+      approval = approve(coordinator, v2.id, { note: "Aprovação fictícia." }).finally(
+        () => {
+          settled = true;
+        },
+      );
+      approval.catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 800));
+      expect(settled).toBe(false);
+    });
+    await expect(approval).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/Trabalho em altura/),
+    });
+    expect((await getPlan(staff, v2.id)).status).toBe("draft");
+  });
+
   it("aptidão retirada depois do ASO assinado ou troca de examinador: assinado fica desatualizado", async () => {
     await approvedPlan();
     const signFor = async (examId: string) => {
