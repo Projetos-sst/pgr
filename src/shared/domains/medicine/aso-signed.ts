@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { signerRegistrationSchema } from "@/shared/domains/pgr/medicos";
+import type { ClinicalRecordStatus } from "./aso-clinical-record";
 
 import {
   EXTERNAL_DOC_FIELD_KEYS,
@@ -242,6 +243,12 @@ export type AsoSignedItem = {
    * disponível (o pedido de via física continua sendo registrado).
    */
   resultPending?: boolean;
+  /**
+   * NOB-110 (F2b, NR-7 7.6.1; CEM art. 87): registro clínico do atendimento pelo examinador do
+   * exame, derivado na leitura (`clinicalRecordStatus`): presente, posterior à assinatura, ausente
+   * (legado) ou não se aplica (fluxo B). Nada é gravado para o legado.
+   */
+  clinicalRecordStatus?: ClinicalRecordStatus;
   /** Situação da conferência do ASO externo (ver `externalConferenceStatus`). */
   externalStatus: ExternalConferenceStatus;
   /**
