@@ -462,6 +462,10 @@
     {
       "key": "fatigueCheckinId",
       "value": ""
+    },
+    {
+      "key": "lifecycleEventId",
+      "value": ""
     }
   ],
   "item": [
@@ -7622,7 +7626,7 @@
           }
         },
         {
-          "name": "DELETE /health-exams/:id",
+          "name": "DELETE /health-exams/:id (sempre 409)",
           "request": {
             "method": "DELETE",
             "header": [
@@ -7640,7 +7644,223 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "health-exams", "{{healthExamId}}"]
             },
-            "description": "204 ao excluir. 409 IN_USE quando o exame tem prévia de ASO arquivada, ASO assinado, dispensa médica, aproveitamento, ou quando um complementar dele é a ORIGEM de um aproveitamento vigente em outro exame (gatilho health_exams_delete_guard, 0106; NOB-110 A5). Revogado o aceite, a origem volta a ser excluível."
+            "description": "NOB-110 F2a (0108): exame é prontuário (NR-7 7.6.1.1) e não é excluído. Responde 409 IN_USE com a orientação de anular (POST /health-exams/:id/annulment); 404 se o exame não é visível. O runtime não tem DELETE em health_exams (SQL direto → 42501)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Guarda e anulação de exames (F2)",
+      "description": "NOB-110 F2a, migrations 0108 e 0109. Exame não é excluído: anulação auditada com motivo, reativação só owner e histórico só inclusão. Empresa ou funcionário com registro de saúde → 409 IN_USE. Política de guarda: registros de saúde com no mínimo 240 meses a partir do desligamento (NR-7 7.6.1.1).",
+      "item": [
+        {
+          "name": "GET /health-exams?includeAnnulled=true",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams?includeAnnulled=true",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health-exams"],
+              "query": [
+                {
+                  "key": "includeAnnulled",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Lista também os exames anulados (campo annulledAt). Sem o filtro, só os ativos."
+          }
+        },
+        {
+          "name": "POST /health-exams/:id/annulment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/annulment",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health-exams", "{{healthExamId}}", "annulment"]
+            },
+            "description": "201 com o evento {id, action: annulled, reason, actorUserId, occurredAt}. 409 IN_USE com ASO assinado, entrega, liberação externa, S-2220 além de rascunho, retorno de afastamento vinculado ou origem de aproveitamento vigente, ou se já anulado. Motivo com 10 a 2000 caracteres (senão 422). Cliente → 403; outro tenant → 404.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Exame registrado em duplicidade (exemplo fictício).\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /health-exams/:id/reinstatement",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/reinstatement",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "health-exams", "{{healthExamId}}", "reinstatement"]
+            },
+            "description": "Só owner (demais → 403). 201 com o evento reinstated; exame não anulado → 422.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Duplicidade não confirmada (exemplo fictício).\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /health-exams/:id/lifecycle-events",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/lifecycle-events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "lifecycle-events"
+              ]
+            },
+            "description": "Histórico de anulação e reativação, do mais antigo ao mais novo. Guarde um id em {{lifecycleEventId}} para referência."
+          }
+        },
+        {
+          "name": "DELETE /companies/:id (com registro de saúde → 409)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}"]
+            },
+            "description": "Empresa com exame, ASO, afastamento ou acidente → 409 IN_USE (altere a situação para inativa). Sem registro de saúde → 204."
+          }
+        },
+        {
+          "name": "DELETE /employees/:id (com registro de saúde → 409)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}"]
+            },
+            "description": "Funcionário com registro de saúde → 409 IN_USE (altere a situação para desligado). Sem registro de saúde → 204."
+          }
+        },
+        {
+          "name": "GET /employees/:id/health-record-guard",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/health-record-guard",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "health-record-guard"]
+            },
+            "description": "Guarda mínima do prontuário do trabalhador: {status: not_started|computed|indeterminate, minimumUntil, bases:[{reference, description, until}], pending}. Bases: NR-7 7.6.1.1 (desligamento + 20 anos), Lei 13.787/2018 art. 6º (último registro + 20 anos), Anexo V 4.1 (cancerígenos, + 40 anos) e 5.4 (radiação: 75 anos de idade e + 30 anos); exposição desconhecida conta como exposta. Só datas, nenhum dado clínico. Cliente → 403; outro tenant → 404."
           }
         }
       ]
@@ -16273,6 +16493,36 @@
             },
             "url": "{{baseUrl}}/api/v1/retention-policy",
             "description": "Só owner. 201 com {id, version, status, termsSha256}. O estado continua não aprovada."
+          }
+        },
+        {
+          "name": "Registrar versão com registros de saúde abaixo do piso → 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"proposed\",\n  \"terms\": {\n    \"categories\": [\n      {\n        \"category\": \"pgr_documents\",\n        \"retentionMonths\": 12,\n        \"startingPoint\": \"contract_end\"\n      },\n      {\n        \"category\": \"pgr_review_records\",\n        \"retentionMonths\": 12,\n        \"startingPoint\": \"contract_end\"\n      },\n      {\n        \"category\": \"signature_evidence\",\n        \"retentionMonths\": 12,\n        \"startingPoint\": \"contract_end\"\n      },\n      {\n        \"category\": \"sst_records\",\n        \"retentionMonths\": 12,\n        \"startingPoint\": \"contract_end\"\n      },\n      {\n        \"category\": \"health_records\",\n        \"retentionMonths\": 120,\n        \"startingPoint\": \"employee_termination\"\n      }\n    ],\n    \"noticeDaysBefore\": [\n      90,\n      60,\n      30\n    ],\n    \"postClosureAccess\": \"Proposta: o escritório mantém consulta e exportação durante o prazo de guarda.\",\n    \"discardAuthorization\": \"Proposta: descarte só com autorização escrita do responsável pela política.\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/retention-policy",
+            "description": "NOB-110 F2a (0109): health_records exige no mínimo 240 meses a partir de employee_termination (NR-7 7.6.1.1). Abaixo disso → 422 VALIDATION; o banco também recusa (gatilho retention_health_records_floor, 23514)."
           }
         },
         {
