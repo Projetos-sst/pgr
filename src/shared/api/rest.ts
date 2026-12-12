@@ -51,9 +51,10 @@ export function restStatusForCode(code: string): number {
 }
 
 /**
- * Dev-only auth bypass para testar /api/v1 sem token Clerk (local/homolog).
- * IMPOSSÍVEL em produção e sem `APP_ENV`: exige `APP_ENV` definido e diferente de
- * `production` E `DEV_API_AUTH_BYPASS === "true"` (predicado em `./dev-bypass`).
+ * Dev-only auth bypass para testar /api/v1 sem token Clerk, SÓ em máquina local.
+ * Impossível em qualquer deploy (homologação ou produção): exige `APP_ENV` local
+ * (`local`/`development`/`test`), `NODE_ENV` diferente de `production`, nenhum marcador
+ * de plataforma hospedada e `DEV_API_AUTH_BYPASS === "true"` (predicado em `./dev-bypass`).
  * O tenant/papel vêm dos headers `x-dev-tenant`/`x-dev-role`/`x-dev-user` (ou das envs
  * `DEV_TENANT_ID`/`DEV_ROLE`/`DEV_USER_ID`).
  */
