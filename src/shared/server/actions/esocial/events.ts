@@ -5,15 +5,20 @@ import { revalidatePath } from "next/cache";
 import * as repo from "@/shared/db/repositories/esocial-events";
 import { buildEsocialXml } from "@/shared/domains/esocial/builders";
 import {
-  eventTypeSchema,
   listFiltersSchema,
   type EsocialDashboard,
   type EventListItem,
   type ListFilters,
 } from "@/shared/domains/esocial/events";
-import type { EsocialBatch, EsocialEvent, EsocialEventType } from "@/shared/db/schema";
+import type { EsocialBatch } from "@/shared/db/schema";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
+import {
+  generateEsocialXmlReport,
+  generateGenericEvent,
+  getEsocialEvent,
+  type CheckedEsocialEvent,
+} from "@/shared/server/esocial/esocial-events-core";
 import { officeAction } from "@/shared/server/office-action";
 import type { ActionResult } from "@/shared/server/result";
 import type { Paginated } from "@/shared/pagination";
@@ -43,15 +48,14 @@ export async function getEsocialDashboardAction(): Promise<
   );
 }
 
-export async function getEventAction(id: string): Promise<ActionResult<EsocialEvent>> {
-  return officeAction("esocial.events.get", async ({ tenantId }) => {
-    const row = await repo.getEvent(tenantId, id);
-    if (!row) throw new NotFoundError();
-    return row;
-  });
+export async function getEventAction(
+  id: string,
+): Promise<ActionResult<CheckedEsocialEvent>> {
+  return officeAction("esocial.events.get", (ctx) => getEsocialEvent(ctx, id));
 }
 
-// Geração genérica: valida o input pelo schema do tipo, monta XML e persiste.
+// Geração genérica: valida o input pelo schema do tipo, monta XML e persiste. S-2220 só nasce do
+// ASO assinado (NOB-110, auditoria C-08).
 export async function generateEventAction(
   type: string,
   input: unknown,
@@ -59,14 +63,8 @@ export async function generateEventAction(
 ): Promise<ActionResult<{ id: string }>> {
   return officeAction(
     "esocial.events.generate",
-    async ({ tenantId }) => {
-      const eventType = eventTypeSchema.parse(type) as EsocialEventType;
-      const payload = buildEsocialXml(eventType, input);
-      const result = await repo.createEvent(tenantId, {
-        eventType,
-        payload,
-        referenceId: referenceId ?? null,
-      });
+    async (ctx) => {
+      const result = await generateGenericEvent(ctx, type, input, referenceId);
       revalidatePath(BASE);
       return result;
     },
@@ -147,8 +145,8 @@ export async function sendBatchAction(
 ): Promise<ActionResult<repo.SendBatchResult>> {
   return officeAction(
     "esocial.batch.send",
-    async ({ tenantId }) => {
-      const result = await repo.sendBatch(tenantId, eventIds);
+    async (ctx) => {
+      const result = await repo.sendBatch(ctx, eventIds);
       if (!result) throw new NotFoundError();
       revalidatePath(BASE);
       return result;
@@ -179,8 +177,8 @@ export async function listBatchesAction(): Promise<ActionResult<EsocialBatch[]>>
 export async function generateReportAction(
   filters: ListFilters = {},
 ): Promise<ActionResult<{ report: string }>> {
-  return officeAction("esocial.report", async ({ tenantId }) => {
-    const report = await repo.generateReport(tenantId, listFiltersSchema.parse(filters));
+  return officeAction("esocial.report", async (ctx) => {
+    const report = await generateEsocialXmlReport(ctx, listFiltersSchema.parse(filters));
     return { report };
   });
 }

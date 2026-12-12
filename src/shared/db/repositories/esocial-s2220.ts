@@ -17,6 +17,7 @@ import {
   s2220WithEventId,
 } from "@/shared/domains/esocial/s2220";
 import {
+  isS2220InputStampV2,
   s2220CoordinatorOf,
   s2220InputStamp,
   s2220ProceduresOf,
@@ -192,6 +193,62 @@ export async function loadS2220InputStamp(
     const state = await signedAsosOfExamForS2220Tx(tx, ctx, examId);
     return s2220InputStampTx(tx, ctx.tenantId, state, signedAsoId);
   });
+}
+
+/** C-08: S-2220 sem carimbo v2 (gerado pelo caminho genérico ou antes da v2) não sai do sistema. */
+export const S2220_NOT_VERIFIABLE_MESSAGE =
+  "S-2220 sem a conferência dos dados de entrada (gerado fora do ASO assinado ou antes dela): não é exportado nem entra em lote. Gere o S-2220 de novo a partir do ASO assinado.";
+/** C-08: os dados do S-2220 mudaram depois da geração; a exportação recusa. */
+export const S2220_CHANGED_BEFORE_EXPORT_MESSAGE =
+  "Os dados do S-2220 mudaram depois da geração: o evento não é exportado. Gere o S-2220 de novo a partir do ASO assinado.";
+
+/**
+ * Regra central da saída de um S-2220 (NOB-110, auditoria C-08), na transação de quem exporta: o
+ * evento precisa ter carimbo v2, apontar um ASO assinado visível (tenant e módulo Medicina) e, com
+ * o exame travado (mesmo lock da gravação + exame FOR SHARE), o ASO continuar elegível (vigente,
+ * efetivo, não desatualizado, comparável) e o carimbo recalculado ser o gravado. Qualquer falha →
+ * VALIDATION com o motivo; nada é exportado.
+ */
+export async function assertS2220ExportableTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  event: { id: string; referenceId: string | null; inputStamp: string | null },
+): Promise<void> {
+  const fail = (message: string, field = "s2220.export"): never => {
+    throw new ValidationError(message, { [field]: message });
+  };
+  if (!isS2220InputStampV2(event.inputStamp) || !event.referenceId)
+    fail(S2220_NOT_VERIFIABLE_MESSAGE, "s2220.not_verifiable");
+  const [doc] = await tx
+    .select({ examId: asoSignedDocuments.healthExamId })
+    .from(asoSignedDocuments)
+    .where(
+      and(
+        eq(asoSignedDocuments.orgId, ctx.tenantId),
+        eq(asoSignedDocuments.id, event.referenceId!),
+      ),
+    )
+    .limit(1);
+  if (!doc) fail(S2220_NOT_VERIFIABLE_MESSAGE, "s2220.not_verifiable");
+  await tx.execute(
+    sql`select pg_advisory_xact_lock(hashtextextended(${s2220ExamLockKey(ctx.tenantId, doc!.examId)}, 0))`,
+  );
+  const state = await signedAsosOfExamForS2220Tx(tx, ctx, doc!.examId);
+  const item = state.items.find((i) => i.id === event.referenceId);
+  if (!item) fail(S2220_NOT_VERIFIABLE_MESSAGE, "s2220.not_verifiable");
+  const problems = s2220EligibilityProblems(item!, {
+    currentResolved: signedCurrentRows(state.items).length === 1,
+  });
+  if (problems.length)
+    throw new ValidationError(
+      s2220BlockedMessage(problems),
+      s2220ProblemFields(problems),
+    );
+  if (
+    (await s2220InputStampTx(tx, ctx.tenantId, state, event.referenceId!)) !==
+    event.inputStamp
+  )
+    fail(S2220_CHANGED_BEFORE_EXPORT_MESSAGE, "exam.changed_after_generation");
 }
 
 const MAX_ID_ATTEMPTS = 20;

@@ -42,7 +42,7 @@ import {
   removeDocumentObject,
 } from "@/shared/integrations/storage/documents-storage";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
-import { listEvents } from "@/shared/db/repositories/esocial-events";
+import { listEvents, sendBatch } from "@/shared/db/repositories/esocial-events";
 import {
   loadS2220InputStamp,
   saveS2220Draft,
@@ -59,6 +59,13 @@ import {
   GET as S2220_GET,
   POST as S2220_POST,
 } from "@/app/api/v1/health-exams/[id]/signed-asos/[signedId]/s2220/route";
+import { POST as GENERIC_POST } from "@/app/api/v1/esocial-events/route";
+import { GET as GENERIC_GET } from "@/app/api/v1/esocial-events/[id]/route";
+import { POST as BATCH_POST } from "@/app/api/v1/esocial-batches/route";
+import {
+  generateEsocialXmlReport,
+  generateGenericEvent,
+} from "@/shared/server/esocial/esocial-events-core";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -469,6 +476,111 @@ const params = (id: string, signedId: string) => ({
       resultInterpretation: "normal",
     });
     expect(await staleNow()).toMatchObject(changed);
+  });
+
+  it("C-08: o caminho genérico não gera S-2220, lê com módulo e `stale`, e o lote passa pela regra central", async () => {
+    const { examId, signedId } = await signedAso();
+    const generated = await generateS2220FromSignedAso(staff, examId, signedId, {});
+    const eventId = generated.eventId!;
+    const generic = (ctx: TenantContext, method: "GET" | "POST", body?: unknown) =>
+      new NextRequest("http://localhost/api/v1/esocial-events", {
+        method,
+        body: body === undefined ? undefined : JSON.stringify(body),
+        headers: {
+          "content-type": "application/json",
+          "x-dev-tenant": ctx.tenantId,
+          "x-dev-user": ctx.userId,
+          "x-dev-role": ctx.role,
+        },
+      });
+    const byId = (id: string) => ({ params: Promise.resolve({ id }) });
+
+    // Geração genérica de S-2220: recusada (REST 422 e núcleo); outros tipos seguem.
+    const s2220Input = { cpf: CPF, dataAso: "2026-10-20", resultado: "apto" };
+    const refused = await GENERIC_POST(
+      generic(staff, "POST", { type: "S-2220", input: s2220Input }),
+    );
+    expect(refused.status).toBe(422);
+    await expect(generateGenericEvent(staff, "S-2220", s2220Input)).rejects.toMatchObject(
+      {
+        code: "VALIDATION",
+      },
+    );
+    expect(
+      (
+        await admin`select count(*)::int as n from esocial_events where event_type = 'S-2220'`
+      )[0].n,
+    ).toBe(1);
+    const malformed = await GENERIC_POST(
+      new NextRequest("http://localhost/api/v1/esocial-events", {
+        method: "POST",
+        body: "{ não é JSON",
+        headers: generic(staff, "POST").headers,
+      }),
+    );
+    expect(malformed.status).toBe(422);
+
+    // Leitura genérica: XML com `stale`; dado do XML mudou → stale com o motivo.
+    const read = async (ctx = staff) => GENERIC_GET(generic(ctx, "GET"), byId(eventId));
+    let res = await read();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      id: eventId,
+      stale: false,
+      payload: generated.xml,
+    });
+    await admin`update employees set registration = 'MAT-A-009' where id = ${I.employeeA}`;
+    res = await read();
+    expect(await res.json()).toMatchObject({
+      stale: true,
+      staleReasons: [expect.objectContaining({ code: "exam.changed_after_generation" })],
+    });
+    expect(await generateEsocialXmlReport(staff)).toContain(
+      "XML omitido: rascunho desatualizado",
+    );
+    await admin`update employees set registration = 'MAT-A-001' where id = ${I.employeeA}`;
+    expect(await generateEsocialXmlReport(staff)).toContain(generated.xml);
+    expect((await read(client)).status).toBe(403);
+    expect((await read(ownerB)).status).toBe(404);
+
+    // Lote: S-2220 sem carimbo v2 (legado do caminho genérico) recusa o lote inteiro.
+    const [legacy] =
+      await admin`insert into esocial_events (org_id, event_type, reference_id, payload, status)
+      values ('org_a', 'S-2220', ${signedId}, '<eSocial>legado</eSocial>', 'pending') returning id`;
+    const [other] =
+      await admin`insert into esocial_events (org_id, event_type, payload, status)
+      values ('org_a', 'S-2210', '<eSocial>cat</eSocial>', 'pending') returning id`;
+    await expect(sendBatch(staff, [legacy.id, other.id])).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "s2220.not_verifiable": expect.any(String) },
+    });
+    const batch = await BATCH_POST(generic(staff, "POST", { eventIds: [legacy.id] }));
+    expect(batch.status).toBe(422);
+    expect(
+      (
+        await admin`select status from esocial_events where id in (${legacy.id}, ${other.id})`
+      ).map((r) => r.status),
+    ).toEqual(["pending", "pending"]);
+    await admin`delete from esocial_events where id = ${legacy.id}`;
+
+    // Evento conferido promovido a `pending` (fluxo futuro): os dados mudaram → recusa; em dia → vai.
+    await admin`update esocial_events set status = 'pending' where id = ${eventId}`;
+    await admin`update employees set registration = 'MAT-A-009' where id = ${I.employeeA}`;
+    await expect(sendBatch(staff, [eventId])).rejects.toMatchObject({
+      code: "VALIDATION",
+      fields: { "exam.changed_after_generation": expect.any(String) },
+    });
+    await admin`update employees set registration = 'MAT-A-001' where id = ${I.employeeA}`;
+    await expect(sendBatch(staff, [eventId, other.id])).resolves.toMatchObject({
+      count: 2,
+    });
+
+    // Módulo Medicina desligado na empresa: o S-2220 some da leitura e do relatório genéricos.
+    await admin`update company_modules set enabled = false where company_id = ${I.companyA} and module = 'medicine'`;
+    expect((await read()).status).toBe(404);
+    const report = await generateEsocialXmlReport(staff);
+    expect(report).not.toContain(generated.xml.slice(0, 200));
+    expect(report).toContain("XML omitido: sem ASO assinado acessível");
   });
 
   it("fluxo A: o registro do substituto apaga só o RASCUNHO do S-2220 do substituído", async () => {
