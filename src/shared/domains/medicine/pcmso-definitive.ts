@@ -10,11 +10,14 @@ import {
   type WorkUnitStatus,
   type WorkUnitType,
 } from "../pgr/work-units";
+import { dateInSaoPaulo } from "@/shared/dates";
 import { HEALTH_RECORDS_FLOOR_MONTHS } from "../retention/health-record-guard";
 import { typePeriodicity } from "./exam-plan";
 import { getProcedure } from "./procedure-catalog";
 import { addMonths } from "./nr7-schedule-rules";
 import { PCMSO_CHANGE_KIND_LABELS, type PcmsoChangeKindValue } from "./pcmso-signed";
+import { sourceIsLive, type RiskAbsenceDeclarationView } from "./risk-absence";
+import type { SourceFreshness } from "./risk-sources";
 
 /**
  * Seções do PCMSO definitivo (conteúdo v7; estrutura da matriz dos modelos do médico, seção 6),
@@ -24,8 +27,127 @@ import { PCMSO_CHANGE_KIND_LABELS, type PcmsoChangeKindValue } from "./pcmso-sig
  * sai como "sem dado" ou "não se aplica"; nenhum número, exame, vacina ou regra é presumido.
  */
 
-/** Texto fixo do anexo para GES sem risco validado (NR-7 7.5.19.1 c, por analogia ao ASO). */
+/**
+ * Texto do anexo para GES com a inexistência de riscos FORMALMENTE declarada (NR-7 7.5.19.1 c, por
+ * analogia ao ASO; declaração NOB-156). Nunca sai só da falta de risco validado.
+ */
 export const NO_SPECIFIC_RISKS_TEXT = "Inexistência de riscos ocupacionais específicos";
+
+/**
+ * Situação do inventário de riscos de cada GES no PCMSO (v7):
+ * - `validated`: há riscos validados e nada pendente no GES;
+ * - `absence_declared` (A): inexistência de riscos declarada pelo profissional autorizado, na
+ *   fonte vigente, para o grupo todo ou para todas as funções do GES;
+ * - `not_validated` (B): nenhum risco validado e nenhuma declaração (inventário não preenchido);
+ * - `awaiting_validation` (C): só riscos aguardando a validação técnica;
+ * - `no_source` (D): a empresa não tem fonte de riscos do PGR registrada;
+ * - `incomplete` (E): parte do GES avaliada, parte não (risco pendente, função sem risco validado
+ *   nem declaração, ou declaração só para algumas funções).
+ * Só `absence_declared` gera {@link NO_SPECIFIC_RISKS_TEXT}.
+ */
+export type GesRiskStatus =
+  | "validated"
+  | "absence_declared"
+  | "not_validated"
+  | "awaiting_validation"
+  | "no_source"
+  | "incomplete";
+
+export const GES_RISK_STATUS_LABELS: Record<GesRiskStatus, string> = {
+  validated: "Riscos validados no PGR",
+  absence_declared: NO_SPECIFIC_RISKS_TEXT,
+  not_validated: "Inventário de riscos do GES ainda não validado",
+  awaiting_validation: "Riscos do GES aguardando validação técnica",
+  no_source: "Fonte de riscos do PGR ausente",
+  incomplete: "Avaliação de riscos do GES incompleta",
+};
+
+/** Situações que são pendência do inventário (na conferência e no documento). */
+export const GES_RISK_PENDING_STATUSES: readonly GesRiskStatus[] = [
+  "not_validated",
+  "awaiting_validation",
+  "no_source",
+  "incomplete",
+];
+
+/**
+ * Inventário de riscos além dos riscos validados (v7): quantas fontes não substituídas existem, os
+ * riscos aguardando validação e as declarações de inexistência de riscos de fonte vigente.
+ */
+export type PcmsoRiskInventorySource = {
+  /** Fontes de riscos não substituídas (a base da proposta de exames); 0 = fonte ausente. */
+  sourceCount: number;
+  pendingRisks: readonly {
+    exposureGroup: string;
+    jobRole: string;
+    gesId: string | null;
+  }[];
+  absenceDeclarations: readonly PcmsoAbsenceDeclaration[];
+};
+
+export type PcmsoAbsenceDeclaration = {
+  gesId: string;
+  exposureGroup: string;
+  /** Título da função declarada; vazio = grupo todo. */
+  jobRole: string;
+  jobRoleId: string | null;
+  sourceTitle: string;
+  sourceVersion: string;
+  declaredByName: string | null;
+  /** AAAA-MM-DD no fuso do negócio. */
+  declaredOn: string | null;
+};
+
+/**
+ * Inventário a partir das fontes da empresa e das declarações de inexistência (NOB-156): pendentes
+ * de fonte não substituída e declarações só de fonte vigente (as mesmas regras do ASO). Puro.
+ */
+export function pcmsoRiskInventory(
+  sources: readonly {
+    id: string;
+    title: string;
+    version: string;
+    superseded: boolean;
+    freshness: SourceFreshness;
+    risks: readonly {
+      status: string;
+      content: { exposureGroup: string; jobRole?: string; originGesId?: string };
+    }[];
+  }[],
+  declarations: readonly RiskAbsenceDeclarationView[],
+): PcmsoRiskInventorySource {
+  const notSuperseded = sources.filter((source) => !source.superseded);
+  const live = new Map(sources.filter(sourceIsLive).map((source) => [source.id, source]));
+  return {
+    sourceCount: notSuperseded.length,
+    pendingRisks: notSuperseded.flatMap((source) =>
+      source.risks
+        .filter((risk) => risk.status === "pending")
+        .map((risk) => ({
+          exposureGroup: risk.content.exposureGroup,
+          jobRole: risk.content.jobRole?.trim() ?? "",
+          gesId: risk.content.originGesId ?? null,
+        })),
+    ),
+    absenceDeclarations: declarations
+      .filter((d) => live.has(d.sourceId))
+      // Declaração antiga só com o título (sem a função cadastrada) não vale, como no ASO.
+      .filter((d) => d.jobRole === "" || !!d.jobRoleId)
+      .map((d) => {
+        const source = live.get(d.sourceId)!;
+        return {
+          gesId: d.gesId,
+          exposureGroup: d.exposureGroup,
+          jobRole: d.jobRole,
+          jobRoleId: d.jobRoleId,
+          sourceTitle: source.title,
+          sourceVersion: source.version,
+          declaredByName: d.declaredByName,
+          declaredOn: dateInSaoPaulo(d.declaredAt),
+        };
+      }),
+  };
+}
 
 /** Ordem das categorias de risco no anexo: a do modelo de risco do PGR-e. */
 export const RISK_CATEGORY_ORDER: readonly RiskAgentType[] = [
@@ -515,19 +637,26 @@ export function headcountReconciliationProblems(
 
 /**
  * Um quadro por GES, com a fonte no PGR e no plano aprovado: unidade, funções, riscos validados por
- * categoria (com o possível agravo) e exames do plano por tipo de exame, com a periodicidade. GES
- * da estrutura sem risco validado sai com {@link NO_SPECIFIC_RISKS_TEXT}. Exame só do plano
+ * categoria (com o possível agravo) e exames do plano por tipo de exame, com a periodicidade. A
+ * situação do inventário de riscos de cada GES ({@link GesRiskStatus}) vem dos riscos validados,
+ * dos pendentes e das declarações de inexistência: só a inexistência declarada gera
+ * {@link NO_SPECIFIC_RISKS_TEXT}; a falta de risco validado, sozinha, nunca. Exame só do plano
  * aprovado: GES sem item no plano sai sem exame, com o aviso, nunca com exame presumido.
  */
 export function pcmsoGesAnnexes(input: {
   structure: PcmsoStructureSources | null;
   risks: readonly RiskInput[];
   planItems: readonly PlanItemInput[];
+  /** Pendentes e declarações; ausente = nenhum conhecido (nunca vira inexistência). */
+  inventory?: PcmsoRiskInventorySource | null;
 }) {
   type Annex = {
     ges: string;
+    gesId: string | null;
     unit: string | null;
     jobRoles: Set<string>;
+    /** Funções vinculadas ao GES na estrutura do PGR (id quando houver e título). */
+    structureRoles: { id: string | null; title: string }[];
     risks: RiskInput[];
     items: PlanItemInput[];
     inStructure: boolean;
@@ -538,8 +667,10 @@ export function pcmsoGesAnnexes(input: {
     if (!annexes.has(k))
       annexes.set(k, {
         ges: name.trim(),
+        gesId: null,
         unit: null,
         jobRoles: new Set(),
+        structureRoles: [],
         risks: [],
         items: [],
         inStructure: false,
@@ -550,11 +681,23 @@ export function pcmsoGesAnnexes(input: {
   for (const g of structure?.ges ?? []) {
     const a = annex(g.name);
     a.ges = g.name.trim();
+    a.gesId = g.id;
     a.unit = g.workUnitName;
     a.inStructure = true;
-    for (const link of structure!.gesJobRoles.filter((l) => l.gesId === g.id))
+    for (const link of structure!.gesJobRoles.filter((l) => l.gesId === g.id)) {
       a.jobRoles.add(link.jobRoleTitle.trim());
+      a.structureRoles.push({
+        id: link.jobRoleId ?? null,
+        title: link.jobRoleTitle.trim(),
+      });
+    }
   }
+  const inventory = input.inventory ?? null;
+  // Sem inventário informado: nenhum pendente nem declaração conhecidos; a fonte conta como
+  // presente (a falta dela é bloqueio próprio da conferência).
+  const sourceCount = inventory ? inventory.sourceCount : 1;
+  const sameGes = (a: Annex, gesId: string | null, name: string) =>
+    a.gesId && gesId ? a.gesId === gesId : norm(a.ges) === norm(name);
   for (const risk of input.risks) {
     if (!risk.exposureGroup.trim()) continue;
     const a = annex(risk.exposureGroup);
@@ -650,6 +793,15 @@ export function pcmsoGesAnnexes(input: {
             getProcedure(item.procedureCode)?.description ??
             item.procedureCode,
         }));
+      const riskStatus = gesRiskStatus(a, {
+        sourceCount,
+        pending: (inventory?.pendingRisks ?? []).filter((r) =>
+          sameGes(a, r.gesId, r.exposureGroup),
+        ),
+        declarations: (inventory?.absenceDeclarations ?? []).filter((d) =>
+          sameGes(a, d.gesId, d.exposureGroup),
+        ),
+      });
       return {
         ges: a.ges,
         unit: a.unit,
@@ -658,7 +810,12 @@ export function pcmsoGesAnnexes(input: {
           : "Riscos validados ou plano aprovado (GES sem cadastro na estrutura)",
         jobRoles: [...a.jobRoles].sort(byPt),
         noRisks: a.risks.length === 0,
-        ...(a.risks.length === 0 ? { noRisksText: NO_SPECIFIC_RISKS_TEXT } : {}),
+        ...(riskStatus.status === "absence_declared"
+          ? { noRisksText: NO_SPECIFIC_RISKS_TEXT }
+          : {}),
+        riskStatus: riskStatus.status,
+        riskStatusLabel: GES_RISK_STATUS_LABELS[riskStatus.status],
+        riskStatusDetails: riskStatus.details,
         riskCategories,
         exams,
         examsToDefine,
@@ -673,8 +830,98 @@ export function pcmsoGesAnnexes(input: {
   return {
     reference: "NR-7 7.5.4 a e b; 7.5.19.1 c",
     basis:
-      "Quadros montados do PGR (riscos validados para o PCMSO) e do plano de exames aprovado pelo médico responsável, na data da prévia. O exame clínico integra todos os exames ocupacionais (NR-7 7.5.6 e 7.5.7); a periodicidade de cada exame é a do plano aprovado.",
+      "Quadros montados do PGR (riscos validados para o PCMSO) e do plano de exames aprovado pelo médico responsável, na data da prévia. A inexistência de riscos só consta quando declarada formalmente pelo profissional responsável pela validação dos riscos; a falta de risco validado é pendência do inventário, não inexistência. O exame clínico integra todos os exames ocupacionais (NR-7 7.5.6 e 7.5.7); a periodicidade de cada exame é a do plano aprovado.",
     items,
+    /** GES com pendência no inventário de riscos (B a E), na ordem dos anexos. */
+    pendingGes: items
+      .filter((a) => GES_RISK_PENDING_STATUSES.includes(a.riskStatus))
+      .map((a) => ({ ges: a.ges, status: a.riskStatus, label: a.riskStatusLabel })),
+  };
+}
+
+const brDay = (iso: string | null) =>
+  iso
+    ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`
+    : "data não registrada";
+
+/** Situação do inventário de riscos de um GES (ver {@link GesRiskStatus}) e o texto de apoio. */
+function gesRiskStatus(
+  a: {
+    risks: readonly RiskInput[];
+    structureRoles: readonly { id: string | null; title: string }[];
+    inStructure: boolean;
+  },
+  context: {
+    sourceCount: number;
+    pending: readonly { jobRole: string }[];
+    declarations: readonly PcmsoAbsenceDeclaration[];
+  },
+): { status: GesRiskStatus; details: string[] } {
+  const { pending, declarations } = context;
+  if (context.sourceCount === 0 && !a.risks.length)
+    return {
+      status: "no_source",
+      details: [
+        "Nenhuma fonte de riscos do PGR (da plataforma ou externa) registrada para a empresa: os riscos do GES não podem ser descritos.",
+      ],
+    };
+  const groupWide = declarations.filter((d) => d.jobRole === "" && !d.jobRoleId);
+  const byRole = declarations.filter((d) => !!d.jobRoleId);
+  const declarationText = (d: PcmsoAbsenceDeclaration) =>
+    `Declaração de inexistência de riscos ${
+      d.jobRole ? `para a função ${d.jobRole}` : "para o grupo todo"
+    }: ${d.declaredByName ?? "profissional responsável pela validação dos riscos"}, em ${brDay(
+      d.declaredOn,
+    )}, sobre a fonte ${d.sourceTitle} (versão ${d.sourceVersion}).`;
+  // Funções da estrutura sem risco validado (risco sem função vale para o GES todo) nem declaração.
+  const riskRoles = new Set(a.risks.map((r) => norm(r.jobRole)));
+  const declaredIds = new Set(byRole.map((d) => d.jobRoleId));
+  const declaredTitles = new Set(byRole.map((d) => norm(d.jobRole)));
+  const uncovered =
+    riskRoles.has("") || groupWide.length
+      ? []
+      : a.structureRoles.filter(
+          (role) =>
+            !riskRoles.has(norm(role.title)) &&
+            !(role.id ? declaredIds.has(role.id) : declaredTitles.has(norm(role.title))),
+        );
+  const uncoveredText = uncovered.length
+    ? `Funções sem risco validado nem declaração de inexistência de riscos: ${uncovered
+        .map((r) => r.title)
+        .sort(byPt)
+        .join("; ")}.`
+    : null;
+  const pendingText = pending.length
+    ? `${pending.length} risco(s) registrado(s) no PGR para este GES aguardando a validação técnica: não entram no PCMSO até serem validados.`
+    : null;
+  if (a.risks.length) {
+    const details = [pendingText, uncoveredText].filter((d): d is string => !!d);
+    return details.length
+      ? { status: "incomplete", details: [...details, ...byRole.map(declarationText)] }
+      : { status: "validated", details: byRole.map(declarationText) };
+  }
+  if (pending.length)
+    return {
+      status: "awaiting_validation",
+      details: [pendingText!, ...declarations.map(declarationText)],
+    };
+  // Inexistência formal: para o grupo todo ou para cada função do GES na estrutura.
+  if (groupWide.length || (byRole.length && a.structureRoles.length && !uncovered.length))
+    return { status: "absence_declared", details: declarations.map(declarationText) };
+  if (byRole.length)
+    return {
+      status: "incomplete",
+      details: [
+        ...byRole.map(declarationText),
+        uncoveredText ??
+          "A declaração não cobre todas as funções do GES: as demais funções não têm avaliação de riscos registrada.",
+      ],
+    };
+  return {
+    status: "not_validated",
+    details: [
+      "Nenhum risco validado e nenhuma declaração de inexistência de riscos para este GES na fonte de riscos vigente. A falta de risco validado não comprova a inexistência de riscos: o inventário do GES precisa ser concluído e validado.",
+    ],
   };
 }
 

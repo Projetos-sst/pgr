@@ -39,6 +39,7 @@ import {
   pcmsoRevisionHistory,
   pcmsoWorkSchedules,
   type PcmsoIdentificationSource,
+  type PcmsoRiskInventorySource,
   type PcmsoSignedRevisionSource,
   type PcmsoStructureSources,
 } from "./pcmso-definitive";
@@ -203,6 +204,12 @@ export type PcmsoCompositionInput = {
   identification?: PcmsoIdentificationSource | null;
   /** v7: unidades, GES e vínculos GES × função (efetivo previsto e jornada); ausente = sem dado. */
   structure?: PcmsoStructureSources | null;
+  /**
+   * v7: inventário de riscos além dos validados (fontes não substituídas, riscos aguardando
+   * validação e declarações de inexistência de fonte vigente), para a situação de cada GES nos
+   * anexos. Ausente = só as fontes informadas; nenhuma inexistência é declarada.
+   */
+  riskInventory?: PcmsoRiskInventorySource | null;
   /** v7: PCMSOs assinados registrados da empresa, do mais antigo ao mais recente. */
   signedRevisions?: readonly PcmsoSignedRevisionSource[] | null;
   pendingSections: PcmsoReadinessItem[];
@@ -420,6 +427,13 @@ export function composePcmso(input: PcmsoCompositionInput) {
       structure,
       risks: input.risks,
       planItems: input.plan.items,
+      // Sem o inventário completo (pendentes e declarações), a fonte é a das fontes informadas e
+      // nenhum GES ganha a inexistência de riscos.
+      inventory: input.riskInventory ?? {
+        sourceCount: input.riskSources.length,
+        pendingRisks: [],
+        absenceDeclarations: [],
+      },
     }),
     revisionHistory: pcmsoRevisionHistory(input.signedRevisions ?? []),
     recordRetention: pcmsoRecordRetention(),

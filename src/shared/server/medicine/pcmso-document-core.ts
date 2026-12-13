@@ -9,6 +9,8 @@ import { listCoordinatorAssignments } from "@/shared/db/repositories/pcmso-coord
 import { loadNominalScheduleSources } from "@/shared/db/repositories/nominal-schedule";
 import * as repo from "@/shared/db/repositories/pcmso-documents";
 import { loadPcmsoStructureSources } from "@/shared/db/repositories/pcmso-structure";
+import { listRiskAbsenceDeclarations } from "@/shared/db/repositories/risk-absence-declarations";
+import { pcmsoRiskInventory } from "@/shared/domains/medicine/pcmso-definitive";
 import {
   composePcmso,
   pcmsoContentHash,
@@ -84,6 +86,7 @@ export async function generateDocument(
     campaigns,
     structure,
     signed,
+    absenceDeclarations,
   ] = await Promise.all([
     loadProposalSources(ctx, id),
     listCoordinatorAssignments(ctx, id),
@@ -100,6 +103,8 @@ export async function generateDocument(
     // v7 (PCMSO definitivo): estrutura da empresa e PCMSOs assinados (controle de revisões).
     loadPcmsoStructureSources(ctx, id),
     repo.listSignedPcmsos(ctx, id),
+    // v7: declarações de inexistência de riscos (NOB-156) para a situação de cada GES nos anexos.
+    listRiskAbsenceDeclarations(ctx, id),
   ]);
   const inForce = coordinatorInForceOn(history, today);
   const coordinator = inForce.kind === "in_force" ? inForce.assignment : null;
@@ -241,6 +246,7 @@ export async function generateDocument(
       },
     },
     structure,
+    riskInventory: pcmsoRiskInventory(sources, absenceDeclarations),
     signedRevisions: signed.items.map((item) => ({
       previewVersion: item.previewVersion,
       signedOn: item.signedOn,

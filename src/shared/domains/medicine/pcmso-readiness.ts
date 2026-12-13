@@ -1,4 +1,5 @@
 import type { ExamProposal } from "./exam-proposal";
+import type { GesRiskStatus } from "./pcmso-definitive";
 
 /**
  * Conferência dos dados do PCMSO antes da geração (NOB-148), espelho da conferência do PGR
@@ -57,6 +58,11 @@ export type PcmsoReadinessInput = {
   };
   /** Ids dos riscos utilizáveis hoje (mesmo conjunto de `usableRisks`). */
   usableRiskIds?: string[];
+  /**
+   * Situação do inventário de riscos de cada GES (v7; a mesma dos anexos do PCMSO). Ausente = não
+   * conferido. Só a declaração formal é inexistência de riscos; o resto é pendência.
+   */
+  gesRiskInventory?: { ges: string; status: GesRiskStatus }[] | null;
   /**
    * Exames do plano aprovado sem critério de interpretação e conduta (NR-7 7.5.4 c; NOB-153);
    * `null` sem plano aprovado.
@@ -205,12 +211,44 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "NR-7 7.5.5; SEG-21",
       risks,
     );
-  if (p.excluded.pending.length)
+  const gesWith = (...statuses: GesRiskStatus[]) =>
+    (input.gesRiskInventory ?? [])
+      .filter((g) => statuses.includes(g.status))
+      .map((g) => g.ges);
+  if (p.excluded.pending.length) {
+    const awaiting = gesWith("awaiting_validation");
     add(
       "pending_risks",
       "warning",
-      `${p.excluded.pending.length} risco(s) pendente(s) de validação técnica não entram no PCMSO.`,
+      `${p.excluded.pending.length} risco(s) pendente(s) de validação técnica não entram no PCMSO.${
+        awaiting.length
+          ? ` GES só com riscos aguardando validação (no PCMSO, como pendência, nunca como inexistência de riscos): ${awaiting.join("; ")}.`
+          : ""
+      }`,
       "NR-7 7.5.1",
+      risks,
+    );
+  }
+  // Inventário não validado (B) e avaliação incompleta (E) por GES; fonte ausente (D) já bloqueia
+  // em `risk_source` e só pendentes (C) em `pending_risks`. Não muda nenhum bloqueio.
+  const notValidated = gesWith("not_validated");
+  const incomplete = gesWith("incomplete");
+  if (notValidated.length || incomplete.length)
+    add(
+      "ges_risk_inventory",
+      "warning",
+      [
+        notValidated.length
+          ? `Inventário de riscos ainda não validado em ${notValidated.length} GES (sem risco validado e sem declaração de inexistência de riscos): ${notValidated.join("; ")}.`
+          : null,
+        incomplete.length
+          ? `Avaliação de riscos incompleta em ${incomplete.length} GES (risco pendente, função sem avaliação ou declaração só para algumas funções): ${incomplete.join("; ")}.`
+          : null,
+        "No PCMSO, esses GES aparecem com a pendência; a inexistência de riscos só consta com a declaração formal do profissional responsável pela validação dos riscos.",
+      ]
+        .filter(Boolean)
+        .join(" "),
+      "NR-7 7.5.1; 7.5.19.1 c; MED-09",
       risks,
     );
   const withoutInjury = input.usableRisks.filter(

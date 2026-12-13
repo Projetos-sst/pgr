@@ -231,6 +231,12 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       /Afastado Fictício|00000000191/,
     );
     expect(content.gesAnnexes.items.map((a) => a.ges)).toContain("GES A");
+    // Risco validado na fonte vigente: nada de inexistência nem pendência no anexo do GES A.
+    expect(content.gesAnnexes.items.find((a) => a.ges === "GES A")).toMatchObject({
+      riskStatus: "validated",
+      noRisks: false,
+    });
+    expect(content.gesAnnexes.pendingGes).toEqual([]);
     expect(content.revisionHistory.items).toEqual([]);
     expect(content.recordRetention.floorMonths).toBe(240);
     expect(JSON.stringify(content)).not.toMatch(/WU B|GES B|Eletricista/);

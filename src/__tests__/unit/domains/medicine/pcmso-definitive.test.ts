@@ -164,11 +164,13 @@ describe("anexos por GES", () => {
     ]);
   });
 
-  it("GES sem risco: inexistência explícita e nenhum exame presumido", () => {
+  it("GES sem risco validado nem declaração: pendência, não inexistência; nenhum exame presumido", () => {
     const { items } = pcmsoGesAnnexes({ structure, risks, planItems });
     const admin = items.find((a) => a.ges === "Administrativo")!;
     expect(admin.noRisks).toBe(true);
-    expect(admin.noRisksText).toBe(NO_SPECIFIC_RISKS_TEXT);
+    // A falta de risco validado, sozinha, não vira inexistência (casos A–E em pcmso-risk-inventory).
+    expect(admin.noRisksText).toBeUndefined();
+    expect(admin.riskStatus).toBe("not_validated");
     expect(NO_SPECIFIC_RISKS_TEXT).toBe(
       "Inexistência de riscos ocupacionais específicos",
     );
@@ -620,8 +622,9 @@ describe("PDF do PCMSO definitivo (v7)", () => {
       ">27. Cronograma anual de ações</h2>",
       ">28. Considerações finais</h2>",
       ">29. Relatório analítico</h2>",
-      ">30. Anexos por GES</h2>",
-      ">31. Validação e assinatura</h2>",
+      ">30. Pendências</h2>",
+      ">31. Anexos por GES</h2>",
+      ">32. Validação e assinatura</h2>",
     ];
     let last = -1;
     for (const marker of order) {
@@ -660,12 +663,13 @@ describe("PDF do PCMSO definitivo (v7)", () => {
     ).toEqual([]);
   });
 
-  it("anexo do GES sem risco declara a inexistência; o com risco traz categorias e exames", () => {
+  it("anexo do GES sem risco validado mostra a pendência (sem inexistência); o com risco traz categorias e exames", () => {
     const html = buildPcmsoPdfHtml(content(), options);
     const admin = html.slice(html.indexOf('id="anexo-1"'), html.indexOf('id="anexo-2"'));
     expect(admin).toContain("GES: Administrativo");
+    expect(admin).not.toContain("Inexistência");
     expect(admin).toContain(
-      "<strong>Inexistência de riscos ocupacionais específicos.</strong>",
+      "<strong>Inventário de riscos do GES ainda não validado.</strong>",
     );
     expect(admin).toContain("Sem exame no plano aprovado para este GES");
     const production = html.slice(

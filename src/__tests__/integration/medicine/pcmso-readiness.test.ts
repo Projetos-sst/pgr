@@ -102,6 +102,31 @@ const gate = (tenantId = "org_a") =>
     expect(result.data.ready).toBe(true);
   });
 
+  it("inventário por GES (v7): GES sem risco validado é pendência; só a declaração formal é inexistência", async () => {
+    const sourceId = await completeData();
+    await approvedPlan(sourceId);
+    const [group] =
+      await admin`insert into ges (org_id, company_id, work_unit_id, name) values ('org_a', ${I.companyA}, ${I.workUnitA}, 'GES Fictício Sem Risco') returning id`;
+    const before = await getPcmsoReadinessAction(I.companyA);
+    if (!before.ok) throw new Error(before.error.code);
+    // Aviso novo, sem bloqueio novo: os bloqueios atuais não mudam.
+    expect(codes(before.data.items, "blocking")).toEqual([]);
+    const item = before.data.items.find((i) => i.code === "ges_risk_inventory");
+    expect(item?.severity).toBe("warning");
+    expect(item?.message).toContain(
+      "Inventário de riscos ainda não validado em 1 GES (sem risco validado e sem declaração de inexistência de riscos): GES Fictício Sem Risco.",
+    );
+    expect(item?.message).not.toContain("GES A");
+    // Declaração de inexistência do profissional autorizado (fluxo coberto em risk-absence) na
+    // fonte vigente: o GES deixa de ser pendência.
+    await admin`insert into medical_risk_absence_declarations (org_id, company_id, source_id, ges_id, exposure_group, job_role, justification, declared_by)
+      values ('org_a', ${I.companyA}, ${sourceId}, ${group.id}, 'GES Fictício Sem Risco', '', 'Justificativa fictícia com mais de vinte caracteres.', 'prof-ficticio')`;
+    const after = await getPcmsoReadinessAction(I.companyA);
+    if (!after.ok) throw new Error(after.error.code);
+    expect(codes(after.data.items, "warning")).not.toContain("ges_risk_inventory");
+    expect(codes(after.data.items, "blocking")).toEqual([]);
+  });
+
   it("plano aprovado legado (sem tipos nem clínica): avisos, sem bloquear e sem preencher o item", async () => {
     const sourceId = await completeData();
     await approvedPlan(sourceId);

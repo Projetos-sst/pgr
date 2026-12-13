@@ -12,9 +12,12 @@
  * ~25 trabalhadores fictícios e campanhas de saúde do ciclo), `cronograma-exemplo.pdf` (só o
  * cronograma da multissetor) e `campanhas-exemplo.pdf` (plano anual de campanhas da empresa
  * EXEMPLO multissetor, NOB-108). PCMSO definitivo (conteúdo v7): `pcmso-definitivo-com-riscos.pdf`
- * (GES com riscos e um GES sem risco, estrutura, efetivo, revisões e anexos por GES) e
- * `pcmso-definitivo-sem-riscos.pdf` (empresa cujos GES não têm risco validado), com CNPJ zerado,
- * CRM "00000/XX" e nomes marcados FICTÍCIO/EXEMPLO. Todas as prévias v7 saem com o cabeçalho de
+ * (GES com riscos validados, um GES com a inexistência declarada (A) e um com avaliação incompleta
+ * (E); estrutura, efetivo reconciliável, revisões e anexos por GES), `pcmso-definitivo-sem-riscos.pdf`
+ * (empresa sem risco validado: inexistência declarada (A), inventário não validado (B) e riscos
+ * aguardando validação (C)) e `pcmso-definitivo-sem-fonte.pdf` (a mesma empresa sem fonte de
+ * riscos, D), com CNPJ zerado, CRM "00000/XX" e nomes marcados FICTÍCIO/EXEMPLO. As duas últimas
+ * não passam na conferência do app (sem risco validado bloqueia): servem só ao leiaute. Todas as prévias v7 saem com o cabeçalho de
  * identificação e paginação, o rodapé de prévia e os marcadores do PDF, como no app.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -897,6 +900,28 @@ const definitiveWithRisks: PcmsoCompositionInput = {
     address: fictitiousAddress,
   },
   structure: definitiveStructure,
+  /**
+   * Situação dos riscos por GES (v7): Almoxarifado com a inexistência DECLARADA (A); Pintura com
+   * riscos validados e um risco novo aguardando validação (E). Os demais GES têm riscos validados.
+   */
+  riskInventory: {
+    sourceCount: 2,
+    pendingRisks: [
+      { exposureGroup: "Pintura", jobRole: "Pintor industrial", gesId: gesIdOf(2) },
+    ],
+    absenceDeclarations: [
+      {
+        gesId: "ges-almox",
+        exposureGroup: ALMOXARIFADO,
+        jobRole: "",
+        jobRoleId: null,
+        sourceTitle: "PGR EXEMPLO Metalúrgica 2026",
+        sourceVersion: "Revisão 3",
+        declaredByName: "Eng. de segurança EXEMPLO",
+        declaredOn: "2026-10-20",
+      },
+    ],
+  },
   plan: {
     ...multi.plan,
     approvedByName: fictitiousCoordinator.name,
@@ -950,7 +975,7 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
     cnae: "8211-3/00",
     mainActivity: "Serviços combinados de escritório (EXEMPLO)",
     riskGrade: 1,
-    activeEmployees: 4,
+    activeEmployees: 5,
   },
   coordinator: fictitiousCoordinator,
   riskSources: [
@@ -1017,6 +1042,14 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
         "Recepcionista",
         "2026-12-10",
       ],
+      [
+        "e-r5",
+        "Trabalhadora FICTÍCIA 5 (EXEMPLO)",
+        "ges-arq",
+        "Arquivo",
+        "Arquivista",
+        "2024-06-03",
+      ],
     ].map(([id, name, gesId, gesName, jobRoleTitle, admissionDate]) => ({
       id,
       name,
@@ -1055,6 +1088,7 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
         workUnitName: "Escritório FICTÍCIO (EXEMPLO)",
       },
       { id: "ges-rec", name: "Recepção", workUnitName: "Escritório FICTÍCIO (EXEMPLO)" },
+      { id: "ges-arq", name: "Arquivo", workUnitName: "Escritório FICTÍCIO (EXEMPLO)" },
     ],
     gesJobRoles: [
       {
@@ -1069,12 +1103,19 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
         workerCount: 2,
         workSchedule: null,
       },
+      {
+        gesId: "ges-arq",
+        jobRoleTitle: "Arquivista",
+        workerCount: 1,
+        workSchedule: "Segunda a sexta, 09h–18h (EXEMPLO)",
+      },
     ],
     employees: [
       ["Administrativo", "Assistente administrativo"],
       ["Administrativo", "Assistente administrativo"],
       ["Recepção", "Recepcionista"],
       ["Recepção", "Recepcionista"],
+      ["Arquivo", "Arquivista"],
     ].map(([gesName, jobRoleTitle]) => ({
       status: "active" as const,
       gesName,
@@ -1082,10 +1123,44 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
       workUnitName: "Escritório FICTÍCIO (EXEMPLO)",
     })),
   },
+  /**
+   * Situação dos riscos por GES (v7): Administrativo com a inexistência DECLARADA pelo profissional
+   * autorizado (A); Recepção sem risco validado nem declaração (B); Arquivo só com risco aguardando
+   * validação (C). Só A gera "Inexistência de riscos ocupacionais específicos".
+   */
+  riskInventory: {
+    sourceCount: 1,
+    pendingRisks: [
+      {
+        exposureGroup: "Arquivo",
+        jobRole: "",
+        gesId: "ges-arq",
+      },
+    ],
+    absenceDeclarations: [
+      {
+        gesId: "ges-adm",
+        exposureGroup: "Administrativo",
+        jobRole: "",
+        jobRoleId: null,
+        sourceTitle: "PGR EXEMPLO do escritório FICTÍCIO",
+        sourceVersion: "Revisão 1",
+        declaredByName: "Técnica de segurança FICTÍCIA (EXEMPLO)",
+        declaredOn: "2026-11-20",
+      },
+    ],
+  },
   signedRevisions: [],
   interpretationCriteria: [],
   analyticalReport: null,
   pendingSections: pending,
+};
+
+/** Caso D: a mesma empresa sem nenhuma fonte de riscos do PGR registrada (só inspeção local). */
+const definitiveWithoutSource: PcmsoCompositionInput = {
+  ...definitiveWithoutRisks,
+  riskSources: [],
+  riskInventory: { sourceCount: 0, pendingRisks: [], absenceDeclarations: [] },
 };
 
 const samples = [
@@ -1098,6 +1173,12 @@ const samples = [
   {
     file: "pcmso-definitivo-sem-riscos.pdf",
     input: definitiveWithoutRisks,
+    logo: null,
+    version: 1,
+  },
+  {
+    file: "pcmso-definitivo-sem-fonte.pdf",
+    input: definitiveWithoutSource,
     logo: null,
     version: 1,
   },

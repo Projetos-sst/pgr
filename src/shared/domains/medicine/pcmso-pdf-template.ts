@@ -243,7 +243,12 @@ export type ArchivedPcmsoContent = {
       source?: string;
       jobRoles?: string[];
       noRisks?: boolean;
+      /** Só com a inexistência de riscos declarada formalmente (A). */
       noRisksText?: string;
+      /** Situação do inventário de riscos do GES (A–E ou `validated`). */
+      riskStatus?: string;
+      riskStatusLabel?: string;
+      riskStatusDetails?: string[];
       riskCategories?: {
         category?: string;
         label?: string;
@@ -267,6 +272,7 @@ export type ArchivedPcmsoContent = {
       examsToDefine?: { procedureCode?: string; description?: string }[];
       noExamsNote?: string;
     }[];
+    pendingGes?: { ges?: string; status?: string; label?: string }[];
   };
   revisionHistory?: {
     reference?: string;
@@ -1045,6 +1051,28 @@ function flatRisks(content: ArchivedPcmsoContent): FlatRisk[] {
   );
 }
 
+/** Todos os GES do programa com a inexistência de riscos declarada formalmente (caso A)? */
+function allAbsenceDeclared(content: ArchivedPcmsoContent): boolean {
+  const annexes = content.gesAnnexes?.items ?? [];
+  return annexes.length > 0 && annexes.every((a) => a.riskStatus === "absence_declared");
+}
+
+/** Situação do inventário de riscos de cada GES (v7), com o rótulo em texto. */
+function riskInventoryTable(content: ArchivedPcmsoContent): string {
+  const annexes = content.gesAnnexes?.items ?? [];
+  if (!annexes.length || !annexes.some((a) => a.riskStatus)) return "";
+  return `<h3>Situação do inventário de riscos por GES</h3><table class="grid inventory"><thead><tr><th class="ges">GES</th><th>Situação</th></tr></thead><tbody>${annexes
+    .map(
+      (a) =>
+        `<tr${a.riskStatus && a.riskStatus !== "validated" && a.riskStatus !== "absence_declared" ? ' class="pending"' : ""}><td>${text(
+          a.ges,
+        )}</td><td>${text(a.riskStatusLabel)}</td></tr>`,
+    )
+    .join(
+      "",
+    )}</tbody></table><p class="small muted">A inexistência de riscos só consta quando declarada formalmente pelo profissional responsável pela validação dos riscos do PGR. Inventário não validado, riscos aguardando validação, fonte ausente e avaliação incompleta são pendências, detalhadas nos anexos.</p>`;
+}
+
 function risksSection(content: ArchivedPcmsoContent, block: BlockRenderer): string {
   const risks = flatRisks(content);
   const table = risks.length
@@ -1055,21 +1083,27 @@ function risksSection(content: ArchivedPcmsoContent, block: BlockRenderer): stri
               r.description,
             )}</td></tr>`,
         )
-        .join(
-          "",
-        )}</tbody></table><p class="small muted">GES sem risco validado aparecem nos anexos com a declaração de inexistência de riscos ocupacionais específicos.</p>`
-    : NOT_APPLICABLE(
-        "Nenhum risco validado no PGR para uso no PCMSO: inexistência de riscos ocupacionais específicos nos GES do programa.",
-      );
-  return `${block("methodology")}${riskBasisSection(content)}<h3>Riscos por GES e função</h3>${table}`;
+        .join("")}</tbody></table>`
+    : allAbsenceDeclared(content)
+      ? NOT_APPLICABLE(
+          "Inexistência de riscos ocupacionais específicos declarada formalmente para todos os GES do programa (declarações nos anexos).",
+        )
+      : NO_DATA(
+          "Nenhum risco validado no PGR para uso no PCMSO. Isso não comprova a inexistência de riscos: a situação do inventário de cada GES está abaixo e nos anexos.",
+        );
+  return `${block("methodology")}${riskBasisSection(content)}<h3>Riscos por GES e função</h3>${table}${riskInventoryTable(content)}`;
 }
 
 function injuriesSection(content: ArchivedPcmsoContent): string {
   const risks = flatRisks(content);
   if (!risks.length)
-    return NOT_APPLICABLE(
-      "Sem risco validado no PGR, não há agravo relacionado a descrever.",
-    );
+    return allAbsenceDeclared(content)
+      ? NOT_APPLICABLE(
+          "Inexistência de riscos declarada para todos os GES: não há agravo relacionado a descrever.",
+        )
+      : NO_DATA(
+          "Sem risco validado no PGR para uso no PCMSO: os agravos só podem ser relacionados depois da validação do inventário de riscos.",
+        );
   const missing = risks.filter((r) => !r.possibleInjuries?.trim()).length;
   return `<p class="body">Possíveis agravos à saúde relacionados aos riscos, conforme descritos no PGR (NR-7 7.5.4 a).</p><table class="grid"><thead><tr><th class="ges">GES / função</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${risks
     .map(
@@ -1213,12 +1247,27 @@ function analyticalDefinitiveSection(
 function annexRisks(
   a: NonNullable<NonNullable<ArchivedPcmsoContent["gesAnnexes"]>["items"]>[number],
 ) {
-  if (a.noRisks)
-    return `<p class="no-risks"><strong>${text(
+  const details = (a.riskStatusDetails ?? []).length
+    ? `<ul class="status-details">${(a.riskStatusDetails ?? [])
+        .map((d) => `<li>${text(d)}</li>`)
+        .join("")}</ul>`
+    : "";
+  // Só a inexistência declarada formalmente (A) é afirmada; o resto é pendência, em texto neutro.
+  if (a.riskStatus === "absence_declared")
+    return `<div class="no-risks"><p><strong>${text(
       a.noRisksText,
       "Inexistência de riscos ocupacionais específicos",
-    )}.</strong> Nenhum risco validado no PGR para este GES.</p>`;
-  return `<table class="grid"><thead><tr><th class="cat">Categoria</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${(
+    )}.</strong></p>${details}</div>`;
+  const pending = a.riskStatus && a.riskStatus !== "validated";
+  const pendingBox = pending
+    ? `<div class="risk-pending"><p><strong>${text(a.riskStatusLabel)}.</strong></p>${details}</div>`
+    : details;
+  if (a.noRisks)
+    return (
+      pendingBox ||
+      `<div class="risk-pending"><p><strong>Sem risco validado no PGR para este GES.</strong></p></div>`
+    );
+  return `${pending ? pendingBox : ""}<table class="grid"><thead><tr><th class="cat">Categoria</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${(
     a.riskCategories ?? []
   )
     .flatMap((c) =>
@@ -1231,7 +1280,7 @@ function annexRisks(
           }</td><td>${text(r.possibleInjuries, SEM_DADO)}</td></tr>`,
       ),
     )
-    .join("")}</tbody></table>`;
+    .join("")}</tbody></table>${pending ? "" : details}`;
 }
 
 function annexExams(
@@ -1278,10 +1327,26 @@ function annexesHtml(content: ArchivedPcmsoContent): string {
             ? (a.jobRoles ?? []).map((r) => text(r)).join("; ")
             : SEM_DADO
         }</td></tr>
-<tr><td class="k">Origem do quadro</td><td>${text(a.source)}</td></tr>
+<tr><td class="k">Origem do quadro</td><td>${text(a.source)}</td></tr>${
+          a.riskStatusLabel
+            ? `<tr><td class="k">Inventário de riscos</td><td>${text(a.riskStatusLabel)}</td></tr>`
+            : ""
+        }
 </tbody></table><h4>Riscos ocupacionais (PGR)</h4></div>${annexRisks(a)}<h4>Exames e periodicidade</h4>${annexExams(a)}</section>`,
     )
     .join("")}`;
+}
+
+/** Pendências do documento (v7): etapas inexistentes e o inventário de riscos por GES (B–E). */
+function definitivePendingSection(content: ArchivedPcmsoContent): string {
+  const gesPending = content.gesAnnexes?.pendingGes ?? [];
+  return `${pendingSection(content)}${
+    gesPending.length
+      ? `<h3>Inventário de riscos</h3><p class="body">GES cujo inventário de riscos não está concluído na data da prévia. Constam como pendência, nunca como inexistência de riscos.</p><ul>${gesPending
+          .map((g) => `<li><strong>${text(g.ges)}</strong>: ${text(g.label)}.</li>`)
+          .join("")}</ul>`
+      : ""
+  }`;
 }
 
 function definitiveSignature(content: ArchivedPcmsoContent): string {
@@ -1420,7 +1485,7 @@ function definitiveSections(content: ArchivedPcmsoContent): Section[] {
       title: "Relatório analítico",
       html: analyticalDefinitiveSection(content, block),
     },
-    { id: "pendencias", title: "Seções pendentes", html: pendingSection(content) },
+    { id: "pendencias", title: "Pendências", html: definitivePendingSection(content) },
   ];
   const blocks = content.textTemplate?.blocks ?? [];
   const extra = blocks
@@ -1558,6 +1623,9 @@ const DEFINITIVE_STYLE = `
 .toc-list .n { display: inline-block; min-width: 22px; color: #475569; }
 .no-data { color: #475569; background: #f8fafc; border-left: 2px solid #94a3b8; padding: 3px 6px; margin: 4px 0; }
 .no-risks { background: #f0fdf4; border-left: 2px solid #16a34a; padding: 4px 8px; margin: 4px 0; }
+.risk-pending { background: #fff8e6; border-left: 2px solid #d97706; color: #5c3a06; padding: 4px 8px; margin: 4px 0; }
+ul.status-details { margin: 2px 0 2px; font-size: 9.5px; }
+table.inventory tr.pending td { background: #fff8e6; }
 .retention { background: #f8fafc; padding: 3px 6px; }
 table.revisions { font-size: 9.5px; }
 table.revisions th.v { width: 70px; }
