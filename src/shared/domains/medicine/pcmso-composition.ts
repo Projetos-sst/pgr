@@ -406,7 +406,15 @@ export function composePcmso(input: PcmsoCompositionInput) {
     establishments: structure ? pcmsoEstablishments(structure) : null,
     workSchedules: structure ? pcmsoWorkSchedules(structure) : null,
     headcount: structure
-      ? pcmsoHeadcount(structure, sources ? sources.employees : null)
+      ? pcmsoHeadcount({
+          structure,
+          scheduleEmployees: sources
+            ? sources.employees.filter((e) => e.status === "active")
+            : null,
+          characterizationCount: input.company.activeEmployees,
+          scheduleActiveCount: built ? built.summary.employees : null,
+          referenceDate: sources?.today ?? null,
+        })
       : null,
     gesAnnexes: pcmsoGesAnnexes({
       structure,

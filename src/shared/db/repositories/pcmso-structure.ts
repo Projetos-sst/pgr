@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type { PcmsoStructureSources } from "@/shared/domains/medicine/pcmso-definitive";
@@ -8,6 +8,7 @@ import { NotFoundError } from "@/shared/errors/not-found-error";
 
 import { withOrg } from "../with-org";
 import { companies } from "../schema/companies";
+import { employees } from "../schema/employees";
 import { ges } from "../schema/ges";
 import { gesJobRoles } from "../schema/ges-job-roles";
 import { jobRoles } from "../schema/job-roles";
@@ -15,9 +16,10 @@ import { workUnits } from "../schema/work-units";
 import { assertCompanyModuleTx } from "./company-modules";
 
 /**
- * Estrutura da empresa para o PCMSO definitivo (conteúdo v7): unidades, GES (com a unidade) e
- * vínculos GES × função com o efetivo previsto e a jornada (a do vínculo; sem ela, a da função).
- * Só cadastro, nenhum dado de saúde. Empresa do tenant e com o módulo de Medicina (o mesmo gate do
+ * Estrutura da empresa para o PCMSO definitivo (conteúdo v7): unidades, GES (com a unidade),
+ * vínculos GES × função com o efetivo previsto e a jornada (a do vínculo; sem ela, a da função) e
+ * a classificação dos empregados ativos e afastados (situação, GES, função e unidade do GES; sem
+ * nome nem documento), para o efetivo reconciliável. Só cadastro, nenhum dado de saúde. Empresa do tenant e com o módulo de Medicina (o mesmo gate do
  * cronograma nominal); a RLS de unidades e GES restringe ao escopo do ator.
  */
 export async function loadPcmsoStructureSources(
@@ -55,6 +57,7 @@ export async function loadPcmsoStructureSources(
     const links = await tx
       .select({
         gesId: gesJobRoles.gesId,
+        jobRoleId: jobRoles.id,
         jobRoleTitle: jobRoles.title,
         workerCount: gesJobRoles.workerCount,
         linkSchedule: gesJobRoles.workSchedule,
@@ -74,14 +77,46 @@ export async function loadPcmsoStructureSources(
       )
       .where(and(eq(gesJobRoles.orgId, ctx.tenantId), eq(ges.companyId, companyId)))
       .orderBy(asc(ges.name), asc(jobRoles.title));
+    const staff = await tx
+      .select({
+        status: employees.status,
+        gesName: ges.name,
+        jobRoleTitle: jobRoles.title,
+        workUnitName: workUnits.name,
+      })
+      .from(employees)
+      .leftJoin(ges, and(eq(ges.id, employees.gesId), eq(ges.orgId, employees.orgId)))
+      .leftJoin(
+        workUnits,
+        and(eq(workUnits.id, ges.workUnitId), eq(workUnits.orgId, ges.orgId)),
+      )
+      .leftJoin(
+        jobRoles,
+        and(eq(jobRoles.id, employees.jobRoleId), eq(jobRoles.orgId, employees.orgId)),
+      )
+      .where(
+        and(
+          eq(employees.orgId, ctx.tenantId),
+          eq(employees.companyId, companyId),
+          inArray(employees.status, ["active", "on_leave"]),
+        ),
+      )
+      .orderBy(asc(employees.id));
     return {
       workUnits: units.map((unit) => ({ ...unit, type: unit.type ?? null })),
       ges: groups.map((g) => ({ ...g, workUnitName: g.workUnitName ?? null })),
       gesJobRoles: links.map((link) => ({
         gesId: link.gesId,
+        jobRoleId: link.jobRoleId,
         jobRoleTitle: link.jobRoleTitle,
         workerCount: link.workerCount,
         workSchedule: link.linkSchedule?.trim() || link.roleSchedule?.trim() || null,
+      })),
+      employees: staff.map((e) => ({
+        status: e.status === "on_leave" ? ("on_leave" as const) : ("active" as const),
+        gesName: e.gesName ?? null,
+        jobRoleTitle: e.jobRoleTitle ?? null,
+        workUnitName: e.workUnitName ?? null,
       })),
     };
   });

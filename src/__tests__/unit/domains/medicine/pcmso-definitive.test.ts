@@ -10,12 +10,14 @@ import {
 import {
   cycleMonths,
   formatCompanyAddress,
+  headcountReconciliationProblems,
   NO_SPECIFIC_RISKS_TEXT,
   pcmsoAnnualActionSchedule,
   pcmsoGesAnnexes,
   pcmsoHeadcount,
   pcmsoRevisionHistory,
   type PcmsoStructureSources,
+  type PcmsoWorkforceEmployee,
 } from "@/shared/domains/medicine/pcmso-definitive";
 import {
   buildPcmsoPdfHeaderHtml,
@@ -54,6 +56,12 @@ const structure: PcmsoStructureSources = {
       workSchedule: null,
     },
   ],
+};
+
+const pdfOptions = {
+  version: 4,
+  contentSha256: "c".repeat(64),
+  generatedAt: "2026-12-12T13:00:00.000Z",
 };
 
 const risks = [
@@ -188,12 +196,15 @@ describe("anexos por GES", () => {
 
 describe("efetivo, revisões e cronograma anual", () => {
   it("efetivo previsto × ativos, com as diferenças apontadas e sem ajuste", () => {
-    const h = pcmsoHeadcount(structure, [
-      { gesName: "Produção", jobRoleTitle: "Operador Fictício" },
-      { gesName: "Produção", jobRoleTitle: "Operador Fictício" },
-      { gesName: "Administrativo", jobRoleTitle: "Outra Função Fictícia" },
-      { gesName: null, jobRoleTitle: null },
-    ]);
+    const h = pcmsoHeadcount({
+      structure,
+      scheduleEmployees: [
+        { gesName: "Produção", jobRoleTitle: "Operador Fictício" },
+        { gesName: "Produção", jobRoleTitle: "Operador Fictício" },
+        { gesName: "Administrativo", jobRoleTitle: "Outra Função Fictícia" },
+        { gesName: null, jobRoleTitle: null },
+      ],
+    });
     expect(h.rows.map((r) => [r.ges, r.jobRole, r.planned, r.active])).toEqual([
       ["Administrativo", "Assistente Fictício", 1, 0],
       ["Administrativo", "Outra Função Fictícia", null, 1],
@@ -201,13 +212,184 @@ describe("efetivo, revisões e cronograma anual", () => {
     ]);
     expect(h.totalPlanned).toBe(3);
     expect(h.totalActive).toBe(4);
+    // Sem a lista do cadastro, afastados não são conhecidos: "—", nunca zero inventado.
+    expect(h.totalOnLeave).toBeNull();
+    expect(h.total).toBeNull();
     expect(h.withoutGes).toBe(1);
-    expect(h.divergences).toHaveLength(2);
+    expect(h.divergences).toEqual([
+      "Efetivo previsto na estrutura do PGR: 3; empregados no cadastro de trabalhadores: 4 ativo(s).",
+      "Administrativo · Assistente Fictício: 1 previsto(s) na estrutura do PGR e 0 no cadastro de trabalhadores (ativos).",
+      "Administrativo · Outra Função Fictícia: 1 empregado(s) no cadastro sem a função vinculada ao GES na estrutura do PGR.",
+      "1 empregado(s) sem GES ou sem função no cadastro: não entram na distribuição por GES e função nem no previsto do PGR.",
+    ]);
+    expect(headcountReconciliationProblems(h)).toEqual([]);
     // Sem cronograma (sem trabalhadores carregados): ativos "—", nada de zero inventado.
-    const noEmployees = pcmsoHeadcount(structure, null);
+    const noEmployees = pcmsoHeadcount({ structure, scheduleEmployees: null });
     expect(noEmployees.totalActive).toBeNull();
     expect(noEmployees.rows.every((r) => r.active === null)).toBe(true);
     expect(noEmployees.divergences).toEqual([]);
+  });
+
+  const workforce = (
+    list: [string, string | null, string | null][],
+  ): PcmsoWorkforceEmployee[] =>
+    list.map(([status, gesName, jobRoleTitle]) => ({
+      status: status as "active" | "on_leave",
+      gesName,
+      jobRoleTitle,
+      workUnitName: gesName ? "Unidade Fictícia Sede" : null,
+    }));
+
+  it("efetivo reconciliável: total, ativos, afastados, unidade, GES/função e sem classificação, com fonte e data", () => {
+    const h = pcmsoHeadcount({
+      structure: {
+        ...structure,
+        employees: workforce([
+          ["active", "Produção", "Operador Fictício"],
+          ["on_leave", "Produção", "Operador Fictício"],
+          ["active", "Administrativo", "Assistente Fictício"],
+          ["active", null, null],
+          ["on_leave", "Administrativo", null],
+        ]),
+      },
+      scheduleEmployees: null,
+      characterizationCount: 5,
+      scheduleActiveCount: 3,
+      referenceDate: "2026-12-01",
+    });
+    expect([h.total, h.totalActive, h.totalOnLeave, h.totalPlanned]).toEqual([
+      5, 3, 2, 3,
+    ]);
+    expect(h.byUnit).toEqual([
+      { unit: "Unidade Fictícia Sede", active: 2, onLeave: 2 },
+      { unit: "Sem unidade identificada (trabalhador sem GES)", active: 1, onLeave: 0 },
+    ]);
+    expect(h.rows.map((r) => [r.ges, r.jobRole, r.planned, r.active, r.onLeave])).toEqual(
+      [
+        ["Administrativo", "Assistente Fictício", 1, 1, 0],
+        ["Produção", "Operador Fictício", 2, 1, 1],
+      ],
+    );
+    expect(h.unclassified).toEqual({
+      withoutGes: { active: 1, onLeave: 0 },
+      withoutJobRole: { active: 0, onLeave: 1 },
+    });
+    // Cada número com a fonte e a data de referência.
+    expect(h.sources.map((s) => [s.key, s.value, s.referenceDate])).toEqual([
+      ["total", 5, "2026-12-01"],
+      ["active", 3, "2026-12-01"],
+      ["on_leave", 2, "2026-12-01"],
+      ["unclassified", 2, "2026-12-01"],
+      ["planned", 3, "2026-12-01"],
+      ["characterization", 5, "2026-12-01"],
+      ["schedule", 3, "2026-12-01"],
+    ]);
+    expect(h.sources.every((s) => s.source.length > 0)).toBe(true);
+    // Previsto (3) ≠ cadastro (5): as duas fontes aparecem e a divergência é sinalizada.
+    expect(h.divergences[0]).toBe(
+      "Efetivo previsto na estrutura do PGR: 3; empregados no cadastro de trabalhadores: 5 (ativos e afastados).",
+    );
+    expect(headcountReconciliationProblems(h)).toEqual([]);
+  });
+
+  it("caracterização divergente da contagem (ex.: 184 × 26) é mostrada e sinalizada, nunca ajustada", () => {
+    const list = workforce(
+      Array.from({ length: 26 }, () => ["active", "Produção", "Operador Fictício"]),
+    );
+    const h = pcmsoHeadcount({
+      structure: { ...structure, employees: list },
+      scheduleEmployees: null,
+      characterizationCount: 184,
+      scheduleActiveCount: 26,
+      referenceDate: "2026-12-01",
+    });
+    expect(h.total).toBe(26);
+    expect(h.sources.find((s) => s.key === "characterization")?.value).toBe(184);
+    expect(h.divergences).toContain(
+      "Caracterização da empresa: 184 empregado(s) ativos e afastados; cadastro de trabalhadores lido para o efetivo: 26. Os dois números são mostrados; nenhum foi ajustado.",
+    );
+    expect(headcountReconciliationProblems(h)).toEqual([]);
+    // Sem a sinalização, a conferência acusa: valor cadastral divergente da contagem.
+    expect(
+      headcountReconciliationProblems({
+        ...h,
+        divergences: h.divergences.filter((d) => !d.startsWith("Caracterização")),
+      }),
+    ).toEqual(["Caracterização (184) diverge do cadastro (26) sem sinalização."]);
+    // Totais que não fecham entre as seções também são acusados.
+    expect(
+      headcountReconciliationProblems({
+        ...h,
+        rows: h.rows.map((r) => ({ ...r, active: (r.active ?? 0) + 1 })),
+        byUnit: [],
+      }),
+    ).toEqual([
+      "Ativos por GES e função (28) não fecham com o total de ativos (26).",
+      "Ativos por unidade (0) não fecham com o total de ativos (26).",
+    ]);
+  });
+
+  it("documento composto: caracterização, efetivo e cronograma fecham ou mostram as duas fontes", () => {
+    const employees = [
+      ["e1", "Produção", "Operador Fictício"],
+      ["e2", "Produção", "Operador Fictício"],
+      ["e3", "Administrativo", "Assistente Fictício"],
+    ].map(([id, gesName, jobRoleTitle]) => ({
+      id,
+      name: `Trabalhador ${id} (EXEMPLO)`,
+      status: "active",
+      gesId: null,
+      gesName,
+      jobRoleTitle,
+      admissionDate: "2025-01-01",
+    }));
+    const compose = (activeEmployees: number) =>
+      composePcmso(
+        input({
+          company: { ...input().company, activeEmployees },
+          structure: {
+            ...structure,
+            employees: [
+              ...workforce(employees.map((e) => ["active", e.gesName, e.jobRoleTitle])),
+              ...workforce([["on_leave", "Produção", "Operador Fictício"]]),
+            ],
+          },
+          scheduleSources: {
+            companyId: "c1",
+            today: "2026-12-01",
+            employees,
+            examsByEmployee: {},
+          },
+        }),
+      );
+    const coherent = compose(4);
+    expect(headcountReconciliationProblems(coherent.headcount!)).toEqual([]);
+    expect(
+      coherent.headcount!.divergences.some((d) => d.startsWith("Caracterização")),
+    ).toBe(false);
+    const html = buildPcmsoPdfHtml(
+      coherent as unknown as ArchivedPcmsoContent,
+      pdfOptions,
+    );
+    expect(html).toContain(
+      "4 (3 ativo(s) e 1 afastado(s)); fonte: cadastro de trabalhadores em 01/12/2026",
+    );
+    expect(html).toContain("<h3>Reconciliação do efetivo</h3>");
+    expect(html).toContain("<h3>Distribuição por unidade</h3>");
+    expect(html).not.toContain("Divergência: a contagem da caracterização");
+    // Fixture incoerente (como a amostra antiga): o documento mostra os dois números e sinaliza.
+    const incoherent = compose(184);
+    expect(headcountReconciliationProblems(incoherent.headcount!)).toEqual([]);
+    const bad = buildPcmsoPdfHtml(
+      incoherent as unknown as ArchivedPcmsoContent,
+      pdfOptions,
+    );
+    expect(bad).toContain(
+      "Divergência: a contagem da caracterização registra 184 empregado(s).",
+    );
+    expect(bad).toContain(
+      "Caracterização da empresa: 184 empregado(s) ativos e afastados",
+    );
   });
 
   it("controle de revisões a partir dos PCMSOs assinados", () => {

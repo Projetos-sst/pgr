@@ -204,17 +204,34 @@ export type ArchivedPcmsoContent = {
     missing?: number;
   } | null;
   headcount?: {
+    referenceDate?: string | null;
     basis?: string;
+    sources?: {
+      key?: string;
+      label?: string;
+      value?: number | null;
+      source?: string;
+      referenceDate?: string | null;
+    }[];
+    byUnit?: { unit?: string; active?: number | null; onLeave?: number | null }[];
     rows?: {
       ges?: string;
       unit?: string | null;
       jobRole?: string;
       planned?: number | null;
       active?: number | null;
+      onLeave?: number | null;
     }[];
+    unclassified?: {
+      withoutGes?: { active?: number | null; onLeave?: number | null };
+      withoutJobRole?: { active?: number | null; onLeave?: number | null };
+    };
     totalPlanned?: number;
     totalActive?: number | null;
+    totalOnLeave?: number | null;
+    total?: number | null;
     withoutGes?: number | null;
+    withoutJobRole?: number | null;
     divergences?: string[];
   } | null;
   gesAnnexes?: {
@@ -856,6 +873,28 @@ function revisionControl(
   )}${refLine(history?.reference)}`;
 }
 
+/** Empregados na caracterização: o total do cadastro com ativos e afastados e a fonte; a contagem
+ * da caracterização aparece ao lado quando diverge (nunca ajustada). */
+function employeesLine(content: ArchivedPcmsoContent): string {
+  const c = content.company ?? {};
+  const h = content.headcount;
+  const date = h?.referenceDate ? ` em ${formatDateBr(h.referenceDate)}` : "";
+  if (!h || typeof h.totalActive !== "number")
+    return `${count(c.activeEmployees)} (ativos e afastados${date || " na data da prévia"}; fonte: cadastro de trabalhadores)`;
+  const registry =
+    typeof h.total === "number"
+      ? `${h.total} (${h.totalActive} ativo(s) e ${count(h.totalOnLeave)} afastado(s))`
+      : `${h.totalActive} ativo(s) (afastados não carregados)`;
+  const registryTotal = typeof h.total === "number" ? h.total : h.totalActive;
+  const diverges =
+    typeof c.activeEmployees === "number" && c.activeEmployees !== registryTotal;
+  return `${registry}; fonte: cadastro de trabalhadores${date}${
+    diverges
+      ? `<br><span class="diverge">Divergência: a contagem da caracterização registra ${c.activeEmployees} empregado(s). Os dois números são mostrados; ver o efetivo.</span>`
+      : ""
+  }`;
+}
+
 function characterizationSection(content: ArchivedPcmsoContent): string {
   const c = content.company ?? {};
   const units = content.establishments
@@ -863,7 +902,7 @@ function characterizationSection(content: ArchivedPcmsoContent): string {
     : null;
   return `<table class="def"><tbody>
 <tr><td class="k">Atividade principal</td><td>${text(c.mainActivity)}</td></tr>
-<tr><td class="k">Empregados</td><td>${count(c.activeEmployees)} (ativos e afastados na data da prévia)</td></tr>
+<tr><td class="k">Empregados</td><td>${employeesLine(content)}</td></tr>
 <tr><td class="k">Unidades cadastradas</td><td>${count(units)}</td></tr>
 <tr><td class="k">GES no programa</td><td>${count(content.gesAnnexes?.items?.length)}</td></tr>
 </tbody></table><p class="small muted">Unidades, jornadas, efetivo e riscos estão detalhados nas seções seguintes e nos anexos por GES.</p>`;
@@ -914,30 +953,77 @@ function headcountSection(content: ArchivedPcmsoContent): string {
   const h = content.headcount;
   if (!h) return NO_DATA("A estrutura da empresa não foi carregada nesta prévia.");
   const rows = h.rows ?? [];
-  if (!rows.length && !h.withoutGes)
-    return NO_DATA(
-      "Nenhuma função vinculada a GES e nenhum trabalhador ativo com GES e função.",
-    );
+  const sources = h.sources ?? [];
+  const byUnit = h.byUnit ?? [];
   const divergences = h.divergences ?? [];
-  return `${paragraphs(h.basis)}<table class="grid headcount"><thead><tr><th class="ges">GES</th><th>Unidade</th><th>Função</th><th class="num">Previsto</th><th class="num">Ativos</th></tr></thead><tbody>${rows
+  if (!rows.length && !h.totalActive && !sources.length)
+    return NO_DATA(
+      "Nenhuma função vinculada a GES e nenhum trabalhador no cadastro com GES e função.",
+    );
+  const date = (iso: string | null | undefined) =>
+    iso ? formatDateBr(iso) : '<span class="muted">data da prévia</span>';
+  const reconciliation = sources.length
+    ? `<h3>Reconciliação do efetivo</h3><table class="grid reconcile"><thead><tr><th>Indicador</th><th class="num">Número</th><th>Fonte</th><th class="date">Data de referência</th></tr></thead><tbody>${sources
+        .map(
+          (s) =>
+            `<tr><td>${text(s.label)}</td><td class="num">${
+              typeof s.value === "number" ? String(s.value) : SEM_DADO
+            }</td><td>${text(s.source)}</td><td class="date">${date(s.referenceDate)}</td></tr>`,
+        )
+        .join("")}</tbody></table>`
+    : "";
+  const sumOf = (values: (number | null | undefined)[]) =>
+    values.reduce<number>((acc, v) => acc + (typeof v === "number" ? v : 0), 0);
+  const units = byUnit.length
+    ? `<h3>Distribuição por unidade</h3><table class="grid headcount"><thead><tr><th>Unidade</th><th class="num">Ativos</th><th class="num">Afastados</th><th class="num">Total</th></tr></thead><tbody>${byUnit
+        .map(
+          (u) =>
+            `<tr><td>${text(u.unit)}</td><td class="num">${count(u.active)}</td><td class="num">${count(
+              u.onLeave,
+            )}</td><td class="num">${count(
+              typeof u.onLeave === "number" ? sumOf([u.active, u.onLeave]) : u.active,
+            )}</td></tr>`,
+        )
+        .join(
+          "",
+        )}</tbody><tfoot><tr><td><strong>Total do cadastro</strong></td><td class="num"><strong>${count(
+        h.totalActive,
+      )}</strong></td><td class="num"><strong>${count(h.totalOnLeave)}</strong></td><td class="num"><strong>${count(
+        typeof h.total === "number" ? h.total : h.totalActive,
+      )}</strong></td></tr></tfoot></table>`
+    : "";
+  const unclassifiedRow = (
+    label: string,
+    c: { active?: number | null; onLeave?: number | null } | undefined,
+  ) =>
+    c && sumOf([c.active, c.onLeave])
+      ? `<tr class="unclassified"><td colspan="3">${label}</td><td class="num">—</td><td class="num">${count(
+          c.active,
+        )}</td><td class="num">${count(c.onLeave)}</td></tr>`
+      : "";
+  const distribution = `<h3>Distribuição por GES e função</h3><table class="grid headcount"><thead><tr><th class="ges">GES</th><th>Unidade</th><th>Função</th><th class="num">Previsto (PGR)</th><th class="num">Ativos</th><th class="num">Afastados</th></tr></thead><tbody>${rows
     .map(
       (r) =>
         `<tr><td>${text(r.ges)}</td><td>${text(r.unit)}</td><td>${text(r.jobRole)}</td><td class="num">${count(
           r.planned,
-        )}</td><td class="num">${count(r.active)}</td></tr>`,
+        )}</td><td class="num">${count(r.active)}</td><td class="num">${count(r.onLeave)}</td></tr>`,
     )
-    .join("")}${
-    h.withoutGes
-      ? `<tr><td colspan="3"><span class="muted">Trabalhadores ativos sem GES ou sem função no cadastro</span></td><td class="num">—</td><td class="num">${h.withoutGes}</td></tr>`
-      : ""
-  }</tbody><tfoot><tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>${count(
+    .join(
+      "",
+    )}${unclassifiedRow("Sem classificação: trabalhador sem GES no cadastro", h.unclassified?.withoutGes)}${unclassifiedRow(
+    "Sem classificação: trabalhador com GES e sem função no cadastro",
+    h.unclassified?.withoutJobRole,
+  )}</tbody><tfoot><tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>${count(
     h.totalPlanned,
-  )}</strong></td><td class="num"><strong>${count(h.totalActive)}</strong></td></tr></tfoot></table>${
+  )}</strong></td><td class="num"><strong>${count(h.totalActive)}</strong></td><td class="num"><strong>${count(
+    h.totalOnLeave,
+  )}</strong></td></tr></tfoot></table>`;
+  return `${paragraphs(h.basis)}${reconciliation}${units}${distribution}${
     divergences.length
-      ? `<p class="body"><strong>Diferenças entre o previsto e o cadastro:</strong></p><ul class="warn">${divergences
+      ? `<p class="body"><strong>Divergências e sinalizações (mostradas, não corrigidas):</strong></p><ul class="warn">${divergences
           .map((d) => `<li>${text(d)}</li>`)
           .join("")}</ul>`
-      : ""
+      : `<p class="small muted">As fontes do efetivo conferem entre si na data de referência.</p>`
   }`;
 }
 
@@ -1477,6 +1563,10 @@ table.revisions { font-size: 9.5px; }
 table.revisions th.v { width: 70px; }
 table.revisions tr.current td { background: #fff8e6; }
 table.headcount tfoot td { background: #f5f5f8; }
+table.headcount tr.unclassified td { background: #fff8e6; color: #7c4a03; }
+table.reconcile { font-size: 9.5px; }
+table.reconcile th.date, table.reconcile td.date { width: 96px; }
+.diverge { color: #7c4a03; font-size: 9px; }
 table.grid th.ges { width: 24%; }
 table.grid th.cat { width: 15%; }
 table.grid th.ty { width: 18%; }

@@ -57,7 +57,10 @@ import {
   type ArchivedPcmsoContent,
 } from "../../src/shared/domains/medicine/pcmso-pdf-template";
 import { pdfNamedDestinationPages } from "../../src/shared/integrations/pdf/named-destinations";
-import type { PcmsoStructureSources } from "../../src/shared/domains/medicine/pcmso-definitive";
+import {
+  headcountReconciliationProblems,
+  type PcmsoStructureSources,
+} from "../../src/shared/domains/medicine/pcmso-definitive";
 import {
   getPcmsoTextBlock,
   PCMSO_TEXT_TEMPLATE_VERSION,
@@ -603,7 +606,8 @@ const multi: PcmsoCompositionInput = {
     cnae: "2511-0/00",
     mainActivity: "Fabricação de estruturas metálicas (EXEMPLO)",
     riskGrade: 3,
-    activeEmployees: 184,
+    // Mesma contagem do app (ativos e afastados do cadastro): reconciliável com o efetivo.
+    activeEmployees: multiEmployees.filter((e) => e.status !== "dismissed").length,
   },
   companyLogo: { path: "org-exemplo/logos/00000000-0000-4000-8000-000000000001.png" },
   coordinator,
@@ -692,7 +696,7 @@ const multi: PcmsoCompositionInput = {
     {
       key: "program_scope",
       version: 2,
-      body: "Este PCMSO abrange os 184 empregados da unidade fabril EXEMPLO e os trabalhadores próprios alocados na expedição. Prestadores de serviço seguem o PCMSO das respectivas empresas, com troca de informações sobre os riscos compartilhados (texto fictício de EXEMPLO).",
+      body: "Este PCMSO abrange os empregados da unidade fabril EXEMPLO e os trabalhadores próprios alocados na expedição. Prestadores de serviço seguem o PCMSO das respectivas empresas, com troca de informações sobre os riscos compartilhados (texto fictício de EXEMPLO).",
       revertedToDefault: false,
       adoptedDefaultSha256: null,
       templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
@@ -783,17 +787,57 @@ const fictitiousAddress = {
 
 /** Estrutura da metalúrgica EXEMPLO: os setores com risco + um GES sem risco validado. */
 const ALMOXARIFADO = "Almoxarifado";
+const FACTORY_UNIT = "Unidade fabril FICTÍCIA (EXEMPLO)";
+const DEPOT_UNIT = "Depósito FICTÍCIO (EXEMPLO)";
+/** Ativos do cronograma da metalúrgica definitiva: os da multissetor mais o almoxarife. */
+const definitiveActive: NominalScheduleEmployee[] = [
+  ...multiEmployees,
+  {
+    id: "e-m-almox",
+    name: "Almoxarife FICTÍCIO (EXEMPLO)",
+    status: "active",
+    gesId: "ges-almox",
+    gesName: ALMOXARIFADO,
+    jobRoleTitle: "Almoxarife",
+    admissionDate: "2023-05-02",
+  },
+].filter((e) => e.status === "active");
+/**
+ * Cadastro da metalúrgica (só a classificação, como o app lê): os ativos do cronograma e dois
+ * afastados fictícios, que não entram no cronograma nominal (só ativos). O total da caracterização
+ * é a contagem desta mesma lista, como no app: os números fecham entre as seções.
+ */
+const definitiveWorkforce = [
+  ...definitiveActive.map((e) => ({
+    status: "active" as const,
+    gesName: e.gesName,
+    jobRoleTitle: e.jobRoleTitle,
+    workUnitName: e.gesId === "ges-almox" ? DEPOT_UNIT : e.gesId ? FACTORY_UNIT : null,
+  })),
+  {
+    status: "on_leave" as const,
+    gesName: sectors[1][0],
+    jobRoleTitle: sectors[1][1][0],
+    workUnitName: FACTORY_UNIT,
+  },
+  {
+    status: "on_leave" as const,
+    gesName: sectors[4][0],
+    jobRoleTitle: sectors[4][1][2],
+    workUnitName: FACTORY_UNIT,
+  },
+];
 const definitiveStructure: PcmsoStructureSources = {
   workUnits: [
     {
-      name: "Unidade fabril FICTÍCIA (EXEMPLO)",
+      name: FACTORY_UNIT,
       type: "branch",
       status: "active",
       city: "Cidade Fictícia",
       state: "XX",
     },
     {
-      name: "Depósito FICTÍCIO (EXEMPLO)",
+      name: DEPOT_UNIT,
       type: "workfront",
       status: "active",
       city: "Cidade Fictícia",
@@ -804,9 +848,9 @@ const definitiveStructure: PcmsoStructureSources = {
     ...sectors.map(([name], i) => ({
       id: gesIdOf(i),
       name,
-      workUnitName: "Unidade fabril FICTÍCIA (EXEMPLO)",
+      workUnitName: FACTORY_UNIT,
     })),
-    { id: "ges-almox", name: ALMOXARIFADO, workUnitName: "Depósito FICTÍCIO (EXEMPLO)" },
+    { id: "ges-almox", name: ALMOXARIFADO, workUnitName: DEPOT_UNIT },
   ],
   gesJobRoles: [
     ...sectors.flatMap(([, roles], i) =>
@@ -832,6 +876,7 @@ const definitiveStructure: PcmsoStructureSources = {
       workSchedule: "Segunda a sexta, 08h–17h (EXEMPLO)",
     },
   ],
+  employees: definitiveWorkforce,
 };
 
 const definitiveWithRisks: PcmsoCompositionInput = {
@@ -841,6 +886,7 @@ const definitiveWithRisks: PcmsoCompositionInput = {
     razaoSocial: "EXEMPLO Indústria Metalúrgica FICTÍCIA S.A.",
     cnpj: FICTITIOUS_CNPJ,
     cnae: "2511-0/00",
+    activeEmployees: definitiveWorkforce.length,
   },
   companyLogo: null,
   coordinator: fictitiousCoordinator,
@@ -863,21 +909,7 @@ const definitiveWithRisks: PcmsoCompositionInput = {
       }),
     ],
   },
-  scheduleSources: {
-    ...multi.scheduleSources!,
-    employees: [
-      ...multiEmployees,
-      {
-        id: "e-m-almox",
-        name: "Almoxarife FICTÍCIO (EXEMPLO)",
-        status: "active",
-        gesId: "ges-almox",
-        gesName: ALMOXARIFADO,
-        jobRoleTitle: "Almoxarife",
-        admissionDate: "2023-05-02",
-      },
-    ].filter((e) => e.status === "active"),
-  },
+  scheduleSources: { ...multi.scheduleSources!, employees: definitiveActive },
   interpretationCriteria: multi.interpretationCriteria.map((c) => ({
     ...c,
     authorName: fictitiousCoordinator.name,
@@ -1038,6 +1070,17 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
         workSchedule: null,
       },
     ],
+    employees: [
+      ["Administrativo", "Assistente administrativo"],
+      ["Administrativo", "Assistente administrativo"],
+      ["Recepção", "Recepcionista"],
+      ["Recepção", "Recepcionista"],
+    ].map(([gesName, jobRoleTitle]) => ({
+      status: "active" as const,
+      gesName,
+      jobRoleTitle,
+      workUnitName: "Escritório FICTÍCIO (EXEMPLO)",
+    })),
   },
   signedRevisions: [],
   interpretationCriteria: [],
@@ -1186,6 +1229,12 @@ async function main() {
   mkdirSync(dir, { recursive: true });
   for (const sample of samples) {
     const content = composePcmso(sample.input);
+    // Amostra com efetivo que não fecha entre as seções (ou divergência sem sinalização) não sai.
+    const problems = content.headcount
+      ? headcountReconciliationProblems(content.headcount)
+      : [];
+    if (problems.length)
+      throw new Error(`${sample.file}: efetivo não reconciliável: ${problems.join(" ")}`);
     const archived = content as unknown as ArchivedPcmsoContent;
     const options = {
       logoDataUrl: sample.logo,

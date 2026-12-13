@@ -54,11 +54,26 @@ export type PcmsoStructureSources = {
   ges: readonly { id: string; name: string; workUnitName: string | null }[];
   gesJobRoles: readonly {
     gesId: string;
+    /** Função cadastrada (id); ausente nas fontes antigas. */
+    jobRoleId?: string | null;
     jobRoleTitle: string;
     workerCount: number;
     /** Jornada do vínculo GES × função; sem ela, a jornada cadastrada na função. */
     workSchedule: string | null;
   }[];
+  /**
+   * Empregados ativos e afastados no cadastro de trabalhadores, só com a classificação (situação,
+   * GES, função e unidade do GES): nenhum nome, documento ou dado de saúde. Ausente = efetivo pelo
+   * cronograma nominal (só ativos), sem a contagem de afastados.
+   */
+  employees?: readonly PcmsoWorkforceEmployee[];
+};
+
+export type PcmsoWorkforceEmployee = {
+  status: "active" | "on_leave";
+  gesName: string | null;
+  jobRoleTitle: string | null;
+  workUnitName: string | null;
 };
 
 export type PcmsoIdentificationSource = {
@@ -185,23 +200,68 @@ export function pcmsoWorkSchedules(structure: PcmsoStructureSources) {
   };
 }
 
+export const WORKFORCE_SOURCE_REGISTRY =
+  "Cadastro de trabalhadores (situação ativo ou afastado)";
+export const WORKFORCE_SOURCE_PLANNED =
+  "Estrutura do PGR (número de trabalhadores por GES e função)";
+export const WORKFORCE_SOURCE_CHARACTERIZATION =
+  "Caracterização da empresa (contagem de ativos e afastados no cadastro)";
+export const WORKFORCE_SOURCE_SCHEDULE = "Cronograma nominal desta prévia (só ativos)";
+const NO_GES_UNIT = "Sem unidade identificada (trabalhador sem GES)";
+const GES_WITHOUT_UNIT = "GES sem unidade cadastrada";
+
 /**
- * Efetivo por GES e função: o previsto na estrutura do PGR (`ges_job_roles.worker_count`) e os
- * trabalhadores ativos no cadastro na data da prévia. Diferenças viram aviso; nenhum número é
- * ajustado.
+ * Efetivo reconciliável (v7): cada número com a fonte e a data de referência. Fontes:
+ * - cadastro de trabalhadores (ativos e afastados, com GES, função e unidade do GES);
+ * - efetivo previsto na estrutura do PGR (`ges_job_roles.worker_count`);
+ * - a contagem da caracterização da empresa (consulta própria do cadastro);
+ * - os ativos do cronograma nominal congelado.
+ * Distribuição por unidade, por GES e função e os sem classificação (sem GES ou sem função) somam
+ * o total do cadastro. Quando duas fontes divergem, as duas aparecem e a divergência é sinalizada;
+ * nenhum número é ajustado para fechar o total.
  */
-export function pcmsoHeadcount(
-  structure: PcmsoStructureSources,
-  employees: readonly EmployeeInput[] | null,
-) {
+export function pcmsoHeadcount(input: {
+  structure: PcmsoStructureSources;
+  /** Ativos do cronograma nominal: usados quando a estrutura não traz o cadastro (`employees`). */
+  scheduleEmployees: readonly EmployeeInput[] | null;
+  /** Contagem da caracterização da empresa (ativos e afastados); `null` = sem dado. */
+  characterizationCount?: number | null;
+  /** Trabalhadores ativos no cronograma nominal congelado; `null` = sem cronograma. */
+  scheduleActiveCount?: number | null;
+  /** Data de referência (AAAA-MM-DD) das contagens: a data da prévia. */
+  referenceDate?: string | null;
+}) {
+  const { structure } = input;
+  const referenceDate = input.referenceDate ?? null;
   const gesById = new Map(structure.ges.map((g) => [g.id, g]));
+  const unitByGes = new Map(structure.ges.map((g) => [norm(g.name), g.workUnitName]));
+  // Cadastro: a lista própria (ativos e afastados) ou, sem ela, os ativos do cronograma.
+  const registry: PcmsoWorkforceEmployee[] | null = structure.employees
+    ? [...structure.employees]
+    : input.scheduleEmployees
+      ? input.scheduleEmployees.map((e) => ({
+          status: "active" as const,
+          gesName: e.gesName,
+          jobRoleTitle: e.jobRoleTitle,
+          workUnitName: null,
+        }))
+      : null;
+  const onLeaveKnown = !!structure.employees;
+  type Count = { active: number | null; onLeave: number | null };
+  const zero = (): Count => ({
+    active: registry ? 0 : null,
+    onLeave: registry && onLeaveKnown ? 0 : null,
+  });
+  const bump = (count: Count, status: string) => {
+    if (status === "on_leave") count.onLeave = (count.onLeave ?? 0) + 1;
+    else count.active = (count.active ?? 0) + 1;
+  };
   type Row = {
     ges: string;
     unit: string | null;
     jobRole: string;
     planned: number | null;
-    active: number | null;
-  };
+  } & Count;
   const rows = new Map<string, Row>();
   const key = (ges: string, role: string) => `${norm(ges)}\u0000${norm(role)}`;
   for (const link of structure.gesJobRoles) {
@@ -212,16 +272,27 @@ export function pcmsoHeadcount(
       unit: g?.workUnitName ?? null,
       jobRole: link.jobRoleTitle,
       planned: link.workerCount,
-      active: employees ? 0 : null,
+      ...zero(),
     });
   }
-  let withoutGes = 0;
-  const unitByGes = new Map(structure.ges.map((g) => [norm(g.name), g.workUnitName]));
-  for (const employee of employees ?? []) {
+  const withoutGes = zero();
+  const withoutJobRole = zero();
+  const units = new Map<string, { unit: string } & Count>();
+  for (const employee of registry ?? []) {
     const ges = clean(employee.gesName);
     const role = clean(employee.jobRoleTitle);
-    if (!ges || !role) {
-      withoutGes += 1;
+    const unitName = !ges
+      ? NO_GES_UNIT
+      : (clean(employee.workUnitName) ?? unitByGes.get(norm(ges)) ?? GES_WITHOUT_UNIT);
+    const unit = units.get(unitName) ?? { unit: unitName, ...zero() };
+    bump(unit, employee.status);
+    units.set(unitName, unit);
+    if (!ges) {
+      bump(withoutGes, employee.status);
+      continue;
+    }
+    if (!role) {
+      bump(withoutJobRole, employee.status);
       continue;
     }
     const k = key(ges, role);
@@ -230,32 +301,214 @@ export function pcmsoHeadcount(
       unit: unitByGes.get(norm(ges)) ?? null,
       jobRole: role,
       planned: null,
-      active: 0,
+      ...zero(),
     };
-    row.active = (row.active ?? 0) + 1;
+    bump(row, employee.status);
     rows.set(k, row);
   }
   const list = [...rows.values()].sort(
     (a, b) => byPt(a.ges, b.ges) || byPt(a.jobRole, b.jobRole),
   );
-  const divergences = employees
-    ? list
-        .filter((row) => row.planned !== row.active)
-        .map((row) =>
-          row.planned === null
-            ? `${row.ges} · ${row.jobRole}: ${row.active} trabalhador(es) ativo(s) sem a função vinculada ao GES na estrutura do PGR.`
-            : `${row.ges} · ${row.jobRole}: ${row.planned} previsto(s) na estrutura do PGR e ${row.active} ativo(s) no cadastro de trabalhadores.`,
-        )
-    : [];
+  const byUnit = [...units.values()].sort(
+    (a, b) =>
+      Number(a.unit === NO_GES_UNIT) - Number(b.unit === NO_GES_UNIT) ||
+      byPt(a.unit, b.unit),
+  );
+  const sum = (values: (number | null)[]) =>
+    values.some((v) => v === null) ? null : values.reduce<number>((s, v) => s + v!, 0);
+  const active = registry ? registry.filter((e) => e.status !== "on_leave").length : null;
+  const onLeave =
+    registry && onLeaveKnown
+      ? registry.filter((e) => e.status === "on_leave").length
+      : null;
+  const total = registry ? (onLeaveKnown ? registry.length : null) : null;
+  const totalPlanned = list.reduce((s, row) => s + (row.planned ?? 0), 0);
+  const unclassified = sum([
+    withoutGes.active,
+    withoutGes.onLeave,
+    withoutJobRole.active,
+    withoutJobRole.onLeave,
+  ]);
+  const unclassifiedActive = sum([withoutGes.active, withoutJobRole.active]);
+  const characterization = input.characterizationCount ?? null;
+  const scheduleActive = input.scheduleActiveCount ?? null;
+
+  const divergences: string[] = [];
+  // Total do cadastro: com afastados (lista própria) ou, sem ela, só os ativos.
+  const registryTotal = total ?? active;
+  if (
+    characterization !== null &&
+    registryTotal !== null &&
+    characterization !== registryTotal
+  )
+    divergences.push(
+      `Caracterização da empresa: ${characterization} empregado(s) ativos e afastados; cadastro de trabalhadores lido para o efetivo: ${registryTotal}${
+        total === null ? " ativo(s) (afastados não carregados)" : ""
+      }. Os dois números são mostrados; nenhum foi ajustado.`,
+    );
+  if (scheduleActive !== null && active !== null && scheduleActive !== active)
+    divergences.push(
+      `Cronograma nominal: ${scheduleActive} trabalhador(es) ativo(s); cadastro de trabalhadores: ${active} ativo(s).`,
+    );
+  if (
+    registryTotal !== null &&
+    list.some((r) => r.planned !== null) &&
+    totalPlanned !== registryTotal
+  )
+    divergences.push(
+      `Efetivo previsto na estrutura do PGR: ${totalPlanned}; empregados no cadastro de trabalhadores: ${registryTotal}${
+        total === null ? " ativo(s)" : " (ativos e afastados)"
+      }.`,
+    );
+  if (registry)
+    for (const row of list) {
+      const registered = sum([row.active, row.onLeave]) ?? row.active ?? 0;
+      if (row.planned === registered) continue;
+      divergences.push(
+        row.planned === null
+          ? `${row.ges} · ${row.jobRole}: ${registered} empregado(s) no cadastro sem a função vinculada ao GES na estrutura do PGR.`
+          : `${row.ges} · ${row.jobRole}: ${row.planned} previsto(s) na estrutura do PGR e ${registered} no cadastro de trabalhadores${
+              onLeaveKnown ? " (ativos e afastados)" : " (ativos)"
+            }.`,
+      );
+    }
+  const unclassifiedCount = unclassified ?? unclassifiedActive;
+  if (unclassifiedCount)
+    divergences.push(
+      `${unclassifiedCount} empregado(s) sem GES ou sem função no cadastro: não entram na distribuição por GES e função nem no previsto do PGR.`,
+    );
+
+  const sources = [
+    {
+      key: "total",
+      label: "Total de empregados (ativos e afastados)",
+      value: total,
+      source: WORKFORCE_SOURCE_REGISTRY,
+    },
+    { key: "active", label: "Ativos", value: active, source: WORKFORCE_SOURCE_REGISTRY },
+    {
+      key: "on_leave",
+      label: "Afastados",
+      value: onLeave,
+      source: WORKFORCE_SOURCE_REGISTRY,
+    },
+    {
+      key: "unclassified",
+      label: "Sem classificação (sem GES ou sem função)",
+      value: unclassified ?? unclassifiedActive,
+      source: WORKFORCE_SOURCE_REGISTRY,
+    },
+    {
+      key: "planned",
+      label: "Efetivo previsto no PGR",
+      value: totalPlanned,
+      source: WORKFORCE_SOURCE_PLANNED,
+    },
+    {
+      key: "characterization",
+      label: "Empregados na caracterização da empresa",
+      value: characterization,
+      source: WORKFORCE_SOURCE_CHARACTERIZATION,
+    },
+    {
+      key: "schedule",
+      label: "Trabalhadores no cronograma nominal",
+      value: scheduleActive,
+      source: WORKFORCE_SOURCE_SCHEDULE,
+    },
+  ].map((s) => ({ ...s, referenceDate }));
+
   return {
+    referenceDate,
     basis:
-      "Previsto: número de trabalhadores por GES e função na estrutura do PGR. Ativos: trabalhadores com situação ativa no cadastro, na data da prévia. As diferenças são apontadas, não corrigidas.",
+      "Cada número indica a fonte e a data de referência. Previsto: número de trabalhadores por GES e função na estrutura do PGR. Cadastro: empregados com situação ativo ou afastado no cadastro de trabalhadores, classificados pelo GES e pela função do cadastro; a unidade é a do GES. Quando duas fontes divergem, as duas aparecem e a divergência é sinalizada; nenhum número é ajustado.",
+    sources,
+    byUnit,
     rows: list,
-    totalPlanned: list.reduce((sum, row) => sum + (row.planned ?? 0), 0),
-    totalActive: employees ? employees.length : null,
-    withoutGes: employees ? withoutGes : null,
+    unclassified: { withoutGes, withoutJobRole },
+    totalPlanned,
+    totalActive: active,
+    totalOnLeave: onLeave,
+    total,
+    withoutGes: sum([withoutGes.active, withoutGes.onLeave]) ?? withoutGes.active,
+    withoutJobRole:
+      sum([withoutJobRole.active, withoutJobRole.onLeave]) ?? withoutJobRole.active,
     divergences,
   };
+}
+
+/**
+ * Totais que precisam fechar entre as seções do efetivo (v7): distribuição por GES e função mais
+ * os sem classificação, e distribuição por unidade, contra o total do cadastro; e as fontes
+ * externas (caracterização, cronograma, previsto no PGR) contra o cadastro, que só podem divergir
+ * com a divergência sinalizada. Lista vazia = reconciliável. Puro; usado nos testes e nas amostras.
+ */
+export function headcountReconciliationProblems(
+  headcount: ReturnType<typeof pcmsoHeadcount>,
+): string[] {
+  const problems: string[] = [];
+  const n = (v: number | null | undefined) => v ?? 0;
+  const registryActive = headcount.totalActive;
+  const registryOnLeave = headcount.totalOnLeave;
+  if (registryActive === null) return problems;
+  const rowsActive =
+    headcount.rows.reduce((s, r) => s + n(r.active), 0) +
+    n(headcount.unclassified.withoutGes.active) +
+    n(headcount.unclassified.withoutJobRole.active);
+  if (rowsActive !== registryActive)
+    problems.push(
+      `Ativos por GES e função (${rowsActive}) não fecham com o total de ativos (${registryActive}).`,
+    );
+  const unitsActive = headcount.byUnit.reduce((s, u) => s + n(u.active), 0);
+  if (unitsActive !== registryActive)
+    problems.push(
+      `Ativos por unidade (${unitsActive}) não fecham com o total de ativos (${registryActive}).`,
+    );
+  if (registryOnLeave !== null) {
+    const rowsOnLeave =
+      headcount.rows.reduce((s, r) => s + n(r.onLeave), 0) +
+      n(headcount.unclassified.withoutGes.onLeave) +
+      n(headcount.unclassified.withoutJobRole.onLeave);
+    const unitsOnLeave = headcount.byUnit.reduce((s, u) => s + n(u.onLeave), 0);
+    if (rowsOnLeave !== registryOnLeave || unitsOnLeave !== registryOnLeave)
+      problems.push(
+        `Afastados por GES/função (${rowsOnLeave}) ou por unidade (${unitsOnLeave}) não fecham com o total de afastados (${registryOnLeave}).`,
+      );
+    if (headcount.total !== registryActive + registryOnLeave)
+      problems.push(
+        `Total (${headcount.total}) diferente de ativos (${registryActive}) mais afastados (${registryOnLeave}).`,
+      );
+  }
+  const registryTotal = headcount.total ?? registryActive;
+  const value = (key: string) =>
+    headcount.sources.find((s) => s.key === key)?.value ?? null;
+  const flagged = (needle: string) =>
+    headcount.divergences.some((d) => d.startsWith(needle));
+  const characterization = value("characterization");
+  if (
+    characterization !== null &&
+    characterization !== registryTotal &&
+    !flagged("Caracterização")
+  )
+    problems.push(
+      `Caracterização (${characterization}) diverge do cadastro (${registryTotal}) sem sinalização.`,
+    );
+  const schedule = value("schedule");
+  if (schedule !== null && schedule !== registryActive && !flagged("Cronograma nominal"))
+    problems.push(
+      `Cronograma nominal (${schedule}) diverge dos ativos (${registryActive}) sem sinalização.`,
+    );
+  const planned = value("planned");
+  if (
+    planned !== null &&
+    headcount.rows.some((r) => r.planned !== null) &&
+    planned !== registryTotal &&
+    !flagged("Efetivo previsto")
+  )
+    problems.push(
+      `Previsto no PGR (${planned}) diverge do cadastro (${registryTotal}) sem sinalização.`,
+    );
+  return problems;
 }
 
 // ── Anexos por GES ──────────────────────────────────────────────────────────
