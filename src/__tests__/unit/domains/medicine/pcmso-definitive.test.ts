@@ -624,7 +624,8 @@ describe("PDF do PCMSO definitivo (v7)", () => {
       ">29. Relatório analítico</h2>",
       ">30. Pendências</h2>",
       ">31. Anexos por GES</h2>",
-      ">32. Validação e assinatura</h2>",
+      ">32. Validação e assinatura do médico responsável</h2>",
+      ">33. Ciência da organização</h2>",
     ];
     let last = -1;
     for (const marker of order) {
@@ -647,7 +648,13 @@ describe("PDF do PCMSO definitivo (v7)", () => {
   it("sumário: sem páginas na primeira passagem; com as páginas lidas do PDF na segunda", () => {
     const ids = pcmsoTocAnchorIds(content());
     expect(ids.slice(0, 3)).toEqual(["identificacao", "revisoes", "introducao"]);
-    expect(ids.slice(-4)).toEqual(["anexos", "anexo-1", "anexo-2", "assinatura"]);
+    expect(ids.slice(-5)).toEqual([
+      "anexos",
+      "anexo-1",
+      "anexo-2",
+      "assinatura",
+      "ciencia",
+    ]);
     expect(buildPcmsoPdfHtml(content(), options)).toContain(
       '<a href="#introducao"><span class="n">1.</span> Introdução</a><span class="pg"></span>',
     );
@@ -692,7 +699,18 @@ describe("PDF do PCMSO definitivo (v7)", () => {
     );
     expect(html).toContain("no mínimo 240 meses (20 anos) após o desligamento");
     expect(html).toContain("não é transmitido ao Ministério da Saúde");
-    expect(html).toContain("Ciência do representante da organização (opcional");
+    // Ciência da organização em seção própria, separada da assinatura e da responsabilidade
+    // médica, e sem substituir a assinatura do médico responsável.
+    const signature = html.slice(
+      html.indexOf('id="assinatura"'),
+      html.indexOf('id="ciencia"'),
+    );
+    const ack = html.slice(html.indexOf('id="ciencia"'));
+    expect(signature).toContain("Médico responsável pelo PCMSO — assinatura");
+    expect(signature).not.toContain("Representante da organização");
+    expect(ack).toContain("Representante da organização — ciência");
+    expect(ack).toContain("não substitui a assinatura do médico responsável");
+    expect(ack).not.toContain("Médico responsável pelo PCMSO — assinatura");
   });
 
   it("não reproduz conteúdo revogado do modelo antigo (PPRA, semestral, RH, duas vias...)", () => {

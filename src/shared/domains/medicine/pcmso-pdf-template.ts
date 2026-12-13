@@ -587,6 +587,76 @@ function scheduleSection(content: ArchivedPcmsoContent): string {
   return `${intro}${warnings}<table class="grid schedule"><thead><tr><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="wk">Trabalhador</th><th class="month">Mês previsto</th><th class="cl">Clínica/local</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
+/**
+ * Cronograma nominal no PCMSO definitivo (v7): só o necessário à finalidade (trabalhador, função e
+ * GES, exame, tipo, periodicidade, mês previsto, situação e local), lido de uma lista fechada de
+ * campos do conteúdo arquivado. Nenhum diagnóstico, resultado, aptidão, dado de prontuário ou dado
+ * pessoal além do nome (sem CPF, nascimento ou contato). Cabeçalhos sem quebra no meio da palavra.
+ */
+function definitiveScheduleSection(content: ArchivedPcmsoContent): string {
+  const schedule = content.schedule;
+  if (!schedule) return "";
+  const rows = schedule.rows ?? [];
+  const summary = schedule.summary ?? {};
+  const intro = `<p class="body">Cronograma na data de referência ${formatDateBr(
+    schedule.referenceDate ?? null,
+  )}, para o ciclo de ${formatDateBr(schedule.cycle?.start ?? null)} a ${formatDateBr(
+    schedule.cycle?.end ?? null,
+  )}: ${count(summary.employees)} trabalhador(es) ativo(s), ${count(
+    summary.planned,
+  )} exame(s) com mês previsto${summary.overdue ? `, ${summary.overdue} atrasado(s)` : ""}.</p>${paragraphs(
+    schedule.note,
+  )}`;
+  const warnings = (schedule.warnings ?? []).length
+    ? `<ul class="warn">${(schedule.warnings ?? []).map((w) => `<li>${text(w)}</li>`).join("")}</ul>`
+    : "";
+  if (!rows.length)
+    return `${intro}${warnings}<p class="muted">Nenhum trabalhador ativo com exame previsto.</p>`;
+  const body = rows
+    .map((r) => {
+      const cls =
+        r.kind === "warning"
+          ? ' class="row-warning"'
+          : r.status === "overdue"
+            ? ' class="row-overdue"'
+            : "";
+      return `<tr${cls}><td>${text(r.worker)}</td><td>${text(r.functionAndGes)}</td><td>${text(
+        r.exam,
+      )}</td><td>${text(r.typeLabel)}</td><td>${text(r.periodicity)}</td><td class="month">${text(
+        r.monthLabel,
+      )}</td><td class="st">${text(SCHEDULE_STATUS_LABEL_V7[r.status ?? ""], "—")}</td><td>${text(
+        r.clinic,
+      )}</td></tr>`;
+    })
+    .join("");
+  return `${intro}${warnings}<table class="grid schedule schedule-v7"><thead><tr><th class="wk">Trabalhador</th><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="month">Mês previsto</th><th class="st">Situação</th><th class="cl">Local</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+/** Situação da linha do cronograma (v7), em texto: nunca só cor. */
+const SCHEDULE_STATUS_LABEL_V7: Record<string, string> = {
+  overdue: "Atrasado",
+  in_cycle: "No ciclo",
+  out_of_cycle: "Fora do ciclo",
+  on_demand: "Sob demanda",
+  to_define: "A definir",
+  warning: "Aviso",
+};
+
+/** Estilo do cronograma nominal v7 (no PDF definitivo e na impressão avulsa de uma prévia v7). */
+const SCHEDULE_V7_STYLE = `
+table.schedule-v7 th { overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+table.schedule-v7 th.wk { width: 14%; }
+table.schedule-v7 th.fg { width: 17%; }
+table.schedule-v7 th.ex { width: 20%; }
+table.schedule-v7 th.ty { width: 8%; }
+table.schedule-v7 th.pe { width: 10%; white-space: nowrap; }
+table.schedule-v7 th.month { width: 8%; }
+table.schedule-v7 th.st { width: 9%; }
+table.schedule-v7 th.cl { width: 14%; }
+table.schedule-v7 td.st { white-space: nowrap; }
+table.schedule-v7 tr.row-overdue td.st { color: #b42828; font-weight: 700; }
+`;
+
 function healthCampaignsSection(content: ArchivedPcmsoContent): string {
   const campaigns = content.healthCampaigns;
   if (!campaigns) return "";
@@ -1244,8 +1314,16 @@ function analyticalDefinitiveSection(
   }${analyticalSection(content)}`;
 }
 
+/**
+ * Linha de identificação do anexo no cabeçalho da tabela: repete com o cabeçalho quando a tabela
+ * passa de página, para a continuação nunca ficar sem o GES.
+ */
+const annexCaption = (caption: string, columns: number) =>
+  `<tr class="annex-cap"><th colspan="${columns}">${caption}</th></tr>`;
+
 function annexRisks(
   a: NonNullable<NonNullable<ArchivedPcmsoContent["gesAnnexes"]>["items"]>[number],
+  caption: string,
 ) {
   const details = (a.riskStatusDetails ?? []).length
     ? `<ul class="status-details">${(a.riskStatusDetails ?? [])
@@ -1267,7 +1345,10 @@ function annexRisks(
       pendingBox ||
       `<div class="risk-pending"><p><strong>Sem risco validado no PGR para este GES.</strong></p></div>`
     );
-  return `${pending ? pendingBox : ""}<table class="grid"><thead><tr><th class="cat">Categoria</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${(
+  return `${pending ? pendingBox : ""}<table class="grid annex-table"><thead>${annexCaption(
+    `${caption} · riscos`,
+    3,
+  )}<tr><th class="cat">Categoria</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${(
     a.riskCategories ?? []
   )
     .flatMap((c) =>
@@ -1285,9 +1366,13 @@ function annexRisks(
 
 function annexExams(
   a: NonNullable<NonNullable<ArchivedPcmsoContent["gesAnnexes"]>["items"]>[number],
+  caption: string,
 ) {
   const exams = (a.exams ?? []).length
-    ? `<table class="grid"><thead><tr><th class="ty">Tipo de exame</th><th>Exame</th><th class="per">Periodicidade</th><th>Funções</th></tr></thead><tbody>${(
+    ? `<table class="grid annex-table"><thead>${annexCaption(
+        `${caption} · exames`,
+        4,
+      )}<tr><th class="ty">Tipo de exame</th><th>Exame</th><th class="per">Periodicidade</th><th>Funções</th></tr></thead><tbody>${(
         a.exams ?? []
       )
         .flatMap((t) =>
@@ -1332,7 +1417,10 @@ function annexesHtml(content: ArchivedPcmsoContent): string {
             ? `<tr><td class="k">Inventário de riscos</td><td>${text(a.riskStatusLabel)}</td></tr>`
             : ""
         }
-</tbody></table><h4>Riscos ocupacionais (PGR)</h4></div>${annexRisks(a)}<h4>Exames e periodicidade</h4>${annexExams(a)}</section>`,
+</tbody></table><h4>Riscos ocupacionais (PGR)</h4></div>${annexRisks(
+          a,
+          `Anexo I.${index + 1} — GES: ${text(a.ges)}`,
+        )}<h4>Exames e periodicidade</h4>${annexExams(a, `Anexo I.${index + 1} — GES: ${text(a.ges)}`)}</section>`,
     )
     .join("")}`;
 }
@@ -1349,11 +1437,28 @@ function definitivePendingSection(content: ArchivedPcmsoContent): string {
   }`;
 }
 
+/** Assinatura do médico responsável: a única que valida o PCMSO e responde tecnicamente por ele. */
 function definitiveSignature(content: ArchivedPcmsoContent): string {
-  return `${signatureSection(content)}<div class="signature ack">
+  const c = content.coordinator;
+  return `<p class="body">O PCMSO é elaborado e assinado pelo médico responsável, que responde tecnicamente pelo programa.</p><div class="signature">
 <div class="sign-line"></div>
-<p class="sign-caption">Ciência do representante da organização (opcional; não substitui a assinatura do médico responsável)</p>
-<p class="sign-caption">Nome, cargo e data: ______________________________________</p>
+<p class="sign-name">${text(c?.name, "Médico responsável pelo PCMSO")}</p>
+<p class="sign-caption">${registration(c)}${c?.rqe?.trim() ? ` · RQE ${escapeHtml(c.rqe.trim())}` : ""}</p>
+<p class="sign-caption">Médico responsável pelo PCMSO — assinatura</p>
+<p class="sign-caption sign-place-center">Local e data: ______________________________________</p>
+<p class="small muted sign-note">Esta prévia não foi assinada. A versão oficial é a prévia assinada pelo médico responsável e registrada no sistema.</p>
+</div>`;
+}
+
+/**
+ * Ciência da organização: seção própria, separada da assinatura e da responsabilidade médica.
+ * Opcional; não valida o programa nem substitui a assinatura do médico responsável.
+ */
+function organizationAcknowledgement(): string {
+  return `<p class="body">Registro opcional de que o representante da organização recebeu este PCMSO. A ciência não é assinatura do programa, não substitui a assinatura do médico responsável e não altera a responsabilidade técnica dele pelo PCMSO.</p><div class="signature ack">
+<div class="sign-line"></div>
+<p class="sign-caption">Representante da organização — ciência</p>
+<p class="sign-caption sign-place-center">Nome, cargo e data: ______________________________________</p>
 </div>`;
 }
 
@@ -1467,7 +1572,7 @@ function definitiveSections(content: ArchivedPcmsoContent): Section[] {
       id: "cronograma",
       title: "Cronograma nominal de exames",
       html:
-        scheduleSection(content) ||
+        definitiveScheduleSection(content) ||
         NO_DATA("Cronograma nominal não composto nesta prévia."),
     },
     {
@@ -1526,12 +1631,13 @@ function definitiveHtml(
       (a, index) =>
         `<li class="sub"><a href="#anexo-${index + 1}">Anexo I.${index + 1} — GES: ${text(a.ges)}</a>${page(`anexo-${index + 1}`)}</li>`,
     ),
-    `<li><a href="#assinatura"><span class="n">${list.length + 2}.</span> Validação e assinatura</a>${page("assinatura")}</li>`,
+    `<li><a href="#assinatura"><span class="n">${list.length + 2}.</span> Validação e assinatura do médico responsável</a>${page("assinatura")}</li>`,
+    `<li><a href="#ciencia"><span class="n">${list.length + 3}.</span> Ciência da organização</a>${page("ciencia")}</li>`,
   ].join("");
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <title>PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
-<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}</style></head><body>
+<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}${SCHEDULE_V7_STYLE}</style></head><body>
 <div class="watermark" aria-hidden="true">PRÉVIA</div>
 <div class="content definitive">
 <div class="cover">
@@ -1564,7 +1670,8 @@ function definitiveHtml(
 <nav class="toc"><h2>Sumário</h2><ol class="toc-list">${toc}</ol></nav>
 ${body}
 <section class="doc annexes" id="anexos"><h2>${list.length + 1}. Anexos por GES</h2>${annexesHtml(content)}</section>
-<section class="doc sign-block" id="assinatura"><h2>${list.length + 2}. Validação e assinatura</h2>${definitiveSignature(content)}</section>
+<section class="doc sign-block" id="assinatura"><h2>${list.length + 2}. Validação e assinatura do médico responsável</h2>${definitiveSignature(content)}</section>
+<section class="doc sign-block ack-block" id="ciencia"><h2>${list.length + 3}. Ciência da organização</h2>${organizationAcknowledgement()}</section>
 </div>
 </body></html>`;
 }
@@ -1582,6 +1689,7 @@ export function pcmsoTocAnchorIds(content: ArchivedPcmsoContent): string[] {
     "anexos",
     ...(content.gesAnnexes?.items ?? []).map((_, index) => `anexo-${index + 1}`),
     "assinatura",
+    "ciencia",
   ];
 }
 
@@ -1625,11 +1733,20 @@ const DEFINITIVE_STYLE = `
 .no-risks { background: #f0fdf4; border-left: 2px solid #16a34a; padding: 4px 8px; margin: 4px 0; }
 .risk-pending { background: #fff8e6; border-left: 2px solid #d97706; color: #5c3a06; padding: 4px 8px; margin: 4px 0; }
 ul.status-details { margin: 2px 0 2px; font-size: 9.5px; }
+section.doc ul.warn { font-size: 9px; }
+table.annex-table tr.annex-cap th { background: #eef0f6; color: #334155; font-size: 8.5px; font-weight: 600; border-bottom: 1px solid #c7cbe0; }
+.sign-place-center { margin-top: 10px; }
+.sign-note { text-align: center; margin-top: 6px; }
+section.ack-block { margin-top: 18px; }
 table.inventory tr.pending td { background: #fff8e6; }
 .retention { background: #f8fafc; padding: 3px 6px; }
 table.revisions { font-size: 9.5px; }
 table.revisions th.v { width: 70px; }
 table.revisions tr.current td { background: #fff8e6; }
+table.headcount { font-size: 9.5px; }
+table.headcount th.ges { width: 22%; }
+/* Total no fim da tabela, não repetido a cada página (o cabeçalho repete; o total, não). */
+table.headcount tfoot, table.reconcile tfoot { display: table-row-group; }
 table.headcount tfoot td { background: #f5f5f8; }
 table.headcount tr.unclassified td { background: #fff8e6; color: #7c4a03; }
 table.reconcile { font-size: 9.5px; }
@@ -1825,7 +1942,7 @@ function scheduleOnlyHtml(
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <title>Cronograma nominal do PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
-<style>${STYLE}</style></head><body>
+<style>${STYLE}${isDefinitivePcmso(content) ? SCHEDULE_V7_STYLE : ""}</style></head><body>
 <div class="watermark" aria-hidden="true">PRÉVIA</div>
 <div class="content">
 <div class="banner" role="note">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</div>
@@ -1837,7 +1954,7 @@ function scheduleOnlyHtml(
     cycle?.start ?? null,
   )} a ${formatDateBr(cycle?.end ?? null)} · prévia v${options.version}</p>
 </div>
-<section class="doc schedule-only" id="cronograma">${scheduleSection(content) || `<p class="muted">Esta prévia não tem cronograma nominal (versão do esquema anterior à 5).</p>`}</section>
+<section class="doc schedule-only" id="cronograma">${(isDefinitivePcmso(content) ? definitiveScheduleSection(content) : scheduleSection(content)) || `<p class="muted">Esta prévia não tem cronograma nominal (versão do esquema anterior à 5).</p>`}</section>
 <p class="meta small muted">Gerado do conteúdo arquivado da prévia · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)}.</p>
 </div>
 </body></html>`;

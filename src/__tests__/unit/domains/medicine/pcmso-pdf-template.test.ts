@@ -345,9 +345,19 @@ describe("buildPcmsoPdfHtml", () => {
     expect(html).toContain("A cada 12 meses");
     expect(html).toContain("Clínica &lt;Fictícia&gt;");
     expect(html).toContain("Cronograma nominal de exames");
-    expect(html).toMatch(
+    // v7: colunas da finalidade (com a situação em texto) e "Periodicidade" sem quebra.
+    expect(html).toContain(
+      '<table class="grid schedule schedule-v7"><thead><tr><th class="wk">Trabalhador</th><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="month">Mês previsto</th><th class="st">Situação</th><th class="cl">Local</th></tr></thead>',
+    );
+    expect(html).toContain(
+      "table.schedule-v7 th.pe { width: 10%; white-space: nowrap; }",
+    );
+    // Prévia v6 arquivada mantém o cronograma de antes (mesmas colunas e estilo).
+    const v6Html = buildPcmsoPdfHtml(archivedBeforeV7(v5, 6), options);
+    expect(v6Html).toMatch(
       /<table class="grid schedule"><thead><tr><th class="fg">Função \+ GES<\/th><th class="ex">Exame<\/th><th class="ty">Tipo<\/th><th class="pe">Periodicidade<\/th><th class="wk">Trabalhador<\/th><th class="month">Mês previsto<\/th><th class="cl">Clínica\/local<\/th>/,
     );
+    expect(v6Html).not.toContain("schedule-v7");
     expect(html).toContain("Ana &lt;EXEMPLO&gt;");
     expect(html).toContain("03/2027");
     expect(html).toContain('class="row-warning"');
