@@ -1,13 +1,31 @@
 import "server-only";
 
-import { and, between, desc, eq, inArray, isNull, max, ne, sql } from "drizzle-orm";
+import {
+  and,
+  between,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  max,
+  ne,
+  or,
+  sql,
+} from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import type {
-  CatType,
-  ClinicalExamRow,
-  ProcedureRow,
-} from "@/shared/domains/medicine/analytical-report";
+import type { CatType } from "@/shared/domains/medicine/analytical-report";
+import {
+  NO_ALLOCATION_LABEL,
+  type AnalyticalDimension,
+  type PcmsoVersionRef,
+  type V5ClinicalRow,
+  type V5ProcedureRow,
+  type WorkforceEmployee,
+} from "@/shared/domains/medicine/analytical-report-v5";
+import { isClinicalExamProcedure } from "@/shared/domains/medicine/exam-rules";
 import {
   chronologyProblem,
   effectiveReportEventIds,
@@ -22,7 +40,17 @@ import { accidents } from "../schema/accidents";
 import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
 import { healthExamProcedures, healthExams } from "../schema/health-exams";
-import { medicos, type Medico } from "../schema/medicos";
+import {
+  medicos,
+  pcmsoCoordinatorAssignments as coordinatorAssignments,
+  type Medico,
+} from "../schema/medicos";
+import { actorWholeCompanyScope } from "../schema/access-scope-policy";
+import { ges } from "../schema/ges";
+import { jobRoles } from "../schema/job-roles";
+import { workUnits } from "../schema/work-units";
+import { pcmsoDocuments, pcmsoSignedDocuments } from "../schema/pcmso-documents";
+import { standaloneComplementaryProcedures as standaloneProcedures } from "../schema/standalone-procedures";
 import {
   pcmsoAnalyticalReportEvents as reportEvents,
   pcmsoAnalyticalReports as reports,
@@ -61,42 +89,90 @@ async function findCompany(tx: TenantTransaction, orgId: string, companyId: stri
 
 export type AnalyticalReportData = {
   company: { razaoSocial: string; cnpj: string | null; riskGrade: number | null };
-  employees: number;
-  clinicalRows: ClinicalExamRow[];
+  employees: (WorkforceEmployee & { id: string })[];
+  clinicalRows: V5ClinicalRow[];
   unverifiedOrigin: number;
-  procedureRows: ProcedureRow[];
+  procedureRows: V5ProcedureRow[];
+  /** Registros 0295 lançados como complementar (fora de b e c, contados à parte). */
+  clinicalCodeIgnored: number;
   catRows: { type: CatType }[];
   catsWithoutIssueDate: number;
+  coordinators: {
+    medicoId: string;
+    name: string;
+    startsOn: string;
+    endsOn: string | null;
+  }[];
+  pcmsoVersions: PcmsoVersionRef[];
 };
 
+/** Grupo do recorte pela lotação do cadastro na data da geração (D11). */
+function groupColumn(dimension: AnalyticalDimension) {
+  if (dimension === "job_role") return sql<string | null>`${jobRoles.title}`;
+  if (dimension === "work_unit") return sql<string | null>`${workUnits.name}`;
+  return sql<string | null>`${ges.name}`;
+}
+
 /**
- * Dados reais do período, só consolidáveis: nenhum nome, CPF ou observação sai daqui. Exames
- * clínicos e complementares contam pela empresa onde foram realizados (MED-07); exames sem origem
- * comprovada são contados à parte, nunca atribuídos.
+ * Dados reais do período, só consolidáveis: nenhum nome, CPF ou observação sai daqui (o id do
+ * trabalhador só serve para contar distintos e nunca vai ao conteúdo). Exames clínicos e
+ * complementares contam pela empresa onde foram realizados (MED-07); exames sem origem comprovada
+ * são contados à parte, nunca atribuídos. Exame anulado não conta, nem os complementares dele;
+ * avulsos (#200) não anulados entram; o 0295 lançado como complementar fica fora e é contado.
+ * Exige que a conta veja a empresa inteira: com escopo parcial, o recorte sairia incompleto.
  */
 export async function loadAnalyticalReportData(
   ctx: TenantContext,
   companyId: string,
   period: { periodStart: string; periodEnd: string },
+  dimension: AnalyticalDimension = "ges",
 ): Promise<AnalyticalReportData> {
   return actorTx(ctx, async (tx) => {
     const company = await findCompany(tx, ctx.tenantId, companyId);
-    const [{ headcount }] = await tx
-      .select({ headcount: sql<number>`count(*)::int` })
-      .from(employees)
-      .where(
-        and(
-          eq(employees.orgId, ctx.tenantId),
-          eq(employees.companyId, companyId),
-          inArray(employees.status, ["active", "on_leave"]),
-        ),
+    const [{ whole }] = await tx
+      .select({ whole: actorWholeCompanyScope(sql`${companyId}::uuid`) })
+      .from(sql`(select 1) as one`);
+    if (!whole)
+      throw new ValidationError(
+        "Seu acesso está restrito a parte da empresa: o relatório analítico sairia incompleto. Peça acesso à empresa inteira para gerá-lo.",
       );
+    const group = groupColumn(dimension);
+    const staff = await tx
+      .select({
+        id: employees.id,
+        status: employees.status,
+        admissionDate: employees.admissionDate,
+        dismissalDate: employees.dismissalDate,
+        group,
+      })
+      .from(employees)
+      .leftJoin(ges, and(eq(ges.id, employees.gesId), eq(ges.orgId, employees.orgId)))
+      .leftJoin(
+        workUnits,
+        and(eq(workUnits.id, ges.workUnitId), eq(workUnits.orgId, employees.orgId)),
+      )
+      .leftJoin(
+        jobRoles,
+        and(eq(jobRoles.id, employees.jobRoleId), eq(jobRoles.orgId, employees.orgId)),
+      )
+      .where(and(eq(employees.orgId, ctx.tenantId), eq(employees.companyId, companyId)));
+    const people = staff.map((e) => ({
+      id: e.id,
+      status: e.status,
+      admissionDate: e.admissionDate,
+      dismissalDate: e.dismissalDate,
+      group: e.group?.trim() || NO_ALLOCATION_LABEL,
+    }));
+    const groupOf = new Map(people.map((p) => [p.id, p.group]));
+    const groupFor = (employeeId: string) =>
+      groupOf.get(employeeId) ?? NO_ALLOCATION_LABEL;
+
     const inPeriod = between(
       healthExams.performedAt,
       period.periodStart,
       period.periodEnd,
     );
-    const clinicalRows = await tx
+    const clinical = await tx
       .select({
         employeeId: healthExams.employeeId,
         examType: healthExams.examType,
@@ -130,22 +206,71 @@ export async function loadAnalyticalReportData(
           activeHealthExam(),
         ),
       );
-    const procedureRows = await tx
+    // Complementares de exames clínicos NÃO anulados (defeito 1 da v4), só a situação e a
+    // interpretação (normal/alterado), nunca o resultado.
+    const fromExams = await tx
       .select({
+        employeeId: healthExams.employeeId,
         procedureCode: healthExamProcedures.procedureCode,
         otherDescription: healthExamProcedures.otherDescription,
-        // Alínea c (v2): só a situação e a interpretação (normal/alterado), nunca o resultado.
         resultStatus: healthExamProcedures.resultStatus,
         resultInterpretation: healthExamProcedures.resultInterpretation,
       })
       .from(healthExamProcedures)
+      .innerJoin(
+        healthExams,
+        and(
+          eq(healthExams.id, healthExamProcedures.healthExamId),
+          eq(healthExams.orgId, healthExamProcedures.orgId),
+        ),
+      )
       .where(
         and(
           eq(healthExamProcedures.orgId, ctx.tenantId),
           eq(healthExamProcedures.companyId, companyId),
           between(healthExamProcedures.performedAt, period.periodStart, period.periodEnd),
+          activeHealthExam(),
         ),
       );
+    // Avulsos (#200) não anulados (defeito 2 da v4): sem interpretação, por desenho.
+    const standalone = await tx
+      .select({
+        employeeId: standaloneProcedures.employeeId,
+        procedureCode: standaloneProcedures.procedureCode,
+        otherDescription: standaloneProcedures.otherDescription,
+        resultStatus: standaloneProcedures.resultStatus,
+      })
+      .from(standaloneProcedures)
+      .where(
+        and(
+          eq(standaloneProcedures.orgId, ctx.tenantId),
+          eq(standaloneProcedures.companyId, companyId),
+          between(standaloneProcedures.performedAt, period.periodStart, period.periodEnd),
+          isNull(standaloneProcedures.annulledAt),
+        ),
+      );
+    const clinicalCode = (code: string) => isClinicalExamProcedure(code);
+    const procedureRows: V5ProcedureRow[] = [
+      ...fromExams.map((r) => ({
+        employeeId: r.employeeId,
+        procedureCode: r.procedureCode,
+        otherDescription: r.otherDescription,
+        resultStatus: r.resultStatus as V5ProcedureRow["resultStatus"],
+        resultInterpretation:
+          r.resultInterpretation as V5ProcedureRow["resultInterpretation"],
+        standalone: false,
+        group: groupFor(r.employeeId),
+      })),
+      ...standalone.map((r) => ({
+        employeeId: r.employeeId,
+        procedureCode: r.procedureCode,
+        otherDescription: r.otherDescription,
+        resultStatus: r.resultStatus as V5ProcedureRow["resultStatus"],
+        resultInterpretation: null,
+        standalone: true,
+        group: groupFor(r.employeeId),
+      })),
+    ];
     // CAT: só número registrado, sem cancelados; nada além do tipo é lido (dado de saúde P0).
     const catBase = and(
       eq(accidents.orgId, ctx.tenantId),
@@ -172,14 +297,100 @@ export async function loadAnalyticalReportData(
           sql`(${accidents.occurredAt} at time zone 'America/Sao_Paulo')::date between ${period.periodStart}::date and ${period.periodEnd}::date`,
         ),
       );
+    // Designações do coordenador que tocam o período (troca de médico → 7.6.3/7.6.4).
+    const coordinators = await tx
+      .select({
+        medicoId: coordinatorAssignments.medicoId,
+        name: medicos.name,
+        startsOn: coordinatorAssignments.startsOn,
+        endsOn: coordinatorAssignments.endsOn,
+      })
+      .from(coordinatorAssignments)
+      .innerJoin(
+        medicos,
+        and(
+          eq(medicos.id, coordinatorAssignments.medicoId),
+          eq(medicos.orgId, coordinatorAssignments.orgId),
+        ),
+      )
+      .where(
+        and(
+          eq(coordinatorAssignments.orgId, ctx.tenantId),
+          eq(coordinatorAssignments.companyId, companyId),
+          lte(coordinatorAssignments.startsOn, period.periodEnd),
+          or(
+            isNull(coordinatorAssignments.endsOn),
+            gte(coordinatorAssignments.endsOn, period.periodStart),
+          ),
+        ),
+      )
+      .orderBy(coordinatorAssignments.startsOn);
+    // Versões do PCMSO com data no período: só referência (versão, data, SHA-256).
+    const previews = await tx
+      .select({
+        version: pcmsoDocuments.version,
+        generatedAt: pcmsoDocuments.generatedAt,
+        sha256: pcmsoDocuments.contentSha256,
+      })
+      .from(pcmsoDocuments)
+      .where(
+        and(
+          eq(pcmsoDocuments.orgId, ctx.tenantId),
+          eq(pcmsoDocuments.companyId, companyId),
+        ),
+      );
+    const signed = await tx
+      .select({
+        version: pcmsoDocuments.version,
+        signedOn: pcmsoSignedDocuments.signedOn,
+        sha256: pcmsoSignedDocuments.fileSha256,
+      })
+      .from(pcmsoSignedDocuments)
+      .innerJoin(
+        pcmsoDocuments,
+        and(
+          eq(pcmsoDocuments.id, pcmsoSignedDocuments.previewDocumentId),
+          eq(pcmsoDocuments.orgId, pcmsoSignedDocuments.orgId),
+        ),
+      )
+      .where(
+        and(
+          eq(pcmsoSignedDocuments.orgId, ctx.tenantId),
+          eq(pcmsoSignedDocuments.companyId, companyId),
+          between(pcmsoSignedDocuments.signedOn, period.periodStart, period.periodEnd),
+        ),
+      );
+    const inside = (d: string) => d >= period.periodStart && d <= period.periodEnd;
+    const pcmsoVersions: PcmsoVersionRef[] = [
+      ...previews
+        .map((p) => ({ ...p, date: dateInSaoPaulo(p.generatedAt.toISOString()) ?? "" }))
+        .filter((p) => inside(p.date))
+        .map((p) => ({
+          kind: "preview" as const,
+          version: p.version,
+          date: p.date,
+          sha256: p.sha256,
+        })),
+      ...signed.map((s) => ({
+        kind: "signed" as const,
+        version: s.version,
+        date: s.signedOn,
+        sha256: s.sha256,
+      })),
+    ].sort((a, b) => a.date.localeCompare(b.date) || a.version - b.version);
+
     return {
       company,
-      employees: headcount,
-      clinicalRows,
+      employees: people,
+      clinicalRows: clinical.map((r) => ({ ...r, group: groupFor(r.employeeId) })),
       unverifiedOrigin: unverified,
-      procedureRows,
+      procedureRows: procedureRows.filter((r) => !clinicalCode(r.procedureCode)),
+      clinicalCodeIgnored: procedureRows.filter((r) => clinicalCode(r.procedureCode))
+        .length,
       catRows,
       catsWithoutIssueDate: withoutDate,
+      coordinators,
+      pcmsoVersions,
     };
   });
 }
@@ -211,6 +422,9 @@ const summary = {
   periodStart: reports.periodStart,
   periodEnd: reports.periodEnd,
   previousReportId: reports.previousReportId,
+  supersedesReportId: reports.supersedesReportId,
+  revisionReason: reports.revisionReason,
+  schemaVersion: reports.schemaVersion,
   contentSha256: reports.contentSha256,
   authoredByMedicoId: reports.authoredByMedicoId,
   generatedBy: reports.generatedBy,
@@ -262,6 +476,70 @@ export async function getLatestAnalyticalReport(
       .orderBy(desc(reports.periodEnd), desc(reports.version))
       .limit(1);
     return row ?? null;
+  });
+}
+
+/**
+ * Relatório anterior para a alínea f (D14): entre as versões do período mais recente que termina
+ * antes de `before`, a finalizada com efeito mais recente; sem finalizada, a mais recente, com aviso.
+ */
+export async function getPreviousPeriodReport(
+  ctx: TenantContext,
+  companyId: string,
+  before: string,
+): Promise<(PcmsoAnalyticalReport & { finalized: boolean }) | null> {
+  return actorTx(ctx, async (tx) => {
+    await findCompany(tx, ctx.tenantId, companyId);
+    const scope = and(
+      eq(reports.orgId, ctx.tenantId),
+      eq(reports.companyId, companyId),
+      sql`${reports.periodEnd} < ${before}::date`,
+    );
+    const [last] = await tx
+      .select({ periodEnd: reports.periodEnd })
+      .from(reports)
+      .where(scope)
+      .orderBy(desc(reports.periodEnd))
+      .limit(1);
+    if (!last) return null;
+    const versions = await tx
+      .select()
+      .from(reports)
+      .where(and(scope, eq(reports.periodEnd, last.periodEnd)))
+      .orderBy(desc(reports.version));
+    const events = await tx
+      .select({
+        id: reportEvents.id,
+        reportId: reportEvents.reportId,
+        kind: reportEvents.kind,
+        cipaSituation: reportEvents.cipaSituation,
+        basisId: reportEvents.basisId,
+        voidsId: reportEvents.voidsId,
+        occurredOn: reportEvents.occurredOn,
+        recordedAt: reportEvents.recordedAt,
+      })
+      .from(reportEvents)
+      .where(
+        and(
+          eq(reportEvents.orgId, ctx.tenantId),
+          eq(reportEvents.companyId, companyId),
+          inArray(
+            reportEvents.reportId,
+            versions.map((v) => v.id),
+          ),
+          inArray(reportEvents.kind, ["finalized", "voided"]),
+        ),
+      );
+    const effective = effectiveReportEventIds(
+      events.map((e) => ({ ...e, recordedAt: e.recordedAt.toISOString() })),
+    );
+    const finalized = new Set(
+      events
+        .filter((e) => e.kind === "finalized" && effective.has(e.id))
+        .map((e) => e.reportId),
+    );
+    const chosen = versions.find((v) => finalized.has(v.id));
+    return chosen ? { ...chosen, finalized: true } : { ...versions[0], finalized: false };
   });
 }
 
@@ -342,6 +620,8 @@ export async function insertAnalyticalReport(
     previousReportId: string | null;
     content: unknown;
     contentSha256: string;
+    /** Retificação (D9): versão substituída (a mais recente) e motivo; o trigger confere. */
+    revision?: { supersedesReportId: string; reason: string } | null;
   },
 ): Promise<AnalyticalReportSummary> {
   return auditedTenantWrite(
@@ -364,6 +644,8 @@ export async function insertAnalyticalReport(
             periodStart: input.periodStart,
             periodEnd: input.periodEnd,
             previousReportId: input.previousReportId,
+            supersedesReportId: input.revision?.supersedesReportId ?? null,
+            revisionReason: input.revision?.reason ?? null,
             content: input.content,
             contentSha256: input.contentSha256,
             authoredByMedicoId: medicoId,
