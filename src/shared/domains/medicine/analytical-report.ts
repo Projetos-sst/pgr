@@ -561,6 +561,7 @@ export function composeAnalyticalReport(input: AnalyticalReportInput) {
 }
 export type AnalyticalReportContent = ReturnType<typeof composeAnalyticalReport>;
 
-export function analyticalReportHash(content: AnalyticalReportContent): string {
+/** SHA-256 do conteúdo (qualquer versão do esquema: v1 a v5), em JSON de chaves ordenadas. */
+export function analyticalReportHash(content: unknown): string {
   return createHash("sha256").update(stableStringify(content)).digest("hex");
 }
