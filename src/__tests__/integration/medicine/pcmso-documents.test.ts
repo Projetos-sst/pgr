@@ -230,6 +230,21 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     expect(JSON.stringify(content.headcount)).not.toMatch(
       /Afastado Fictício|00000000191/,
     );
+    // Cronograma nominal: só os campos da finalidade; CPF e outros dados pessoais nunca entram.
+    const allowed = [
+      "clinic",
+      "exam",
+      "functionAndGes",
+      "kind",
+      "monthLabel",
+      "periodicity",
+      "status",
+      "typeLabel",
+      "worker",
+    ];
+    for (const row of content.schedule!.rows)
+      expect(Object.keys(row).filter((key) => !allowed.includes(key))).toEqual([]);
+    expect(JSON.stringify(content)).not.toMatch(/12345678901|00000000191|00000000272/);
     expect(content.gesAnnexes.items.map((a) => a.ges)).toContain("GES A");
     // Risco validado na fonte vigente: nada de inexistência nem pendência no anexo do GES A.
     expect(content.gesAnnexes.items.find((a) => a.ges === "GES A")).toMatchObject({
