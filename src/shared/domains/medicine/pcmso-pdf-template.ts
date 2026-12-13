@@ -183,6 +183,122 @@ export type ArchivedPcmsoContent = {
       statusLabel?: string;
     }[];
   };
+  // ── v7: PCMSO definitivo ──
+  identification?: {
+    nomeFantasia?: string | null;
+    address?: string | null;
+    phone?: string | null;
+  };
+  establishments?: {
+    reference?: string;
+    items?: {
+      name?: string;
+      typeLabel?: string | null;
+      statusLabel?: string;
+      location?: string | null;
+    }[];
+  } | null;
+  workSchedules?: {
+    reference?: string;
+    items?: { ges?: string; jobRole?: string; schedule?: string | null }[];
+    missing?: number;
+  } | null;
+  headcount?: {
+    referenceDate?: string | null;
+    basis?: string;
+    sources?: {
+      key?: string;
+      label?: string;
+      value?: number | null;
+      source?: string;
+      referenceDate?: string | null;
+    }[];
+    byUnit?: { unit?: string; active?: number | null; onLeave?: number | null }[];
+    rows?: {
+      ges?: string;
+      unit?: string | null;
+      jobRole?: string;
+      planned?: number | null;
+      active?: number | null;
+      onLeave?: number | null;
+    }[];
+    unclassified?: {
+      withoutGes?: { active?: number | null; onLeave?: number | null };
+      withoutJobRole?: { active?: number | null; onLeave?: number | null };
+    };
+    totalPlanned?: number;
+    totalActive?: number | null;
+    totalOnLeave?: number | null;
+    total?: number | null;
+    withoutGes?: number | null;
+    withoutJobRole?: number | null;
+    divergences?: string[];
+  } | null;
+  gesAnnexes?: {
+    reference?: string;
+    basis?: string;
+    items?: {
+      ges?: string;
+      unit?: string | null;
+      source?: string;
+      jobRoles?: string[];
+      noRisks?: boolean;
+      /** Só com a inexistência de riscos declarada formalmente (A). */
+      noRisksText?: string;
+      /** Situação do inventário de riscos do GES (A–E ou `validated`). */
+      riskStatus?: string;
+      riskStatusLabel?: string;
+      riskStatusDetails?: string[];
+      riskCategories?: {
+        category?: string;
+        label?: string;
+        risks?: {
+          description?: string;
+          /** Funções do GES com o risco; `null` = todas as funções do GES. */
+          jobRoles?: string | null;
+          possibleInjuries?: string | null;
+        }[];
+      }[];
+      exams?: {
+        type?: string;
+        label?: string;
+        procedures?: {
+          procedureCode?: string;
+          description?: string;
+          periodicity?: string;
+          jobRoles?: string;
+        }[];
+      }[];
+      examsToDefine?: { procedureCode?: string; description?: string }[];
+      noExamsNote?: string;
+    }[];
+    pendingGes?: { ges?: string; status?: string; label?: string }[];
+  };
+  revisionHistory?: {
+    reference?: string;
+    note?: string;
+    items?: {
+      previewVersion?: number;
+      signedOn?: string;
+      nature?: string;
+      reason?: string | null;
+      signer?: string;
+    }[];
+  };
+  recordRetention?: { floorMonths?: number; reference?: string; text?: string };
+  annualActionSchedule?: {
+    months?: { key?: string; label?: string }[];
+    rows?: {
+      action?: string;
+      responsible?: string;
+      cells?: string[] | null;
+      text?: string | null;
+      status?: string | null;
+    }[];
+    legend?: string;
+    overdueNote?: string | null;
+  };
+  analyticalReportOwnership?: string;
 };
 
 export type PcmsoPdfOptions = {
@@ -194,6 +310,11 @@ export type PcmsoPdfOptions = {
   generatedAt: string;
   /** Só o cronograma nominal (impressão avulsa do cronograma da prévia), sem capa nem sumário. */
   scheduleOnly?: boolean;
+  /**
+   * v7: página de cada entrada do sumário (id da seção → página), lida dos destinos nomeados do
+   * PDF da primeira passagem. Ausente = sumário sem número de página.
+   */
+  tocPages?: Readonly<Record<string, number>> | null;
 };
 
 function text(value: string | null | undefined, fallback = "—"): string {
@@ -466,6 +587,76 @@ function scheduleSection(content: ArchivedPcmsoContent): string {
   return `${intro}${warnings}<table class="grid schedule"><thead><tr><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="wk">Trabalhador</th><th class="month">Mês previsto</th><th class="cl">Clínica/local</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
+/**
+ * Cronograma nominal no PCMSO definitivo (v7): só o necessário à finalidade (trabalhador, função e
+ * GES, exame, tipo, periodicidade, mês previsto, situação e local), lido de uma lista fechada de
+ * campos do conteúdo arquivado. Nenhum diagnóstico, resultado, aptidão, dado de prontuário ou dado
+ * pessoal além do nome (sem CPF, nascimento ou contato). Cabeçalhos sem quebra no meio da palavra.
+ */
+function definitiveScheduleSection(content: ArchivedPcmsoContent): string {
+  const schedule = content.schedule;
+  if (!schedule) return "";
+  const rows = schedule.rows ?? [];
+  const summary = schedule.summary ?? {};
+  const intro = `<p class="body">Cronograma na data de referência ${formatDateBr(
+    schedule.referenceDate ?? null,
+  )}, para o ciclo de ${formatDateBr(schedule.cycle?.start ?? null)} a ${formatDateBr(
+    schedule.cycle?.end ?? null,
+  )}: ${count(summary.employees)} trabalhador(es) ativo(s), ${count(
+    summary.planned,
+  )} exame(s) com mês previsto${summary.overdue ? `, ${summary.overdue} atrasado(s)` : ""}.</p>${paragraphs(
+    schedule.note,
+  )}`;
+  const warnings = (schedule.warnings ?? []).length
+    ? `<ul class="warn">${(schedule.warnings ?? []).map((w) => `<li>${text(w)}</li>`).join("")}</ul>`
+    : "";
+  if (!rows.length)
+    return `${intro}${warnings}<p class="muted">Nenhum trabalhador ativo com exame previsto.</p>`;
+  const body = rows
+    .map((r) => {
+      const cls =
+        r.kind === "warning"
+          ? ' class="row-warning"'
+          : r.status === "overdue"
+            ? ' class="row-overdue"'
+            : "";
+      return `<tr${cls}><td>${text(r.worker)}</td><td>${text(r.functionAndGes)}</td><td>${text(
+        r.exam,
+      )}</td><td>${text(r.typeLabel)}</td><td>${text(r.periodicity)}</td><td class="month">${text(
+        r.monthLabel,
+      )}</td><td class="st">${text(SCHEDULE_STATUS_LABEL_V7[r.status ?? ""], "—")}</td><td>${text(
+        r.clinic,
+      )}</td></tr>`;
+    })
+    .join("");
+  return `${intro}${warnings}<table class="grid schedule schedule-v7"><thead><tr><th class="wk">Trabalhador</th><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="month">Mês previsto</th><th class="st">Situação</th><th class="cl">Local</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+/** Situação da linha do cronograma (v7), em texto: nunca só cor. */
+const SCHEDULE_STATUS_LABEL_V7: Record<string, string> = {
+  overdue: "Atrasado",
+  in_cycle: "No ciclo",
+  out_of_cycle: "Fora do ciclo",
+  on_demand: "Sob demanda",
+  to_define: "A definir",
+  warning: "Aviso",
+};
+
+/** Estilo do cronograma nominal v7 (no PDF definitivo e na impressão avulsa de uma prévia v7). */
+const SCHEDULE_V7_STYLE = `
+table.schedule-v7 th { overflow-wrap: normal; word-break: keep-all; hyphens: none; }
+table.schedule-v7 th.wk { width: 14%; }
+table.schedule-v7 th.fg { width: 17%; }
+table.schedule-v7 th.ex { width: 20%; }
+table.schedule-v7 th.ty { width: 8%; }
+table.schedule-v7 th.pe { width: 10%; white-space: nowrap; }
+table.schedule-v7 th.month { width: 8%; }
+table.schedule-v7 th.st { width: 9%; }
+table.schedule-v7 th.cl { width: 14%; }
+table.schedule-v7 td.st { white-space: nowrap; }
+table.schedule-v7 tr.row-overdue td.st { color: #b42828; font-weight: 700; }
+`;
+
 function healthCampaignsSection(content: ArchivedPcmsoContent): string {
   const campaigns = content.healthCampaigns;
   if (!campaigns) return "";
@@ -674,6 +865,915 @@ function sections(content: ArchivedPcmsoContent): Section[] {
   return list.filter((s) => s.html.trim());
 }
 
+// ── v7: PCMSO definitivo (estrutura da matriz dos modelos do médico, seção 6) ──────────────────
+
+/** Conteúdo v7 ou posterior: leiaute definitivo. Prévias v1–v6 seguem o leiaute anterior. */
+export function isDefinitivePcmso(content: ArchivedPcmsoContent): boolean {
+  return typeof content.schemaVersion === "number" && content.schemaVersion >= 7;
+}
+
+const NO_DATA = (message: string) =>
+  `<p class="no-data"><strong>Sem dado.</strong> ${message}</p>`;
+const NOT_APPLICABLE = (message: string) =>
+  `<p class="no-data"><strong>Não se aplica.</strong> ${message}</p>`;
+const refLine = (reference: string | undefined | null) =>
+  reference?.trim()
+    ? `<p class="ref">Referência: ${escapeHtml(reference.trim())}</p>`
+    : "";
+const count = (value: number | null | undefined) =>
+  typeof value === "number" ? String(value) : "—";
+const SEM_DADO = '<span class="muted">sem dado</span>';
+
+type BlockRenderer = (key: string, withTitle?: boolean) => string;
+
+function identificationTable(content: ArchivedPcmsoContent): string {
+  const c = content.company ?? {};
+  const id = content.identification ?? {};
+  return `<table class="def"><tbody>
+<tr><td class="k">Razão social</td><td>${text(c.razaoSocial)}</td></tr>
+<tr><td class="k">Nome fantasia</td><td>${text(id.nomeFantasia, SEM_DADO)}</td></tr>
+<tr><td class="k">CNPJ</td><td>${formatCnpj(c.cnpj)}</td></tr>
+<tr><td class="k">Endereço</td><td>${text(id.address, SEM_DADO)}</td></tr>
+<tr><td class="k">Telefone</td><td>${text(id.phone, SEM_DADO)}</td></tr>
+</tbody></table>`;
+}
+
+function documentTable(content: ArchivedPcmsoContent, options: PcmsoPdfOptions): string {
+  const cycle = content.planningCycle;
+  const coordinator = content.coordinator;
+  return `<table class="def"><tbody>
+<tr><td class="k">Documento</td><td>Programa de Controle Médico de Saúde Ocupacional (PCMSO), NR-7</td></tr>
+<tr><td class="k">Versão da prévia</td><td>${options.version}</td></tr>
+<tr><td class="k">Data de emissão da prévia</td><td>${formatDateBr(options.generatedAt)}</td></tr>
+<tr><td class="k">Ciclo de planejamento</td><td>${formatDateBr(cycle?.start ?? null)} a ${formatDateBr(cycle?.end ?? null)}</td></tr>
+<tr><td class="k">Médico responsável</td><td>${text(coordinator?.name)} · ${registration(coordinator)}${
+    coordinator?.rqe?.trim() ? ` · RQE ${escapeHtml(coordinator.rqe.trim())}` : ""
+  }</td></tr>
+</tbody></table>`;
+}
+
+function revisionControl(
+  content: ArchivedPcmsoContent,
+  options: PcmsoPdfOptions,
+  block: BlockRenderer,
+): string {
+  const history = content.revisionHistory;
+  const items = history?.items ?? [];
+  const rows = items
+    .map(
+      (r) =>
+        `<tr><td>Prévia v${count(r.previewVersion)}</td><td class="date">${formatDateBr(
+          r.signedOn ?? null,
+        )}</td><td>${text(r.nature)}</td><td>${text(r.reason, '<span class="muted">—</span>')}</td><td>${text(r.signer)}</td></tr>`,
+    )
+    .join("");
+  const current = `<tr class="current"><td>Prévia v${options.version}</td><td class="date">${formatDateBr(
+    options.generatedAt,
+  )}</td><td>Prévia emitida, aguardando assinatura do médico responsável</td><td>—</td><td>${text(
+    content.coordinator?.name,
+  )}</td></tr>`;
+  const revision = content.revision;
+  return `<table class="grid revisions"><thead><tr><th class="v">Versão</th><th class="date">Data</th><th>Natureza</th><th>Motivo</th><th>Responsável</th></tr></thead><tbody>${rows}${current}</tbody></table>${
+    items.length
+      ? paragraphs(history?.note)
+      : `<p class="small muted">Nenhuma versão assinada anterior registrada no sistema: esta é a primeira emissão.</p>`
+  }${
+    revision?.triggers?.length
+      ? `<p class="body"><strong>Gatilhos de revisão:</strong></p><ul>${revision.triggers
+          .map((t) => `<li>${text(t)}</li>`)
+          .join("")}</ul>`
+      : ""
+  }${revision?.administrativeUpdate ? paragraphs(revision.administrativeUpdate) : ""}${block(
+    "program_review",
+    true,
+  )}${refLine(history?.reference)}`;
+}
+
+/** Empregados na caracterização: o total do cadastro com ativos e afastados e a fonte; a contagem
+ * da caracterização aparece ao lado quando diverge (nunca ajustada). */
+function employeesLine(content: ArchivedPcmsoContent): string {
+  const c = content.company ?? {};
+  const h = content.headcount;
+  const date = h?.referenceDate ? ` em ${formatDateBr(h.referenceDate)}` : "";
+  if (!h || typeof h.totalActive !== "number")
+    return `${count(c.activeEmployees)} (ativos e afastados${date || " na data da prévia"}; fonte: cadastro de trabalhadores)`;
+  const registry =
+    typeof h.total === "number"
+      ? `${h.total} (${h.totalActive} ativo(s) e ${count(h.totalOnLeave)} afastado(s))`
+      : `${h.totalActive} ativo(s) (afastados não carregados)`;
+  const registryTotal = typeof h.total === "number" ? h.total : h.totalActive;
+  const diverges =
+    typeof c.activeEmployees === "number" && c.activeEmployees !== registryTotal;
+  return `${registry}; fonte: cadastro de trabalhadores${date}${
+    diverges
+      ? `<br><span class="diverge">Divergência: a contagem da caracterização registra ${c.activeEmployees} empregado(s). Os dois números são mostrados; ver o efetivo.</span>`
+      : ""
+  }`;
+}
+
+function characterizationSection(content: ArchivedPcmsoContent): string {
+  const c = content.company ?? {};
+  const units = content.establishments
+    ? (content.establishments.items ?? []).length
+    : null;
+  return `<table class="def"><tbody>
+<tr><td class="k">Atividade principal</td><td>${text(c.mainActivity)}</td></tr>
+<tr><td class="k">Empregados</td><td>${employeesLine(content)}</td></tr>
+<tr><td class="k">Unidades cadastradas</td><td>${count(units)}</td></tr>
+<tr><td class="k">GES no programa</td><td>${count(content.gesAnnexes?.items?.length)}</td></tr>
+</tbody></table><p class="small muted">Unidades, jornadas, efetivo e riscos estão detalhados nas seções seguintes e nos anexos por GES.</p>`;
+}
+
+function cnaeSection(content: ArchivedPcmsoContent): string {
+  const c = content.company ?? {};
+  const grade = typeof c.riskGrade === "number" && c.riskGrade > 0 ? c.riskGrade : null;
+  return `<table class="def"><tbody>
+<tr><td class="k">CNAE</td><td>${text(c.cnae)}</td></tr>
+<tr><td class="k">Grau de risco</td><td>${grade ?? SEM_DADO}</td></tr>
+</tbody></table><p class="ref">Grau de risco conforme o cadastro da empresa (NR-4, Anexo I; NR-1 1.8.7).</p>`;
+}
+
+function establishmentsSection(content: ArchivedPcmsoContent): string {
+  const e = content.establishments;
+  if (!e) return NO_DATA("A estrutura da empresa não foi carregada nesta prévia.");
+  const items = e.items ?? [];
+  if (!items.length)
+    return NO_DATA("Nenhuma unidade ou estabelecimento cadastrado para a empresa.");
+  return `<table class="grid"><thead><tr><th>Unidade</th><th>Tipo</th><th>Município/UF</th><th>Situação</th></tr></thead><tbody>${items
+    .map(
+      (u) =>
+        `<tr><td>${text(u.name)}</td><td>${text(u.typeLabel)}</td><td>${text(u.location)}</td><td>${text(u.statusLabel)}</td></tr>`,
+    )
+    .join("")}</tbody></table>${refLine(e.reference)}`;
+}
+
+function workSchedulesSection(content: ArchivedPcmsoContent): string {
+  const w = content.workSchedules;
+  if (!w) return NO_DATA("A estrutura da empresa não foi carregada nesta prévia.");
+  const items = w.items ?? [];
+  if (!items.length)
+    return NO_DATA("Nenhuma função vinculada a GES na estrutura do PGR.");
+  return `<table class="grid"><thead><tr><th class="ges">GES</th><th>Função</th><th>Jornada de trabalho</th></tr></thead><tbody>${items
+    .map(
+      (r) =>
+        `<tr><td>${text(r.ges)}</td><td>${text(r.jobRole)}</td><td>${text(r.schedule, SEM_DADO)}</td></tr>`,
+    )
+    .join("")}</tbody></table>${
+    w.missing
+      ? `<p class="small muted">${w.missing} vínculo(s) sem jornada cadastrada: aparecem como "sem dado".</p>`
+      : ""
+  }${refLine(w.reference)}`;
+}
+
+function headcountSection(content: ArchivedPcmsoContent): string {
+  const h = content.headcount;
+  if (!h) return NO_DATA("A estrutura da empresa não foi carregada nesta prévia.");
+  const rows = h.rows ?? [];
+  const sources = h.sources ?? [];
+  const byUnit = h.byUnit ?? [];
+  const divergences = h.divergences ?? [];
+  if (!rows.length && !h.totalActive && !sources.length)
+    return NO_DATA(
+      "Nenhuma função vinculada a GES e nenhum trabalhador no cadastro com GES e função.",
+    );
+  const date = (iso: string | null | undefined) =>
+    iso ? formatDateBr(iso) : '<span class="muted">data da prévia</span>';
+  const reconciliation = sources.length
+    ? `<h3>Reconciliação do efetivo</h3><table class="grid reconcile"><thead><tr><th>Indicador</th><th class="num">Número</th><th>Fonte</th><th class="date">Data de referência</th></tr></thead><tbody>${sources
+        .map(
+          (s) =>
+            `<tr><td>${text(s.label)}</td><td class="num">${
+              typeof s.value === "number" ? String(s.value) : SEM_DADO
+            }</td><td>${text(s.source)}</td><td class="date">${date(s.referenceDate)}</td></tr>`,
+        )
+        .join("")}</tbody></table>`
+    : "";
+  const sumOf = (values: (number | null | undefined)[]) =>
+    values.reduce<number>((acc, v) => acc + (typeof v === "number" ? v : 0), 0);
+  const units = byUnit.length
+    ? `<h3>Distribuição por unidade</h3><table class="grid headcount"><thead><tr><th>Unidade</th><th class="num">Ativos</th><th class="num">Afastados</th><th class="num">Total</th></tr></thead><tbody>${byUnit
+        .map(
+          (u) =>
+            `<tr><td>${text(u.unit)}</td><td class="num">${count(u.active)}</td><td class="num">${count(
+              u.onLeave,
+            )}</td><td class="num">${count(
+              typeof u.onLeave === "number" ? sumOf([u.active, u.onLeave]) : u.active,
+            )}</td></tr>`,
+        )
+        .join(
+          "",
+        )}</tbody><tfoot><tr><td><strong>Total do cadastro</strong></td><td class="num"><strong>${count(
+        h.totalActive,
+      )}</strong></td><td class="num"><strong>${count(h.totalOnLeave)}</strong></td><td class="num"><strong>${count(
+        typeof h.total === "number" ? h.total : h.totalActive,
+      )}</strong></td></tr></tfoot></table>`
+    : "";
+  const unclassifiedRow = (
+    label: string,
+    c: { active?: number | null; onLeave?: number | null } | undefined,
+  ) =>
+    c && sumOf([c.active, c.onLeave])
+      ? `<tr class="unclassified"><td colspan="3">${label}</td><td class="num">—</td><td class="num">${count(
+          c.active,
+        )}</td><td class="num">${count(c.onLeave)}</td></tr>`
+      : "";
+  const distribution = `<h3>Distribuição por GES e função</h3><table class="grid headcount"><thead><tr><th class="ges">GES</th><th>Unidade</th><th>Função</th><th class="num">Previsto (PGR)</th><th class="num">Ativos</th><th class="num">Afastados</th></tr></thead><tbody>${rows
+    .map(
+      (r) =>
+        `<tr><td>${text(r.ges)}</td><td>${text(r.unit)}</td><td>${text(r.jobRole)}</td><td class="num">${count(
+          r.planned,
+        )}</td><td class="num">${count(r.active)}</td><td class="num">${count(r.onLeave)}</td></tr>`,
+    )
+    .join(
+      "",
+    )}${unclassifiedRow("Sem classificação: trabalhador sem GES no cadastro", h.unclassified?.withoutGes)}${unclassifiedRow(
+    "Sem classificação: trabalhador com GES e sem função no cadastro",
+    h.unclassified?.withoutJobRole,
+  )}</tbody><tfoot><tr><td colspan="3"><strong>Total</strong></td><td class="num"><strong>${count(
+    h.totalPlanned,
+  )}</strong></td><td class="num"><strong>${count(h.totalActive)}</strong></td><td class="num"><strong>${count(
+    h.totalOnLeave,
+  )}</strong></td></tr></tfoot></table>`;
+  return `${paragraphs(h.basis)}${reconciliation}${units}${distribution}${
+    divergences.length
+      ? `<p class="body"><strong>Divergências e sinalizações (mostradas, não corrigidas):</strong></p><ul class="warn">${divergences
+          .map((d) => `<li>${text(d)}</li>`)
+          .join("")}</ul>`
+      : `<p class="small muted">As fontes do efetivo conferem entre si na data de referência.</p>`
+  }`;
+}
+
+type FlatRisk = {
+  group: string;
+  description?: string;
+  agentType?: string;
+  possibleInjuries?: string | null;
+};
+
+function flatRisks(content: ArchivedPcmsoContent): FlatRisk[] {
+  return (content.groups ?? []).flatMap((g) =>
+    (g.risks ?? []).map((r) => ({
+      group: `${g.exposureGroup ?? ""}${g.jobRole?.trim() ? ` · ${g.jobRole.trim()}` : ""}`,
+      description: r.description,
+      agentType: r.agentType,
+      possibleInjuries: r.possibleInjuries,
+    })),
+  );
+}
+
+/** Todos os GES do programa com a inexistência de riscos declarada formalmente (caso A)? */
+function allAbsenceDeclared(content: ArchivedPcmsoContent): boolean {
+  const annexes = content.gesAnnexes?.items ?? [];
+  return annexes.length > 0 && annexes.every((a) => a.riskStatus === "absence_declared");
+}
+
+/** Situação do inventário de riscos de cada GES (v7), com o rótulo em texto. */
+function riskInventoryTable(content: ArchivedPcmsoContent): string {
+  const annexes = content.gesAnnexes?.items ?? [];
+  if (!annexes.length || !annexes.some((a) => a.riskStatus)) return "";
+  return `<h3>Situação do inventário de riscos por GES</h3><table class="grid inventory"><thead><tr><th class="ges">GES</th><th>Situação</th></tr></thead><tbody>${annexes
+    .map(
+      (a) =>
+        `<tr${a.riskStatus && a.riskStatus !== "validated" && a.riskStatus !== "absence_declared" ? ' class="pending"' : ""}><td>${text(
+          a.ges,
+        )}</td><td>${text(a.riskStatusLabel)}</td></tr>`,
+    )
+    .join(
+      "",
+    )}</tbody></table><p class="small muted">A inexistência de riscos só consta quando declarada formalmente pelo profissional responsável pela validação dos riscos do PGR. Inventário não validado, riscos aguardando validação, fonte ausente e avaliação incompleta são pendências, detalhadas nos anexos.</p>`;
+}
+
+function risksSection(content: ArchivedPcmsoContent, block: BlockRenderer): string {
+  const risks = flatRisks(content);
+  const table = risks.length
+    ? `<table class="grid"><thead><tr><th class="ges">GES / função</th><th class="cat">Categoria</th><th>Risco (PGR)</th></tr></thead><tbody>${risks
+        .map(
+          (r) =>
+            `<tr><td>${text(r.group)}</td><td>${text(agentLabel(r.agentType))}</td><td>${text(
+              r.description,
+            )}</td></tr>`,
+        )
+        .join("")}</tbody></table>`
+    : allAbsenceDeclared(content)
+      ? NOT_APPLICABLE(
+          "Inexistência de riscos ocupacionais específicos declarada formalmente para todos os GES do programa (declarações nos anexos).",
+        )
+      : NO_DATA(
+          "Nenhum risco validado no PGR para uso no PCMSO. Isso não comprova a inexistência de riscos: a situação do inventário de cada GES está abaixo e nos anexos.",
+        );
+  return `${block("methodology")}${riskBasisSection(content)}<h3>Riscos por GES e função</h3>${table}${riskInventoryTable(content)}`;
+}
+
+function injuriesSection(content: ArchivedPcmsoContent): string {
+  const risks = flatRisks(content);
+  if (!risks.length)
+    return allAbsenceDeclared(content)
+      ? NOT_APPLICABLE(
+          "Inexistência de riscos declarada para todos os GES: não há agravo relacionado a descrever.",
+        )
+      : NO_DATA(
+          "Sem risco validado no PGR para uso no PCMSO: os agravos só podem ser relacionados depois da validação do inventário de riscos.",
+        );
+  const missing = risks.filter((r) => !r.possibleInjuries?.trim()).length;
+  return `<p class="body">Possíveis agravos à saúde relacionados aos riscos, conforme descritos no PGR (NR-7 7.5.4 a).</p><table class="grid"><thead><tr><th class="ges">GES / função</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${risks
+    .map(
+      (r) =>
+        `<tr><td>${text(r.group)}</td><td>${text(r.description)}</td><td>${text(
+          r.possibleInjuries,
+          '<span class="muted">sem dado: não descrito no PGR</span>',
+        )}</td></tr>`,
+    )
+    .join("")}</tbody></table>${
+    missing
+      ? `<p class="small muted">${missing} risco(s) sem agravo descrito no PGR.</p>`
+      : ""
+  }`;
+}
+
+function examPlanningSection(
+  content: ArchivedPcmsoContent,
+  block: BlockRenderer,
+): string {
+  const plan = content.examPlan;
+  const planLine = plan
+    ? `<p class="body">Plano de exames versão ${count(plan.version)}, aprovado por ${text(
+        plan.approvedBy,
+        "médico coordenador",
+      )} em ${formatDateBr(plan.approvedAt ?? null)}${
+        plan.reference ? ` <span class="ref">(${escapeHtml(plan.reference)})</span>` : ""
+      }.</p>`
+    : "";
+  return `${block("clinical_exam_guidelines")}${
+    content.clinicalExam?.text ? paragraphs(content.clinicalExam.text) : ""
+  }${planLine}${examPlanByTypeSection(content)}`;
+}
+
+function criteriaOrConducts(
+  content: ArchivedPcmsoContent,
+  field: "criteria" | "conduct",
+) {
+  const i = content.interpretation;
+  if (!i) return NO_DATA("Prévia sem a seção de critérios.");
+  const items = i.items ?? [];
+  if (!items.length)
+    return NOT_APPLICABLE("Nenhum exame complementar no plano aprovado.");
+  return `${i.authorship ? `<p class="small muted">${text(i.authorship)}</p>` : ""}${items
+    .map((item) =>
+      item.status === "defined"
+        ? `<div class="criterion"><h4>${text(item.procedureCode, "")} ${text(item.description)}</h4>${paragraphs(
+            item[field],
+          )}<p class="provenance">${text(item.author, "médico coordenador")} · versão ${count(
+            item.version,
+          )} · ${formatDateBr(item.authoredAt ?? null)}</p></div>`
+        : `<div class="criterion pending"><h4>${text(item.procedureCode, "")} ${text(
+            item.description,
+          )}</h4><p class="body">${text(item.note, "Pendente de definição pelo médico coordenador.")}</p></div>`,
+    )
+    .join("")}${refLine(i.reference)}`;
+}
+
+function criticalSection(content: ArchivedPcmsoContent): string {
+  return (
+    criticalActivitiesBlock(content).replace(
+      "<h3>Atividades críticas e aptidões específicas no ASO</h3>",
+      "",
+    ) ||
+    NOT_APPLICABLE(
+      "O plano de exames aprovado não declara atividade crítica (NR-7 7.5.3).",
+    )
+  );
+}
+
+function annualProgramSection(
+  content: ArchivedPcmsoContent,
+  block: BlockRenderer,
+): string {
+  const cycle = content.planningCycle;
+  const summary = content.schedule?.summary;
+  return `${block("health_actions")}${
+    cycle
+      ? `<p class="body"><strong>Ciclo de planejamento:</strong> ${formatDateBr(
+          cycle.start ?? null,
+        )} a ${formatDateBr(cycle.end ?? null)}.</p>${paragraphs(cycle.basis)}`
+      : ""
+  }${
+    summary
+      ? `<p class="body"><strong>Exames do ciclo (cronograma nominal):</strong> ${count(
+          summary.employees,
+        )} trabalhador(es) ativo(s); ${count(summary.planned)} exame(s) com mês previsto; ${count(
+          summary.onDemand,
+        )} sob demanda; ${count(summary.toDefine)} a definir.</p>`
+      : ""
+  }<p class="small muted">O mês a mês das ações está no cronograma anual de ações.</p>`;
+}
+
+function annualScheduleSection(content: ArchivedPcmsoContent): string {
+  const a = content.annualActionSchedule;
+  if (!a) return NO_DATA("Prévia sem cronograma anual.");
+  const months = a.months ?? [];
+  const rows = a.rows ?? [];
+  return `<table class="grid annual"><thead><tr><th class="ac">Ação</th><th class="re">Responsável</th>${months
+    .map((m) => `<th class="m">${text(m.label)}</th>`)
+    .join("")}<th class="st">Situação</th></tr></thead><tbody>${rows
+    .map(
+      (r) =>
+        `<tr><td>${text(r.action)}</td><td>${text(r.responsible)}</td>${
+          r.cells
+            ? r.cells
+                .map((c) => `<td class="m${c ? " on" : ""}">${text(c, "")}</td>`)
+                .join("")
+            : `<td class="span" colspan="${months.length}">${text(r.text)}</td>`
+        }<td>${text(r.status, "")}</td></tr>`,
+    )
+    .join("")}</tbody></table>${paragraphs(a.legend)}${
+    a.overdueNote ? `<ul class="warn"><li>${text(a.overdueNote)}</li></ul>` : ""
+  }`;
+}
+
+function professionalsSection(content: ArchivedPcmsoContent): string {
+  return `<h3>Médico responsável pelo PCMSO</h3>${coordinatorSection(content)}<h3>Médicos examinadores</h3>${
+    examinersSection(content) || NO_DATA("Nenhum médico examinador ativo cadastrado.")
+  }`;
+}
+
+function retentionSection(content: ArchivedPcmsoContent, block: BlockRenderer): string {
+  const r = content.recordRetention;
+  return `${block("medical_records")}${
+    r?.text
+      ? `<p class="body retention"><strong>Guarda:</strong> ${text(r.text)}</p>${refLine(r.reference)}`
+      : ""
+  }`;
+}
+
+function analyticalDefinitiveSection(
+  content: ArchivedPcmsoContent,
+  block: BlockRenderer,
+): string {
+  return `${block("analytical_report_scope")}${
+    content.analyticalReportOwnership ? paragraphs(content.analyticalReportOwnership) : ""
+  }${analyticalSection(content)}`;
+}
+
+/**
+ * Linha de identificação do anexo no cabeçalho da tabela: repete com o cabeçalho quando a tabela
+ * passa de página, para a continuação nunca ficar sem o GES.
+ */
+const annexCaption = (caption: string, columns: number) =>
+  `<tr class="annex-cap"><th colspan="${columns}">${caption}</th></tr>`;
+
+function annexRisks(
+  a: NonNullable<NonNullable<ArchivedPcmsoContent["gesAnnexes"]>["items"]>[number],
+  caption: string,
+) {
+  const details = (a.riskStatusDetails ?? []).length
+    ? `<ul class="status-details">${(a.riskStatusDetails ?? [])
+        .map((d) => `<li>${text(d)}</li>`)
+        .join("")}</ul>`
+    : "";
+  // Só a inexistência declarada formalmente (A) é afirmada; o resto é pendência, em texto neutro.
+  if (a.riskStatus === "absence_declared")
+    return `<div class="no-risks"><p><strong>${text(
+      a.noRisksText,
+      "Inexistência de riscos ocupacionais específicos",
+    )}.</strong></p>${details}</div>`;
+  const pending = a.riskStatus && a.riskStatus !== "validated";
+  const pendingBox = pending
+    ? `<div class="risk-pending"><p><strong>${text(a.riskStatusLabel)}.</strong></p>${details}</div>`
+    : details;
+  if (a.noRisks)
+    return (
+      pendingBox ||
+      `<div class="risk-pending"><p><strong>Sem risco validado no PGR para este GES.</strong></p></div>`
+    );
+  return `${pending ? pendingBox : ""}<table class="grid annex-table"><thead>${annexCaption(
+    `${caption} · riscos`,
+    3,
+  )}<tr><th class="cat">Categoria</th><th>Risco</th><th>Possíveis agravos</th></tr></thead><tbody>${(
+    a.riskCategories ?? []
+  )
+    .flatMap((c) =>
+      (c.risks ?? []).map(
+        (r) =>
+          `<tr><td>${text(c.label)}</td><td>${text(r.description)}${
+            r.jobRoles?.trim()
+              ? `<br><span class="small muted">funções: ${text(r.jobRoles)}</span>`
+              : ""
+          }</td><td>${text(r.possibleInjuries, SEM_DADO)}</td></tr>`,
+      ),
+    )
+    .join("")}</tbody></table>${pending ? "" : details}`;
+}
+
+function annexExams(
+  a: NonNullable<NonNullable<ArchivedPcmsoContent["gesAnnexes"]>["items"]>[number],
+  caption: string,
+) {
+  const exams = (a.exams ?? []).length
+    ? `<table class="grid annex-table"><thead>${annexCaption(
+        `${caption} · exames`,
+        4,
+      )}<tr><th class="ty">Tipo de exame</th><th>Exame</th><th class="per">Periodicidade</th><th>Funções</th></tr></thead><tbody>${(
+        a.exams ?? []
+      )
+        .flatMap((t) =>
+          (t.procedures ?? []).map(
+            (p) =>
+              `<tr><td>${text(t.label)}</td><td><strong>${text(p.procedureCode, "")}</strong> ${text(
+                p.description,
+              )}</td><td>${text(p.periodicity)}</td><td class="small">${text(p.jobRoles)}</td></tr>`,
+          ),
+        )
+        .join("")}</tbody></table>`
+    : "";
+  const toDefine = (a.examsToDefine ?? []).length
+    ? `<p class="body pending-note">Exames do plano sem tipo de exame definido: ${(
+        a.examsToDefine ?? []
+      )
+        .map((e) => `${text(e.procedureCode, "")} ${text(e.description)}`)
+        .join("; ")}.</p>`
+    : "";
+  return `${exams}${toDefine}${a.noExamsNote ? NO_DATA(escapeHtml(a.noExamsNote)) : ""}`;
+}
+
+function annexesHtml(content: ArchivedPcmsoContent): string {
+  const annexes = content.gesAnnexes;
+  const items = annexes?.items ?? [];
+  if (!items.length)
+    return NO_DATA("Nenhum GES na estrutura, nos riscos validados ou no plano aprovado.");
+  return `${paragraphs(annexes?.basis)}${refLine(annexes?.reference)}${items
+    .map(
+      (a, index) =>
+        `<section class="annex" id="anexo-${index + 1}"><div class="annex-head"><h3 class="annex-title">Anexo I.${index + 1} — GES: ${text(
+          a.ges,
+        )}</h3><table class="def"><tbody>
+<tr><td class="k">Unidade / setor</td><td>${text(a.unit, SEM_DADO)}</td></tr>
+<tr><td class="k">Funções</td><td>${
+          (a.jobRoles ?? []).length
+            ? (a.jobRoles ?? []).map((r) => text(r)).join("; ")
+            : SEM_DADO
+        }</td></tr>
+<tr><td class="k">Origem do quadro</td><td>${text(a.source)}</td></tr>${
+          a.riskStatusLabel
+            ? `<tr><td class="k">Inventário de riscos</td><td>${text(a.riskStatusLabel)}</td></tr>`
+            : ""
+        }
+</tbody></table><h4>Riscos ocupacionais (PGR)</h4></div>${annexRisks(
+          a,
+          `Anexo I.${index + 1} — GES: ${text(a.ges)}`,
+        )}<h4>Exames e periodicidade</h4>${annexExams(a, `Anexo I.${index + 1} — GES: ${text(a.ges)}`)}</section>`,
+    )
+    .join("")}`;
+}
+
+/** Pendências do documento (v7): etapas inexistentes e o inventário de riscos por GES (B–E). */
+function definitivePendingSection(content: ArchivedPcmsoContent): string {
+  const gesPending = content.gesAnnexes?.pendingGes ?? [];
+  return `${pendingSection(content)}${
+    gesPending.length
+      ? `<h3>Inventário de riscos</h3><p class="body">GES cujo inventário de riscos não está concluído na data da prévia. Constam como pendência, nunca como inexistência de riscos.</p><ul>${gesPending
+          .map((g) => `<li><strong>${text(g.ges)}</strong>: ${text(g.label)}.</li>`)
+          .join("")}</ul>`
+      : ""
+  }`;
+}
+
+/** Assinatura do médico responsável: a única que valida o PCMSO e responde tecnicamente por ele. */
+function definitiveSignature(content: ArchivedPcmsoContent): string {
+  const c = content.coordinator;
+  return `<p class="body">O PCMSO é elaborado e assinado pelo médico responsável, que responde tecnicamente pelo programa.</p><div class="signature">
+<div class="sign-line"></div>
+<p class="sign-name">${text(c?.name, "Médico responsável pelo PCMSO")}</p>
+<p class="sign-caption">${registration(c)}${c?.rqe?.trim() ? ` · RQE ${escapeHtml(c.rqe.trim())}` : ""}</p>
+<p class="sign-caption">Médico responsável pelo PCMSO — assinatura</p>
+<p class="sign-caption sign-place-center">Local e data: ______________________________________</p>
+<p class="small muted sign-note">Esta prévia não foi assinada. A versão oficial é a prévia assinada pelo médico responsável e registrada no sistema.</p>
+</div>`;
+}
+
+/**
+ * Ciência da organização: seção própria, separada da assinatura e da responsabilidade médica.
+ * Opcional; não valida o programa nem substitui a assinatura do médico responsável.
+ */
+function organizationAcknowledgement(): string {
+  return `<p class="body">Registro opcional de que o representante da organização recebeu este PCMSO. A ciência não é assinatura do programa, não substitui a assinatura do médico responsável e não altera a responsabilidade técnica dele pelo PCMSO.</p><div class="signature ack">
+<div class="sign-line"></div>
+<p class="sign-caption">Representante da organização — ciência</p>
+<p class="sign-caption sign-place-center">Nome, cargo e data: ______________________________________</p>
+</div>`;
+}
+
+function blockRenderer(content: ArchivedPcmsoContent, used?: Set<string>): BlockRenderer {
+  const blocks = content.textTemplate?.blocks ?? [];
+  return (key: string, withTitle = false) => {
+    const found = blocks.find((b) => b.key === key);
+    if (!found) return "";
+    used?.add(key);
+    return textBlock(found, withTitle);
+  };
+}
+
+/** Seções numeradas do PCMSO definitivo, na ordem da estrutura-alvo; nenhuma some. */
+function definitiveSections(content: ArchivedPcmsoContent): Section[] {
+  const used = new Set<string>(["program_review"]);
+  const block = blockRenderer(content, used);
+  const orBlock = (key: string) =>
+    block(key) || NO_DATA("Texto-base não disponível nesta prévia.");
+  const list: Section[] = [
+    { id: "introducao", title: "Introdução", html: orBlock("introduction") },
+    { id: "objetivos", title: "Objetivos", html: orBlock("objective") },
+    { id: "abrangencia", title: "Abrangência", html: orBlock("program_scope") },
+    {
+      id: "referencias",
+      title: "Referências normativas",
+      html: orBlock("normative_references"),
+    },
+    {
+      id: "caracterizacao",
+      title: "Caracterização da empresa",
+      html: characterizationSection(content),
+    },
+    { id: "cnae", title: "CNAE e grau de risco", html: cnaeSection(content) },
+    {
+      id: "unidades",
+      title: "Unidades e estabelecimentos",
+      html: establishmentsSection(content),
+    },
+    {
+      id: "jornadas",
+      title: "Jornadas de trabalho",
+      html: workSchedulesSection(content),
+    },
+    { id: "efetivo", title: "Efetivo por função e GES", html: headcountSection(content) },
+    { id: "riscos", title: "Riscos ocupacionais", html: risksSection(content, block) },
+    { id: "agravos", title: "Possíveis agravos à saúde", html: injuriesSection(content) },
+    {
+      id: "acoes-preventivas",
+      title: "Ações preventivas",
+      html: orBlock("preventive_actions"),
+    },
+    {
+      id: "exames-por-tipo",
+      title: "Planejamento dos exames",
+      html: examPlanningSection(content, block),
+    },
+    {
+      id: "criterios",
+      title: "Critérios de interpretação",
+      html: `${block("interpretation_reference")}${criteriaOrConducts(content, "criteria")}`,
+    },
+    { id: "condutas", title: "Condutas", html: criteriaOrConducts(content, "conduct") },
+    {
+      id: "atividades-criticas",
+      title: "Atividades críticas e aptidões específicas",
+      html: criticalSection(content),
+    },
+    {
+      id: "acoes",
+      title: "Programa anual de ações de saúde",
+      html: annualProgramSection(content, block),
+    },
+    {
+      id: "campanhas",
+      title: "Campanhas de saúde",
+      html: healthCampaignsSection(content) || NO_DATA("Prévia sem campanhas."),
+    },
+    {
+      id: "imunizacao",
+      title: "Imunização ligada a riscos ocupacionais",
+      html: orBlock("immunization"),
+    },
+    {
+      id: "acoes-educativas",
+      title: "Ações educativas",
+      html: orBlock("educational_actions"),
+    },
+    {
+      id: "inspecoes",
+      title: "Visitas e inspeções aos locais de trabalho",
+      html: orBlock("workplace_inspections"),
+    },
+    {
+      id: "primeiros-socorros",
+      title: "Primeiros socorros e encaminhamentos",
+      html: orBlock("first_aid"),
+    },
+    {
+      id: "prontuario",
+      title: "Guarda da documentação e sigilo",
+      html: retentionSection(content, block),
+    },
+    {
+      id: "responsabilidades",
+      title: "Responsabilidades",
+      html: `${block("responsibilities_employer", true)}${block("responsibilities_physician", true)}`,
+    },
+    { id: "profissionais", title: "Profissionais", html: professionalsSection(content) },
+    {
+      id: "cronograma",
+      title: "Cronograma nominal de exames",
+      html:
+        definitiveScheduleSection(content) ||
+        NO_DATA("Cronograma nominal não composto nesta prévia."),
+    },
+    {
+      id: "cronograma-anual",
+      title: "Cronograma anual de ações",
+      html: annualScheduleSection(content),
+    },
+    {
+      id: "consideracoes",
+      title: "Considerações finais",
+      html: orBlock("final_considerations"),
+    },
+    {
+      id: "relatorio",
+      title: "Relatório analítico",
+      html: analyticalDefinitiveSection(content, block),
+    },
+    { id: "pendencias", title: "Pendências", html: definitivePendingSection(content) },
+  ];
+  const blocks = content.textTemplate?.blocks ?? [];
+  const extra = blocks
+    .filter((b) => b.key && !used.has(b.key))
+    .map((b) => textBlock(b, true))
+    .join("");
+  if (extra) list.push({ id: "outros", title: "Textos complementares", html: extra });
+  return list.filter((s) => s.html.trim());
+}
+
+function definitiveHtml(
+  content: ArchivedPcmsoContent,
+  options: PcmsoPdfOptions,
+  logo: string | null,
+): string {
+  const company = content.company ?? {};
+  const coordinator = content.coordinator;
+  const cycle = content.planningCycle;
+  const list = definitiveSections(content);
+  const annexes = content.gesAnnexes?.items ?? [];
+  const page = (id: string) =>
+    `<span class="pg">${options.tocPages?.[id] ? String(options.tocPages[id]) : ""}</span>`;
+  const body = list
+    .map(
+      (s, index) =>
+        `<section class="doc" id="${s.id}"><h2>${index + 1}. ${escapeHtml(s.title)}</h2>${s.html}</section>`,
+    )
+    .join("\n");
+  const toc = [
+    `<li class="front-entry"><a href="#identificacao">Identificação</a>${page("identificacao")}</li>`,
+    `<li class="front-entry"><a href="#revisoes">Controle de revisões</a>${page("revisoes")}</li>`,
+    ...list.map(
+      (s, index) =>
+        `<li><a href="#${s.id}"><span class="n">${index + 1}.</span> ${escapeHtml(s.title)}</a>${page(s.id)}</li>`,
+    ),
+    `<li><a href="#anexos"><span class="n">${list.length + 1}.</span> Anexos por GES</a>${page("anexos")}</li>`,
+    ...annexes.map(
+      (a, index) =>
+        `<li class="sub"><a href="#anexo-${index + 1}">Anexo I.${index + 1} — GES: ${text(a.ges)}</a>${page(`anexo-${index + 1}`)}</li>`,
+    ),
+    `<li><a href="#assinatura"><span class="n">${list.length + 2}.</span> Validação e assinatura do médico responsável</a>${page("assinatura")}</li>`,
+    `<li><a href="#ciencia"><span class="n">${list.length + 3}.</span> Ciência da organização</a>${page("ciencia")}</li>`,
+  ].join("");
+  return `<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<title>PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
+<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}${SCHEDULE_V7_STYLE}</style></head><body>
+<div class="watermark" aria-hidden="true">PRÉVIA</div>
+<div class="content definitive">
+<div class="cover">
+  <div class="banner" role="note">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</div>
+  <div class="logo">${logo ? `<img src="${logo}" alt="Logo da empresa">` : ""}</div>
+  <h1>PCMSO</h1>
+  <p class="subtitle">Programa de Controle Médico de Saúde Ocupacional (NR-7)</p>
+  <p class="company">${text(company.razaoSocial)}</p>
+  <table class="def"><tbody>
+    <tr><td class="k">CNPJ</td><td>${formatCnpj(company.cnpj)}</td></tr>
+    <tr><td class="k">Médico responsável</td><td>${text(coordinator?.name)} · ${registration(coordinator)}${
+      coordinator?.rqe?.trim() ? ` · RQE ${escapeHtml(coordinator.rqe.trim())}` : ""
+    }</td></tr>
+    <tr><td class="k">Ciclo de planejamento</td><td>${formatDateBr(cycle?.start ?? null)} a ${formatDateBr(cycle?.end ?? null)}</td></tr>
+    <tr><td class="k">Data de emissão da prévia</td><td>${formatDateBr(options.generatedAt)}</td></tr>
+    <tr><td class="k">Versão da prévia</td><td>${options.version}</td></tr>
+  </tbody></table>
+  <div class="spacer"></div>
+  <p class="meta">${text(content.notice, "")}</p>
+  <p class="meta">Gerado do conteúdo arquivado da prévia · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)}${
+    content.textTemplate?.version
+      ? ` · modelo de texto ${escapeHtml(content.textTemplate.version)}`
+      : ""
+  } · esquema v${content.schemaVersion}.</p>
+</div>
+<div class="front">
+<section class="doc" id="identificacao"><h2>Identificação</h2><h3>Organização</h3>${identificationTable(content)}<h3>Documento</h3>${documentTable(content, options)}</section>
+<section class="doc" id="revisoes"><h2>Controle de revisões</h2>${revisionControl(content, options, blockRenderer(content))}</section>
+</div>
+<nav class="toc"><h2>Sumário</h2><ol class="toc-list">${toc}</ol></nav>
+${body}
+<section class="doc annexes" id="anexos"><h2>${list.length + 1}. Anexos por GES</h2>${annexesHtml(content)}</section>
+<section class="doc sign-block" id="assinatura"><h2>${list.length + 2}. Validação e assinatura do médico responsável</h2>${definitiveSignature(content)}</section>
+<section class="doc sign-block ack-block" id="ciencia"><h2>${list.length + 3}. Ciência da organização</h2>${organizationAcknowledgement()}</section>
+</div>
+</body></html>`;
+}
+
+/**
+ * Ids das entradas do sumário do PCMSO definitivo, na ordem (para numerar as páginas na segunda
+ * passagem). Prévias v1–v6: lista vazia.
+ */
+export function pcmsoTocAnchorIds(content: ArchivedPcmsoContent): string[] {
+  if (!isDefinitivePcmso(content)) return [];
+  return [
+    "identificacao",
+    "revisoes",
+    ...definitiveSections(content).map((s) => s.id),
+    "anexos",
+    ...(content.gesAnnexes?.items ?? []).map((_, index) => `anexo-${index + 1}`),
+    "assinatura",
+    "ciencia",
+  ];
+}
+
+/**
+ * Cabeçalho de toda página do PCMSO definitivo (v7): identificação curta (empresa, CNPJ, versão e
+ * emissão da prévia) e paginação. Prévias v1–v6 não têm cabeçalho (`null`): o PDF delas não muda.
+ */
+export function buildPcmsoPdfHeaderHtml(
+  content: ArchivedPcmsoContent,
+  options: Pick<PcmsoPdfOptions, "version" | "generatedAt">,
+): string | null {
+  if (!isDefinitivePcmso(content)) return null;
+  return `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><style>
+body { margin: 0; }
+.header { box-sizing: border-box; width: 100%; margin: 0; padding: 0 12mm; font-family: Arial, Helvetica, sans-serif; font-size: 7.5px; color: #444; }
+.bar { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid #5b63f5; padding-bottom: 3px; }
+.left { font-weight: 700; color: #1e293b; white-space: nowrap; }
+.mid { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
+.right { white-space: nowrap; }
+</style></head><body>
+<div class="header"><div class="bar"><span class="left">PCMSO · NR-7</span><span class="mid">${text(
+    content.company?.razaoSocial,
+    "",
+  )} · CNPJ ${formatCnpj(content.company?.cnpj)} · prévia v${options.version} · emitida em ${formatDateBr(
+    options.generatedAt,
+  )}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div></div>
+</body></html>`;
+}
+
+const DEFINITIVE_STYLE = `
+.front { break-after: page; page-break-after: always; }
+.toc-list { list-style: none; padding-left: 0; }
+.toc-list li { margin: 3px 0; border-bottom: 1px dotted #bbb; padding-bottom: 2px; display: flex; gap: 8px; }
+.toc-list .pg { margin-left: auto; min-width: 18px; text-align: right; color: #334155; }
+.toc-list li.sub { padding-left: 22px; font-size: 10px; }
+.toc-list li.front-entry { color: #475569; }
+.toc-list a { color: inherit; text-decoration: none; }
+.toc-list .n { display: inline-block; min-width: 22px; color: #475569; }
+.no-data { color: #475569; background: #f8fafc; border-left: 2px solid #94a3b8; padding: 3px 6px; margin: 4px 0; }
+.no-risks { background: #f0fdf4; border-left: 2px solid #16a34a; padding: 4px 8px; margin: 4px 0; }
+.risk-pending { background: #fff8e6; border-left: 2px solid #d97706; color: #5c3a06; padding: 4px 8px; margin: 4px 0; }
+ul.status-details { margin: 2px 0 2px; font-size: 9.5px; }
+section.doc ul.warn { font-size: 9px; }
+table.annex-table tr.annex-cap th { background: #eef0f6; color: #334155; font-size: 8.5px; font-weight: 600; border-bottom: 1px solid #c7cbe0; }
+.sign-place-center { margin-top: 10px; }
+.sign-note { text-align: center; margin-top: 6px; }
+section.ack-block { margin-top: 18px; }
+table.inventory tr.pending td { background: #fff8e6; }
+.retention { background: #f8fafc; padding: 3px 6px; }
+table.revisions { font-size: 9.5px; }
+table.revisions th.v { width: 70px; }
+table.revisions tr.current td { background: #fff8e6; }
+table.headcount { font-size: 9.5px; }
+table.headcount th.ges { width: 22%; }
+/* Total no fim da tabela, não repetido a cada página (o cabeçalho repete; o total, não). */
+table.headcount tfoot, table.reconcile tfoot { display: table-row-group; }
+table.headcount tfoot td { background: #f5f5f8; }
+table.headcount tr.unclassified td { background: #fff8e6; color: #7c4a03; }
+table.reconcile { font-size: 9.5px; }
+table.reconcile th.date, table.reconcile td.date { width: 96px; }
+.diverge { color: #7c4a03; font-size: 9px; }
+table.grid th.ges { width: 24%; }
+table.grid th.cat { width: 15%; }
+table.grid th.ty { width: 18%; }
+table.grid th.per { width: 15%; }
+table.annual { font-size: 7.5px; table-layout: fixed; }
+table.annual th, table.annual td { padding: 2px 2px; }
+table.annual th.ac { width: 24%; }
+table.annual th.re { width: 13%; }
+table.annual th.m { width: 4.2%; text-align: center; font-size: 7px; }
+table.annual th.st { width: 8%; }
+table.annual td.m { text-align: center; }
+table.annual td.m.on { background: #e0e7ff; font-weight: 700; }
+table.annual td.span { color: #475569; font-style: italic; }
+section.annexes { break-before: page; page-break-before: always; }
+section.annex { margin: 8px 0 14px; border-top: 2px solid #5b63f5; padding-top: 4px; }
+h3.annex-title { font-size: 11.5px; }
+.annex-head { break-inside: avoid; page-break-inside: avoid; break-after: avoid; page-break-after: avoid; }
+table.annual thead th { font-size: 7.5px; }
+.signature.ack { margin-top: 24px; }
+section.doc.sign-block { break-inside: avoid; page-break-inside: avoid; }
+`;
+
 const STYLE = `
 @page { size: A4; }
 * { box-sizing: border-box; }
@@ -781,6 +1881,7 @@ export function buildPcmsoPdfHtml(
   const company = content.company ?? {};
   const coordinator = content.coordinator;
   if (options.scheduleOnly) return scheduleOnlyHtml(content, options, logo);
+  if (isDefinitivePcmso(content)) return definitiveHtml(content, options, logo);
   const list = sections(content);
   const cycle = content.planningCycle;
   const body = list
@@ -841,7 +1942,7 @@ function scheduleOnlyHtml(
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <title>Cronograma nominal do PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
-<style>${STYLE}</style></head><body>
+<style>${STYLE}${isDefinitivePcmso(content) ? SCHEDULE_V7_STYLE : ""}</style></head><body>
 <div class="watermark" aria-hidden="true">PRÉVIA</div>
 <div class="content">
 <div class="banner" role="note">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</div>
@@ -853,7 +1954,7 @@ function scheduleOnlyHtml(
     cycle?.start ?? null,
   )} a ${formatDateBr(cycle?.end ?? null)} · prévia v${options.version}</p>
 </div>
-<section class="doc schedule-only" id="cronograma">${scheduleSection(content) || `<p class="muted">Esta prévia não tem cronograma nominal (versão do esquema anterior à 5).</p>`}</section>
+<section class="doc schedule-only" id="cronograma">${(isDefinitivePcmso(content) ? definitiveScheduleSection(content) : scheduleSection(content)) || `<p class="muted">Esta prévia não tem cronograma nominal (versão do esquema anterior à 5).</p>`}</section>
 <p class="meta small muted">Gerado do conteúdo arquivado da prévia · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)}.</p>
 </div>
 </body></html>`;
@@ -867,6 +1968,10 @@ export function buildPcmsoPdfFooterHtml(
   content: ArchivedPcmsoContent,
   options: Pick<PcmsoPdfOptions, "version">,
 ): string {
+  // v7: a paginação está no cabeçalho; o rodapé fica com a faixa de prévia e a origem.
+  const right = isDefinitivePcmso(content)
+    ? "Gerado do conteúdo arquivado da prévia"
+    : `Página <span class="pageNumber"></span> de <span class="totalPages"></span>`;
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; }
@@ -879,7 +1984,7 @@ body { margin: 0; }
 <div class="footer"><div class="bar"><span class="left">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</span><span class="mid">PCMSO · ${text(
     content.company?.razaoSocial,
     "",
-  )} · prévia v${options.version}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div></div>
+  )} · prévia v${options.version}</span><span class="right">${right}</span></div></div>
 </body></html>`;
 }
 
@@ -892,3 +1997,11 @@ export const PCMSO_PDF_PAGE = {
   marginLeft: "0.6",
   marginRight: "0.6",
 } as const;
+
+/** Página do PCMSO definitivo (v7): A4, com o cabeçalho de identificação na margem superior. */
+export const PCMSO_PDF_PAGE_DEFINITIVE = { ...PCMSO_PDF_PAGE, marginTop: "0.8" } as const;
+
+/** Papel e margens conforme a versão do conteúdo arquivado (v1–v6 inalteradas). */
+export function pcmsoPdfPage(content: ArchivedPcmsoContent) {
+  return isDefinitivePcmso(content) ? PCMSO_PDF_PAGE_DEFINITIVE : PCMSO_PDF_PAGE;
+}

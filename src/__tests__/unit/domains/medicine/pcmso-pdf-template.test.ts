@@ -11,6 +11,7 @@ import {
 } from "@/shared/domains/medicine/pcmso-composition";
 import {
   buildPcmsoPdfFooterHtml,
+  buildPcmsoPdfHeaderHtml,
   buildPcmsoPdfHtml,
   PCMSO_PDF_PREVIEW_BANNER,
   type ArchivedPcmsoContent,
@@ -19,6 +20,50 @@ import {
   getPcmsoTextBlock,
   PCMSO_TEXT_TEMPLATE_VERSION,
 } from "@/shared/domains/medicine/pcmso-text-template";
+
+/** Blocos do texto-base que existiam até o modelo `pcmso-texto-2026.12-3` (prévias v1–v6). */
+const LEGACY_TEXT_BLOCK_KEYS = [
+  "objective",
+  "program_scope",
+  "responsibilities_employer",
+  "responsibilities_physician",
+  "methodology",
+  "clinical_exam_guidelines",
+  "interpretation_reference",
+  "health_actions",
+  "first_aid",
+  "medical_records",
+  "analytical_report_scope",
+  "program_review",
+];
+/** Chaves que só existem no conteúdo v7 (PCMSO definitivo). */
+const V7_KEYS = [
+  "identification",
+  "establishments",
+  "workSchedules",
+  "headcount",
+  "gesAnnexes",
+  "revisionHistory",
+  "recordRetention",
+  "annualActionSchedule",
+  "analyticalReportOwnership",
+] as const;
+
+/**
+ * Conteúdo como uma prévia v1–v6 foi arquivada: sem as chaves v7 e só com os blocos de texto do
+ * modelo da época. Uma prévia arquivada é imutável; o fixture não pode ter o que ela não tinha.
+ */
+function archivedBeforeV7(content: ArchivedPcmsoContent, schemaVersion: number) {
+  const old = { ...content, schemaVersion } as ArchivedPcmsoContent;
+  for (const key of V7_KEYS) delete old[key];
+  old.textTemplate = {
+    ...old.textTemplate,
+    blocks: (old.textTemplate?.blocks ?? []).filter((b) =>
+      LEGACY_TEXT_BLOCK_KEYS.includes(b.key ?? ""),
+    ),
+  };
+  return old;
+}
 
 const PNG = "data:image/png;base64,iVBORw0KGgo=";
 const options = {
@@ -124,8 +169,17 @@ describe("buildPcmsoPdfHtml", () => {
     expect(html).toContain('class="watermark"');
     const footer = buildPcmsoPdfFooterHtml(content(), options);
     expect(footer).toContain(PCMSO_PDF_PREVIEW_BANNER);
-    expect(footer).toContain('class="pageNumber"');
-    expect(footer).toContain('class="totalPages"');
+    // v7: a paginação fica no cabeçalho de toda página, com a identificação curta.
+    const header = buildPcmsoPdfHeaderHtml(content(), options)!;
+    expect(header).toContain('class="pageNumber"');
+    expect(header).toContain('class="totalPages"');
+    expect(header).toContain("11.222.333/0001-81");
+    expect(header).toContain("prévia v3");
+    expect(header).not.toContain("<script>alert");
+    // Prévia v6 arquivada: sem cabeçalho e com a paginação no rodapé, como antes.
+    const v6 = archivedBeforeV7(content(), 6);
+    expect(buildPcmsoPdfHeaderHtml(v6, options)).toBeNull();
+    expect(buildPcmsoPdfFooterHtml(v6, options)).toContain('class="pageNumber"');
     // Recuo interno dentro da largura (sem margem lateral que estoura a página).
     expect(footer).toMatch(/\.footer \{[^}]*box-sizing: border-box[^}]*padding: 0 12mm/);
     expect(footer).not.toMatch(/margin: 0 12mm/);
@@ -285,14 +339,25 @@ describe("buildPcmsoPdfHtml", () => {
       }),
     ) as unknown as ArchivedPcmsoContent;
     const html = buildPcmsoPdfHtml(v5, options);
-    expect(html).toContain("esquema v6");
-    expect(html).toContain("Exames por tipo de exame ocupacional");
+    expect(html).toContain("esquema v7");
+    expect(html).toContain("Planejamento dos exames");
+    expect(html).toContain("Exames do plano aprovado em cada tipo de exame ocupacional");
     expect(html).toContain("A cada 12 meses");
     expect(html).toContain("Clínica &lt;Fictícia&gt;");
     expect(html).toContain("Cronograma nominal de exames");
-    expect(html).toMatch(
+    // v7: colunas da finalidade (com a situação em texto) e "Periodicidade" sem quebra.
+    expect(html).toContain(
+      '<table class="grid schedule schedule-v7"><thead><tr><th class="wk">Trabalhador</th><th class="fg">Função + GES</th><th class="ex">Exame</th><th class="ty">Tipo</th><th class="pe">Periodicidade</th><th class="month">Mês previsto</th><th class="st">Situação</th><th class="cl">Local</th></tr></thead>',
+    );
+    expect(html).toContain(
+      "table.schedule-v7 th.pe { width: 10%; white-space: nowrap; }",
+    );
+    // Prévia v6 arquivada mantém o cronograma de antes (mesmas colunas e estilo).
+    const v6Html = buildPcmsoPdfHtml(archivedBeforeV7(v5, 6), options);
+    expect(v6Html).toMatch(
       /<table class="grid schedule"><thead><tr><th class="fg">Função \+ GES<\/th><th class="ex">Exame<\/th><th class="ty">Tipo<\/th><th class="pe">Periodicidade<\/th><th class="wk">Trabalhador<\/th><th class="month">Mês previsto<\/th><th class="cl">Clínica\/local<\/th>/,
     );
+    expect(v6Html).not.toContain("schedule-v7");
     expect(html).toContain("Ana &lt;EXEMPLO&gt;");
     expect(html).toContain("03/2027");
     expect(html).toContain('class="row-warning"');
@@ -371,9 +436,8 @@ describe("buildPcmsoPdfHtml", () => {
   });
 
   it("prévia v5 arquivada (antes da NOB-108) gera exatamente o mesmo HTML de antes", () => {
-    const v5 = content();
+    const v5 = archivedBeforeV7(content(), 5);
     delete v5.healthCampaigns;
-    v5.schemaVersion = 5;
     v5.textTemplate = { ...v5.textTemplate, version: "pcmso-texto-2026.12-2" };
     const html = buildPcmsoPdfHtml(v5, options);
     expect(html).not.toContain("Campanhas de saúde do ciclo");
@@ -391,8 +455,15 @@ describe("buildPcmsoPdfHtml", () => {
       input({ plan: { ...input().plan, criticalActivities: [] } }),
     );
     expect(empty).toEqual(plain);
+    // v7: a seção existe sempre, com "não se aplica" quando o plano não declara atividade crítica.
     const html = buildPcmsoPdfHtml(plain as unknown as ArchivedPcmsoContent, options);
-    expect(html).not.toContain("Atividades críticas");
+    expect(html).toContain("Atividades críticas e aptidões específicas</h2>");
+    expect(html).toMatch(
+      /Não se aplica\.<\/strong> O plano de exames aprovado não declara atividade crítica/,
+    );
+    // Prévia v6 arquivada sem a chave: sem a seção, como antes.
+    const v6 = archivedBeforeV7(plain as unknown as ArchivedPcmsoContent, 6);
+    expect(buildPcmsoPdfHtml(v6, options)).not.toContain("Atividades críticas");
   });
 
   it("NOB-110: atividades críticas do plano aparecem em GES/função, com a referência da aptidão", () => {
@@ -421,13 +492,26 @@ describe("buildPcmsoPdfHtml", () => {
         },
       ],
     });
+    // v7: seção própria, depois das condutas e antes do programa anual (ordem da estrutura-alvo).
     const html = buildPcmsoPdfHtml(composed as unknown as ArchivedPcmsoContent, options);
-    const groups = html.indexOf('id="grupos"');
-    const block = html.indexOf("Atividades críticas e aptidões específicas no ASO");
-    expect(block).toBeGreaterThan(groups);
-    expect(block).toBeLessThan(html.indexOf('id="exames-por-tipo"'));
-    expect(html).toContain("<td>Trabalho em altura</td><td>NR-35 35.4.4.1</td>");
+    const section = html.indexOf('id="atividades-criticas"');
+    expect(section).toBeGreaterThan(html.indexOf('id="condutas"'));
+    expect(section).toBeLessThan(html.indexOf('id="acoes"'));
+    const table = html.indexOf("<td>Trabalho em altura</td><td>NR-35 35.4.4.1</td>");
+    expect(table).toBeGreaterThan(section);
+    expect(table).toBeLessThan(html.indexOf('id="acoes"'));
     expect(html).toContain("todas as funções");
+    expect(html).not.toContain(
+      "Não se aplica.</strong> O plano de exames aprovado não declara",
+    );
+    // Prévia v6 arquivada: o bloco continua entre os grupos e as tabelas por tipo.
+    const v6 = buildPcmsoPdfHtml(
+      archivedBeforeV7(composed as unknown as ArchivedPcmsoContent, 6),
+      options,
+    );
+    const block = v6.indexOf("Atividades críticas e aptidões específicas no ASO");
+    expect(block).toBeGreaterThan(v6.indexOf('id="grupos"'));
+    expect(block).toBeLessThan(v6.indexOf('id="exames-por-tipo"'));
   });
 
   it("determinístico: o mesmo conteúdo arquivado gera o mesmo HTML", () => {

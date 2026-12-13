@@ -437,7 +437,11 @@ const procedureText = (item: ExamPlanByTypeItem) =>
   getProcedure(item.procedureCode)?.description ??
   item.procedureCode;
 
-function typePeriodicity(type: ExamType, months: number | null | undefined): string {
+/** Periodicidade exibida de um item do plano em um tipo de exame (admissão, meses ou sob demanda). */
+export function typePeriodicity(
+  type: ExamType,
+  months: number | null | undefined,
+): string {
   if (type === "admissional") return "Na admissão";
   if (type === "periodic") return months ? `A cada ${months} meses` : "a definir";
   return "Sob demanda";

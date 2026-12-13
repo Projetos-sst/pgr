@@ -29,6 +29,21 @@ import {
   type HealthCampaignForCycle,
 } from "./health-campaigns";
 import {
+  ANALYTICAL_REPORT_OWNERSHIP,
+  pcmsoAnnualActionSchedule,
+  pcmsoEstablishments,
+  pcmsoGesAnnexes,
+  pcmsoHeadcount,
+  pcmsoIdentification,
+  pcmsoRecordRetention,
+  pcmsoRevisionHistory,
+  pcmsoWorkSchedules,
+  type PcmsoIdentificationSource,
+  type PcmsoRiskInventorySource,
+  type PcmsoSignedRevisionSource,
+  type PcmsoStructureSources,
+} from "./pcmso-definitive";
+import {
   PCMSO_TEXT_TEMPLATE_VERSION,
   resolvePcmsoTextBlocks,
   withCurrentHealthActionsDefault,
@@ -50,6 +65,9 @@ import {
 // campanhas de saúde planejadas pela empresa no ciclo (`healthCampaigns`), no lugar da seção pendente.
 // NOB-110 (aditivo, sem mudar a versão): `criticalActivities` só aparece quando o plano aprovado
 // declara atividade crítica (NR-7 7.5.3); sem declaração a chave não existe e o hash não muda.
+// v7 (PCMSO definitivo; matriz dos modelos do médico, seção 6): identificação completa, unidades,
+// jornadas, efetivo por GES e função, anexos por GES, controle de revisões, guarda (240 meses),
+// cronograma anual de ações e a natureza do relatório analítico. Chaves novas, as antigas intactas.
 /**
  * Fonte de riscos usada no PCMSO, com a origem explícita (NOB-111): "PGR interno" ou "PGR externo
  * validado". Externa sem risco validado nunca recebe o rótulo de validada.
@@ -75,7 +93,7 @@ export function riskBasisOrigin(sources: readonly PcmsoRiskSource[]): string {
   return labels.length ? labels.join(" e ") : "Nenhuma fonte com risco validado";
 }
 
-export const PCMSO_CONTENT_SCHEMA_VERSION = 6;
+export const PCMSO_CONTENT_SCHEMA_VERSION = 7;
 export const PCMSO_PREVIEW_NOTICE =
   "PRÉVIA — documento sem assinatura do médico responsável e sem validade legal (MED-12).";
 
@@ -182,6 +200,18 @@ export type PcmsoCompositionInput = {
    * o ciclo; nunca o catálogo de sugestões. Ausente = nenhuma.
    */
   healthCampaigns?: readonly HealthCampaignForCycle[] | null;
+  /** v7: nome fantasia, endereço e telefone do cadastro da empresa; ausente = sem dado. */
+  identification?: PcmsoIdentificationSource | null;
+  /** v7: unidades, GES e vínculos GES × função (efetivo previsto e jornada); ausente = sem dado. */
+  structure?: PcmsoStructureSources | null;
+  /**
+   * v7: inventário de riscos além dos validados (fontes não substituídas, riscos aguardando
+   * validação e declarações de inexistência de fonte vigente), para a situação de cada GES nos
+   * anexos. Ausente = só as fontes informadas; nenhuma inexistência é declarada.
+   */
+  riskInventory?: PcmsoRiskInventorySource | null;
+  /** v7: PCMSOs assinados registrados da empresa, do mais antigo ao mais recente. */
+  signedRevisions?: readonly PcmsoSignedRevisionSource[] | null;
   pendingSections: PcmsoReadinessItem[];
 };
 
@@ -241,29 +271,42 @@ export function composePcmso(input: PcmsoCompositionInput) {
   }
   const planningCycle = planningCycleFor(input.cycleStart);
   const sources = input.scheduleSources;
-  const schedule = sources
-    ? freezeNominalSchedule(
-        buildNominalSchedule({
-          companyId: sources.companyId,
-          today: sources.today,
-          cycle: planningCycle,
-          employees: sources.employees,
-          lastExamsByEmployee: sources.examsByEmployee,
-          lastProceduresByEmployee: sources.proceduresByEmployee,
-          planItems: input.plan.items.map((item) => ({
-            exposureGroup: item.exposureGroup,
-            jobRole: item.jobRole,
-            gesId: item.gesId ?? null,
-            procedureCode: item.procedureCode,
-            otherDescription: item.otherDescription,
-            decision: item.decision,
-            examTypes: item.examTypes ?? null,
-            periodicityMonths: item.periodicityMonths ?? null,
-            clinicName: item.clinicName ?? null,
-          })),
-        }),
-      )
+  const built = sources
+    ? buildNominalSchedule({
+        companyId: sources.companyId,
+        today: sources.today,
+        cycle: planningCycle,
+        employees: sources.employees,
+        lastExamsByEmployee: sources.examsByEmployee,
+        lastProceduresByEmployee: sources.proceduresByEmployee,
+        planItems: input.plan.items.map((item) => ({
+          exposureGroup: item.exposureGroup,
+          jobRole: item.jobRole,
+          gesId: item.gesId ?? null,
+          procedureCode: item.procedureCode,
+          otherDescription: item.otherDescription,
+          decision: item.decision,
+          examTypes: item.examTypes ?? null,
+          periodicityMonths: item.periodicityMonths ?? null,
+          clinicName: item.clinicName ?? null,
+        })),
+      })
     : null;
+  const schedule = built ? freezeNominalSchedule(built) : null;
+  const campaigns = campaignsInCycle(input.healthCampaigns ?? [], planningCycle).map(
+    (c) => ({
+      catalogCode: c.catalogCode,
+      origin: healthCampaignOriginLabel(c.catalogCode),
+      theme: c.theme,
+      periodStart: c.periodStart,
+      periodEnd: c.periodEnd,
+      targetAudience: c.targetAudience,
+      responsibleName: c.responsibleName,
+      status: c.status,
+      statusLabel: HEALTH_CAMPAIGN_STATUS_LABELS[c.status],
+    }),
+  );
+  const structure = input.structure ?? null;
   return {
     schemaVersion: PCMSO_CONTENT_SCHEMA_VERSION,
     status: "preview" as const,
@@ -362,19 +405,45 @@ export function composePcmso(input: PcmsoCompositionInput) {
       reference: "NR-7 (ações de saúde do programa); MED-08",
       basis:
         "Campanhas e ações de saúde planejadas pela empresa para o ciclo, com tema, período, público-alvo, responsável e situação. O calendário do Ministério da Saúde é usado como sugestão, não como obrigação; ação coletiva, sem dado clínico individual.",
-      items: campaignsInCycle(input.healthCampaigns ?? [], planningCycle).map((c) => ({
-        catalogCode: c.catalogCode,
-        origin: healthCampaignOriginLabel(c.catalogCode),
-        theme: c.theme,
-        periodStart: c.periodStart,
-        periodEnd: c.periodEnd,
-        targetAudience: c.targetAudience,
-        responsibleName: c.responsibleName,
-        status: c.status,
-        statusLabel: HEALTH_CAMPAIGN_STATUS_LABELS[c.status],
-      })),
+      items: campaigns,
     },
     examiners: input.examiners,
+    // ── v7: PCMSO definitivo ──
+    identification: pcmsoIdentification(input.identification),
+    establishments: structure ? pcmsoEstablishments(structure) : null,
+    workSchedules: structure ? pcmsoWorkSchedules(structure) : null,
+    headcount: structure
+      ? pcmsoHeadcount({
+          structure,
+          scheduleEmployees: sources
+            ? sources.employees.filter((e) => e.status === "active")
+            : null,
+          characterizationCount: input.company.activeEmployees,
+          scheduleActiveCount: built ? built.summary.employees : null,
+          referenceDate: sources?.today ?? null,
+        })
+      : null,
+    gesAnnexes: pcmsoGesAnnexes({
+      structure,
+      risks: input.risks,
+      planItems: input.plan.items,
+      // Sem o inventário completo (pendentes e declarações), a fonte é a das fontes informadas e
+      // nenhum GES ganha a inexistência de riscos.
+      inventory: input.riskInventory ?? {
+        sourceCount: input.riskSources.length,
+        pendingRisks: [],
+        absenceDeclarations: [],
+      },
+    }),
+    revisionHistory: pcmsoRevisionHistory(input.signedRevisions ?? []),
+    recordRetention: pcmsoRecordRetention(),
+    annualActionSchedule: pcmsoAnnualActionSchedule({
+      cycle: planningCycle,
+      scheduleRows: built ? built.rows : null,
+      campaigns,
+      lastFinalizedReportPeriodEnd: input.analyticalReport?.periodEnd ?? null,
+    }),
+    analyticalReportOwnership: ANALYTICAL_REPORT_OWNERSHIP,
     pendingSections: input.pendingSections.map(({ code, message, reference }) => ({
       code,
       message,

@@ -359,9 +359,9 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       cycleStart: "2026-11-01",
     });
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
-    // Texto-base entrou na v4; a v5 (plano por tipo e cronograma, P2) e a v6 (campanhas de saúde,
-    // NOB-108) mantêm os blocos.
-    expect(content.schemaVersion).toBe(6);
+    // Texto-base entrou na v4; a v5 (plano por tipo e cronograma, P2), a v6 (campanhas de saúde,
+    // NOB-108) e a v7 (PCMSO definitivo, com blocos novos) mantêm os blocos.
+    expect(content.schemaVersion).toBe(7);
     expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
     expect(
       content.textTemplate.blocks.find((b) => b.key === "methodology"),

@@ -230,8 +230,20 @@ const req = (ctx: TenantContext) =>
       expect(html).toContain(PCMSO_PDF_PREVIEW_BANNER);
       expect(html).toContain("data:image/png;base64,");
       expect(html).toContain(doc.contentSha256);
-      expect(options.footerHtml).toContain('class="totalPages"');
-      expect(options.page).toMatchObject({ paperWidth: "8.27", paperHeight: "11.7" });
+      // PCMSO definitivo (v7): identificação curta e paginação no cabeçalho, marcadores do PDF e
+      // margem superior maior para o cabeçalho; o rodapé mantém a faixa de prévia.
+      expect(options.headerHtml).toContain('class="totalPages"');
+      expect(options.headerHtml).toContain(`prévia v${doc.version}`);
+      expect(options.footerHtml).toContain("sem validade como PCMSO assinado");
+      expect(options.outline).toBe(true);
+      expect(options.page).toMatchObject({
+        paperWidth: "8.27",
+        paperHeight: "11.7",
+        marginTop: "0.8",
+      });
+      // Sumário numerado: o mock não é PDF de verdade, então fica a primeira passagem (sem número).
+      expect(htmlToPdf).toHaveBeenCalledTimes(1);
+      expect(html).toContain('<span class="pg"></span>');
 
       // Falha do storage: PDF sai sem logo.
       (downloadCompanyLogo as jest.Mock).mockRejectedValue(new Error("indisponível"));

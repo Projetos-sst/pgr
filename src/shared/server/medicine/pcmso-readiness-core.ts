@@ -11,6 +11,12 @@ import { criteriaCoverage } from "@/shared/domains/medicine/interpretation-crite
 import { itemScheduleProblem, planRiskIds } from "@/shared/domains/medicine/exam-plan";
 import { planningCycleFor } from "@/shared/domains/medicine/pcmso-composition";
 import { checkPcmsoReadiness } from "@/shared/domains/medicine/pcmso-readiness";
+import {
+  pcmsoGesAnnexes,
+  pcmsoRiskInventory,
+} from "@/shared/domains/medicine/pcmso-definitive";
+import { loadPcmsoStructureSources } from "@/shared/db/repositories/pcmso-structure";
+import { listRiskAbsenceDeclarations } from "@/shared/db/repositories/risk-absence-declarations";
 import { coordinatorInForceOn } from "@/shared/domains/medicine/pcmso-coordinators";
 import { canUseMedicalRisk } from "@/shared/domains/medicine/risk-sources";
 import { todayInSaoPaulo } from "@/shared/dates";
@@ -92,6 +98,8 @@ export async function getPcmsoReadinessOn(
     finalized,
     texts,
     campaigns,
+    structure,
+    absenceDeclarations,
   ] = await Promise.all([
     listCoordinatorAssignments(ctx, id),
     listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
@@ -105,6 +113,9 @@ export async function getPcmsoReadinessOn(
     currentTextBlocks(ctx, id),
     // Campanhas do ciclo (NOB-108): o da geração ou o da prévia vigente (ver cycleStartInForce).
     healthCampaignsInCycle(ctx, id, cycle),
+    // Situação do inventário de riscos por GES (v7): estrutura e declarações de inexistência.
+    loadPcmsoStructureSources(ctx, id),
+    listRiskAbsenceDeclarations(ctx, id),
   ]);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const draft = plans.find((plan) => plan.status === "draft") ?? null;
@@ -119,6 +130,19 @@ export async function getPcmsoReadinessOn(
     description: risk.content.description,
     possibleInjuries: risk.content.possibleInjuries ?? null,
   }));
+  // Mesma regra dos anexos do PCMSO: só a declaração formal é inexistência de riscos.
+  const gesRiskInventory = pcmsoGesAnnexes({
+    structure,
+    risks: usable.map((risk) => ({
+      exposureGroup: risk.content.exposureGroup,
+      jobRole: risk.content.jobRole?.trim() ?? "",
+      description: risk.content.description,
+      agentType: risk.content.agentType,
+      possibleInjuries: risk.content.possibleInjuries?.trim() || null,
+    })),
+    planItems: [],
+    inventory: pcmsoRiskInventory(sources, absenceDeclarations),
+  }).items.map((annex) => ({ ges: annex.ges, status: annex.riskStatus }));
   return checkPcmsoReadiness({
     companyId: id,
     company: {
@@ -140,6 +164,7 @@ export async function getPcmsoReadinessOn(
     proposal: buildExamProposal(sources),
     usableRisks,
     usableRiskIds: usable.map((risk) => risk.id),
+    gesRiskInventory,
     activePhysicians: medicos.rows.filter((m) => m.profession === "physician").length,
     examPlan: {
       approved: approved

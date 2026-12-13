@@ -898,7 +898,7 @@ const campaignParams = (campaignId: string, id: string = I.companyA) => ({
 
       const doc = await generateDocument(staff, I.companyA, { cycleStart: "2026-11-01" });
       const content = (await getDocument(staff, doc.id)).content as PcmsoContent;
-      expect(content.schemaVersion).toBe(6);
+      expect(content.schemaVersion).toBe(7);
       expect(content.pendingSections).toEqual([]);
       expect(content.healthCampaigns.items.map((c) => [c.theme, c.status])).toEqual([
         ["Realizada fictícia", "done"],
@@ -926,7 +926,7 @@ const campaignParams = (campaignId: string, id: string = I.companyA) => ({
       expect(html).toContain("Prevenção da perda auditiva (fictícia)");
       expect(html).toContain("03/03/2027");
       expect(html).not.toContain("Cancelada fictícia");
-      expect(html).toContain("esquema v6");
+      expect(html).toContain("esquema v7");
 
       // Prévia v5 arquivada (antes da NOB-108): renderiza como antes, sem a seção nem o estilo.
       const v5 = { ...content, schemaVersion: 5 } as Partial<PcmsoContent>;

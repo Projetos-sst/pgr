@@ -40,6 +40,7 @@ import {
 } from "@/app/api/v1/companies/[id]/pcmso-documents/route";
 import { GET as SHOW } from "@/app/api/v1/pcmso-documents/[id]/route";
 import { GET as SCHEDULE } from "@/app/api/v1/companies/[id]/pcmso-schedule/route";
+import { headcountReconciliationProblems } from "@/shared/domains/medicine/pcmso-definitive";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
@@ -191,12 +192,69 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
 
   it("v5: plano por tipo e cronograma nominal congelados na prévia (P2)", async () => {
     await admin`update employees set admission_date='2025-03-10' where id=${I.employeeA}`;
+    // Efetivo reconciliável (v7): um afastado e um desligado fictícios no mesmo GES e função.
+    await admin`insert into employees (org_id, company_id, ges_id, job_role_id, full_name, cpf, status) values
+      ('org_a', ${I.companyA}, ${I.gesA}, ${I.jobRoleA}, 'Afastado Fictício', '00000000191', 'on_leave'),
+      ('org_a', ${I.companyA}, ${I.gesA}, ${I.jobRoleA}, 'Desligado Fictício', '00000000272', 'dismissed')`;
     await approvedPlan();
     const created = await generateDocument(staff, I.companyA, {
       cycleStart: "2026-11-01",
     });
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
-    expect(content.schemaVersion).toBe(6);
+    // v7 (PCMSO definitivo) mantém o plano por tipo e o cronograma da v5.
+    expect(content.schemaVersion).toBe(7);
+    // v7: estrutura do tenant (unidade, GES × função, previsto × ativos) e anexos por GES, sem
+    // nada do outro tenant; sem PCMSO assinado, o controle de revisões só tem a prévia.
+    expect(content.establishments!.items.map((u) => u.name)).toEqual(["WU A"]);
+    expect(content.headcount!.rows).toEqual([
+      expect.objectContaining({
+        ges: "GES A",
+        jobRole: "Pedreiro",
+        planned: 3,
+        active: 1,
+        onLeave: 1,
+      }),
+    ]);
+    // Caracterização, cadastro e cronograma vêm do mesmo cadastro e fecham entre as seções; o
+    // previsto do PGR (3) diverge do cadastro (2) e aparece sinalizado, sem ajuste.
+    expect([
+      content.company.activeEmployees,
+      content.headcount!.total,
+      content.headcount!.totalActive,
+      content.headcount!.totalOnLeave,
+    ]).toEqual([2, 2, 1, 1]);
+    expect(headcountReconciliationProblems(content.headcount!)).toEqual([]);
+    expect(content.headcount!.divergences[0]).toMatch(
+      /^Efetivo previsto na estrutura do PGR: 3;/,
+    );
+    expect(JSON.stringify(content.headcount)).not.toMatch(
+      /Afastado Fictício|00000000191/,
+    );
+    // Cronograma nominal: só os campos da finalidade; CPF e outros dados pessoais nunca entram.
+    const allowed = [
+      "clinic",
+      "exam",
+      "functionAndGes",
+      "kind",
+      "monthLabel",
+      "periodicity",
+      "status",
+      "typeLabel",
+      "worker",
+    ];
+    for (const row of content.schedule!.rows)
+      expect(Object.keys(row).filter((key) => !allowed.includes(key))).toEqual([]);
+    expect(JSON.stringify(content)).not.toMatch(/12345678901|00000000191|00000000272/);
+    expect(content.gesAnnexes.items.map((a) => a.ges)).toContain("GES A");
+    // Risco validado na fonte vigente: nada de inexistência nem pendência no anexo do GES A.
+    expect(content.gesAnnexes.items.find((a) => a.ges === "GES A")).toMatchObject({
+      riskStatus: "validated",
+      noRisks: false,
+    });
+    expect(content.gesAnnexes.pendingGes).toEqual([]);
+    expect(content.revisionHistory.items).toEqual([]);
+    expect(content.recordRetention.floorMonths).toBe(240);
+    expect(JSON.stringify(content)).not.toMatch(/WU B|GES B|Eletricista/);
     // O exame clínico (0295) entra por tipo, mas não na tabela de complementares do grupo.
     expect(content.groups[0].exams.map((e) => e.procedureCode)).toEqual(["0281"]);
     const periodic = content.examPlanByType.types.find((t) => t.type === "periodic")!;

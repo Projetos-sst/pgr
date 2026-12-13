@@ -11,7 +11,14 @@
  * Saída: prévia simples, prévia multissetor (com plano por tipo de exame, cronograma nominal de
  * ~25 trabalhadores fictícios e campanhas de saúde do ciclo), `cronograma-exemplo.pdf` (só o
  * cronograma da multissetor) e `campanhas-exemplo.pdf` (plano anual de campanhas da empresa
- * EXEMPLO multissetor, NOB-108).
+ * EXEMPLO multissetor, NOB-108). PCMSO definitivo (conteúdo v7): `pcmso-definitivo-com-riscos.pdf`
+ * (GES com riscos validados, um GES com a inexistência declarada (A) e um com avaliação incompleta
+ * (E); estrutura, efetivo reconciliável, revisões e anexos por GES), `pcmso-definitivo-sem-riscos.pdf`
+ * (empresa sem risco validado: inexistência declarada (A), inventário não validado (B) e riscos
+ * aguardando validação (C)) e `pcmso-definitivo-sem-fonte.pdf` (a mesma empresa sem fonte de
+ * riscos, D), com CNPJ zerado, CRM "00000/XX" e nomes marcados FICTÍCIO/EXEMPLO. As duas últimas
+ * não passam na conferência do app (sem risco validado bloqueia): servem só ao leiaute. Todas as prévias v7 saem com o cabeçalho de
+ * identificação e paginação, o rodapé de prévia e os marcadores do PDF, como no app.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -44,9 +51,19 @@ import {
 } from "../../src/shared/domains/medicine/health-campaign-catalog";
 import {
   buildPcmsoPdfFooterHtml,
+  buildPcmsoPdfHeaderHtml,
   buildPcmsoPdfHtml,
+  isDefinitivePcmso,
   PCMSO_PDF_PAGE,
+  pcmsoPdfPage,
+  pcmsoTocAnchorIds,
+  type ArchivedPcmsoContent,
 } from "../../src/shared/domains/medicine/pcmso-pdf-template";
+import { pdfNamedDestinationPages } from "../../src/shared/integrations/pdf/named-destinations";
+import {
+  headcountReconciliationProblems,
+  type PcmsoStructureSources,
+} from "../../src/shared/domains/medicine/pcmso-definitive";
 import {
   getPcmsoTextBlock,
   PCMSO_TEXT_TEMPLATE_VERSION,
@@ -592,7 +609,8 @@ const multi: PcmsoCompositionInput = {
     cnae: "2511-0/00",
     mainActivity: "Fabricação de estruturas metálicas (EXEMPLO)",
     riskGrade: 3,
-    activeEmployees: 184,
+    // Mesma contagem do app (ativos e afastados do cadastro): reconciliável com o efetivo.
+    activeEmployees: multiEmployees.filter((e) => e.status !== "dismissed").length,
   },
   companyLogo: { path: "org-exemplo/logos/00000000-0000-4000-8000-000000000001.png" },
   coordinator,
@@ -681,7 +699,7 @@ const multi: PcmsoCompositionInput = {
     {
       key: "program_scope",
       version: 2,
-      body: "Este PCMSO abrange os 184 empregados da unidade fabril EXEMPLO e os trabalhadores próprios alocados na expedição. Prestadores de serviço seguem o PCMSO das respectivas empresas, com troca de informações sobre os riscos compartilhados (texto fictício de EXEMPLO).",
+      body: "Este PCMSO abrange os empregados da unidade fabril EXEMPLO e os trabalhadores próprios alocados na expedição. Prestadores de serviço seguem o PCMSO das respectivas empresas, com troca de informações sobre os riscos compartilhados (texto fictício de EXEMPLO).",
       revertedToDefault: false,
       adoptedDefaultSha256: null,
       templateVersion: PCMSO_TEXT_TEMPLATE_VERSION,
@@ -747,7 +765,423 @@ const multi: PcmsoCompositionInput = {
   pendingSections: pending,
 };
 
+// ── PCMSO definitivo (v7): dados obviamente fictícios ──────────────────────────────────────
+const FICTITIOUS_CNPJ = "00000000000000";
+const fictitiousCoordinator = {
+  ...coordinator,
+  name: "Dra. FICTÍCIA Coordenadora (EXEMPLO)",
+  crm: "00000",
+  registrationUf: "XX",
+  rqe: "00000",
+};
+const fictitiousExaminers = [
+  { name: "Dra. FICTÍCIA Coordenadora (EXEMPLO)", registration: "CRM 00000/XX" },
+  { name: "Dr. FICTÍCIO Examinador (EXEMPLO)", registration: "CRM 00001/XX" },
+];
+const fictitiousAddress = {
+  street: "Rua Fictícia de Exemplo",
+  number: "0",
+  complement: null,
+  district: "Bairro Exemplo",
+  city: "Cidade Fictícia",
+  state: "XX",
+  zipCode: "00000000",
+};
+
+/** Estrutura da metalúrgica EXEMPLO: os setores com risco + um GES sem risco validado. */
+const ALMOXARIFADO = "Almoxarifado";
+const FACTORY_UNIT = "Unidade fabril FICTÍCIA (EXEMPLO)";
+const DEPOT_UNIT = "Depósito FICTÍCIO (EXEMPLO)";
+/** Ativos do cronograma da metalúrgica definitiva: os da multissetor mais o almoxarife. */
+const definitiveActive: NominalScheduleEmployee[] = [
+  ...multiEmployees,
+  {
+    id: "e-m-almox",
+    name: "Almoxarife FICTÍCIO (EXEMPLO)",
+    status: "active",
+    gesId: "ges-almox",
+    gesName: ALMOXARIFADO,
+    jobRoleTitle: "Almoxarife",
+    admissionDate: "2023-05-02",
+  },
+].filter((e) => e.status === "active");
+/**
+ * Cadastro da metalúrgica (só a classificação, como o app lê): os ativos do cronograma e dois
+ * afastados fictícios, que não entram no cronograma nominal (só ativos). O total da caracterização
+ * é a contagem desta mesma lista, como no app: os números fecham entre as seções.
+ */
+const definitiveWorkforce = [
+  ...definitiveActive.map((e) => ({
+    status: "active" as const,
+    gesName: e.gesName,
+    jobRoleTitle: e.jobRoleTitle,
+    workUnitName: e.gesId === "ges-almox" ? DEPOT_UNIT : e.gesId ? FACTORY_UNIT : null,
+  })),
+  {
+    status: "on_leave" as const,
+    gesName: sectors[1][0],
+    jobRoleTitle: sectors[1][1][0],
+    workUnitName: FACTORY_UNIT,
+  },
+  {
+    status: "on_leave" as const,
+    gesName: sectors[4][0],
+    jobRoleTitle: sectors[4][1][2],
+    workUnitName: FACTORY_UNIT,
+  },
+];
+const definitiveStructure: PcmsoStructureSources = {
+  workUnits: [
+    {
+      name: FACTORY_UNIT,
+      type: "branch",
+      status: "active",
+      city: "Cidade Fictícia",
+      state: "XX",
+    },
+    {
+      name: DEPOT_UNIT,
+      type: "workfront",
+      status: "active",
+      city: "Cidade Fictícia",
+      state: "XX",
+    },
+  ],
+  ges: [
+    ...sectors.map(([name], i) => ({
+      id: gesIdOf(i),
+      name,
+      workUnitName: FACTORY_UNIT,
+    })),
+    { id: "ges-almox", name: ALMOXARIFADO, workUnitName: DEPOT_UNIT },
+  ],
+  gesJobRoles: [
+    ...sectors.flatMap(([, roles], i) =>
+      roles.map((role, r) => ({
+        gesId: gesIdOf(i),
+        jobRoleTitle: role,
+        // Previsto fictício; uma função sem jornada para mostrar o "sem dado".
+        workerCount:
+          (WORKERS.filter(([, s, f]) => s === i && f === r).length || 1) +
+          (r === 0 ? 1 : 0),
+        workSchedule:
+          i === 2 && r === 1
+            ? null
+            : i === 4
+              ? "Turnos alternados 06h–14h / 14h–22h (EXEMPLO)"
+              : "Segunda a sexta, 07h–16h48, 1h de intervalo (EXEMPLO)",
+      })),
+    ),
+    {
+      gesId: "ges-almox",
+      jobRoleTitle: "Almoxarife",
+      workerCount: 1,
+      workSchedule: "Segunda a sexta, 08h–17h (EXEMPLO)",
+    },
+  ],
+  employees: definitiveWorkforce,
+};
+
+const definitiveWithRisks: PcmsoCompositionInput = {
+  ...multi,
+  company: {
+    ...multi.company,
+    razaoSocial: "EXEMPLO Indústria Metalúrgica FICTÍCIA S.A.",
+    cnpj: FICTITIOUS_CNPJ,
+    cnae: "2511-0/00",
+    activeEmployees: definitiveWorkforce.length,
+  },
+  companyLogo: null,
+  coordinator: fictitiousCoordinator,
+  examiners: fictitiousExaminers,
+  identification: {
+    nomeFantasia: "Metalúrgica FICTÍCIA (EXEMPLO)",
+    phone: "(00) 0000-0000",
+    address: fictitiousAddress,
+  },
+  structure: definitiveStructure,
+  /**
+   * Situação dos riscos por GES (v7): Almoxarifado com a inexistência DECLARADA (A); Pintura com
+   * riscos validados e um risco novo aguardando validação (E). Os demais GES têm riscos validados.
+   */
+  riskInventory: {
+    sourceCount: 2,
+    pendingRisks: [
+      { exposureGroup: "Pintura", jobRole: "Pintor industrial", gesId: gesIdOf(2) },
+    ],
+    absenceDeclarations: [
+      {
+        gesId: "ges-almox",
+        exposureGroup: ALMOXARIFADO,
+        jobRole: "",
+        jobRoleId: null,
+        sourceTitle: "PGR EXEMPLO Metalúrgica 2026",
+        sourceVersion: "Revisão 3",
+        declaredByName: "Eng. de segurança EXEMPLO",
+        declaredOn: "2026-10-20",
+      },
+    ],
+  },
+  plan: {
+    ...multi.plan,
+    approvedByName: fictitiousCoordinator.name,
+    // GES sem risco: só o exame clínico, com a periodicidade decidida pela coordenadora.
+    items: [
+      ...multi.plan.items,
+      clinicalExam(ALMOXARIFADO, "Almoxarife", 24, {
+        clinicName: CLINIC_CENTER,
+        gesId: "ges-almox",
+      }),
+    ],
+  },
+  scheduleSources: { ...multi.scheduleSources!, employees: definitiveActive },
+  interpretationCriteria: multi.interpretationCriteria.map((c) => ({
+    ...c,
+    authorName: fictitiousCoordinator.name,
+  })),
+  textBlocks: (multi.textBlocks ?? []).map((b) => ({
+    ...b,
+    authorName: fictitiousCoordinator.name,
+  })),
+  signedRevisions: [
+    {
+      previewVersion: 1,
+      signedOn: "2026-01-20",
+      signerName: fictitiousCoordinator.name,
+      signerRegistration: "00000",
+      signerUf: "XX",
+      replacesId: null,
+      changeKind: null,
+      replaceReason: null,
+    },
+    {
+      previewVersion: 3,
+      signedOn: "2026-07-14",
+      signerName: fictitiousCoordinator.name,
+      signerRegistration: "00000",
+      signerUf: "XX",
+      replacesId: "assinado-1",
+      changeKind: "clinical_revision",
+      replaceReason: "Novo risco químico validado no PGR da Pintura (EXEMPLO).",
+    },
+  ],
+};
+
+const definitiveWithoutRisks: PcmsoCompositionInput = {
+  cycleStart: "2026-12-01",
+  company: {
+    razaoSocial: "EXEMPLO Escritório FICTÍCIO de Serviços Ltda",
+    cnpj: FICTITIOUS_CNPJ,
+    cnae: "8211-3/00",
+    mainActivity: "Serviços combinados de escritório (EXEMPLO)",
+    riskGrade: 1,
+    activeEmployees: 5,
+  },
+  coordinator: fictitiousCoordinator,
+  riskSources: [
+    {
+      id: "s-exemplo-sem-risco",
+      kind: "internal",
+      origin: "PGR interno",
+      title: "PGR EXEMPLO do escritório FICTÍCIO",
+      version: "Revisão 1",
+      reference: "pgr-exemplo-sem-risco",
+      documentDate: "2026-11-05",
+      preparedBy: "Técnica de segurança FICTÍCIA (EXEMPLO)",
+      validatedRisks: 0,
+      lastValidatedOn: null,
+    },
+  ],
+  risks: [],
+  plan: {
+    id: "p-exemplo-sem-risco",
+    version: 1,
+    approvedAt: "2026-11-25T13:00:00.000Z",
+    approvedByName: fictitiousCoordinator.name,
+    items: [
+      clinicalExam("Administrativo", "", 24, {
+        clinicName: CLINIC_CENTER,
+        gesId: "ges-adm",
+      }),
+      clinicalExam("Recepção", "", 24, { clinicName: null, gesId: "ges-rec" }),
+    ],
+  },
+  scheduleSources: {
+    companyId: "c-exemplo-sem-risco",
+    today: "2026-12-01",
+    employees: [
+      [
+        "e-r1",
+        "Trabalhadora FICTÍCIA 1 (EXEMPLO)",
+        "ges-adm",
+        "Administrativo",
+        "Assistente administrativo",
+        "2022-03-01",
+      ],
+      [
+        "e-r2",
+        "Trabalhador FICTÍCIO 2 (EXEMPLO)",
+        "ges-adm",
+        "Administrativo",
+        "Assistente administrativo",
+        "2025-08-11",
+      ],
+      [
+        "e-r3",
+        "Trabalhadora FICTÍCIA 3 (EXEMPLO)",
+        "ges-rec",
+        "Recepção",
+        "Recepcionista",
+        "2024-01-15",
+      ],
+      [
+        "e-r4",
+        "Trabalhador FICTÍCIO 4 (EXEMPLO)",
+        "ges-rec",
+        "Recepção",
+        "Recepcionista",
+        "2026-12-10",
+      ],
+      [
+        "e-r5",
+        "Trabalhadora FICTÍCIA 5 (EXEMPLO)",
+        "ges-arq",
+        "Arquivo",
+        "Arquivista",
+        "2024-06-03",
+      ],
+    ].map(([id, name, gesId, gesName, jobRoleTitle, admissionDate]) => ({
+      id,
+      name,
+      status: "active",
+      gesId,
+      gesName,
+      jobRoleTitle,
+      admissionDate,
+    })),
+    examsByEmployee: {
+      "e-r1": [{ performedAt: "2025-03-02", companyId: "c-exemplo-sem-risco" }],
+      "e-r2": [{ performedAt: "2025-08-05", companyId: "c-exemplo-sem-risco" }],
+      "e-r3": [{ performedAt: "2026-01-10", companyId: "c-exemplo-sem-risco" }],
+    },
+  },
+  examiners: fictitiousExaminers,
+  identification: {
+    nomeFantasia: null,
+    phone: null,
+    address: fictitiousAddress,
+  },
+  structure: {
+    workUnits: [
+      {
+        name: "Escritório FICTÍCIO (EXEMPLO)",
+        type: "branch",
+        status: "active",
+        city: "Cidade Fictícia",
+        state: "XX",
+      },
+    ],
+    ges: [
+      {
+        id: "ges-adm",
+        name: "Administrativo",
+        workUnitName: "Escritório FICTÍCIO (EXEMPLO)",
+      },
+      { id: "ges-rec", name: "Recepção", workUnitName: "Escritório FICTÍCIO (EXEMPLO)" },
+      { id: "ges-arq", name: "Arquivo", workUnitName: "Escritório FICTÍCIO (EXEMPLO)" },
+    ],
+    gesJobRoles: [
+      {
+        gesId: "ges-adm",
+        jobRoleTitle: "Assistente administrativo",
+        workerCount: 2,
+        workSchedule: "Segunda a sexta, 09h–18h (EXEMPLO)",
+      },
+      {
+        gesId: "ges-rec",
+        jobRoleTitle: "Recepcionista",
+        workerCount: 2,
+        workSchedule: null,
+      },
+      {
+        gesId: "ges-arq",
+        jobRoleTitle: "Arquivista",
+        workerCount: 1,
+        workSchedule: "Segunda a sexta, 09h–18h (EXEMPLO)",
+      },
+    ],
+    employees: [
+      ["Administrativo", "Assistente administrativo"],
+      ["Administrativo", "Assistente administrativo"],
+      ["Recepção", "Recepcionista"],
+      ["Recepção", "Recepcionista"],
+      ["Arquivo", "Arquivista"],
+    ].map(([gesName, jobRoleTitle]) => ({
+      status: "active" as const,
+      gesName,
+      jobRoleTitle,
+      workUnitName: "Escritório FICTÍCIO (EXEMPLO)",
+    })),
+  },
+  /**
+   * Situação dos riscos por GES (v7): Administrativo com a inexistência DECLARADA pelo profissional
+   * autorizado (A); Recepção sem risco validado nem declaração (B); Arquivo só com risco aguardando
+   * validação (C). Só A gera "Inexistência de riscos ocupacionais específicos".
+   */
+  riskInventory: {
+    sourceCount: 1,
+    pendingRisks: [
+      {
+        exposureGroup: "Arquivo",
+        jobRole: "",
+        gesId: "ges-arq",
+      },
+    ],
+    absenceDeclarations: [
+      {
+        gesId: "ges-adm",
+        exposureGroup: "Administrativo",
+        jobRole: "",
+        jobRoleId: null,
+        sourceTitle: "PGR EXEMPLO do escritório FICTÍCIO",
+        sourceVersion: "Revisão 1",
+        declaredByName: "Técnica de segurança FICTÍCIA (EXEMPLO)",
+        declaredOn: "2026-11-20",
+      },
+    ],
+  },
+  signedRevisions: [],
+  interpretationCriteria: [],
+  analyticalReport: null,
+  pendingSections: pending,
+};
+
+/** Caso D: a mesma empresa sem nenhuma fonte de riscos do PGR registrada (só inspeção local). */
+const definitiveWithoutSource: PcmsoCompositionInput = {
+  ...definitiveWithoutRisks,
+  riskSources: [],
+  riskInventory: { sourceCount: 0, pendingRisks: [], absenceDeclarations: [] },
+};
+
 const samples = [
+  {
+    file: "pcmso-definitivo-com-riscos.pdf",
+    input: definitiveWithRisks,
+    logo: fictitiousLogoDataUrl(),
+    version: 5,
+  },
+  {
+    file: "pcmso-definitivo-sem-riscos.pdf",
+    input: definitiveWithoutRisks,
+    logo: null,
+    version: 1,
+  },
+  {
+    file: "pcmso-definitivo-sem-fonte.pdf",
+    input: definitiveWithoutSource,
+    logo: null,
+    version: 1,
+  },
   { file: "pcmso-exemplo-simples.pdf", input: simple, logo: null, version: 1 },
   {
     file: "pcmso-exemplo-multissetor.pdf",
@@ -842,12 +1276,25 @@ tr.cancelled td { color: #94a3b8; text-decoration: line-through; }
 </body></html>`;
 }
 
-async function convert(gotenberg: string, html: string, footer: string | null) {
+async function convert(
+  gotenberg: string,
+  html: string,
+  footer: string | null,
+  definitive: { header: string; content: ArchivedPcmsoContent } | null = null,
+) {
   const form = new FormData();
   form.append("files", new Blob([html], { type: "text/html" }), "index.html");
+  if (definitive)
+    form.append(
+      "files",
+      new Blob([definitive.header], { type: "text/html" }),
+      "header.html",
+    );
   if (footer)
     form.append("files", new Blob([footer], { type: "text/html" }), "footer.html");
-  for (const [key, value] of Object.entries(PCMSO_PDF_PAGE)) form.append(key, value);
+  const page = definitive ? pcmsoPdfPage(definitive.content) : PCMSO_PDF_PAGE;
+  for (const [key, value] of Object.entries(page)) form.append(key, value);
+  if (definitive) form.append("generateDocumentOutline", "true");
   const response = await fetch(`${gotenberg}/forms/chromium/convert/html`, {
     method: "POST",
     body: form,
@@ -863,6 +1310,13 @@ async function main() {
   mkdirSync(dir, { recursive: true });
   for (const sample of samples) {
     const content = composePcmso(sample.input);
+    // Amostra com efetivo que não fecha entre as seções (ou divergência sem sinalização) não sai.
+    const problems = content.headcount
+      ? headcountReconciliationProblems(content.headcount)
+      : [];
+    if (problems.length)
+      throw new Error(`${sample.file}: efetivo não reconciliável: ${problems.join(" ")}`);
+    const archived = content as unknown as ArchivedPcmsoContent;
     const options = {
       logoDataUrl: sample.logo,
       version: sample.version,
@@ -870,12 +1324,27 @@ async function main() {
       generatedAt: "2026-12-01T13:00:00.000Z",
       scheduleOnly: "scheduleOnly" in sample ? sample.scheduleOnly : false,
     };
-    const html = buildPcmsoPdfHtml(content, options);
+    let html = buildPcmsoPdfHtml(archived, options);
+    const header = buildPcmsoPdfHeaderHtml(archived, options);
     const target = resolve(dir, sample.file);
-    writeFileSync(
-      target,
-      await convert(gotenberg, html, buildPcmsoPdfFooterHtml(content, options)),
-    );
+    const render = (body: string) =>
+      convert(
+        gotenberg,
+        body,
+        buildPcmsoPdfFooterHtml(archived, options),
+        !options.scheduleOnly && header && isDefinitivePcmso(archived)
+          ? { header, content: archived }
+          : null,
+      );
+    let pdf = await render(html);
+    // Mesma segunda passagem do app (pcmso-pdf-core): páginas do sumário pelos destinos nomeados.
+    const ids = options.scheduleOnly ? [] : pcmsoTocAnchorIds(archived);
+    const pages = ids.length ? pdfNamedDestinationPages(pdf) : {};
+    if (ids.length && ids.every((id) => pages[id])) {
+      html = buildPcmsoPdfHtml(archived, { ...options, tocPages: pages });
+      pdf = await render(html);
+    }
+    writeFileSync(target, pdf);
     writeFileSync(target.replace(/\.pdf$/, ".html"), html);
     console.log(target);
   }
