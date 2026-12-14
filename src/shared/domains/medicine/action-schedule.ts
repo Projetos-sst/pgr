@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { dateInSaoPaulo, todayInSaoPaulo } from "../../dates";
+
 import { fiveWField } from "../safety/action-plan";
 import { EXAM_TYPE_LABELS, EXAM_TYPES, type ExamType } from "../pgr/health-exams";
 import { requiredUuid } from "../pgr/form-fields";
@@ -542,7 +544,11 @@ export const scheduleViewQuerySchema = z
   .object({
     asOf: z.preprocess(
       (v) => (v === "" || v === null ? undefined : v),
-      z.iso.date("Data de referência inválida (use AAAA-MM-DD).").optional(),
+      z.iso
+        .date("Data de referência inválida (use AAAA-MM-DD).")
+        // Mês que ainda não chegou não pode aparecer como atrasado.
+        .refine((d) => d <= todayInSaoPaulo(), "Data de referência futura não é aceita.")
+        .optional(),
     ),
     kind: z.preprocess(
       (v) => (v === "" || v === null ? undefined : v),
@@ -716,9 +722,27 @@ export type Slot = {
   performed: { on: string; evidence: string; eventId: string } | null;
 };
 
-/** Slots (ação × mês original) com o mês atual derivado dos eventos ativos da ação. */
-export function buildSlots(action: ActionInput, events: readonly EventInput[]): Slot[] {
-  const mine = activeEvents(events.filter((e) => e.actionId === action.id));
+/** Registro gravado até a data (dia civil em São Paulo); sem data = tudo. */
+export function recordedBy(e: Pick<EventInput, "recordedAt">, until: string | undefined) {
+  return !until || (dateInSaoPaulo(e.recordedAt) ?? e.recordedAt.slice(0, 10)) <= until;
+}
+
+/**
+ * Slots (ação × mês original) com o mês atual derivado dos eventos ativos da ação. Com `limits`
+ * (visão numa data de referência): só os registros gravados até `recordedUntil` (inclusive a
+ * anulação: anulado depois da referência ainda valia nela) e só a realização manual com data até
+ * `performedUntil`. Sem `limits` (gatilhos e registro de eventos): todos os registros.
+ */
+export function buildSlots(
+  action: ActionInput,
+  events: readonly EventInput[],
+  limits?: { recordedUntil: string; performedUntil: string },
+): Slot[] {
+  const mine = activeEvents(
+    events.filter(
+      (e) => e.actionId === action.id && recordedBy(e, limits?.recordedUntil),
+    ),
+  );
   const whole = mine.filter((e) => e.kind === "cancelled" && !e.slotMonth).at(-1);
   return [...new Set(action.plannedMonths.map(monthOf))].sort().map((original) => {
     const ofSlot = mine.filter((e) => e.slotMonth && monthOf(e.slotMonth) === original);
@@ -737,7 +761,13 @@ export function buildSlots(action: ActionInput, events: readonly EventInput[]): 
     }
     const cancel = ofSlot.filter((x) => x.kind === "cancelled").at(-1) ?? whole;
     const justified = ofSlot.filter((x) => x.kind === "justified").at(-1);
-    const performed = ofSlot.filter((x) => x.kind === "performed").at(-1);
+    const performed = ofSlot
+      .filter(
+        (x) =>
+          x.kind === "performed" &&
+          (!limits || (x.performedOn ?? "") <= limits.performedUntil),
+      )
+      .at(-1);
     return {
       actionId: action.id,
       original,
@@ -990,7 +1020,17 @@ export function buildActionScheduleView(input: {
   const inCycleFact = (d: string) => within(d, period.start, factLimit);
   const match = matchExamTargets(input.targets, facts, input.asOf);
   const employees = new Map(facts.employees.map((e) => [e.id, e]));
-  const actions = [...input.actions].sort((a, b) => a.itemNumber - b.itemNumber);
+  // Ação acrescentada depois da referência ainda não existia nela.
+  const addedLater = new Set(
+    activeEvents(input.events)
+      .filter(
+        (e) => e.kind === "action_added" && e.actionId && !recordedBy(e, input.asOf),
+      )
+      .map((e) => e.actionId!),
+  );
+  const actions = [...input.actions]
+    .filter((a) => !addedLater.has(a.id))
+    .sort((a, b) => a.itemNumber - b.itemNumber);
 
   const rows: ScheduleRow[] = actions.map((action) => {
     const base = {
@@ -1028,7 +1068,11 @@ export function buildActionScheduleView(input: {
         cycle,
       );
 
-    const slots = buildSlots(action, input.events);
+    // Só o que estava registrado na data de referência (o anexo do relatório é arquivado).
+    const slots = buildSlots(action, input.events, {
+      recordedUntil: input.asOf,
+      performedUntil: factLimit,
+    });
     const realization = new Map<string, Realization>();
     const inProgress = new Set<string>();
     let window: { from: string; to: string } | null = null;
@@ -1458,6 +1502,8 @@ function buildIndicators(
     const n = targets.filter(
       (t) =>
         (t.procedureCode === "0295") === clinicalScope &&
+        !t.carriedOver &&
+        monthOf(t.dueMonth) <= refMonth &&
         dismissedBefore(employees.get(t.employeeId), t.dueMonth),
     ).length;
     return n
