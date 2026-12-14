@@ -441,7 +441,8 @@ export type ReturnExamLinkRejection =
   | "other_employee"
   | "wrong_type"
   | "out_of_window"
-  | "not_late";
+  | "not_late"
+  | "after_next_absence";
 
 export const RETURN_EXAM_LINK_REJECTION_MESSAGES: Record<
   ReturnExamLinkRejection,
@@ -455,7 +456,35 @@ export const RETURN_EXAM_LINK_REJECTION_MESSAGES: Record<
   out_of_window: `O exame precisa ter sido feito no dia do retorno ou até ${RETURN_EXAM_LINK_WINDOW_DAYS} dias antes, e não antes do início do afastamento. Exame feito depois do retorno: use o vínculo com atraso, com o motivo.`,
   not_late:
     "O vínculo com atraso é só para exame feito depois da data do retorno. Exame feito até o dia do retorno usa o vínculo normal.",
+  after_next_absence:
+    "O exame com atraso precisa ser anterior ao início do afastamento seguinte do funcionário.",
 };
+
+/**
+ * Início do afastamento seguinte de cada afastamento (mesmo funcionário, não cancelado). Limite
+ * superior do vínculo com atraso (revisão F6a, P2).
+ */
+export function nextAbsenceStarts(
+  list: readonly {
+    id: string;
+    employeeId: string;
+    startsOn: string;
+    cancelledAt: string | Date | null;
+  }[],
+): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  const valid = list.filter((a) => !a.cancelledAt);
+  for (const a of list) {
+    const next = valid
+      .filter(
+        (b) => b.employeeId === a.employeeId && b.id !== a.id && b.startsOn > a.startsOn,
+      )
+      .map((b) => b.startsOn)
+      .sort()[0];
+    out.set(a.id, next ?? null);
+  }
+  return out;
+}
 
 /**
  * Regra fechada do vínculo: mesmo funcionário, tipo retorno ao trabalho e data na janela. Com
@@ -470,7 +499,8 @@ export function checkReturnExamLink(
     cancelledAt: string | Date | null;
   },
   exam: { employeeId: string; examType: string; performedAt: string },
-  options: { late?: boolean } = {},
+  /** `nextStartsOn`: início do afastamento seguinte; o exame com atraso é anterior a ele. */
+  options: { late?: boolean; nextStartsOn?: string | null } = {},
 ): { ok: true } | { ok: false; reason: ReturnExamLinkRejection } {
   if (absence.cancelledAt) return { ok: false, reason: "cancelled" };
   const window = returnExamLinkWindow(absence);
@@ -478,10 +508,12 @@ export function checkReturnExamLink(
   if (exam.employeeId !== absence.employeeId)
     return { ok: false, reason: "other_employee" };
   if (exam.examType !== "return_to_work") return { ok: false, reason: "wrong_type" };
-  if (options.late)
-    return exam.performedAt > window.to
-      ? { ok: true }
-      : { ok: false, reason: "not_late" };
+  if (options.late) {
+    if (exam.performedAt <= window.to) return { ok: false, reason: "not_late" };
+    if (options.nextStartsOn && exam.performedAt >= options.nextStartsOn)
+      return { ok: false, reason: "after_next_absence" };
+    return { ok: true };
+  }
   if (exam.performedAt < window.from || exam.performedAt > window.to)
     return { ok: false, reason: "out_of_window" };
   return { ok: true };
@@ -513,6 +545,8 @@ export function assessReturnExamLink(
   exams: readonly ReturnExamRef[],
   /** Afastamento seguinte da cadeia contígua (D6.2): a pendência fica no último. */
   continuesIn: string | null = null,
+  /** Início do afastamento seguinte (qualquer causa): limite do vínculo com atraso. */
+  nextStartsOn: string | null = null,
 ): ReturnExamLinkView {
   const window = absence.cancelledAt ? null : returnExamLinkWindow(absence);
   const candidates = window
@@ -533,6 +567,7 @@ export function assessReturnExamLink(
           .filter(
             (e) =>
               e.performedAt > returnedOn &&
+              (nextStartsOn === null || e.performedAt < nextStartsOn) &&
               (e.linkedAbsenceId === null || e.linkedAbsenceId === absence.id),
           )
           .map((e) => ({ id: e.id, performedAt: e.performedAt }))
@@ -563,7 +598,7 @@ export function assessReturnExamLink(
         examType: "return_to_work",
         performedAt: linked.performedAt,
       },
-      { late },
+      { late, nextStartsOn },
     ).ok;
   if (assessment.status === "cancelled")
     return {

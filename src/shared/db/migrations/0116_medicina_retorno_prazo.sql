@@ -50,6 +50,16 @@ BEGIN
         RAISE EXCEPTION 'O vínculo com atraso é só para exame feito depois da data do retorno.'
           USING ERRCODE = '23514';
       END IF;
+      -- Revisão F6a (P2): o exame com atraso é anterior ao início do afastamento seguinte.
+      IF EXISTS (
+        SELECT 1 FROM public.employee_absences nxt
+        WHERE nxt.org_id = NEW.org_id AND nxt.employee_id = NEW.employee_id
+          AND nxt.id <> NEW.id AND nxt.cancelled_at IS NULL
+          AND nxt.starts_on > NEW.starts_on AND nxt.starts_on <= exam.performed_at
+      ) THEN
+        RAISE EXCEPTION 'O exame com atraso precisa ser anterior ao início do afastamento seguinte.'
+          USING ERRCODE = '23514';
+      END IF;
     ELSIF exam.performed_at > NEW.returned_on
        OR exam.performed_at < greatest(NEW.starts_on, NEW.returned_on - 15) THEN
       RAISE EXCEPTION 'Exame de retorno fora da regra do vínculo (funcionário, tipo ou data).'

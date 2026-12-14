@@ -4,6 +4,7 @@ import {
   assessAbsence,
   assessReturnExamLink,
   chainContiguousAbsences,
+  nextAbsenceStarts,
   PENDING_RETURN_EXAM_STATUSES,
   type AbsenceCause,
   type ReturnExamRef,
@@ -336,6 +337,7 @@ export function onDemandPendings(input: {
   const out: OnDemandPending[] = [];
   // F6a (D6.2): afastamentos contíguos da mesma causa somam; a pendência fica no último.
   const chains = chainContiguousAbsences(input.absences);
+  const nextStarts = nextAbsenceStarts(input.absences);
   for (const a of input.absences) {
     if (a.cancelledAt) continue;
     const last = a.returnedOn ?? a.endsOn;
@@ -348,7 +350,13 @@ export function onDemandPendings(input: {
       input.today,
       chain,
     );
-    const link = assessReturnExamLink(a, assessment, exams, chain?.continuesIn ?? null);
+    const link = assessReturnExamLink(
+      a,
+      assessment,
+      exams,
+      chain?.continuesIn ?? null,
+      nextStarts.get(a.id) ?? null,
+    );
     if (!PENDING_RETURN_EXAM_STATUSES.includes(link.status)) continue;
     out.push({
       kind: "return_to_work",

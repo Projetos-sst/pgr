@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, ne, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -508,13 +508,31 @@ export async function linkAbsenceReturnExam(
           .for("share");
         if (!exam)
           throw new ReferenceNotFoundError("Exame não encontrado neste escritório.");
-        const check = checkReturnExamLink(row, exam, { late: !!late });
+        // Revisão F6a (P2): o exame com atraso é anterior ao início do afastamento seguinte.
+        const [next] = late
+          ? await tx
+              .select({ startsOn: absences.startsOn })
+              .from(absences)
+              .where(
+                and(
+                  eq(absences.orgId, ctx.tenantId),
+                  eq(absences.employeeId, row.employeeId),
+                  ne(absences.id, row.id),
+                  isNull(absences.cancelledAt),
+                  gt(absences.startsOn, row.startsOn),
+                ),
+              )
+              .orderBy(asc(absences.startsOn))
+              .limit(1)
+          : [];
+        const check = checkReturnExamLink(row, exam, {
+          late: !!late,
+          nextStartsOn: next?.startsOn ?? null,
+        });
         if (!check.ok)
           throw new ValidationError(RETURN_EXAM_LINK_REJECTION_MESSAGES[check.reason]);
-        if (
-          row.returnExamId === exam.id &&
-          (row.returnExamLinkBasis === "late") === !!late
-        )
+        // Mesmo exame na janela: nada muda. Com atraso, o motivo novo é regravado (nit da revisão).
+        if (row.returnExamId === exam.id && row.returnExamLinkBasis !== "late" && !late)
           return row;
         const [taken] = await tx
           .select({ id: absences.id })

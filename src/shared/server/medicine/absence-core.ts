@@ -16,6 +16,7 @@ import {
   assessReturnExamLink,
   chainContiguousAbsences,
   matchesReturnExamFilter,
+  nextAbsenceStarts,
   type AbsenceChainLink,
   type ReturnExamRef,
 } from "@/shared/domains/medicine/absences";
@@ -34,6 +35,8 @@ function withAssessment(
   today: string,
   /** NOB-110 (F6a, D6.2): posição na cadeia de afastamentos contíguos. */
   chain: AbsenceChainLink | null = null,
+  /** Início do afastamento seguinte (limite do vínculo com atraso; revisão F6a). */
+  nextStartsOn: string | null = null,
 ) {
   const assessment = assessAbsence(
     row,
@@ -53,6 +56,7 @@ function withAssessment(
       assessment,
       returnExams,
       chain?.continuesIn ?? null,
+      nextStartsOn,
     ),
   };
 }
@@ -70,8 +74,17 @@ export async function listAbsences(
   const { rows, returnExams } = await repo.listEmployeeAbsences(ctx, employee);
   const today = todayInSaoPaulo();
   const chains = chainContiguousAbsences(rows);
+  const next = nextAbsenceStarts(rows);
   return rows
-    .map((row) => withAssessment(row, returnExams, today, chains.get(row.id) ?? null))
+    .map((row) =>
+      withAssessment(
+        row,
+        returnExams,
+        today,
+        chains.get(row.id) ?? null,
+        next.get(row.id) ?? null,
+      ),
+    )
     .filter((item) => matchesReturnExamFilter(item.returnExamLink.status, returnExam));
 }
 
@@ -80,8 +93,9 @@ export async function getAbsence(ctx: TenantContext, id: string) {
   // A cadeia contígua (F6a, D6.2) depende dos outros afastamentos do funcionário.
   const { rows } = await repo.listEmployeeAbsences(ctx, data.absence.employeeId);
   const chain = chainContiguousAbsences(rows).get(data.absence.id) ?? null;
+  const next = nextAbsenceStarts(rows).get(data.absence.id) ?? null;
   return {
-    ...withAssessment(data.absence, data.returnExams, todayInSaoPaulo(), chain),
+    ...withAssessment(data.absence, data.returnExams, todayInSaoPaulo(), chain, next),
     events: data.events,
   };
 }
