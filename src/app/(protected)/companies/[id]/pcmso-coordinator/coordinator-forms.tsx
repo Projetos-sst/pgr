@@ -17,6 +17,16 @@ import {
 } from "../../../_ui/form";
 import { useActionFeedback } from "../../../_ui/use-action-feedback";
 
+/** Campos opcionais do termo de transferência: só vão quando preenchidos. */
+function optionalTerm(fd: FormData, names: string[]) {
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const value = String(fd.get(name) ?? "").trim();
+      return value ? [[name, value]] : [];
+    }),
+  );
+}
+
 type Option = { id: string; label: string; hasRqe: boolean; hasUf: boolean };
 
 const describeCoordinatorPath = pathDescriber({
@@ -58,7 +68,7 @@ export function DesignateCoordinatorForm({
           medicoId: fd.get("medicoId"),
           startsOn: fd.get("startsOn"),
           rqeExceptionReason: fd.get("rqeExceptionReason") ?? "",
-          physicalArchiveNote: fd.get("physicalArchiveNote") ?? "",
+          ...optionalTerm(fd, ["physicalArchiveNote"]),
         }),
       {
         // A justificativa só está na tela para médico sem RQE.
@@ -168,8 +178,7 @@ export function CloseCoordinatorForm({
         closePcmsoCoordinatorAction(companyId, assignmentId, {
           endsOn: fd.get("endsOn"),
           endReason: fd.get("endReason"),
-          custodianNote: fd.get("custodianNote") ?? "",
-          physicalArchiveNote: fd.get("physicalArchiveNote") ?? "",
+          ...optionalTerm(fd, ["custodianNote", "physicalArchiveNote"]),
         }),
       { slots: ["endsOn", "endReason", "custodianNote", "physicalArchiveNote"] },
     );
