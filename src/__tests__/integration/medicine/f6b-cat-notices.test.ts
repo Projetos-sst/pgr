@@ -356,4 +356,40 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     });
     expect((await getPendingItems("org_a")).catNoticesPendingTotal).toBe(0);
   });
+
+  // Revisão independente (P2): a nota livre da indicação é só dos clínicos.
+  it("nota da indicação só para clínicos (autor, examinador, coordenador); equipe não recebe", async () => {
+    const created = await createCatNotice(examiner, I.employeeA, body());
+    const note = "Avaliar os demais trabalhadores do mesmo setor (7.5.19.6).";
+    for (const ctx of [examiner, coordinator])
+      expect((await getCatNotice(ctx, created.id)).note).toBe(note);
+    expect((await getCatNotice(staff, created.id)).note).toBeNull();
+    expect((await listEmployeeCatNotices(staff, I.employeeA))[0].note).toBeNull();
+    expect((await listCompanyCatNotices(owner, I.companyA))[0].note).toBeNull();
+    const res = await GET_ONE(req(staff), params(created.id));
+    expect((await res.json()).note).toBeNull();
+    const list = await LIST(req(other), params(I.employeeA));
+    expect((await list.json())[0].note).toBeNull();
+    // A equipe ainda vê a indicação, a data e o desfecho.
+    expect(await getCatNotice(staff, created.id)).toMatchObject({
+      eventOn: today,
+      status: "pending_employer",
+    });
+  });
+
+  // Revisão independente (P2): trabalhador que muda para empresa sem Medicina.
+  it("trabalhador transferido para empresa sem Medicina: a indicação segue listada e o desfecho alcançável", async () => {
+    const created = await createCatNotice(examiner, I.employeeA, body());
+    await admin`update employees set company_id = ${M.companyA3} where id = ${I.employeeA}`;
+    const items = await listEmployeeCatNotices(staff, I.employeeA);
+    expect(items.map((n) => n.id)).toEqual([created.id]);
+    expect(
+      (
+        await recordCatNoticeEvent(staff, created.id, {
+          kind: "not_issued",
+          note: "Organização avaliou e não emitiu.",
+        })
+      ).status,
+    ).toBe("not_issued");
+  });
 });
