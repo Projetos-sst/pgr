@@ -78,10 +78,13 @@ export async function getPendingItems(orgId: string): Promise<PendingItemGroups>
       riskChangeExamsPending: riskChanges.slice(0, CAP).map((r) => ({
         id: r.changeId,
         primary: r.employeeName,
+        overdue: r.status === "overdue",
         secondary: `${r.statusLabel}${r.deadline ? ` · prazo ${r.deadline}` : ""}`,
         href: `/employees/${r.employeeId}`,
       })),
       riskChangeExamsPendingTotal: riskChanges.length,
+      riskChangeExamsOverdueTotal: riskChanges.filter((r) => r.status === "overdue")
+        .length,
       pgrsExpired: pgrsExpired.map((r) => ({
         id: r.id,
         primary: r.company ?? "PGR",

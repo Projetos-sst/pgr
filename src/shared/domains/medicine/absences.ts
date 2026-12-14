@@ -415,6 +415,11 @@ export type ReturnExamLinkView = {
   window: { from: string; to: string } | null;
   /** Exames de retorno do funcionário que cabem na janela e estão livres. */
   candidates: { id: string; performedAt: string }[];
+  /**
+   * NOB-110 (F6a, D6.3): exames de retorno livres feitos DEPOIS do retorno confirmado, que só
+   * entram como "cumprido com atraso", com motivo.
+   */
+  lateCandidates: { id: string; performedAt: string }[];
   reference: "NR-7 7.5.9";
 };
 
@@ -521,6 +526,18 @@ export function assessReturnExamLink(
         .map((e) => ({ id: e.id, performedAt: e.performedAt }))
         .sort((a, b) => (a.performedAt < b.performedAt ? 1 : -1))
     : [];
+  const returnedOn = absence.returnedOn;
+  const lateCandidates =
+    window && returnedOn
+      ? exams
+          .filter(
+            (e) =>
+              e.performedAt > returnedOn &&
+              (e.linkedAbsenceId === null || e.linkedAbsenceId === absence.id),
+          )
+          .map((e) => ({ id: e.id, performedAt: e.performedAt }))
+          .sort((a, b) => (a.performedAt < b.performedAt ? -1 : 1))
+      : [];
   const lastDay = lastDayOf({
     endsOn: absence.endsOn ?? null,
     returnedOn: absence.returnedOn,
@@ -529,6 +546,7 @@ export function assessReturnExamLink(
   const base = {
     window,
     candidates,
+    lateCandidates,
     reference: "NR-7 7.5.9" as const,
     dueOn: required && lastDay ? addDays(lastDay, 1) : null,
   };

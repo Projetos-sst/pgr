@@ -54,6 +54,7 @@ const describeAbsencePath = pathDescriber({
     returnedOn: "Retorno confirmado em",
     reason: "Motivo do cancelamento",
     healthExamId: "Exame de retorno",
+    late: "Cumprido com atraso",
   },
 });
 
@@ -80,9 +81,12 @@ function ReturnExamLink({ item }: { item: AbsenceItem }) {
     <div className={`mt-1 flex flex-col gap-2 rounded p-2 ${LINK_TONE[link.status]}`}>
       <p role="status">
         <strong>{RETURN_EXAM_LINK_STATUS_LABELS[link.status]}:</strong> {link.reason}
+        {link.dueOn && link.status !== "linked" && link.status !== "linked_late"
+          ? ` Prazo: ${fmt(link.dueOn)}.`
+          : ""}
       </p>
       <FormError message={feedback.formError} details={feedback.details} />
-      {link.status === "linked" ? (
+      {link.status === "linked" || link.status === "linked_late" ? (
         <button
           type="button"
           disabled={pending}
@@ -128,7 +132,63 @@ function ReturnExamLink({ item }: { item: AbsenceItem }) {
           </p>
         )
       ) : null}
+      {link.status === "missing" && link.lateCandidates.length ? (
+        <LateReturnExamLink item={item} />
+      ) : null}
     </div>
+  );
+}
+
+/**
+ * Vínculo "cumprido com atraso" (NOB-110, F6a, D6.3): exame de retorno feito DEPOIS do retorno
+ * confirmado, com motivo obrigatório. Não apaga o atraso: a situação fica "cumprido com atraso".
+ */
+function LateReturnExamLink({ item }: { item: AbsenceItem }) {
+  const { pending, feedback, run } = useRun();
+  const [choice, setChoice] = useState("");
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-semibold underline">
+        Vincular exame feito depois do retorno (cumprido com atraso)
+      </summary>
+      <form
+        className="mt-2 flex flex-col gap-2"
+        onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          run(
+            () =>
+              linkAbsenceReturnExamAction(item.id, {
+                healthExamId: choice || null,
+                late: { reason: fd.get("lateReason") },
+              }),
+            { slots: ["healthExamId", "late"] },
+          );
+        }}
+      >
+        <FormError message={feedback.formError} details={feedback.details} />
+        <SelectField
+          label="Exame de retorno feito depois do retorno"
+          name="healthExamId"
+          value={choice}
+          onChange={setChoice}
+          required
+          emptyLabel="— selecione —"
+          options={item.returnExamLink.lateCandidates.map((c) => ({
+            value: c.id,
+            label: `Retorno ao trabalho em ${fmt(c.performedAt)}`,
+          }))}
+          error={feedback.fields.healthExamId}
+        />
+        <TextField
+          label="Motivo do atraso (sem dado clínico)"
+          name="lateReason"
+          required
+          error={feedback.fields.late}
+        />
+        <SubmitButton pending={pending} label="Vincular com atraso" />
+      </form>
+    </details>
   );
 }
 
@@ -328,6 +388,13 @@ export function AbsencesSection({
                           ? "Nenhum exame de retorno registrado (o agendamento não é controlado aqui)."
                           : ""}
                     </p>
+                    {a.chain && a.chain.absences > 1 ? (
+                      <p className="text-text-subtle mt-1 text-xs">
+                        Continuação sem dia de trabalho de {a.chain.absences - 1}{" "}
+                        afastamento(s) anterior(es) pela mesma causa: a duração conta
+                        desde {fmt(a.chain.startsOn)} ({a.chain.days} dia(s)).
+                      </p>
+                    ) : null}
                     <ReturnExamLink item={item} />
                     <ReturnCorrection item={item} />
                     {a.socialSecurityReferral?.flagged ? (

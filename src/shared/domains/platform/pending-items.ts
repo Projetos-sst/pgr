@@ -3,6 +3,8 @@ export type PendingItem = {
   primary: string;
   secondary: string;
   href: string;
+  /** Já passou do prazo (quando o grupo distingue). */
+  overdue?: boolean;
 };
 
 export type PendingItemGroups = {
@@ -15,4 +17,6 @@ export type PendingItemGroups = {
    */
   riskChangeExamsPending: PendingItem[];
   riskChangeExamsPendingTotal: number;
+  /** Dos pendentes, quantos já passaram do prazo (data da mudança). */
+  riskChangeExamsOverdueTotal: number;
 };

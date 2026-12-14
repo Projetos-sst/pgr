@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import {
   CLINICAL_NOTE_MAX,
   WORK_RESTRICTION_MAX,
+  WORK_RESTRICTION_KIND_LABELS,
 } from "@/shared/domains/medicine/clinical-record";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
@@ -76,7 +77,8 @@ export function WorkRestrictionForm({
     run(
       () =>
         recordWorkRestrictionAction(examId, {
-          kind: "restriction",
+          // NOB-110 (F6a, D6.4): retorno gradativo é comunicado como a restrição (sem diagnóstico).
+          kind: fd.get("kind") === "gradual_return" ? "gradual_return" : "restriction",
           restriction: fd.get("restriction") ?? "",
         }),
       { slots: ["restriction"], onOk: () => form.reset() },
@@ -86,6 +88,17 @@ export function WorkRestrictionForm({
     <div className="flex flex-col gap-3">
       <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <FormError message={feedback.formError} details={feedback.details} />
+        <fieldset className="flex flex-wrap gap-4 text-sm">
+          <legend className="sr-only">Tipo de comunicação</legend>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="kind" value="restriction" defaultChecked />
+            {WORK_RESTRICTION_KIND_LABELS.restriction}
+          </label>
+          <label className="flex items-center gap-2">
+            <input type="radio" name="kind" value="gradual_return" />
+            {WORK_RESTRICTION_KIND_LABELS.gradual_return}
+          </label>
+        </fieldset>
         <TextAreaField
           label="Restrição comunicada ao RH"
           name="restriction"

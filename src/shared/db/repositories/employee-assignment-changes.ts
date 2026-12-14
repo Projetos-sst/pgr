@@ -31,11 +31,10 @@ import { healthExams } from "../schema/health-exams";
 import { jobRoles } from "../schema/job-roles";
 import { medicalRiskEntries, medicalRiskSources } from "../schema/medical-risk-sources";
 import { auditedTenantWrite } from "./audited-write";
-import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { actorTx } from "./clinical-records";
 import { activeHealthExam } from "./health-exams";
 import { getInternalMedicalSources } from "./medical-risk-sources";
-import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
+import { assertActorIsCompanyCoordinator } from "./medico-user-links";
 
 /**
  * Histórico de lotação e mudança de riscos (NOB-110, F6a, lacuna 5; NR-7 7.5.10). O histórico é
@@ -520,9 +519,6 @@ export async function previewAssignmentRiskChange(
   });
 }
 
-const COORDINATOR_ONLY =
-  "Só o médico coordenador do PCMSO em vigor na empresa, pela conta vinculada, avalia a mudança de riscos.";
-
 /**
  * Avaliação do coordenador em vigor (D5.5): exige ou dispensa o exame, com justificativa. Só
  * inclusão; a mais recente prevalece. O banco repete a regra (policy de autoria).
@@ -547,11 +543,12 @@ export async function recordRiskChangeAssessment(
         if (!change) throw new NotFoundError();
         if (!(await medicineEnabledTx(tx, orgId, change.companyId)))
           throw new ForbiddenError("Serviço não habilitado para esta empresa.");
-        const clinical = await actorClinicalMedicoIdsTx(tx, orgId);
-        if (!clinical.length) throw new ForbiddenError(COORDINATOR_ONLY);
-        const inForce = await assignmentInForceTodayTx(tx, orgId, change.companyId);
-        if (!inForce || !clinical.includes(inForce.medicoId))
-          throw new ForbiddenError(COORDINATOR_ONLY);
+        // Mesma regra das outras ações do coordenador (vínculo verificado + designação em vigor).
+        const { medicoId } = await assertActorIsCompanyCoordinator(
+          tx,
+          ctx,
+          change.companyId,
+        );
         const [system] = await tx
           .select({ outcome: assessments.outcome })
           .from(assessments)
@@ -571,7 +568,7 @@ export async function recordRiskChangeAssessment(
           kind: values.kind,
           outcome: system?.outcome ?? "unknown",
           justification: values.justification,
-          medicoId: inForce.medicoId,
+          medicoId,
           actorUserId: ctx.userId,
         });
         const derived = await deriveTx(

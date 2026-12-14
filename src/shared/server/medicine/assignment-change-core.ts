@@ -3,6 +3,7 @@ import "server-only";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { todayInSaoPaulo } from "@/shared/dates";
 import * as repo from "@/shared/db/repositories/employee-assignment-changes";
+import { isActorCompanyCoordinator } from "@/shared/db/repositories/medico-user-links";
 import {
   assignmentPreviewSchema,
   previewMessage,
@@ -18,13 +19,26 @@ const changeUuid = (id: string) => requiredUuid("Mudança de lotação inválida
  * Mesmo Zod e mesmo repositório nas duas superfícies.
  */
 
-/** Histórico de lotação do funcionário com a situação do exame de mudança de riscos. */
+/**
+ * Histórico de lotação do funcionário com a situação do exame de mudança de riscos. `canAssess`
+ * diz se a conta da sessão é a coordenadora em vigor da empresa da mudança (a tela só mostra a
+ * ação a quem pode executá-la; o banco e o repositório repetem a regra).
+ */
 export async function listAssignmentChanges(ctx: TenantContext, employeeId: string) {
-  return repo.listEmployeeAssignmentChanges(
+  const items = await repo.listEmployeeAssignmentChanges(
     ctx,
     employeeUuid(employeeId),
     todayInSaoPaulo(),
   );
+  const coordinates = new Map<string, boolean>();
+  for (const companyId of new Set(
+    items.filter((i) => i.riskChange).map((i) => i.companyId),
+  ))
+    coordinates.set(companyId, await isActorCompanyCoordinator(ctx, companyId));
+  return items.map((item) => ({
+    ...item,
+    canAssess: !!item.riskChange && (coordinates.get(item.companyId) ?? false),
+  }));
 }
 
 /**

@@ -67,7 +67,7 @@ export async function listHealthExamsAction(
 
 export async function getHealthExamAction(
   id: string,
-): Promise<ActionResult<HealthExamRecord>> {
+): Promise<ActionResult<repo.HealthExamDetail>> {
   return officeAction("pgr.health-exams.get", async ({ tenantId }) => {
     const exam = await repo.getHealthExamById(tenantId, id);
     if (!exam) throw new NotFoundError();
