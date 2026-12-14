@@ -118,9 +118,16 @@ export default async function EmployeeDetailPage({
   // Afastamentos (NOB-139): só com Medicina habilitada na empresa; sem dado clínico.
   const absencesResult =
     medicineState === "enabled" ? await listAbsencesAction(employee.id) : null;
-  // Indicações de CAT do médico (NOB-110, F6b): só com Medicina na empresa; sem CID/diagnóstico.
+  // Indicações de CAT do médico (NOB-110, F6b): sem CID/diagnóstico; a nota livre só para
+  // clínicos. Listadas pela empresa da indicação: quem mudou para empresa sem Medicina continua
+  // com a indicação e o desfecho alcançáveis (link de /pending-items).
+  const catNoticesLoaded = await listEmployeeCatNoticesAction(employee.id);
   const catNoticesResult =
-    medicineState === "enabled" ? await listEmployeeCatNoticesAction(employee.id) : null;
+    medicineState === "enabled" ||
+    !catNoticesLoaded.ok ||
+    catNoticesLoaded.data.length > 0
+      ? catNoticesLoaded
+      : null;
   const pendingCat =
     catNoticesResult?.ok &&
     catNoticesResult.data.some((n) => n.availableEvents.includes("cat_registered"));
