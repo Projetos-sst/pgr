@@ -1,0 +1,283 @@
+/**
+ * F6c2 (NOB-110, lacuna 8): telas da imunização ocupacional. Erro aparece como erro (nunca
+ * vazio); criar/alterar só para o coordenador; registrar e anular só para quem pode; a situação
+ * por GES não traz nomes; /pending-items mostra o GES sem a pessoa. As Server Actions novas são
+ * mocadas (a página importa `next/cache` por elas). Dados fictícios.
+ */
+import { render, screen } from "@testing-library/react";
+
+jest.mock("@/shared/auth/page-guards", () => ({ requireOfficeStaffPage: jest.fn() }));
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: jest.fn(), push: jest.fn() }),
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+const listRequirements = jest.fn();
+const pendencies = jest.fn();
+jest.mock("@/shared/server/actions/medicine/immunization", () => ({
+  listImmunizationRequirementsAction: (...a: unknown[]) => listRequirements(...a),
+  immunizationPendenciesAction: (...a: unknown[]) => pendencies(...a),
+  createImmunizationRequirementAction: jest.fn(),
+  updateImmunizationRequirementAction: jest.fn(),
+  recordImmunizationAction: jest.fn(),
+  voidImmunizationRecordAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/companies", () => ({
+  getCompanyAction: async () => ({
+    ok: true,
+    data: { id: "c1", razaoSocial: "Empresa Fictícia" },
+  }),
+}));
+const summary = jest.fn();
+const pendingItems = jest.fn();
+jest.mock("@/shared/server/actions/platform/dashboard", () => ({
+  getDashboardSummaryAction: () => summary(),
+}));
+jest.mock("@/shared/server/actions/platform/pending-items", () => ({
+  getPendingItemsAction: () => pendingItems(),
+}));
+jest.mock("@/shared/server/actions/platform/team", () => ({
+  listTeamMembers: async () => ({ ok: true, data: { total: 1 } }),
+}));
+
+import CompanyImmunizationPage from "@/app/(protected)/companies/[id]/immunization/page";
+import { ImmunizationSection } from "@/app/(protected)/employees/[id]/_components/immunization-section";
+import PendingItemsPage from "@/app/(protected)/pending-items/page";
+import type {
+  EmployeeImmunizationView,
+  ImmunizationRequirementView,
+} from "@/shared/domains/medicine/immunization";
+
+const requirement: ImmunizationRequirementView = {
+  id: "r1",
+  companyId: "c1",
+  gesId: "g1",
+  gesName: "GES Fictício",
+  vaccineName: "Vacina Fictícia",
+  requiredDoses: 2,
+  boosterMonths: 120,
+  basisReference: "Recomendação fictícia do Ministério da Saúde.",
+  linkedRiskDescription: null,
+  status: "active",
+  statusLabel: "Ativo",
+  authorName: "Dra. Fictícia",
+  createdAt: "2026-12-01T10:00:00.000Z",
+  updatedAt: "2026-12-01T10:00:00.000Z",
+};
+const okPendencies = {
+  ok: true,
+  data: {
+    companyId: "c1",
+    items: [
+      {
+        gesId: "g1",
+        gesName: "GES Fictício",
+        workers: 3,
+        requirements: 1,
+        upToDate: 1,
+        pending: 1,
+        overdue: 1,
+        notAdministered: 0,
+        workersWithPendency: 2,
+      },
+    ],
+    totals: { workersWithPendency: 2, pending: 1, overdue: 1 },
+  },
+};
+const renderCompanyPage = async () =>
+  render(await CompanyImmunizationPage({ params: Promise.resolve({ id: "c1" }) }));
+
+describe("/companies/[id]/immunization", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("coordenador vê criar e alterar; a referência aparece; situação sem nomes", async () => {
+    listRequirements.mockResolvedValue({
+      ok: true,
+      data: {
+        companyId: "c1",
+        companyName: "Empresa Fictícia",
+        items: [requirement],
+        gesOptions: [{ id: "g1", name: "GES Fictício" }],
+        canManage: true,
+      },
+    });
+    pendencies.mockResolvedValue(okPendencies);
+    await renderCompanyPage();
+    expect(screen.getByText("Novo requisito")).toBeInTheDocument();
+    expect(screen.getByText("Alterar ou retirar")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Referência: Recomendação fictícia do Ministério da Saúde/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("cell", { name: "GES Fictício" })).toBeInTheDocument();
+    expect(screen.getByRole("table")).not.toHaveTextContent(/Fulano|trabalhador fictício/i);
+  });
+
+  it("equipe não coordenadora não vê as ações", async () => {
+    listRequirements.mockResolvedValue({
+      ok: true,
+      data: {
+        companyId: "c1",
+        companyName: "Empresa Fictícia",
+        items: [requirement],
+        gesOptions: [],
+        canManage: false,
+      },
+    });
+    pendencies.mockResolvedValue(okPendencies);
+    await renderCompanyPage();
+    expect(screen.queryByText("Novo requisito")).toBeNull();
+    expect(screen.queryByText("Alterar ou retirar")).toBeNull();
+    expect(
+      screen.getByText(/Só o médico coordenador do PCMSO em vigor/),
+    ).toBeInTheDocument();
+  });
+
+  it("erro de carga é erro, nunca vazio; FORBIDDEN mostra a mensagem", async () => {
+    listRequirements.mockResolvedValue({
+      ok: false,
+      error: { code: "UNEXPECTED", message: "falhou" },
+    });
+    pendencies.mockResolvedValue({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "Serviço não habilitado para esta empresa." },
+    });
+    await renderCompanyPage();
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toHaveTextContent("Não foi possível carregar os requisitos");
+    expect(alerts[1]).toHaveTextContent("Serviço não habilitado");
+    expect(screen.queryByText(/Nenhum requisito de imunização ativo/)).toBeNull();
+    expect(screen.queryByText(/Nenhum GES com requisito/)).toBeNull();
+  });
+});
+
+const view = (
+  extra: Partial<EmployeeImmunizationView> = {},
+): EmployeeImmunizationView => ({
+  employeeId: "e1",
+  companyId: "c1",
+  gesId: "g1",
+  gesName: "GES Fictício",
+  situations: [
+    {
+      requirementId: "r1",
+      vaccineName: "Vacina Fictícia",
+      basisReference: "Recomendação fictícia.",
+      boosterMonths: null,
+      status: "no_record",
+      bucket: "pending",
+      label: "Pendente: sem registro de dose",
+      primaryDoses: 0,
+      requiredDoses: 2,
+      lastDoseOn: null,
+      nextDueOn: null,
+      notAdministeredReason: null,
+    },
+  ],
+  records: [],
+  vaccineOptions: ["Vacina Fictícia"],
+  canRecord: true,
+  ...extra,
+});
+
+describe("ImmunizationSection", () => {
+  it("erro de carga aparece como erro, nunca como vazio", () => {
+    render(<ImmunizationSection employeeId="e1" view={null} loadError="falhou" />);
+    expect(screen.getByRole("alert")).toHaveTextContent("falhou");
+    expect(screen.queryByText("Nenhum registro de imunização.")).toBeNull();
+  });
+
+  it("sem dado é pendente, nunca em dia; registrar só para quem pode", () => {
+    const { rerender } = render(
+      <ImmunizationSection employeeId="e1" view={view()} loadError={null} />,
+    );
+    expect(screen.getByText("Pendente")).toBeInTheDocument();
+    expect(screen.queryByText("Em dia")).toBeNull();
+    expect(screen.getByText("Registrar dose ou não aplicação")).toBeInTheDocument();
+    rerender(
+      <ImmunizationSection
+        employeeId="e1"
+        view={view({ canRecord: false })}
+        loadError={null}
+      />,
+    );
+    expect(screen.queryByText("Registrar dose ou não aplicação")).toBeNull();
+  });
+
+  it("anular só aparece no registro anulável; anulado fica marcado", () => {
+    const base = {
+      vaccineName: "Vacina Fictícia",
+      doseLabel: "1",
+      doseLabelText: "1ª dose",
+      administeredOn: "2026-01-10",
+      evidenceType: "card_presented" as const,
+      evidenceLabel: "Cartão de vacinação apresentado",
+      notAdministeredReason: null,
+      notAdministeredLabel: null,
+      voidsId: null,
+      voidReason: null,
+      recordedAt: "2026-01-10T12:00:00.000Z",
+    };
+    render(
+      <ImmunizationSection
+        employeeId="e1"
+        view={view({
+          records: [
+            { ...base, id: "a", kind: "dose", voided: false, canVoid: true },
+            { ...base, id: "b", kind: "dose", voided: true, canVoid: false },
+          ],
+        })}
+        loadError={null}
+      />,
+    );
+    expect(screen.getAllByText("Anular")).toHaveLength(1);
+    expect(screen.getByText(/· anulado/)).toBeInTheDocument();
+  });
+
+  it("trabalhador sem GES: nenhum requisito se aplica (texto explícito)", () => {
+    render(
+      <ImmunizationSection
+        employeeId="e1"
+        view={view({ gesId: null, situations: [], canRecord: false, vaccineOptions: [] })}
+        loadError={null}
+      />,
+    );
+    expect(screen.getByText(/Trabalhador sem GES/)).toBeInTheDocument();
+  });
+});
+
+describe("/pending-items — imunização por GES", () => {
+  const zeros = new Proxy({}, { get: () => 0 });
+  const itemsWith = (extra: Record<string, unknown>) =>
+    new Proxy(extra, {
+      get: (target, key: string) =>
+        key in target ? target[key] : key.endsWith("Total") ? 0 : [],
+    });
+
+  it("mostra o GES e as contagens; atrasado conta como vencido", async () => {
+    summary.mockResolvedValue({ ok: true, data: { pending: zeros } });
+    pendingItems.mockResolvedValue({
+      ok: true,
+      data: itemsWith({
+        immunizationPending: [
+          {
+            id: "c1:g1",
+            primary: "Empresa Fictícia · GES Fictício",
+            secondary:
+              "2 trabalhador(es) com imunização pendente · 1 reforço(s) atrasado(s)",
+            href: "/companies/c1/immunization",
+            overdue: true,
+          },
+        ],
+        immunizationPendingTotal: 1,
+        immunizationOverdueTotal: 1,
+      }),
+    });
+    render(await PendingItemsPage({ searchParams: Promise.resolve({}) }));
+    expect(
+      screen.getByText("Imunização pendente: Empresa Fictícia · GES Fictício"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Vencidas (1)")).toBeInTheDocument();
+  });
+});

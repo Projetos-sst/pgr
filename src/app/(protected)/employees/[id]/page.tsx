@@ -36,6 +36,8 @@ import { AbsencesSection } from "./_components/absences-section";
 import { CatNoticesSection } from "./_components/cat-notices-section";
 import { listAssignmentChangesAction } from "@/shared/server/actions/medicine/assignment-changes";
 import { AssignmentChangesSection } from "./_components/assignment-changes-section";
+import { getEmployeeImmunizationAction } from "@/shared/server/actions/medicine/immunization";
+import { ImmunizationSection } from "./_components/immunization-section";
 import { listHealthExamsAction } from "@/shared/server/actions/pgr/health-exams";
 import { getEmployeeHealthRecordGuardAction } from "@/shared/server/actions/retention/retention";
 import { HealthRecordGuardCard } from "./_components/health-record-guard-card";
@@ -143,6 +145,9 @@ export default async function EmployeeDetailPage({
   // Histórico de lotação (NOB-110, F6a): sempre (empresa só PGR também registra a troca); a
   // situação do exame de mudança de riscos só vem com Medicina na empresa da mudança.
   const assignmentChangesResult = await listAssignmentChangesAction(employee.id);
+  // Imunização ocupacional (NOB-110, F6c2; NR-7 7.3.2 l): só com Medicina na empresa atual.
+  const immunizationResult =
+    medicineState === "enabled" ? await getEmployeeImmunizationAction(employee.id) : null;
   // Guarda do prontuário (NOB-110, F2a): só datas e bases normativas.
   const guardResult =
     medicineState === "enabled"
@@ -415,6 +420,14 @@ export default async function EmployeeDetailPage({
             accidentsResult && !accidentsResult.ok ? accidentsResult.error.message : null
           }
           accidents={accidentOptions}
+        />
+      ) : null}
+
+      {immunizationResult ? (
+        <ImmunizationSection
+          employeeId={employee.id}
+          view={immunizationResult.ok ? immunizationResult.data : null}
+          loadError={immunizationResult.ok ? null : immunizationResult.error.message}
         />
       ) : null}
 

@@ -168,6 +168,19 @@ export default async function MedicinePage({
         {selected ? (
           <p className="text-sm">
             <Link
+              href={`/companies/${selected.companyId}/immunization`}
+              className="underline"
+            >
+              Imunização ocupacional de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — requisitos por GES do coordenador e pendências por GES, sem nomes.
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
               href={`/companies/${selected.companyId}/pcmso-action-schedule`}
               className="underline"
             >

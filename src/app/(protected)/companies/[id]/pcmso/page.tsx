@@ -470,6 +470,15 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
           d), sobre grupo e risco, nunca sobre um trabalhador.
         </span>
       </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/immunization`} className="underline">
+          Imunização ocupacional
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — requisitos por GES definidos pelo coordenador (NR-7 7.3.2 l) e a situação por
+          GES, sem nomes; o sistema não tem lista de vacinas.
+        </span>
+      </p>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         {!readiness.ok ? (
           <SectionLoadError what="a conferência do PCMSO" retryHref={retryHref} />
