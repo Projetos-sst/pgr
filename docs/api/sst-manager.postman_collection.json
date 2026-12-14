@@ -501,6 +501,16 @@
       "key": "catNoticeId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "custodyTransferId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "assignmentId",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -19997,6 +20007,257 @@
               "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
             },
             "description": "201. Só o médico autor."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transferência de prontuários (NOB-110 F6b)",
+      "item": [
+        {
+          "name": "Listar termos da empresa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/custody-transfers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "custody-transfers"]
+            },
+            "description": "Termos com contagens e situação. A troca do coordenador abre o termo na mesma transação."
+          }
+        },
+        {
+          "name": "Abrir termo de designação antiga (owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromAssignmentId\": \"{{assignmentId}}\",\n  \"physicalArchiveNote\": \"Fichas em papel, 1 caixa no arquivo.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/custody-transfers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "custody-transfers"]
+            },
+            "description": "201, só owner. Designação encerrada antes da F6b e sem termo (já tem → 409)."
+          }
+        },
+        {
+          "name": "Obter termo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "custody-transfers", "{{custodyTransferId}}"]
+            },
+            "description": "Lista nominal só para owner e médicos anterior e sucessor; demais recebem items null."
+          }
+        },
+        {
+          "name": "Aceitar (sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"accepted\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Só a conta clínica do sucessor."
+          }
+        },
+        {
+          "name": "Aceitar com ressalvas (sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"accepted_with_reservations\",\n  \"note\": \"Faltam as fichas em papel de 2025.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Nota obrigatória."
+          }
+        },
+        {
+          "name": "Não recebido (sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"not_received\",\n  \"note\": \"Prontuários não entregues até hoje.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Depois ainda aceita aceite ou ressalva."
+          }
+        },
+        {
+          "name": "Guarda pela organização (owner, sem sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"custody_by_organization\",\n  \"note\": \"Arquivo do RH, sala 2, sob a gerência.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Só termo sem sucessor."
           }
         }
       ]
