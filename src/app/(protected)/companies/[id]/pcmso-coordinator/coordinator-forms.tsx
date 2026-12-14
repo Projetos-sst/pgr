@@ -27,6 +27,8 @@ const describeCoordinatorPath = pathDescriber({
     rqeExceptionReason: "Justificativa da exceção (NR-7, item 7.5.2)",
     endsOn: "Fim",
     endReason: "Motivo",
+    physicalArchiveNote: "Acervo físico",
+    custodianNote: "Guarda dos prontuários",
   },
 });
 
@@ -56,12 +58,14 @@ export function DesignateCoordinatorForm({
           medicoId: fd.get("medicoId"),
           startsOn: fd.get("startsOn"),
           rqeExceptionReason: fd.get("rqeExceptionReason") ?? "",
+          physicalArchiveNote: fd.get("physicalArchiveNote") ?? "",
         }),
       {
         // A justificativa só está na tela para médico sem RQE.
         slots: [
           "medicoId",
           "startsOn",
+          "physicalArchiveNote",
           ...(selected && !selected.hasRqe ? ["rqeExceptionReason"] : []),
         ],
         onOk: () => {
@@ -132,6 +136,12 @@ export function DesignateCoordinatorForm({
           <FieldError id={reasonErrorId} message={fields.rqeExceptionReason} />
         </label>
       ) : null}
+      <TextField
+        label="Acervo físico em papel (opcional; vai para o termo de transferência na troca)"
+        name="physicalArchiveNote"
+        isFullWidth
+        error={fields.physicalArchiveNote}
+      />
       <SubmitButton pending={pending} label="Registrar designação" />
     </form>
   );
@@ -158,8 +168,10 @@ export function CloseCoordinatorForm({
         closePcmsoCoordinatorAction(companyId, assignmentId, {
           endsOn: fd.get("endsOn"),
           endReason: fd.get("endReason"),
+          custodianNote: fd.get("custodianNote") ?? "",
+          physicalArchiveNote: fd.get("physicalArchiveNote") ?? "",
         }),
-      { slots: ["endsOn", "endReason"] },
+      { slots: ["endsOn", "endReason", "custodianNote", "physicalArchiveNote"] },
     );
   }
 
@@ -183,6 +195,22 @@ export function CloseCoordinatorForm({
           required
           isFullWidth
           error={feedback.fields.endReason}
+        />
+        <p role="note" className="text-text-subtle text-sm">
+          Sem sucessor, o termo de transferência de prontuários fica aguardando a
+          declaração de guarda pela organização (NR-7 7.6.1.2).
+        </p>
+        <TextField
+          label="Guarda dos prontuários: local e responsável (opcional)"
+          name="custodianNote"
+          isFullWidth
+          error={feedback.fields.custodianNote}
+        />
+        <TextField
+          label="Acervo físico em papel (opcional)"
+          name="physicalArchiveNote"
+          isFullWidth
+          error={feedback.fields.physicalArchiveNote}
         />
         <SubmitButton pending={pending} label="Encerrar designação" />
       </form>

@@ -12,12 +12,17 @@ import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { listMedicosAction } from "@/shared/server/actions/pgr/medicos";
 import { listPcmsoCoordinatorsAction } from "@/shared/server/actions/medicine/pcmso-coordinators";
 import {
+  listAssignmentsWithoutTransferAction,
+  listCustodyTransfersAction,
+} from "@/shared/server/actions/medicine/custody-transfers";
+import {
   formatProfessionalRegistration,
   MEDICAL_AFFILIATION_LABELS,
 } from "@/shared/domains/pgr/medicos";
 
 import { PageHeader } from "../../../_ui/list";
 import { CloseCoordinatorForm, DesignateCoordinatorForm } from "./coordinator-forms";
+import { CustodyTransfersSection } from "./custody-transfers-section";
 
 export const dynamic = "force-dynamic";
 
@@ -54,6 +59,9 @@ export default async function PcmsoCoordinatorPage({
       </div>
     );
   const canManage = ctx.role === "owner";
+  // NOB-110 (F6b, NR-7 7.6.1.2): termos de transferência; termo manual só para o owner.
+  const custody = await listCustodyTransfersAction(id);
+  const withoutTerm = canManage ? await listAssignmentsWithoutTransferAction(id) : null;
   // `open` (sem fim) só serve para trocar/encerrar; a vigência é do dia (NOB-109): encerramento
   // agendado segue vigente até o fim; designação que começa depois de hoje é agendada.
   const open = history.data.find((row) => row.endsOn === null) ?? null;
@@ -150,7 +158,8 @@ export default async function PcmsoCoordinatorPage({
           {open ? (
             <p className="text-text-subtle text-sm">
               A designação atual será encerrada na véspera do início da nova. O histórico
-              é preservado.
+              é preservado. Um termo de transferência de prontuários ao sucessor será
+              aberto (NR-7 7.6.1.2).
             </p>
           ) : null}
           <DesignateCoordinatorForm companyId={id} options={options} />
@@ -167,6 +176,13 @@ export default async function PcmsoCoordinatorPage({
           Somente o responsável pelo escritório pode designar ou encerrar o coordenador.
         </p>
       )}
+
+      <CustodyTransfersSection
+        companyId={id}
+        items={custody.ok ? custody.data : []}
+        loadError={custody.ok ? null : custody.error.message}
+        withoutTerm={withoutTerm?.ok ? withoutTerm.data : null}
+      />
 
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         <h2 className="text-text text-base font-semibold">Histórico</h2>
