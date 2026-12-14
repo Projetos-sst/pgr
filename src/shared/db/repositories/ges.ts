@@ -22,6 +22,11 @@ import { gesJobRoles } from "../schema/ges-job-roles";
 import { employees } from "../schema/employees";
 import { occupationalImmunizationRequirements } from "../schema/occupational-immunization";
 import { auditedTenantWrite } from "./audited-write";
+import {
+  assertGesWithoutImmunizationRecordsTx,
+  gesImmunizationDependentsTx,
+  isRestrictFkViolation,
+} from "./immunization-guard";
 
 export type ListGesParams = PageParams & {
   companyId?: string;
@@ -176,23 +181,12 @@ export async function listGesOptions(orgId: string): Promise<GesOption[]> {
   );
 }
 
-/** A exclusão esbarrou no requisito de imunização do PCMSO (FK `RESTRICT`, NOB-110 F6c2)? */
-function isImmunizationRequirementFkViolation(error: unknown): boolean {
-  let current: unknown = error;
-  for (let depth = 0; depth <= 5 && current; depth += 1) {
-    if (typeof current !== "object") return false;
-    const pg = current as { code?: unknown; constraint_name?: unknown; cause?: unknown };
-    if (pg.code === "23503" && pg.constraint_name === "fk_immunization_requirements_ges")
-      return true;
-    current = pg.cause;
-  }
-  return false;
-}
-
 export async function deleteGes(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.ges.write_rejected", async () => {
     try {
       return await withOrg(orgId, async (tx) => {
+        // NOB-110 (F6c2): registros de imunização dos lotados barram; o requisito cai junto.
+        await assertGesWithoutImmunizationRecordsTx(tx, orgId, id);
         const rows = await tx
           .delete(ges)
           .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
@@ -200,10 +194,10 @@ export async function deleteGes(orgId: string, id: string): Promise<boolean> {
         return rows.length > 0;
       });
     } catch (error) {
-      // Requisito de imunização do coordenador do PCMSO (ativo ou retirado) fica com o GES.
-      if (isImmunizationRequirementFkViolation(error))
+      // Outra FK RESTRICT na cadeia (ex.: máquina instalada no GES) → em uso, não 422.
+      if (isRestrictFkViolation(error))
         throw new EntityInUseError(
-          "O GES tem requisitos de imunização do PCMSO e não pode ser excluído.",
+          "O GES tem registros vinculados que impedem a exclusão.",
         );
       throw error;
     }
@@ -232,6 +226,9 @@ export async function countGesDependents(
   jobRoleLinks: number;
   employees: number;
   immunizationRequirements: number;
+  immunizationRecords: number;
+  /** 1 quando a Medicina está desligada na empresa: registros de saúde podem não aparecer. */
+  healthRecordsMayBeHidden: number;
 }> {
   return withOrg(orgId, async (tx) => {
     const [links] = await tx
@@ -242,7 +239,7 @@ export async function countGesDependents(
       .select({ total: sql<number>`count(*)::int` })
       .from(employees)
       .where(and(eq(employees.orgId, orgId), eq(employees.gesId, gesId)));
-    // NOB-110 (F6c2): requisitos de imunização (empresa com Medicina) impedem a exclusão.
+    // NOB-110 (F6c2): requisitos de imunização caem com o GES; os registros dos lotados barram.
     const [immunization] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(occupationalImmunizationRequirements)
@@ -256,6 +253,7 @@ export async function countGesDependents(
       jobRoleLinks: links.total,
       employees: emps.total,
       immunizationRequirements: immunization.total,
+      ...(await gesImmunizationDependentsTx(tx, orgId, gesId)),
     };
   });
 }

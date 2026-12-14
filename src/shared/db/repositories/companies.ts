@@ -17,7 +17,10 @@ import { ges } from "../schema/ges";
 import { jobRoles } from "../schema/job-roles";
 import { employees } from "../schema/employees";
 import { auditedTenantWrite } from "./audited-write";
-import { isClinicalHistoryFkViolation } from "./clinical-records";
+import {
+  isClinicalHistoryFkViolation,
+  isImmunizationRecordFkViolation,
+} from "./clinical-records";
 import {
   companyModuleSchema,
   type CompanyModule,
@@ -235,6 +238,10 @@ export async function updateCompany(
 export const COMPANY_WITH_HEALTH_HISTORY_MESSAGE =
   "Empresa com histórico de saúde registrado (exames, ASO, afastamentos, acidentes ou prontuário) não é excluída: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação da empresa para inativa.";
 
+/** NOB-110 (F6c2): registros de imunização (dado de saúde) barram a cascata da empresa. */
+export const COMPANY_WITH_IMMUNIZATION_RECORDS_MESSAGE =
+  "Empresa com registros de imunização de trabalhadores (dado de saúde) não é excluída: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação da empresa para inativa.";
+
 export async function deleteCompany(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.companies.write_rejected", async () => {
     try {
@@ -248,6 +255,8 @@ export async function deleteCompany(orgId: string, id: string): Promise<boolean>
     } catch (error) {
       // Histórico de saúde (exames, ASO, afastamentos, acidentes, prontuário...) barra a cascata
       // pela FK RESTRICT (NR-7 7.6.1.1; 0108).
+      if (isImmunizationRecordFkViolation(error))
+        throw new EntityInUseError(COMPANY_WITH_IMMUNIZATION_RECORDS_MESSAGE);
       if (isClinicalHistoryFkViolation(error))
         throw new EntityInUseError(COMPANY_WITH_HEALTH_HISTORY_MESSAGE);
       throw error;

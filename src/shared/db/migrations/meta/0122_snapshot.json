@@ -23547,7 +23547,7 @@
             "org_id",
             "company_id"
           ],
-          "onDelete": "restrict",
+          "onDelete": "cascade",
           "onUpdate": "no action"
         },
         "fk_immunization_requirements_created_medico": {

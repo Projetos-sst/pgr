@@ -91,13 +91,9 @@ export async function deleteGesAction(id: string): Promise<ActionResult<{ id: st
   );
 }
 
-export async function getGesDependentsAction(id: string): Promise<
-  ActionResult<{
-    jobRoleLinks: number;
-    employees: number;
-    immunizationRequirements: number;
-  }>
-> {
+export async function getGesDependentsAction(
+  id: string,
+): Promise<ActionResult<Awaited<ReturnType<typeof gesRepo.countGesDependents>>>> {
   return officeAction("pgr.ges.dependents", ({ tenantId }) =>
     gesRepo.countGesDependents(tenantId, id),
   );

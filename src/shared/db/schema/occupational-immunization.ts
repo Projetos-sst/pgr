@@ -102,7 +102,9 @@ export const occupationalImmunizationRequirements = pgTable(
       name: "fk_immunization_requirements_ges",
       columns: [t.gesId, t.orgId, t.companyId],
       foreignColumns: [ges.id, ges.orgId, ges.companyId],
-    }).onDelete("restrict"),
+      // Revisão P2: o requisito é configuração do programa e cai com o GES. A guarda de saúde
+      // são os registros (FK RESTRICT ao trabalhador e à empresa + conferência na exclusão).
+    }).onDelete("cascade"),
     foreignKey({
       name: "fk_immunization_requirements_created_medico",
       columns: [t.createdByMedicoId, t.orgId],

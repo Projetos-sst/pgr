@@ -16,6 +16,11 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { todayInSaoPaulo } from "@/shared/dates";
 import { deleteEmployee, updateEmployee } from "@/shared/db/repositories/employees";
 import { countGesDependents, deleteGes } from "@/shared/db/repositories/ges";
+import { deleteCompany } from "@/shared/db/repositories/companies";
+import {
+  countWorkUnitDependents,
+  deleteWorkUnit,
+} from "@/shared/db/repositories/work-units";
 import { getPendingItems } from "@/shared/db/repositories/pending-items";
 import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 import {
@@ -497,10 +502,9 @@ const dose = (label: string, on: string) => ({
     ).toBe(0);
   });
 
-  it("guarda: trabalhador com registro e GES com requisito não saem; edição do RH segue", async () => {
+  it("guarda: trabalhador com registro não sai; edição do RH segue", async () => {
     await createImmunizationRequirement(coordinator, I.companyA, requirementBody());
     expect((await countGesDependents("org_a", I.gesA)).immunizationRequirements).toBe(1);
-    await expect(deleteGes("org_a", I.gesA)).rejects.toMatchObject({ code: "IN_USE" });
     await recordEmployeeImmunization(staff, I.employeeA, dose("1", "2026-01-10"));
     // A edição do RH (troca de GES, sem membro no banco) não é bloqueada pela imunização.
     const updated = await updateEmployee(
@@ -520,6 +524,123 @@ const dose = (label: string, on: string) => ({
     const view = await getEmployeeImmunization(staff, I.employeeA);
     expect(view).toMatchObject({ situations: [], canRecord: false });
     expect(view.records).toHaveLength(1);
+  });
+
+  // Revisão P2: o requisito é configuração do programa (cai com o GES); a guarda de saúde são os
+  // registros de dose. Empresa própria por cenário, sem exames, para isolar o caminho.
+  const setOf = (n: number) => {
+    const id = (k: string) => `cccccccc-000${n}-4000-8000-00000000000${k}`;
+    return { company: id("1"), unit: id("2"), ges: id("3"), employee: id("4") };
+  };
+  const seedSet = async (n: number) => {
+    const c = setOf(n);
+    await admin`insert into companies (id, org_id, razao_social) values (${c.company}, 'org_a', ${`EXEMPLO Empresa C${n}`})`;
+    await admin`insert into company_modules (org_id, company_id, module, enabled) values ('org_a', ${c.company}, 'medicine', true), ('org_a', ${c.company}, 'pgr', true)`;
+    await admin`insert into work_units (id, org_id, company_id, name, description) values (${c.unit}, 'org_a', ${c.company}, 'WU C', 'desc')`;
+    await admin`insert into ges (id, org_id, company_id, work_unit_id, name) values (${c.ges}, 'org_a', ${c.company}, ${c.unit}, 'GES C')`;
+    await admin`insert into employees (id, org_id, company_id, ges_id, full_name, cpf) values (${c.employee}, 'org_a', ${c.company}, ${c.ges}, 'EXEMPLO Func C', ${`0000000010${n}`})`;
+    await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, created_by) values ('org_a', ${c.company}, ${COORDINATOR}, '2026-01-01', 'owner')`;
+    await createImmunizationRequirement(coordinator, c.company, {
+      ...requirementBody(),
+      gesId: c.ges,
+    });
+    return c;
+  };
+  const withDose = async (n: number) => {
+    const c = await seedSet(n);
+    await recordEmployeeImmunization(staff, c.employee, dose("1", "2026-01-10"));
+    return c;
+  };
+  const requirementsOf = async (gesId: string) =>
+    (
+      await admin`select count(*)::int as n from occupational_immunization_requirements where ges_id = ${gesId}`
+    )[0].n;
+  const recordsOf = async (employeeId: string) =>
+    (
+      await admin`select count(*)::int as n from occupational_immunization_records where employee_id = ${employeeId}`
+    )[0].n;
+
+  it("revisão P2: GES, unidade e empresa sem doses saem; o requisito cai junto", async () => {
+    const g = await seedSet(1);
+    expect(await countGesDependents("org_a", g.ges)).toMatchObject({
+      immunizationRequirements: 1,
+      immunizationRecords: 0,
+      healthRecordsMayBeHidden: 0,
+    });
+    await expect(deleteGes("org_a", g.ges)).resolves.toBe(true);
+    expect(await requirementsOf(g.ges)).toBe(0);
+
+    const u = await seedSet(2);
+    expect(await countWorkUnitDependents("org_a", u.unit)).toMatchObject({
+      ges: 1,
+      immunizationRecords: 0,
+      healthRecordsMayBeHidden: 0,
+    });
+    await expect(deleteWorkUnit("org_a", u.unit)).resolves.toBe(true);
+    expect(await requirementsOf(u.ges)).toBe(0);
+
+    const c = await seedSet(3);
+    await expect(deleteCompany("org_a", c.company)).resolves.toBe(true);
+    expect(await requirementsOf(c.ges)).toBe(0);
+  });
+
+  it("revisão P2: com doses, GES, unidade e empresa → IN_USE citando registros de imunização", async () => {
+    const g = await withDose(4);
+    expect(await countGesDependents("org_a", g.ges)).toMatchObject({
+      immunizationRecords: 1,
+    });
+    await expect(deleteGes("org_a", g.ges)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/registros de imunização/),
+    });
+
+    const u = await withDose(5);
+    expect(await countWorkUnitDependents("org_a", u.unit)).toMatchObject({
+      immunizationRecords: 1,
+    });
+    await expect(deleteWorkUnit("org_a", u.unit)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/registros de imunização/),
+    });
+
+    const c = await withDose(6);
+    await expect(deleteCompany("org_a", c.company)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/registros de imunização/),
+    });
+    for (const set of [g, u, c]) {
+      expect(await requirementsOf(set.ges)).toBe(1);
+      expect(await recordsOf(set.employee)).toBe(1);
+    }
+  });
+
+  it("revisão P2: Medicina desligada esconde os registros → aviso nos dependentes", async () => {
+    const c = await withDose(7);
+    await admin`update company_modules set enabled = false where company_id = ${c.company} and module = 'medicine'`;
+    expect(await countGesDependents("org_a", c.ges)).toMatchObject({
+      immunizationRecords: 0,
+      healthRecordsMayBeHidden: 1,
+    });
+    expect(await countWorkUnitDependents("org_a", c.unit)).toMatchObject({
+      healthRecordsMayBeHidden: 1,
+    });
+    // A FK RESTRICT do registro continua barrando a empresa, mesmo sem a Medicina.
+    await expect(deleteCompany("org_a", c.company)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
+  });
+
+  it("revisão P2: outra FK RESTRICT na unidade vira IN_USE (antes FK_NOT_FOUND 422)", async () => {
+    const c = await seedSet(8);
+    await admin`create table public.f6c2_probe_restrict (work_unit_id uuid not null references public.work_units(id) on delete restrict)`;
+    try {
+      await admin`insert into public.f6c2_probe_restrict values (${c.unit})`;
+      await expect(deleteWorkUnit("org_a", c.unit)).rejects.toMatchObject({
+        code: "IN_USE",
+      });
+    } finally {
+      await admin`drop table public.f6c2_probe_restrict`;
+    }
   });
 
   it("Anexo I da NR-7 (lacuna 7): REST só leitura com fonte e SHA-256; cliente 403; id inexistente 404", async () => {
