@@ -256,32 +256,46 @@ export async function baselineActionCycle(
   input: unknown,
 ) {
   actionCycleBaselineSchema.parse(input);
+  const cid = cycleId(id);
   const today = todayInSaoPaulo();
-  return repo.baselineCycle(ctx, cycleId(id), async (cycle, actions) => {
-    const start = monthStartDate(cycle.startMonth);
-    const factsBefore = baselineFactsBefore(today, start);
-    const nominalActions = actions.filter((a) => a.sourceKind === "nominal_exams");
-    const nominal = nominalActions.length
-      ? await nominalForCycle(ctx, cycle, { factsBefore, today: start })
-      : null;
-    if (nominalActions.length && !nominal)
-      throw new ValidationError(BASELINE_WITHOUT_PLAN_MESSAGE);
-    const built = nominal
-      ? examTargetsFromNominal({
-          schedule: nominal.schedule,
-          planItems: nominal.planItems,
-          employees: nominal.sources.employees,
-          examsByEmployee: nominal.sources.examsByEmployee,
-          proceduresByEmployee: nominal.sources.proceduresByEmployee,
-          companyId: cycle.companyId,
-          startMonth: cycle.startMonth,
-          actions: nominalActions.map((a) => ({
-            id: a.id,
-            examType: a.examType as "admissional" | "periodic" | null,
-            examScope: a.examScope as "clinical" | "complementary" | null,
-          })),
-        })
-      : { targets: [], summary: null };
+  // Leitura e cálculo fora da transação de escrita (uma conexão no pool do runtime); a escrita
+  // confere sob a trava que o ciclo e as ações são os mesmos.
+  const read = await repo.getCycle(ctx, cid);
+  if (read.cycle.status !== "draft")
+    throw new ValidationError("A programação deste ciclo já foi aprovada.");
+  const start = monthStartDate(read.cycle.startMonth);
+  const factsBefore = baselineFactsBefore(today, start);
+  const nominalActions = read.actions.filter((a) => a.sourceKind === "nominal_exams");
+  const nominal = nominalActions.length
+    ? await nominalForCycle(ctx, read.cycle, { factsBefore, today: start })
+    : null;
+  if (nominalActions.length && !nominal)
+    throw new ValidationError(BASELINE_WITHOUT_PLAN_MESSAGE);
+  const built = nominal
+    ? examTargetsFromNominal({
+        schedule: nominal.schedule,
+        planItems: nominal.planItems,
+        employees: nominal.sources.employees,
+        examsByEmployee: nominal.sources.examsByEmployee,
+        proceduresByEmployee: nominal.sources.proceduresByEmployee,
+        companyId: read.cycle.companyId,
+        startMonth: read.cycle.startMonth,
+        actions: nominalActions.map((a) => ({
+          id: a.id,
+          examType: a.examType as "admissional" | "periodic" | null,
+          examScope: a.examScope as "clinical" | "complementary" | null,
+        })),
+      })
+    : { targets: [], summary: null };
+  const stamp = (actions: readonly PcmsoScheduleAction[]) =>
+    actions
+      .map((a) => `${a.id}:${new Date(a.updatedAt).toISOString()}`)
+      .sort()
+      .join("|");
+  const readStamp = `${read.cycle.startMonth}#${stamp(read.actions)}`;
+  return repo.baselineCycle(ctx, cid, (cycle, actions) => {
+    if (`${cycle.startMonth}#${stamp(actions)}` !== readStamp)
+      throw new ValidationError(repo.BASELINE_CHANGED_MESSAGE);
     const basis = { factsBefore, activeOn: today };
     const programming = {
       startMonth: cycle.startMonth,

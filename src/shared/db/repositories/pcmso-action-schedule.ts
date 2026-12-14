@@ -562,6 +562,9 @@ export type NewTargetRow = Omit<
   "id" | "orgId" | "companyId" | "cycleId" | "createdBy" | "createdAt"
 >;
 
+export const BASELINE_CHANGED_MESSAGE =
+  "A programação mudou enquanto era aprovada (ação incluída, alterada ou mês inicial). Confira e aprove de novo.";
+
 /**
  * Aprova a programação numa transação: metas (ciclo ainda em rascunho), evento `baselined` com o
  * retrato e o hash, e a mudança do ciclo. A trava do ciclo impede dupla aprovação.
@@ -569,10 +572,14 @@ export type NewTargetRow = Omit<
 export async function baselineCycle(
   ctx: TenantContext,
   cycleId: string,
+  /**
+   * Cálculo feito FORA da transação (o pool do runtime tem uma conexão só): recebe o ciclo e as
+   * ações lidos sob a trava e confere que são os mesmos usados no cálculo.
+   */
   build: (
     cycle: PcmsoActionCycle,
     actions: PcmsoScheduleAction[],
-  ) => Promise<{ targets: NewTargetRow[]; snapshot: unknown; sha256: string }>,
+  ) => { targets: NewTargetRow[]; snapshot: unknown; sha256: string },
 ): Promise<PcmsoActionCycle> {
   return write(ctx, "baseline", async (tx) => {
     const cycle = await cycleTx(tx, ctx.tenantId, cycleId, { lock: true });
@@ -587,7 +594,7 @@ export async function baselineCycle(
       throw new ValidationError(
         "Cadastre ou sugira as ações do ciclo antes de aprovar a programação.",
       );
-    const built = await build(cycle, actionRows);
+    const built = build(cycle, actionRows);
     const base = {
       orgId: ctx.tenantId,
       companyId: cycle.companyId,
