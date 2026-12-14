@@ -108,6 +108,45 @@ export default async function MinhasTarefasPage({
           : "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
+
+    // NOB-110 (F6b; NR-7 7.5.5, 7.5.19.4, 7.5.19.5 d): comunicação da Medicina ao PGR em aberto.
+    // Empresa, situação e assunto; sem trabalhador e sem dado clínico.
+    items.medicalCommunicationsOpen.forEach((r) => {
+      allRealTasks.push({
+        id: `medical-communication-${r.id}`,
+        category: "Medicina → PGR",
+        primary: `Comunicação da Medicina ao PGR: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
+    // NOB-110 (F6b, lacuna 10; NR-7 7.5.19.5): CAT indicada pelo médico, sem desfecho da
+    // organização. Nome, natureza e data do evento; sem CID nem diagnóstico.
+    items.catNoticesPending.forEach((r) => {
+      allRealTasks.push({
+        id: `cat-notice-${r.id}`,
+        category: "Medicina → CAT",
+        primary: `CAT indicada pelo médico: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
+    // NOB-110 (F6b, lacuna 3; NR-7 7.6.1.2): termo de transferência de prontuários pendente.
+    items.custodyTransfersPending.forEach((r) => {
+      allRealTasks.push({
+        id: `custody-transfer-${r.id}`,
+        category: "Medicina → prontuários",
+        primary: `Termo de transferência de prontuários: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
   }
 
   if (p) {
@@ -157,7 +196,10 @@ export default async function MinhasTarefasPage({
     (p.episPendingReturn > 0 ? 1 : 0) +
     (p.trainingsExpired > 0 ? 1 : 0) +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
-    items.riskChangeExamsPendingTotal;
+    items.riskChangeExamsPendingTotal +
+    items.medicalCommunicationsOpenTotal +
+    items.catNoticesPendingTotal +
+    items.custodyTransfersPendingTotal;
   const riskChangeOverdue = items.riskChangeExamsOverdueTotal;
   const overdueCount =
     p.pgrsExpired +
@@ -167,7 +209,10 @@ export default async function MinhasTarefasPage({
   const dueSoonCount =
     p.episLowStock +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
-    (items.riskChangeExamsPendingTotal - riskChangeOverdue);
+    (items.riskChangeExamsPendingTotal - riskChangeOverdue) +
+    items.medicalCommunicationsOpenTotal +
+    items.catNoticesPendingTotal +
+    items.custodyTransfersPendingTotal;
   const onTimeCount = p.episPendingReturn > 0 ? 1 : 0;
   const completedCount = 0;
 

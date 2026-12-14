@@ -458,6 +458,15 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
           realização); o calendário do Ministério da Saúde é só sugestão.
         </span>
       </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/pgr-communications`} className="underline">
+          Comunicações ao PGR
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — o coordenador informa os responsáveis pelo PGR (NR-7 7.5.5, 7.5.19.4, 7.5.19.5
+          d), sobre grupo e risco, nunca sobre um trabalhador.
+        </span>
+      </p>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         {!readiness.ok ? (
           <SectionLoadError what="a conferência do PCMSO" retryHref={retryHref} />

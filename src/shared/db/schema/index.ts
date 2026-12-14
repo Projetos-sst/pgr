@@ -481,3 +481,22 @@ export {
   type PcmsoScheduleEvent,
   type PcmsoScheduleExamTarget,
 } from "./pcmso-action-schedule";
+export {
+  medicalPgrCommunications,
+  medicalPgrCommunicationEvents,
+  type MedicalPgrCommunication,
+  type MedicalPgrCommunicationEvent,
+} from "./medical-pgr-communications";
+export {
+  medicalCatNotices,
+  medicalCatNoticeEvents,
+  type MedicalCatNotice,
+  type MedicalCatNoticeEvent,
+} from "./medical-cat-notices";
+export {
+  medicalRecordCustodyTransfers,
+  medicalRecordCustodyTransferItems,
+  medicalRecordCustodyTransferEvents,
+  type MedicalRecordCustodyTransfer,
+  type MedicalRecordCustodyTransferEvent,
+} from "./medical-record-custody";

@@ -6,6 +6,7 @@ import {
   date,
   timestamp,
   index,
+  unique,
   uniqueIndex,
   pgPolicy,
   foreignKey,
@@ -127,6 +128,8 @@ export const pcmsoCoordinatorAssignments = pgTable(
       foreignColumns: [medicos.id, medicos.orgId],
     }).onDelete("restrict"),
     index("idx_pcmso_coordinators_company").on(t.orgId, t.companyId, t.startsOn),
+    // NOB-110 (F6b, 0119): alvo das FKs compostas do termo de transferência (mesma empresa).
+    unique("uq_pcmso_coordinators_identity").on(t.id, t.orgId, t.companyId),
     index("idx_pcmso_coordinators_medico").on(t.medicoId),
     uniqueIndex("uq_pcmso_coordinators_open")
       .on(t.orgId, t.companyId)

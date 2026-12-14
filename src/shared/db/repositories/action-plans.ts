@@ -42,6 +42,7 @@ import { controlMeasures } from "../schema/risks";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 import { advanceIncidentOnFirstPlanTx } from "./accidents";
+import { communicationOriginTx } from "./medical-pgr-communications";
 
 const WRITE_EVENT = "safety.action_plans.write_rejected";
 const countExpr = sql<number>`count(*)::int`;
@@ -55,6 +56,12 @@ export async function assertOriginInTenant(
   originType: ActionPlanOriginType,
   originId: string,
 ): Promise<void> {
+  if (originType === "medical_communication") {
+    // NOB-110 (F6b, D9.5): a RLS da comunicação (Medicina OU PGR da empresa, escopo da conta) vale.
+    const [row] = await communicationOriginTx(tx, orgId, [originId]);
+    if (!row) throw new ReferenceNotFoundError("origin");
+    return;
+  }
   const table =
     originType === "risk"
       ? risks
@@ -162,6 +169,21 @@ export async function loadOriginSnapshots(
         removed: false,
       });
     }
+  }
+
+  // NOB-110 (F6b): comunicação da Medicina → só assunto e grupo (nunca descrição do médico).
+  const communicationIds = refs
+    .filter((r) => r.originType === "medical_communication")
+    .map((r) => r.originId);
+  for (const r of await communicationOriginTx(tx, orgId, communicationIds)) {
+    result.set(key("medical_communication", r.id), {
+      type: "medical_communication",
+      id: r.id,
+      title: `${r.subject} — ${r.scopeLabel}`,
+      company: r.companyName,
+      companyId: r.companyId,
+      removed: false,
+    });
   }
 
   // Preenche origens ausentes (removidas) sem quebrar a listagem.

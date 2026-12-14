@@ -491,6 +491,26 @@
       "key": "assignmentChangeId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "pgrCommunicationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "catNoticeId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "custodyTransferId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "assignmentId",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -19375,6 +19395,869 @@
             ],
             "url": "{{baseUrl}}/api/v1/commercial-one-off-orders/{{commercialOneOffOrderId}}/authorization?companyId={{companyId}}",
             "description": "{orderId, companyId, status, purchased}. purchased só é true com o pedido pago e da empresa informada. owner e collaborator; client recebe 403."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Comunicação ao PGR (NOB-110 F6b)",
+      "item": [
+        {
+          "name": "GET /companies/{id}/pgr-communications",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-communications",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pgr-communications"]
+            },
+            "description": "Comunicações da Medicina ao PGR da empresa (NR-7 7.5.5, 7.5.19.4, 7.5.19.5 d) com a situação derivada (sent, acknowledged, responded, delivered, closed, cancelled), availableEvents da conta e canCreate (só o coordenador do PCMSO em vigor). Visível com Medicina OU PGR da empresa; sem nenhum dos dois → 403; cliente → 403; outro tenant → 404. Sem trabalhador, sem CID, sem resultado."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pgr-communications (coordenador 201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"basis\": \"excessive_exposure\",\n  \"scopeKind\": \"ges\",\n  \"scopeId\": \"{{gesId}}\",\n  \"subject\": \"Exposição a ruído no GES fictício\",\n  \"description\": \"Audiometrias do grupo sugerem exposição acima da prevista no inventário de riscos.\",\n  \"destination\": \"internal_pgr\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-communications",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pgr-communications"]
+            },
+            "description": "Cria a comunicação (201). Só a conta do coordenador do PCMSO em vigor (vínculo e identidade verificados); devRole collaborator/owner sem ser o coordenador → 403. Grupo: GES, função ou unidade da mesma empresa (nunca trabalhador); de outra empresa → 422. Grupo com menos de 3 ativos: smallGroupWarning, sem bloqueio. destination internal_pgr exige o serviço de PGR da empresa (senão 422; use external_pgr). Nada é enviado por e-mail."
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pgr-communications (CPF na descrição 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"basis\": \"other\",\n  \"scopeKind\": \"ges\",\n  \"scopeId\": \"{{gesId}}\",\n  \"subject\": \"Caso fictício\",\n  \"description\": \"Trabalhador 123.456.789-09 do grupo fictício com alteração.\",\n  \"destination\": \"internal_pgr\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-communications",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pgr-communications"]
+            },
+            "description": "CPF no assunto ou na descrição → 422 (Zod; o CHECK do banco repete a regra). A comunicação fala de grupo e risco, nunca de um trabalhador."
+          }
+        },
+        {
+          "name": "GET /pgr-communications/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr-communications/{{pgrCommunicationId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pgr-communications", "{{pgrCommunicationId}}"]
+            },
+            "description": "Uma comunicação com os eventos e availableEvents da conta. Outro tenant → 404."
+          }
+        },
+        {
+          "name": "POST /pgr-communications/{id}/events (ciência)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"acknowledged\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr-communications/{{pgrCommunicationId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pgr-communications",
+                "{{pgrCommunicationId}}",
+                "events"
+              ]
+            },
+            "description": "Ciência da equipe do PGR (201): PGR no sistema, conta da equipe com acesso à área de Segurança da empresa, nunca o próprio autor (senão 403). Fora da sequência (ex.: depois de encerrada) → 422."
+          }
+        },
+        {
+          "name": "POST /pgr-communications/{id}/events (resposta com plano de ação)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"responded\",\n  \"note\": \"Inventário de ruído será revisado com nova medição.\",\n  \"actionPlanId\": \"{{actionPlanId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr-communications/{{pgrCommunicationId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pgr-communications",
+                "{{pgrCommunicationId}}",
+                "events"
+              ]
+            },
+            "description": "Resposta da equipe do PGR (201), nota obrigatória (10 a 2.000, sem CPF). actionPlanId opcional: plano criado com originType medical_communication e originId desta comunicação (POST /action-plans); outro plano → 422 FK_NOT_FOUND."
+          }
+        },
+        {
+          "name": "POST /pgr-communications/{id}/events (envio ao PGR externo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"delivered_externally\",\n  \"note\": \"Enviado por e-mail ao responsável pelo PGR externo.\",\n  \"deliveredOn\": \"2026-12-14\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr-communications/{{pgrCommunicationId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pgr-communications",
+                "{{pgrCommunicationId}}",
+                "events"
+              ]
+            },
+            "description": "Registro do envio ao PGR externo (201), só destination external_pgr, equipe com o serviço de Medicina. Data não futura, não anterior à comunicação; meio e destinatário na nota. Nenhum envio real é feito pelo sistema."
+          }
+        },
+        {
+          "name": "POST /pgr-communications/{id}/events (encerrar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"closed\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr-communications/{{pgrCommunicationId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pgr-communications",
+                "{{pgrCommunicationId}}",
+                "events"
+              ]
+            },
+            "description": "Encerra (201): PGR no sistema depois da ciência ou da resposta (equipe do PGR); PGR externo depois do envio registrado (equipe da Medicina)."
+          }
+        },
+        {
+          "name": "POST /pgr-communications/{id}/events (cancelar, autor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"cancelled\",\n  \"note\": \"Enviada por engano ao grupo errado.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr-communications/{{pgrCommunicationId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pgr-communications",
+                "{{pgrCommunicationId}}",
+                "events"
+              ]
+            },
+            "description": "Cancelamento pelo autor (201) antes de ciência, resposta ou envio. Outra conta → 403; depois da ciência → 422."
+          }
+        },
+        {
+          "name": "POST /action-plans (origem: comunicação da Medicina)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"originType\": \"medical_communication\",\n  \"originId\": \"{{pgrCommunicationId}}\",\n  \"what\": \"Revisar o inventário de ruído\",\n  \"why\": \"Comunicação da Medicina\",\n  \"who\": \"SESMT\",\n  \"where\": \"GES fictício\",\n  \"how\": \"Nova avaliação quantitativa\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/action-plans",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "action-plans"]
+            },
+            "description": "Plano 5W2H com a comunicação como origem (D9.5). O snapshot da origem mostra só o assunto e o grupo. Origem inexistente ou de outro tenant → 422 FK_NOT_FOUND. Nunca vai à sugestão por IA."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Indicação de CAT (NOB-110 F6b)",
+      "item": [
+        {
+          "name": "Listar indicações do funcionário",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "cat-notices"]
+            },
+            "description": "Indicações de CAT do trabalhador com a situação. Empresa sem Medicina → 403."
+          }
+        },
+        {
+          "name": "Indicar CAT (examinador ou coordenador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"healthExamId\": \"{{healthExamId}}\",\n  \"nature\": \"occupational_disease\",\n  \"eventOn\": \"2026-12-01\",\n  \"leaveRecommended\": true,\n  \"socialSecurityReferralRecommended\": false,\n  \"note\": \"Avaliar os demais trabalhadores do mesmo setor.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "cat-notices"]
+            },
+            "description": "201. Só o examinador do exame ou o coordenador em vigor (conta vinculada). Sem CID, sem diagnóstico, sem CPF (422). Não emite a CAT."
+          }
+        },
+        {
+          "name": "Indicar CAT — CID na nota (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"healthExamId\": \"{{healthExamId}}\",\n  \"nature\": \"occupational_disease\",\n  \"eventOn\": \"2026-12-01\",\n  \"leaveRecommended\": true,\n  \"socialSecurityReferralRecommended\": false,\n  \"note\": \"Compatível com M54.5.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "cat-notices"]
+            },
+            "description": "422: a indicação nunca leva CID."
+          }
+        },
+        {
+          "name": "Listar indicações da empresa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "cat-notices"]
+            },
+            "description": "Indicações de CAT da empresa."
+          }
+        },
+        {
+          "name": "Obter indicação",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}"]
+            },
+            "description": "Uma indicação com o desfecho. Outro tenant → 404."
+          }
+        },
+        {
+          "name": "Registrar CAT (acidente ligado)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"cat_registered\",\n  \"accidentId\": \"{{incidentId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
+            },
+            "description": "201. Equipe do escritório (não o médico autor). Acidente da mesma empresa e trabalhador."
+          }
+        },
+        {
+          "name": "CAT não emitida (motivo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"not_issued\",\n  \"note\": \"Organização avaliou e não emitiu.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
+            },
+            "description": "201. Motivo obrigatório (≥ 10 caracteres). Um desfecho por indicação."
+          }
+        },
+        {
+          "name": "Cancelar indicação (autor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"cancelled\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
+            },
+            "description": "201. Só o médico autor."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Transferência de prontuários (NOB-110 F6b)",
+      "item": [
+        {
+          "name": "Listar termos da empresa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/custody-transfers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "custody-transfers"]
+            },
+            "description": "Termos com contagens e situação. A troca do coordenador abre o termo na mesma transação."
+          }
+        },
+        {
+          "name": "Abrir termo de designação antiga (owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"fromAssignmentId\": \"{{assignmentId}}\",\n  \"physicalArchiveNote\": \"Fichas em papel, 1 caixa no arquivo.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/custody-transfers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "custody-transfers"]
+            },
+            "description": "201, só owner. Designação encerrada antes da F6b e sem termo (já tem → 409)."
+          }
+        },
+        {
+          "name": "Obter termo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "custody-transfers", "{{custodyTransferId}}"]
+            },
+            "description": "Lista nominal só para owner e médicos anterior e sucessor; demais recebem items null."
+          }
+        },
+        {
+          "name": "Aceitar (sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"accepted\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Só a conta clínica do sucessor."
+          }
+        },
+        {
+          "name": "Aceitar com ressalvas (sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"accepted_with_reservations\",\n  \"note\": \"Faltam as fichas em papel de 2025.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Nota obrigatória."
+          }
+        },
+        {
+          "name": "Não recebido (sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"not_received\",\n  \"note\": \"Prontuários não entregues até hoje.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Depois ainda aceita aceite ou ressalva."
+          }
+        },
+        {
+          "name": "Guarda pela organização (owner, sem sucessor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"custody_by_organization\",\n  \"note\": \"Arquivo do RH, sala 2, sob a gerência.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "custody-transfers",
+                "{{custodyTransferId}}",
+                "events"
+              ]
+            },
+            "description": "201. Só termo sem sucessor."
           }
         }
       ]

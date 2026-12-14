@@ -26,11 +26,12 @@ const base = {
 };
 
 describe("action-plan-origin (US6 + issue #51)", () => {
-  it("aceita risk|incident|control_measure", () => {
+  it("aceita risk|incident|control_measure|medical_communication (F6b)", () => {
     expect([...ACTION_PLAN_ORIGIN_TYPES]).toEqual([
       "risk",
       "incident",
       "control_measure",
+      "medical_communication",
     ]);
     expect(actionPlanOriginTypeSchema.safeParse("risk").success).toBe(true);
     expect(actionPlanOriginTypeSchema.safeParse("incident").success).toBe(true);

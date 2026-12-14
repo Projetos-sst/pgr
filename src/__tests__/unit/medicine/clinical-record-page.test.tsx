@@ -30,6 +30,9 @@ jest.mock("@/shared/server/actions/medicine/clinical-record", () => ({
   addClinicalNoteAction: jest.fn(),
   recordWorkRestrictionAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/medicine/cat-notices", () => ({
+  createCatNoticeAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/medicine/chronic-conditions", () => ({
   listChronicConditionsAction: jest.fn().mockResolvedValue({
     ok: true,

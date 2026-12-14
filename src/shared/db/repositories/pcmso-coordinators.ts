@@ -23,6 +23,10 @@ import {
 } from "../schema/medicos";
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
+import {
+  linkSuccessorOnDesignationTx,
+  openCustodyTransferTx,
+} from "./medical-record-custody";
 
 export type CoordinatorAssignmentRow = PcmsoCoordinatorAssignment & {
   medicoName: string;
@@ -128,7 +132,9 @@ export async function getCoordinatorAssignment(
 
 /**
  * Designa o coordenador. Se houver designação aberta, ela é encerrada na
- * véspera do início da nova, na mesma transação (troca rastreável).
+ * véspera do início da nova, na mesma transação (troca rastreável), e o termo de
+ * transferência de prontuários ao sucessor nasce ali (NOB-110 F6b, NR-7 7.6.1.2): se o
+ * termo falhar, a troca falha (R9).
  */
 export async function designateCoordinator(
   ctx: TenantContext,
@@ -170,8 +176,9 @@ export async function designateCoordinator(
         const plan = planCoordinatorSwitch(history, input.startsOn);
         if (!plan.ok) throw new ValidationError(plan.message);
 
+        let closed: { id: string } | undefined;
         if (plan.closeOpenOn) {
-          await tx
+          [closed] = await tx
             .update(assignments)
             .set({
               endsOn: plan.closeOpenOn,
@@ -184,7 +191,8 @@ export async function designateCoordinator(
                 eq(assignments.companyId, companyId),
                 isNull(assignments.endsOn),
               ),
-            );
+            )
+            .returning({ id: assignments.id });
         }
         // Concorrência: o índice único parcial (uma designação aberta por empresa) barra
         // a segunda inserção simultânea (23505 → DUPLICATE).
@@ -199,12 +207,26 @@ export async function designateCoordinator(
             createdBy: ctx.userId,
           })
           .returning();
+        if (closed)
+          await openCustodyTransferTx(tx, ctx, {
+            companyId,
+            fromAssignmentId: closed.id,
+            toAssignmentId: created.id,
+            transferOn: created.startsOn,
+            physicalArchiveNote: input.physicalArchiveNote ?? null,
+          });
+        // Encerramento antes da designação (inclusive com fim futuro): liga o sucessor ao termo
+        // aberto sem sucessor, na mesma transação.
+        else await linkSuccessorOnDesignationTx(tx, ctx, created);
         return created;
       }),
   );
 }
 
-/** Encerra a designação aberta sem nomear substituto (a empresa fica sem coordenador). */
+/**
+ * Encerra a designação aberta sem nomear substituto (a empresa fica sem coordenador). O termo de
+ * transferência sem sucessor nasce na mesma transação (NOB-110 F6b, D3.1, R9).
+ */
 export async function closeCoordinatorAssignment(
   ctx: TenantContext,
   id: string,
@@ -236,6 +258,14 @@ export async function closeCoordinatorAssignment(
           .set({ endsOn: input.endsOn, endReason: input.endReason, endedBy: ctx.userId })
           .where(and(eq(assignments.orgId, ctx.tenantId), eq(assignments.id, id)))
           .returning();
+        await openCustodyTransferTx(tx, ctx, {
+          companyId: closed.companyId,
+          fromAssignmentId: closed.id,
+          toAssignmentId: null,
+          transferOn: input.endsOn,
+          physicalArchiveNote: input.physicalArchiveNote ?? null,
+          custodianNote: input.custodianNote ?? null,
+        });
         return closed;
       }),
   );

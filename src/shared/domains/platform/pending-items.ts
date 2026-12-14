@@ -19,4 +19,22 @@ export type PendingItemGroups = {
   riskChangeExamsPendingTotal: number;
   /** Dos pendentes, quantos já passaram do prazo (data da mudança). */
   riskChangeExamsOverdueTotal: number;
+  /**
+   * NOB-110 (F6b, lacuna 9): comunicações da Medicina ao PGR em aberto (NR-7 7.5.5, 7.5.19.4,
+   * 7.5.19.5 d). Empresa, assunto e situação; sem trabalhador e sem dado clínico.
+   */
+  medicalCommunicationsOpen: PendingItem[];
+  medicalCommunicationsOpenTotal: number;
+  /**
+   * NOB-110 (F6b, lacuna 10): CAT indicada pelo médico, sem desfecho da organização (NR-7
+   * 7.5.19.5). Nome, natureza e data do evento; sem CID nem diagnóstico.
+   */
+  catNoticesPending: PendingItem[];
+  catNoticesPendingTotal: number;
+  /**
+   * NOB-110 (F6b, lacuna 3; NR-7 7.6.1.2): termo de transferência de prontuários aguardando o
+   * aceite do sucessor, a declaração de guarda ou com prontuários não recebidos. Só contagens.
+   */
+  custodyTransfersPending: PendingItem[];
+  custodyTransfersPendingTotal: number;
 };

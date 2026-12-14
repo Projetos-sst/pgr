@@ -154,6 +154,20 @@ export default async function MedicinePage({
         {selected ? (
           <p className="text-sm">
             <Link
+              href={`/companies/${selected.companyId}/pgr-communications`}
+              className="underline"
+            >
+              Comunicações ao PGR de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — o coordenador informa os responsáveis pelo PGR; a equipe do PGR dá ciência
+              e responde.
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
               href={`/companies/${selected.companyId}/pcmso-action-schedule`}
               className="underline"
             >

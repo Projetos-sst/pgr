@@ -820,6 +820,27 @@
       "when": 1797259908983,
       "tag": "0116_medicina_retorno_prazo",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1797269158097,
+      "tag": "0117_medicina_comunicacao_pgr",
+      "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1797270317485,
+      "tag": "0118_medicina_indicacao_cat",
+      "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797273481831,
+      "tag": "0119_medicina_transferencia_prontuarios",
+      "breakpoints": true
     }
   ]
 }
