@@ -820,6 +820,13 @@
       "when": 1797259908983,
       "tag": "0116_medicina_retorno_prazo",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "7",
+      "when": 1797269158097,
+      "tag": "0117_medicina_comunicacao_pgr",
+      "breakpoints": true
     }
   ]
 }

@@ -481,3 +481,9 @@ export {
   type PcmsoScheduleEvent,
   type PcmsoScheduleExamTarget,
 } from "./pcmso-action-schedule";
+export {
+  medicalPgrCommunications,
+  medicalPgrCommunicationEvents,
+  type MedicalPgrCommunication,
+  type MedicalPgrCommunicationEvent,
+} from "./medical-pgr-communications";
