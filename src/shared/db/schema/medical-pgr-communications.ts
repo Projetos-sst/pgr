@@ -151,7 +151,7 @@ export type MedicalPgrCommunication = InferSelectModel<typeof medicalPgrCommunic
  * Eventos da comunicação (só inclusão). A transição é conferida pelo gatilho de guarda (mesma
  * tabela de `allowedCommunicationEvents`); quem registra, pela policy:
  * - `acknowledged`/`responded`/`closed` (PGR no sistema): equipe do escritório, empresa com PGR e
- *   conta com acesso à área de Segurança da empresa;
+ *   conta com acesso à área de Segurança da empresa, nunca o próprio autor;
  * - `delivered_externally`/`closed` (PGR externo): equipe do escritório, empresa com Medicina;
  * - `cancelled`: só o autor da comunicação (antes de ciência, resposta ou envio: gatilho).
  * `action_plan_id` sem FK (polimórfico, conferido no app: plano com esta comunicação de origem).
@@ -238,7 +238,7 @@ export const medicalPgrCommunicationEvents = pgTable(
           and (
             (${t.kind} = 'cancelled' and c.created_by = ${actor})
             or (c.destination = 'internal_pgr' and ${t.kind} in ('acknowledged','responded','closed')
-              and ${staffActor(t.orgId)} and ${companyModuleScope(t.orgId, t.companyId, "pgr")}
+              and c.created_by <> ${actor} and ${staffActor(t.orgId)} and ${companyModuleScope(t.orgId, t.companyId, "pgr")}
               and ${actorModuleScope(t.companyId, sql`'pgr'`)})
             or (c.destination = 'external_pgr' and ${t.kind} in ('delivered_externally','closed')
               and ${staffActor(t.orgId)} and ${companyModuleScope(t.orgId, t.companyId, "medicine")})

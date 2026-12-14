@@ -200,7 +200,8 @@ export function availableEventsFor(
 ): CommunicationEventKind[] {
   return allowedCommunicationEvents(view.status, view.destination).filter((kind) => {
     if (kind === "cancelled") return isAuthor;
-    if (view.destination === "internal_pgr") return roles.pgrTeam;
+    // Ciência, resposta e encerramento são da equipe do PGR, nunca do próprio autor.
+    if (view.destination === "internal_pgr") return roles.pgrTeam && !isAuthor;
     return roles.medicineTeam;
   });
 }
@@ -410,7 +411,7 @@ export async function recordCommunicationEvent(
           values.kind === "cancelled"
             ? "Só o autor cancela a comunicação."
             : before.destination === "internal_pgr"
-              ? "Só a equipe do PGR da empresa registra ciência, resposta e encerramento."
+              ? "Só a equipe do PGR da empresa (outra conta que não a do autor) registra ciência, resposta e encerramento."
               : "Só a equipe da Medicina da empresa registra o envio ao PGR externo e o encerramento.",
         );
       if (values.deliveredOn && values.deliveredOn > today)
