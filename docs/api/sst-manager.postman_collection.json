@@ -682,6 +682,36 @@
               "path": ["api", "v1", "companies", "{{companyId}}", "dependents"]
             }
           }
+        },
+        {
+          "name": "POST /companies (empregador pessoa física: CAEPF, NOB-110 F6c1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razaoSocial\": \"Produtor Rural Fictício\",\n  \"riskGrade\": 2,\n  \"registrationType\": \"caepf\",\n  \"caepf\": \"123.456.789/012-34\",\n  \"employerCpf\": \"529.982.247-25\"\n}"
+            },
+            "description": "Inscrição por CAEPF (NR-7 7.5.19.1 a): só o formato é conferido (DV a conferir). employerCpf é o CPF do empregador, usado no S-2220 (tpInsc 2). Repetir o mesmo CAEPF no escritório → 409 DUPLICATE (fields.caepf). employerCpf com registrationType cnpj → 422."
+          }
         }
       ]
     },
@@ -10356,6 +10386,48 @@
               ]
             },
             "description": "NOB-140: gera o S-2220 do ASO assinado vigente, valida no XSD (pacote com a maior data de produção ≤ data de geração; só a ausência de ds:Signature é tolerada) e grava o rascunho, idempotente por ASO (gerar de novo substitui o XML do mesmo evento). Corpo opcional: audiometryOrders (ordem inicial/sequencial de cada audiometria 0281, que o sistema não guarda; sem audiometria, envie {}). 200 { xml, schemaVersion, problems: [], eventId, status: \"draft\" }; XSD recusou: 200 com problems, eventId null e status null (nada gravado nem apagado). 422 com a lista em error.fields: ASO substituído, desatualizado ou não efetivo (fluxo B pendente), CNPJ/CPF inválido, matrícula ausente, CRM/UF inválido, código genérico sem descrição, audiometria sem ordem, admissional depois de outro S-2220 do funcionário, dtAso anterior à admissão, evento já fora de rascunho, S-2220 fora de rascunho de ASO substituído (retificação fora do escopo). Conferência refeita na transação travada pelo exame. Cliente 403; outro tenant ou documento de outro exame 404."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/signed-asos/{signedId}/s2220 (empresa com CAEPF: tpInsc 2)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/signed-asos/{{signedAsoId}}/s2220",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "signed-asos",
+                "{{signedAsoId}}",
+                "s2220"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}"
+            },
+            "description": "Empresa com CAEPF escolhido: ideEmpregador sai com tpInsc 2 e o CPF do empregador (employerCpf); sem o CPF → 422 (employer.cpf). Gera rascunho, sem transmissão (NOB-110 F6c1)."
           }
         }
       ]
@@ -20258,6 +20330,146 @@
               ]
             },
             "description": "201. Só termo sem sucessor."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Dispensa do PCMSO (NOB-110 F6c1)",
+      "description": "NR-01 1.8.6: MEI/ME/EPP de GR 1 ou 2, com declaração digital (1.6.1) e sem exposição a agentes físicos, químicos, biológicos e ergonômicos. Na dúvida, obrigada. Só o owner declara e revoga; só inclusão; nada é apagado. Não dispensa exames nem ASO (1.8.7.1).",
+      "item": [
+        {
+          "name": "Situação da dispensa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-exemption",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-exemption"]
+            },
+            "description": "Situação de hoje (none, in_force, conditions_changed, expired, revoked), as 4 condições vivas e o histórico."
+          }
+        },
+        {
+          "name": "Declarar a dispensa (owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-exemption",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-exemption"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companySize\": \"me\",\n  \"sizeEvidence\": \"Enquadramento no Simples Nacional\",\n  \"digitalDeclarationOn\": \"2026-12-01\",\n  \"digitalDeclarationReference\": \"Protocolo 123\"\n}"
+            },
+            "description": "201 com o evento. Condição não confirmada → 422 com a lista. Vigência de 12 meses calculada pelo banco. Colaborador/cliente → 403; outro tenant → 404."
+          }
+        },
+        {
+          "name": "Revogar a declaração (owner)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-exemption/revocations",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "pcmso-exemption",
+                "revocations"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"A empresa passou a ter atividade de grau de risco 3.\"\n}"
+            },
+            "description": "201. Só revoga declaração vigente (senão 422). A empresa volta a ser obrigada daqui em diante."
+          }
+        },
+        {
+          "name": "Histórico",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-exemption/history",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "pcmso-exemption",
+                "history"
+              ]
+            },
+            "description": "Declarações e revogações, mais recente primeiro (só inclusão)."
           }
         }
       ]
