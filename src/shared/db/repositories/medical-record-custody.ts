@@ -12,7 +12,9 @@ import {
   OWNER_EVENTS,
   SUCCESSOR_EVENTS,
   allowedCustodyEvents,
+  canLinkSuccessor,
   deriveCustodyStatus,
+  hasCustodySuccessor,
   inventoryCounts,
   inventoryDigestSource,
   type CustodyEventValues,
@@ -25,7 +27,6 @@ import { ValidationError } from "@/shared/errors/validation-error";
 
 import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
-import { healthExams } from "../schema/health-exams";
 import {
   medicalRecordCustodyTransferEvents as events,
   medicalRecordCustodyTransferItems as items,
@@ -46,6 +47,12 @@ import { assertCompanyModuleTx } from "./company-modules";
  */
 
 const WRITE_EVENT = "medicine.custody_transfers.write_rejected";
+
+const nextIsoDay = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+};
 
 function assertOwner(ctx: TenantContext) {
   if (ctx.role !== "owner")
@@ -68,13 +75,15 @@ export async function openCustodyTransferTx(
   },
 ): Promise<MedicalRecordCustodyTransfer> {
   const orgId = ctx.tenantId;
-  // Inventário só com o que o owner vê sem abrir conteúdo clínico: exames da empresa por
-  // trabalhador (o prontuário de cada exame fica onde está).
-  const rows = await tx
-    .select({ employeeId: healthExams.employeeId, examCount: sql<number>`count(*)::int` })
-    .from(healthExams)
-    .where(and(eq(healthExams.orgId, orgId), eq(healthExams.companyId, input.companyId)))
-    .groupBy(healthExams.employeeId);
+  // Inventário pela empresa do EXAME (função do banco, só contagens e ids): inclui quem mudou para
+  // empresa sem Medicina, que a RLS de leitura dos exames esconderia. Nada clínico é lido.
+  const raw = (await tx.execute(
+    sql`select employee_id, exam_count from public.custody_transfer_inventory(${orgId}, ${input.companyId})`,
+  )) as unknown as { employee_id: string; exam_count: number }[];
+  const rows = raw.map((r) => ({
+    employeeId: r.employee_id,
+    examCount: Number(r.exam_count),
+  }));
   const [transfer] = await tx
     .insert(transfers)
     .values({
@@ -105,6 +114,117 @@ export async function openCustodyTransferTx(
   return transfer;
 }
 
+/** Designação sucessora do termo: a ligada na abertura ou a do último `successor_designated`. */
+async function successorMedicoTx(
+  tx: TenantTransaction,
+  orgId: string,
+  row: MedicalRecordCustodyTransfer,
+): Promise<string | undefined> {
+  let id = row.toAssignmentId;
+  if (!id) {
+    const [linked] = await tx
+      .select({ id: events.successorAssignmentId })
+      .from(events)
+      .where(
+        and(
+          eq(events.orgId, orgId),
+          eq(events.transferId, row.id),
+          eq(events.kind, "successor_designated"),
+        ),
+      )
+      .orderBy(desc(events.recordedAt))
+      .limit(1);
+    id = linked?.id ?? null;
+  }
+  if (!id) return undefined;
+  const [a] = await tx
+    .select({ medicoId: assignments.medicoId })
+    .from(assignments)
+    .where(and(eq(assignments.orgId, orgId), eq(assignments.id, id)))
+    .limit(1);
+  return a?.medicoId;
+}
+
+/** Primeira designação da empresa que começa depois do fim da anterior (o sucessor). */
+async function nextAssignmentTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+  afterEndsOn: string,
+) {
+  const [next] = await tx
+    .select({ id: assignments.id, startsOn: assignments.startsOn })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.orgId, orgId),
+        eq(assignments.companyId, companyId),
+        sql`${assignments.startsOn} > ${afterEndsOn}::date`,
+      ),
+    )
+    .orderBy(asc(assignments.startsOn))
+    .limit(1);
+  return next;
+}
+
+async function linkSuccessorTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  term: MedicalRecordCustodyTransfer,
+  successorAssignmentId: string,
+  mode: "automatic" | "manual",
+): Promise<boolean> {
+  const own = await tx
+    .select({ kind: events.kind })
+    .from(events)
+    .where(and(eq(events.orgId, ctx.tenantId), eq(events.transferId, term.id)))
+    .orderBy(asc(events.recordedAt), asc(events.id));
+  if (!canLinkSuccessor(hasCustodySuccessor(term.toAssignmentId, own), own, mode))
+    return false;
+  await tx.insert(events).values({
+    orgId: ctx.tenantId,
+    companyId: term.companyId,
+    transferId: term.id,
+    kind: "successor_designated",
+    successorAssignmentId,
+    actorUserId: ctx.userId,
+  });
+  return true;
+}
+
+/**
+ * Designação nova SEM troca (a anterior já estava encerrada, inclusive com fim futuro): se o termo
+ * da designação anterior nasceu sem sucessor e não tem evento, o sucessor é ligado na mesma
+ * transação (`successor_designated`). Termo com a guarda já registrada fica como está (o owner
+ * liga pelo termo manual); designação anterior sem termo (antes da F6b) também.
+ */
+export async function linkSuccessorOnDesignationTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  created: { id: string; companyId: string; startsOn: string },
+): Promise<void> {
+  const orgId = ctx.tenantId;
+  const [previous] = await tx
+    .select({ id: assignments.id })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.orgId, orgId),
+        eq(assignments.companyId, created.companyId),
+        sql`${assignments.endsOn} < ${created.startsOn}::date`,
+      ),
+    )
+    .orderBy(desc(assignments.endsOn))
+    .limit(1);
+  if (!previous) return;
+  const [term] = await tx
+    .select()
+    .from(transfers)
+    .where(and(eq(transfers.orgId, orgId), eq(transfers.fromAssignmentId, previous.id)))
+    .limit(1);
+  if (term) await linkSuccessorTx(tx, ctx, term, created.id, "automatic");
+}
+
 async function viewsTx(
   tx: TenantTransaction,
   ctx: TenantContext,
@@ -113,20 +233,6 @@ async function viewsTx(
 ): Promise<CustodyTransferView[]> {
   if (!rows.length) return [];
   const orgId = ctx.tenantId;
-  const assignmentIds = [
-    ...new Set(
-      rows.flatMap((r) => [r.fromAssignmentId, r.toAssignmentId]).filter(Boolean),
-    ),
-  ] as string[];
-  const doctors = await tx
-    .select({ id: assignments.id, medicoId: assignments.medicoId, name: medicos.name })
-    .from(assignments)
-    .innerJoin(
-      medicos,
-      and(eq(medicos.id, assignments.medicoId), eq(medicos.orgId, assignments.orgId)),
-    )
-    .where(and(eq(assignments.orgId, orgId), inArray(assignments.id, assignmentIds)));
-  const doctorOf = new Map(doctors.map((d) => [d.id, d]));
   const evs = await tx
     .select()
     .from(events)
@@ -140,13 +246,31 @@ async function viewsTx(
       ),
     )
     .orderBy(asc(events.recordedAt), asc(events.id));
+  const successorOf = (row: MedicalRecordCustodyTransfer) =>
+    row.toAssignmentId ??
+    evs.findLast((e) => e.transferId === row.id && e.kind === "successor_designated")
+      ?.successorAssignmentId ??
+    null;
+  const assignmentIds = [
+    ...new Set(rows.flatMap((r) => [r.fromAssignmentId, successorOf(r)]).filter(Boolean)),
+  ] as string[];
+  const doctors = await tx
+    .select({ id: assignments.id, medicoId: assignments.medicoId, name: medicos.name })
+    .from(assignments)
+    .innerJoin(
+      medicos,
+      and(eq(medicos.id, assignments.medicoId), eq(medicos.orgId, assignments.orgId)),
+    )
+    .where(and(eq(assignments.orgId, orgId), inArray(assignments.id, assignmentIds)));
+  const doctorOf = new Map(doctors.map((d) => [d.id, d]));
   const clinical = await actorClinicalMedicoIdsTx(tx, orgId);
   const out: CustodyTransferView[] = [];
   for (const row of rows) {
     const from = doctorOf.get(row.fromAssignmentId);
-    const to = row.toAssignmentId ? doctorOf.get(row.toAssignmentId) : undefined;
+    const successorId = successorOf(row);
+    const to = successorId ? doctorOf.get(successorId) : undefined;
     const own = evs.filter((e) => e.transferId === row.id);
-    const hasSuccessor = row.toAssignmentId !== null;
+    const hasSuccessor = hasCustodySuccessor(row.toAssignmentId, own);
     const status = deriveCustodyStatus(hasSuccessor, own);
     const isSuccessor = !!to && clinical.includes(to.medicoId);
     const isDoctor = isSuccessor || (!!from && clinical.includes(from.medicoId));
@@ -156,16 +280,16 @@ async function viewsTx(
       list = await tx
         .select({
           employeeId: items.employeeId,
-          employeeName: employees.fullName,
+          employeeName: sql<string>`coalesce(${employees.fullName}, '—')`,
           examCount: items.examCount,
         })
         .from(items)
-        .innerJoin(
+        .leftJoin(
           employees,
           and(eq(employees.id, items.employeeId), eq(employees.orgId, items.orgId)),
         )
         .where(and(eq(items.orgId, orgId), eq(items.transferId, row.id)))
-        .orderBy(asc(employees.fullName));
+        .orderBy(asc(employees.fullName), asc(items.employeeId));
     out.push({
       id: row.id,
       companyId: row.companyId,
@@ -252,7 +376,7 @@ export async function recordCustodyTransferEvent(
       const orgId = ctx.tenantId;
       const row = await findTx(tx, orgId, id);
       const [before] = await viewsTx(tx, ctx, [row], false);
-      const possible = allowedCustodyEvents(before.status, row.toAssignmentId !== null);
+      const possible = allowedCustodyEvents(before.status, before.toMedicoName !== null);
       if (!possible.includes(values.kind))
         throw new ValidationError(
           `Evento não permitido na situação "${before.statusLabel}".`,
@@ -264,16 +388,8 @@ export async function recordCustodyTransferEvent(
             : "Somente o responsável pelo escritório declara a guarda ou cancela o termo.",
         );
       let medicoId: string | null = null;
-      if (SUCCESSOR_EVENTS.includes(values.kind)) {
-        const [to] = await tx
-          .select({ medicoId: assignments.medicoId })
-          .from(assignments)
-          .where(
-            and(eq(assignments.orgId, orgId), eq(assignments.id, row.toAssignmentId!)),
-          )
-          .limit(1);
-        medicoId = to.medicoId;
-      }
+      if (SUCCESSOR_EVENTS.includes(values.kind))
+        medicoId = (await successorMedicoTx(tx, orgId, row)) ?? null;
       await tx.insert(events).values({
         orgId,
         companyId: row.companyId,
@@ -325,27 +441,28 @@ export async function openManualCustodyTransfer(
         .from(transfers)
         .where(and(eq(transfers.orgId, orgId), eq(transfers.fromAssignmentId, from.id)))
         .limit(1);
-      if (existing)
-        throw new EntityInUseError("Esta designação já tem termo de transferência.");
-      const [next] = await tx
-        .select({ id: assignments.id, startsOn: assignments.startsOn })
-        .from(assignments)
-        .where(
-          and(
-            eq(assignments.orgId, orgId),
-            eq(assignments.companyId, companyId),
-            eq(assignments.startsOn, sql`${from.endsOn}::date + 1`),
-          ),
-        )
-        .limit(1);
+      const next = await nextAssignmentTx(tx, orgId, companyId, from.endsOn);
+      if (existing) {
+        // Termo sem sucessor (encerramento antes da nova designação, ou guarda já registrada):
+        // o termo manual liga o sucessor, só inclusão. Termo com sucessor ou cancelado → 409.
+        const term = await findTx(tx, orgId, existing.id);
+        if (!next || !(await linkSuccessorTx(tx, ctx, term, next.id, "manual")))
+          throw new EntityInUseError("Esta designação já tem termo de transferência.");
+        const [view] = await viewsTx(tx, ctx, [term], true);
+        return view;
+      }
+      const adjacent =
+        next && next.startsOn === nextIsoDay(from.endsOn) ? next : undefined;
       const transfer = await openCustodyTransferTx(tx, ctx, {
         companyId,
         fromAssignmentId: from.id,
-        toAssignmentId: next?.id ?? null,
-        transferOn: next?.startsOn ?? from.endsOn,
+        toAssignmentId: adjacent?.id ?? null,
+        transferOn: adjacent?.startsOn ?? from.endsOn,
         physicalArchiveNote: values.physicalArchiveNote ?? null,
         custodianNote: values.custodianNote ?? null,
       });
+      // Sucessor que começa depois de um intervalo sem coordenador: ligado por evento.
+      if (next && !adjacent) await linkSuccessorTx(tx, ctx, transfer, next.id, "manual");
       const [view] = await viewsTx(tx, ctx, [transfer], true);
       return view;
     }),
@@ -429,10 +546,8 @@ export async function orgPendingCustodyTransfersTx(
     )
     .orderBy(asc(events.recordedAt), asc(events.id));
   return rows.flatMap((r) => {
-    const status = deriveCustodyStatus(
-      r.toAssignmentId !== null,
-      evs.filter((e) => e.transferId === r.id),
-    );
+    const own = evs.filter((e) => e.transferId === r.id);
+    const status = deriveCustodyStatus(hasCustodySuccessor(r.toAssignmentId, own), own);
     if (!["pending_acceptance", "pending_custody", "not_received"].includes(status))
       return [];
     return [

@@ -23,7 +23,10 @@ import {
 } from "../schema/medicos";
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
-import { openCustodyTransferTx } from "./medical-record-custody";
+import {
+  linkSuccessorOnDesignationTx,
+  openCustodyTransferTx,
+} from "./medical-record-custody";
 
 export type CoordinatorAssignmentRow = PcmsoCoordinatorAssignment & {
   medicoName: string;
@@ -212,6 +215,9 @@ export async function designateCoordinator(
             transferOn: created.startsOn,
             physicalArchiveNote: input.physicalArchiveNote ?? null,
           });
+        // Encerramento antes da designação (inclusive com fim futuro): liga o sucessor ao termo
+        // aberto sem sucessor, na mesma transação.
+        else await linkSuccessorOnDesignationTx(tx, ctx, created);
         return created;
       }),
   );
