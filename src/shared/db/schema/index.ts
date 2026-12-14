@@ -493,3 +493,10 @@ export {
   type MedicalCatNotice,
   type MedicalCatNoticeEvent,
 } from "./medical-cat-notices";
+export {
+  medicalRecordCustodyTransfers,
+  medicalRecordCustodyTransferItems,
+  medicalRecordCustodyTransferEvents,
+  type MedicalRecordCustodyTransfer,
+  type MedicalRecordCustodyTransferEvent,
+} from "./medical-record-custody";

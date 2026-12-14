@@ -834,6 +834,13 @@
       "when": 1797270317485,
       "tag": "0118_medicina_indicacao_cat",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797271267171,
+      "tag": "0119_medicina_transferencia_prontuarios",
+      "breakpoints": true
     }
   ]
 }
