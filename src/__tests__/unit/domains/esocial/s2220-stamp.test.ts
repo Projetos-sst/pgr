@@ -152,3 +152,16 @@ describe("carimbo v2 do S-2220 (NOB-110, Q-02/Q-03)", () => {
     });
   });
 });
+
+describe("carimbo do S-2220 com empregador por CNPJ (F6c1)", () => {
+  // Medido antes da F6c1 (7b99d956): o empregador pessoa física (CPF) entra sem mudar o carimbo
+  // dos rascunhos de empresa com CNPJ.
+  it("mesmo carimbo de antes para o empregador por CNPJ", () => {
+    const stamp = s2220InputStamp(facts());
+    // eslint-disable-next-line no-console
+    if (process.env.ASO_HASH_DUMP) console.log("stamp", stamp);
+    expect(stamp).toBe(
+      "s2220-v2:c63a0b4f903fd05283b51635d34d4cc8baa9b692d996ae87fb5f5c4146608b98",
+    );
+  });
+});

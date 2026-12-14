@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 
 import {
   composePcmso,
+  pcmsoContentHash,
   type PcmsoCompositionInput,
 } from "@/shared/domains/medicine/pcmso-composition";
 import {
@@ -518,6 +519,30 @@ describe("buildPcmsoPdfHtml", () => {
     expect(buildPcmsoPdfHtml(content(), options)).toBe(
       buildPcmsoPdfHtml(content(), options),
     );
+  });
+});
+
+describe("PCMSO de empresa com CNPJ (F6c1, CAEPF)", () => {
+  // Medidos antes da F6c1 (7b99d956): a inscrição por CAEPF só acrescenta campos quando a empresa
+  // escolhe o CAEPF; o conteúdo e o PDF de empresa com CNPJ não mudam (nenhuma versão nova).
+  it("mesmo hash de conteúdo e mesma renderização do PDF e do cabeçalho", () => {
+    const composed = composePcmso(input());
+    const sha = (value: string) => createHash("sha256").update(value).digest("hex");
+    const measured = {
+      content: pcmsoContentHash(composed),
+      html: sha(buildPcmsoPdfHtml(composed as unknown as ArchivedPcmsoContent, options)),
+      header: sha(
+        buildPcmsoPdfHeaderHtml(composed as unknown as ArchivedPcmsoContent, options) ??
+          "",
+      ),
+    };
+    // eslint-disable-next-line no-console
+    if (process.env.ASO_HASH_DUMP) console.log("pcmso", JSON.stringify(measured));
+    expect(measured).toEqual({
+      content: "0c8ab0f7a3c0e4aedb0b027715c0fc2c615a1b69ea23c826d88ea56c5e59e078",
+      html: "9c15130e579e57c4dd38c5c91d51bfba18536b965322f8cf2cbb05d634e43719",
+      header: "df06069965a8cca5e8c082b44f8e3d44f542da5b3ef81243cd88d342d2ee3f6f",
+    });
   });
 });
 
