@@ -16,6 +16,7 @@ import {
   type ImmunizationBucket,
   type ImmunizationRecordView,
 } from "@/shared/domains/medicine/immunization";
+import { formatCivilDate, formatInstantDate } from "@/shared/dates";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   recordImmunizationAction,
@@ -43,7 +44,8 @@ const describe = pathDescriber({
     reason: "Motivo",
   },
 });
-const fmt = (iso: string) => iso.slice(0, 10).split("-").reverse().join("/");
+// Data civil (aplicação) como está; instante (gravação) no dia de Brasília, não no de UTC.
+const fmt = (civil: string) => formatCivilDate(civil, "br");
 const BUCKET_TONE: Record<ImmunizationBucket, StatusTone> = {
   up_to_date: "green",
   pending: "amber",
@@ -284,7 +286,7 @@ export function ImmunizationSection({
                   <span className="font-semibold">{r.vaccineName}</span> ·{" "}
                   {describeRecord(r)}
                   <span className="text-text-subtle block text-xs">
-                    Registrado em {fmt(r.recordedAt)}
+                    Registrado em {formatInstantDate(r.recordedAt, "br")}
                     {r.voided ? " · anulado" : ""}
                   </span>
                   {r.canVoid ? <VoidForm record={r} /> : null}

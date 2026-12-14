@@ -243,6 +243,38 @@ describe("ImmunizationSection", () => {
     expect(screen.getByText(/· anulado/)).toBeInTheDocument();
   });
 
+  it("revisão nit: data da gravação no fuso de Brasília, não em UTC", () => {
+    render(
+      <ImmunizationSection
+        employeeId="e1"
+        view={view({
+          records: [
+            {
+              id: "a",
+              kind: "dose",
+              vaccineName: "Vacina Fictícia",
+              doseLabel: "1",
+              doseLabelText: "1ª dose",
+              administeredOn: "2026-01-09",
+              evidenceType: "card_presented",
+              evidenceLabel: "Cartão de vacinação apresentado",
+              notAdministeredReason: null,
+              notAdministeredLabel: null,
+              voidsId: null,
+              voidReason: null,
+              // 22h de 09/01 em Brasília = 01h de 10/01 em UTC.
+              recordedAt: "2026-01-10T01:00:00.000Z",
+              voided: false,
+              canVoid: false,
+            },
+          ],
+        })}
+        loadError={null}
+      />,
+    );
+    expect(screen.getByText(/Registrado em 09\/01\/2026/)).toBeInTheDocument();
+  });
+
   it("trabalhador sem GES: nenhum requisito se aplica (texto explícito)", () => {
     render(
       <ImmunizationSection
