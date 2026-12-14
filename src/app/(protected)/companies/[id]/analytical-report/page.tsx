@@ -1,12 +1,12 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
-import type { AnalyticalReportContent } from "@/shared/domains/medicine/analytical-report";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
-  getAnalyticalReportAction,
   getAnalyticalReportContextAction,
+  getAnalyticalReportViewAction,
   listAnalyticalReportsAction,
   listReportPresentationAction,
 } from "@/shared/server/actions/medicine/analytical-reports";
@@ -27,182 +27,84 @@ import {
   VoidReportEventForm,
 } from "./presentation-controls";
 import { ReportForm } from "./report-form";
+import { ReportView } from "./report-view";
 
 export const dynamic = "force-dynamic";
 
-const STATUS = {
-  available: "Disponível",
-  insufficient: "Informação insuficiente",
-  partial: "Parcial: só resultados com interpretação registrada",
-  not_required: "Não exigida (7.6.6)",
-  registered_only: "Só CAT registradas no sistema",
-  compared: "Comparado",
-  no_previous: "Sem relatório anterior",
-} as const;
+type ContextData = {
+  issues?: { message: string }[];
+  eligibility?: { eligible: boolean; basis: string } | null;
+  workforce?:
+    | {
+        key: string;
+        label: string;
+        value: number | null;
+        referenceDate: string;
+        note: string | null;
+      }[]
+    | null;
+  coordinatorChange?: { changed: boolean; basis: string } | null;
+  totals?: {
+    clinicalExams: number;
+    unverifiedOrigin: number;
+    complementaryExams: number;
+    clinicalCodeIgnored?: number;
+    cats: number;
+  } | null;
+};
 
-function Item({
-  title,
-  status,
-  children,
-}: {
-  title: string;
-  status: keyof typeof STATUS;
-  children?: React.ReactNode;
-}) {
+/** Conferência antes de gerar: só totais da empresa, efetivo e pendências (nunca alínea c). */
+function Conference({ ctx }: { ctx: ContextData }) {
+  if (!ctx.totals) return null;
   return (
-    <section className="flex flex-col gap-1">
-      <h3 className="text-text font-semibold">
-        {title} — {STATUS[status]}
-      </h3>
-      {children}
-    </section>
-  );
-}
-
-function Preview({
-  content,
-  version,
-  hash,
-}: {
-  content: AnalyticalReportContent;
-  version: number;
-  hash: string;
-}) {
-  const { a, b, d, e, f } = content.items;
-  // Relatório v1 arquivado: alínea c "insufficient", só com a nota (NOB-154).
-  const c = content.items.c as
-    | AnalyticalReportContent["items"]["c"]
-    | { status: "insufficient"; note: string; reference: string };
-  return (
-    <article className="glass-card flex flex-col gap-4 rounded-xl p-5 text-sm">
-      <p role="note" className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
-        {content.notice}
-      </p>
-      <header className="flex flex-col gap-1">
-        <h2 className="text-text text-base font-semibold">
-          Relatório analítico · versão {version} · {content.period.start} a{" "}
-          {content.period.end}
-        </h2>
-        <p className="text-text-subtle text-xs">
-          {content.period.basis} {content.author.name} ({content.author.registration}).
-          SHA-256 {hash}
-        </p>
-        <p className="text-text-subtle text-xs">
-          {content.simplification.basis}{" "}
-          {content.simplification.applied ? "Relatório simplificado (7.6.6)." : ""}{" "}
-          {content.exemption.note}
-        </p>
-      </header>
-      <Item title="a) Exames clínicos realizados" status={a.status}>
-        <p className="text-text-subtle">
-          Total: {a.total}
-          {a.byType.length
-            ? ` (${a.byType.map((t) => `${t.label}: ${t.count}`).join("; ")})`
+    <section
+      aria-label="Conferência do período"
+      className="flex flex-col gap-2 rounded-lg border border-black/10 p-3"
+    >
+      <h3 className="text-text font-semibold">Conferência do período sugerido</h3>
+      <ul className="text-text-subtle grid grid-cols-1 gap-1 text-xs sm:grid-cols-2">
+        <li>Exames clínicos no período: {ctx.totals.clinicalExams}</li>
+        <li>Sem origem comprovada (fora da contagem): {ctx.totals.unverifiedOrigin}</li>
+        <li>Exames complementares no período: {ctx.totals.complementaryExams}</li>
+        <li>
+          0295 lançado como complementar (fora): {ctx.totals.clinicalCodeIgnored ?? 0}
+        </li>
+        <li>CAT registradas no período: {ctx.totals.cats}</li>
+        {(ctx.workforce ?? []).map((f) => (
+          <li key={f.key}>
+            {f.label}: {f.value === null ? "informação insuficiente" : f.value} (
+            {f.referenceDate})
+          </li>
+        ))}
+      </ul>
+      {ctx.eligibility ? (
+        <p className="text-text-subtle text-xs">7.6.6: {ctx.eligibility.basis}</p>
+      ) : null}
+      {ctx.coordinatorChange ? (
+        <p
+          className={
+            ctx.coordinatorChange.changed
+              ? "text-xs text-amber-900"
+              : "text-text-subtle text-xs"
+          }
+        >
+          {ctx.coordinatorChange.changed
+            ? "Houve troca de médico responsável no período: declare a situação dos prontuários. "
             : ""}
-          . Fora da contagem por origem não comprovada: {a.unverifiedOrigin}. Repetidos
-          ignorados: {a.duplicatesIgnored}.
+          {ctx.coordinatorChange.basis}
         </p>
-        <p className="text-text-subtle text-xs">{a.criteria}</p>
-      </Item>
-      <Item title="b) Exames complementares realizados" status={b.status}>
-        <ul className="text-text-subtle list-disc pl-5">
-          {b.byProcedure.map((p) => (
-            <li key={`${p.procedureCode}-${p.description}`}>
-              {p.procedureCode} {p.description}: {p.count}
-            </li>
+      ) : null}
+      {ctx.issues?.length ? (
+        <ul
+          className="list-disc pl-5 text-xs text-amber-900"
+          aria-label="Pendências do período"
+        >
+          {ctx.issues.map((i) => (
+            <li key={i.message}>{i.message}</li>
           ))}
-          <li>Total: {b.total}</li>
         </ul>
-      </Item>
-      <Item title="c) Resultados anormais" status={c.status}>
-        {c.status === "partial" ? (
-          <>
-            <table className="text-text-subtle w-full text-left text-xs">
-              <thead>
-                <tr>
-                  <th className="py-1 pr-2 font-semibold">Exame</th>
-                  <th className="py-1 pr-2 font-semibold">Realizados</th>
-                  <th className="py-1 pr-2 font-semibold">Alterados</th>
-                  <th className="py-1 pr-2 font-semibold">Normais</th>
-                  <th className="py-1 pr-2 font-semibold">Sem interpretação</th>
-                  <th className="py-1 font-semibold">Resultado pendente</th>
-                </tr>
-              </thead>
-              <tbody>
-                {c.byProcedure.map((p) => (
-                  <tr key={`${p.procedureCode}-${p.description}`}>
-                    <td className="py-1 pr-2">
-                      {p.procedureCode} {p.description}
-                    </td>
-                    <td className="py-1 pr-2">{p.performed}</td>
-                    <td className="py-1 pr-2">{p.altered}</td>
-                    <td className="py-1 pr-2">{p.normal}</td>
-                    <td className="py-1 pr-2">{p.withoutInterpretation}</td>
-                    <td className="py-1">{p.resultPending}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="text-text-subtle">
-              Total: {c.altered} alterados, {c.normal} normais, {c.withoutInterpretation}{" "}
-              sem interpretação, {c.resultPending} com resultado pendente.
-            </p>
-            <p className="text-text-subtle">{c.note}</p>
-            {c.suppression ? <p className="text-text-subtle">{c.suppression}</p> : null}
-            <p className="text-text-subtle text-xs">{c.criteria}</p>
-          </>
-        ) : (
-          // v1 ("insufficient") e simplificado ("not_required"): só a nota arquivada.
-          <p className="text-text-subtle">{c.note}</p>
-        )}
-      </Item>
-      <Item title="d) Doenças relacionadas ao trabalho" status={d.status}>
-        <p className="text-text-subtle">{d.note}</p>
-      </Item>
-      <Item title="e) CAT" status={e.status}>
-        {e.status === "registered_only" ? (
-          <p className="text-text-subtle">
-            Total: {e.total}
-            {e.byType.length
-              ? ` (${e.byType.map((t) => `${t.label}: ${t.count}`).join("; ")})`
-              : ""}
-            . Sem data de emissão: {e.withoutIssueDate}. {e.criteria}
-          </p>
-        ) : (
-          <p className="text-text-subtle">{e.note}</p>
-        )}
-      </Item>
-      <Item title="f) Comparação com o relatório anterior" status={f.status}>
-        {f.status === "compared" ? (
-          <>
-            <ul className="text-text-subtle list-disc pl-5">
-              {f.comparisons.map((row) => (
-                <li key={row.indicator}>
-                  {row.indicator}: {row.previous} → {row.current} (
-                  {row.difference >= 0 ? "+" : ""}
-                  {row.difference})
-                </li>
-              ))}
-            </ul>
-            <p className="text-text-subtle whitespace-pre-line">
-              Discussão ({f.discussionAuthor}): {f.discussion}
-            </p>
-          </>
-        ) : (
-          <p className="text-text-subtle">{f.note}</p>
-        )}
-      </Item>
-      <section className="text-text-subtle flex flex-col gap-1 text-xs">
-        <p>{content.transferredRecords.note}</p>
-        {content.insufficiency.doctorNote ? (
-          <p className="whitespace-pre-line">
-            Insuficiência informada pelo médico (7.6.4):{" "}
-            {content.insufficiency.doctorNote}
-          </p>
-        ) : null}
-        <p>{content.presentation.note}</p>
-      </section>
-    </article>
+      ) : null}
+    </section>
   );
 }
 
@@ -232,9 +134,9 @@ export default async function AnalyticalReportPage({
       </div>
     );
   const latest = reports.data[0]
-    ? await getAnalyticalReportAction(reports.data[0].id)
+    ? await getAnalyticalReportViewAction(reports.data[0].id)
     : null;
-  const ctx = context.ok ? context.data : null;
+  const ctx = context.ok ? (context.data as typeof context.data & ContextData) : null;
   const pres = presentation.ok ? presentation.data : null;
   const voidedIds = new Set(
     (pres?.events ?? []).filter((e) => e.voidsId).map((e) => e.voidsId),
@@ -273,11 +175,18 @@ export default async function AnalyticalReportPage({
           o relatório. Resultados de exames e diagnósticos não são registrados no sistema;
           essas alíneas saem como informação insuficiente.
         </p>
+        {!context.ok ? (
+          <p role="alert" className="text-amber-900">
+            Não foi possível carregar a conferência do período: {context.error.message}
+          </p>
+        ) : null}
+        {ctx ? <Conference ctx={ctx} /> : null}
         <ReportForm
           companyId={id}
           suggested={ctx?.suggestedPeriod ?? null}
           hasPrevious={Boolean(ctx?.previous)}
-          canSimplify={ctx?.eligibility?.eligible ?? true}
+          canSimplify={ctx?.eligibility?.eligible ?? false}
+          coordinatorChanged={ctx?.coordinatorChange?.changed ?? false}
         />
       </section>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
@@ -389,27 +298,55 @@ export default async function AnalyticalReportPage({
           </ul>
         ) : null}
       </section>
-      {latest?.ok ? (
-        <Preview
-          content={latest.data.content as AnalyticalReportContent}
-          version={latest.data.version}
-          hash={latest.data.contentSha256}
-        />
+      {latest && !latest.ok ? (
+        <p role="alert" className="text-amber-900">
+          Não foi possível abrir a versão mais recente: {latest.error.message}
+        </p>
       ) : null}
-      {reports.data.length ? (
-        <section className="glass-card flex flex-col gap-2 rounded-xl p-5">
-          <h2 className="text-text text-base font-semibold">Versões arquivadas</h2>
-          <ul className="text-text-subtle list-disc pl-5 text-sm">
+      {latest?.ok ? <ReportView view={latest.data} /> : null}
+      <section
+        className="glass-card flex flex-col gap-2 rounded-xl p-5"
+        aria-label="Histórico de versões"
+      >
+        <h2 className="text-text text-base font-semibold">Histórico de versões</h2>
+        {reports.data.length ? (
+          <ul className="text-text-subtle flex flex-col gap-1 text-sm">
             {reports.data.map((r) => (
-              <li key={r.id}>
-                Versão {r.version} · prévia · {r.periodStart} a {r.periodEnd} · gerada em{" "}
-                {formatInstantDate(r.generatedAt)} · SHA-256{" "}
-                {r.contentSha256.slice(0, 12)}…
+              <li key={r.id} className="flex flex-wrap items-center gap-x-2">
+                <span>
+                  Versão {r.version} · prévia · {r.periodStart} a {r.periodEnd} · gerada
+                  em {formatInstantDate(r.generatedAt)} · conteúdo v{r.schemaVersion}
+                  {r.supersedesReportId ? " · retificação" : ""}
+                  {reports.data.some((x) => x.supersedesReportId === r.id)
+                    ? " · substituída"
+                    : ""}
+                  {r.schemaVersion === 2 || r.schemaVersion === 3
+                    ? " · regra de proteção anterior (vista com a proteção atual)"
+                    : ""}{" "}
+                  · SHA-256 {r.contentSha256.slice(0, 12)}…
+                </span>
+                <Link
+                  className="text-text font-semibold underline"
+                  href={`/companies/${id}/analytical-report/${r.id}`}
+                >
+                  Ver versão {r.version}
+                </Link>
+                <a
+                  className="text-text underline"
+                  href={`/api/v1/analytical-reports/${r.id}/pdf`}
+                >
+                  PDF
+                </a>
               </li>
             ))}
           </ul>
-        </section>
-      ) : null}
+        ) : (
+          <p className="text-text-subtle text-sm">
+            Nenhuma versão gerada ainda. A primeira prévia aparece aqui depois de
+            elaborada pelo médico coordenador.
+          </p>
+        )}
+      </section>
     </div>
   );
 }

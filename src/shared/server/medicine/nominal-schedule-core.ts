@@ -46,6 +46,34 @@ export function schedulePlanItems(
  * de hoje, com ciclo de 12 meses a partir de hoje (America/Sao_Paulo). Sem plano aprovado,
  * `plan: null` e nenhuma linha. Só nomes e exames previstos.
  */
+/**
+ * Cronograma nominal de um ciclo escolhido (plano aprovado × trabalhadores ativos hoje). Sem plano
+ * aprovado: `null` (nenhum número é estimado). Usado pelos previstos do relatório analítico.
+ */
+export async function getNominalScheduleForCycle(
+  ctx: TenantContext,
+  companyId: string,
+  cycle: { start: string; end: string },
+): Promise<NominalSchedule | null> {
+  const id = companyUuid(companyId);
+  const [plans, sources] = await Promise.all([
+    listExamPlans(ctx, id),
+    loadNominalScheduleSources(ctx, id),
+  ]);
+  const approved = plans.find((plan) => plan.status === "approved") ?? null;
+  if (!approved) return null;
+  const plan = await getExamPlan(ctx, approved.id);
+  return buildNominalSchedule({
+    companyId: id,
+    today: todayInSaoPaulo(),
+    cycle,
+    employees: sources.employees,
+    lastExamsByEmployee: sources.examsByEmployee,
+    lastProceduresByEmployee: sources.proceduresByEmployee,
+    planItems: schedulePlanItems(plan.items),
+  });
+}
+
 export async function getLiveNominalSchedule(
   ctx: TenantContext,
   companyId: string,

@@ -20,6 +20,14 @@ export function actorCompanyScope(companyId: SQLWrapper): SQL<boolean> {
   return sql<boolean>`(${unrestricted} or exists (select 1 from ${actorScopes} and s.company_id = ${companyId}))`;
 }
 
+/**
+ * A conta da sessão vê a empresa inteira (sem escopo, dona/admin, ou escopo da empresa sem unidade).
+ * Relatórios consolidados exigem isso: com escopo parcial, os recortes sairiam incompletos.
+ */
+export function actorWholeCompanyScope(companyId: SQLWrapper): SQL<boolean> {
+  return sql<boolean>`(${unrestricted} or exists (select 1 from ${actorScopes} and s.company_id = ${companyId} and s.work_unit_id is null))`;
+}
+
 export function actorWorkUnitScope(
   companyId: SQLWrapper,
   workUnitId: SQLWrapper,

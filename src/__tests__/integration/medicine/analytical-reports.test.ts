@@ -20,10 +20,8 @@ jest.mock("@/shared/dates", () => ({
 }));
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import {
-  analyticalReportHash,
-  type AnalyticalReportContent,
-} from "@/shared/domains/medicine/analytical-report";
+import { analyticalReportHash } from "@/shared/domains/medicine/analytical-report";
+import type { AnalyticalReportV5Content as AnalyticalReportContent } from "@/shared/domains/medicine/analytical-report-v5";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import {
   generateReport,
@@ -197,8 +195,8 @@ const req = (
       ["0281", 1],
       ["0693", 1],
     ]);
-    // v4 (NOB-110, auditoria C-06): supressão complementar sem depender dos valores.
-    expect(content.schemaVersion).toBe(4);
+    // v5 (NOB-110, F4): proteção hierárquica; a regra da v4 vale por linha (C-06).
+    expect(content.schemaVersion).toBe(5);
     // 2 procedimentos realizados no período (< 3): as quatro células "<3", nos procedimentos e nos
     // totais (A4: sem interpretação e pendente também, para nada se deduzir por subtração).
     expect(content.items.c).toMatchObject({
@@ -224,7 +222,10 @@ const req = (
       name: "Dra. Coordenadora Fictícia",
       registration: "CRM 62001/MA",
     });
-    expect(content.simplification).toMatchObject({ eligible: true, applied: false });
+    // D6 (F4): sem data de admissão no cadastro, o efetivo no fim do período é desconhecido e o
+    // 7.6.6 não é presumido (na v4, só a contagem na data da geração bastava).
+    expect(content.simplification).toMatchObject({ eligible: false, applied: false });
+    expect(content.simplification.basis).toMatch(/informação insuficiente/);
     const text = JSON.stringify(content);
     for (const secret of [
       "Func A",
@@ -273,7 +274,7 @@ const req = (
       suppression: expect.stringContaining("ANAMT-RQ-18"),
       withoutInterpretation: "*",
       resultPending: "*",
-      note: expect.stringMatching(/não são contados como normais nem como alterados/),
+      note: expect.stringMatching(/não é normal nem alterado/),
     });
     // Só agregado por procedimento: nada do trabalhador nem do exame.
     expect(JSON.stringify(content.items.c)).not.toMatch(
@@ -360,6 +361,10 @@ const req = (
     await admin`update companies set risk_grade=3 where id=${I.companyA}`;
     for (let i = 0; i < 10; i += 1)
       await admin`insert into employees (org_id, company_id, full_name, cpf) values ('org_a', ${I.companyA}, ${`Func extra ${i}`}, ${`900000000${String(i).padStart(2, "0")}`})`;
+    // D6 (F4): o 7.6.6 usa o número mais restritivo entre os conhecidos (ativos na geração, ativos
+    // no fim do período e previsto no PGR); sem data de admissão, não há como saber o efetivo no fim
+    // do período e nada é presumido. Com as datas, os 12 trabalhadores são conhecidos.
+    await admin`update employees set admission_date = '2024-01-10' where company_id = ${I.companyA}`;
     await expect(
       generateReport(doctor, I.companyA, { ...FIRST, simplified: true }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
@@ -370,7 +375,14 @@ const req = (
     });
     const content = (await getReport(staff, created.id))
       .content as AnalyticalReportContent;
-    expect(content.simplification).toMatchObject({ eligible: true, applied: true });
+    expect(content.simplification).toMatchObject({
+      eligible: true,
+      applied: true,
+      limit: 25,
+    });
+    // Caso positivo (grau 2, 12 empregados ≤ 25, todos com data de admissão): só alíneas a e b.
+    expect(content.items.a.status).toBe("available");
+    expect(content.items.b.status).toBe("available");
     for (const key of ["c", "d", "e", "f"] as const)
       expect(content.items[key].status).toBe("not_required");
   });

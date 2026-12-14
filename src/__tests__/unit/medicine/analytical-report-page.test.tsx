@@ -5,20 +5,20 @@
 import { render, screen } from "@testing-library/react";
 
 import AnalyticalReportPage from "@/app/(protected)/companies/[id]/analytical-report/page";
-import {
-  composeAnalyticalReport,
-  countCats,
-  countClinicalExams,
-  countProcedureResults,
-  countProcedures,
-} from "@/shared/domains/medicine/analytical-report";
+import AnalyticalReportVersionPage from "@/app/(protected)/companies/[id]/analytical-report/[reportId]/page";
+import { analyticalReportView } from "@/shared/domains/medicine/analytical-report-legacy-view";
+import { composeAnalyticalReportV5 } from "@/shared/domains/medicine/analytical-report-v5";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
-  getAnalyticalReportAction,
   getAnalyticalReportContextAction,
+  getAnalyticalReportViewAction,
   listAnalyticalReportsAction,
   listReportPresentationAction,
 } from "@/shared/server/actions/medicine/analytical-reports";
+import {
+  multiSectorFixture,
+  withHistoryFixture,
+} from "../../fixtures/analytical-report-samples";
 
 jest.mock("next/navigation", () => ({
   notFound: jest.fn(() => {
@@ -35,61 +35,58 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
 jest.mock("@/shared/server/actions/medicine/analytical-reports", () => ({
   listAnalyticalReportsAction: jest.fn(),
   getAnalyticalReportAction: jest.fn(),
+  getAnalyticalReportViewAction: jest.fn(),
   getAnalyticalReportContextAction: jest.fn(),
   generateAnalyticalReportAction: jest.fn(),
+  reviseAnalyticalReportAction: jest.fn(),
   listReportPresentationAction: jest.fn(),
   registerReportEventAction: jest.fn(),
   voidReportEventAction: jest.fn(),
 }));
 
 const COMPANY = "c1111111-1111-4111-8111-111111111111";
-const content = composeAnalyticalReport({
-  period: { periodStart: "2025-11-01", periodEnd: "2026-10-31" },
-  company: { razaoSocial: "Empresa Fictícia", cnpj: "11222333000181", riskGrade: 3 },
-  employees: 40,
-  author: { name: "Dra. Coordenadora", registration: "CRM 1/MA" },
-  simplified: false,
-  clinical: {
-    ...countClinicalExams([
-      { employeeId: "e1", examType: "periodic", performedAt: "2026-03-01" },
-    ]),
-    unverifiedOrigin: 0,
-  },
-  complementary: countProcedures([
-    { procedureCode: "0281", otherDescription: null },
-    ...Array.from({ length: 3 }, () => ({
-      procedureCode: "0693",
-      otherDescription: null,
-    })),
-  ]),
-  complementaryResults: countProcedureResults([
-    {
-      procedureCode: "0281",
-      otherDescription: null,
-      resultStatus: "available",
-      resultInterpretation: "altered",
-    },
-    // Procedimento com 3 realizados e nada suprimido: zeros exatos aparecem.
-    ...Array.from({ length: 3 }, () => ({
-      procedureCode: "0693",
-      otherDescription: null,
-      resultStatus: "available" as const,
-      resultInterpretation: "normal" as const,
-    })),
-  ]),
-  cats: countCats([], 0),
-  previous: null,
-  variationDiscussion: null,
-  insufficiencyNote: null,
-});
+const content = composeAnalyticalReportV5(multiSectorFixture());
 const DOC = {
   id: "r1",
+  orgId: "org_a",
+  companyId: COMPANY,
   version: 1,
+  status: "preview",
   periodStart: "2025-11-01",
   periodEnd: "2026-10-31",
+  previousReportId: null,
+  supersedesReportId: null,
+  revisionReason: null,
+  schemaVersion: 5,
+  authoredByMedicoId: "m1",
+  generatedBy: "doctor",
   generatedAt: "2026-11-02T10:00:00.000Z",
   contentSha256: "d".repeat(64),
 };
+/** Visualização como o servidor devolve (getReportView). */
+function viewOf(archived: unknown, over: Record<string, unknown> = {}) {
+  const v = analyticalReportView(archived);
+  return {
+    ok: true,
+    data: {
+      report: { ...DOC, schemaVersion: v.schemaVersion, ...over },
+      schemaVersion: v.schemaVersion,
+      content: v.content,
+      legacyNotice: v.legacyNotice,
+      isLatest: true,
+      canRevise: true,
+      supersededBy: null,
+      presentation: {
+        state: "not_finalized",
+        cipaSituation: null,
+        cipaRequirementMet: false,
+        previousVersionPresented: false,
+      },
+      finalizedAt: null,
+      events: [],
+    },
+  };
+}
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -152,10 +149,7 @@ describe("AnalyticalReportPage", () => {
       ok: true,
       data: [DOC],
     });
-    (getAnalyticalReportAction as jest.Mock).mockResolvedValue({
-      ok: true,
-      data: { ...DOC, content: v1 },
-    });
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(viewOf(v1));
     (getAnalyticalReportContextAction as jest.Mock).mockResolvedValue({
       ok: true,
       data: { previous: null, suggestedPeriod: null, eligibility: null },
@@ -163,7 +157,7 @@ describe("AnalyticalReportPage", () => {
     await renderPage();
     expect(
       screen.getByRole("heading", {
-        name: "c) Resultados anormais — Informação insuficiente",
+        name: "c) Resultados dos exames complementares — Informação insuficiente",
       }),
     ).toBeInTheDocument();
     expect(
@@ -171,18 +165,17 @@ describe("AnalyticalReportPage", () => {
         "Resultados de exames complementares não são registrados no sistema (v1).",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("table", { name: "Resultados por procedimento" }),
+    ).not.toBeInTheDocument();
   });
 
-  it("com relatório, mostra a prévia com aviso, c parcial, d insuficiente e pede a discussão", async () => {
+  it("com relatório v5: conferência, prévia protegida, percentuais com denominador e histórico", async () => {
     (listAnalyticalReportsAction as jest.Mock).mockResolvedValue({
       ok: true,
       data: [DOC],
     });
-    (getAnalyticalReportAction as jest.Mock).mockResolvedValue({
-      ok: true,
-      data: { ...DOC, content },
-    });
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(viewOf(content));
     (getAnalyticalReportContextAction as jest.Mock).mockResolvedValue({
       ok: true,
       data: {
@@ -193,43 +186,82 @@ describe("AnalyticalReportPage", () => {
           periodEnd: "2026-10-31",
         },
         suggestedPeriod: { periodStart: "2026-11-01", periodEnd: "2026-11-02" },
-        eligibility: { eligible: false, basis: "x" },
+        issues: [{ message: "Período curto (fictício)." }],
+        eligibility: { eligible: false, basis: "Grau de risco 3; limite 10." },
+        workforce: [
+          {
+            key: "period_end",
+            label: "Ativos no fim do período",
+            value: null,
+            referenceDate: "2026-11-02",
+            note: null,
+          },
+        ],
+        coordinatorChange: { changed: true, basis: "Duas designações (fictício)." },
+        totals: {
+          clinicalExams: 4,
+          unverifiedOrigin: 0,
+          complementaryExams: 6,
+          clinicalCodeIgnored: 1,
+          cats: 0,
+        },
       },
     });
     await renderPage();
     expect(screen.getByRole("status")).toHaveTextContent(
       "O próximo começa em 2026-11-01",
     );
+    // Conferência: totais e efetivo, sem alínea c; troca de médico pede a declaração.
+    const conference = screen.getByRole("region", { name: "Conferência do período" });
+    expect(conference).toHaveTextContent(
+      "Ativos no fim do período: informação insuficiente",
+    );
+    expect(conference).toHaveTextContent("Período curto (fictício).");
+    // Obrigatório (marcado com "*"; o servidor recusa sem a declaração).
+    expect(screen.getByLabelText(/^Situação dos prontuários\s*\*/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Discussão sobre as variações/)).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Relatório simplificado/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Recorte dos indicadores/)).toHaveValue("ges");
     expect(screen.getByRole("note")).toHaveTextContent(/PRÉVIA/);
     expect(
       screen.getByRole("heading", {
-        name: "c) Resultados anormais — Parcial: só resultados com interpretação registrada",
+        name: "c) Resultados dos exames complementares — Parcial: só resultados com interpretação registrada",
       }),
     ).toBeInTheDocument();
-    // A4 (v3): procedimento com menos de 3 realizados tem as quatro células "<3".
-    expect(screen.getByRole("table")).toHaveTextContent(
-      /0281 Audiometria tonal ocupacional\s*1\s*<3\s*<3\s*<3\s*<3/,
+    const results = screen.getByRole("table", { name: "Resultados por procedimento" });
+    // Proteção hierárquica: a audiometria tem grupo protegido → "*" no procedimento.
+    expect(results).toHaveTextContent(
+      /0281 Audiometria tonal ocupacional\s*35\s*\*\s*\*/,
     );
-    // Com 3 ou mais realizados e nada suprimido, os zeros saem exatos.
-    expect(screen.getByRole("table")).toHaveTextContent(
-      /0693 Hemograma[^\d<*]*3\s*0\s*3\s*0\s*0/,
-    );
-    // Célula pequena suprimida, com a decisão explicada (LGPD; ANAMT-RQ-18).
+    expect(results).toHaveTextContent("15,0 % (3 ÷ 20, sobre resultados interpretados)");
     expect(screen.getByText(/ANAMT-RQ-18/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/não são contados como normais nem como alterados/),
-    ).toBeInTheDocument();
     expect(
       screen.getByRole("heading", {
         name: "d) Doenças relacionadas ao trabalho — Informação insuficiente",
       }),
     ).toBeInTheDocument();
-    expect(screen.getByLabelText(/Discussão sobre as variações/)).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Relatório simplificado/)).not.toBeInTheDocument();
-    expect(
-      screen.getByText(`SHA-256 ${"d".repeat(64)}`, { exact: false }),
-    ).toBeInTheDocument();
+    expect(screen.getByText(`${"d".repeat(64)}`)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Baixar PDF da versão 1" })).toHaveAttribute(
+      "href",
+      "/api/v1/analytical-reports/r1/pdf",
+    );
+    expect(screen.getByRole("link", { name: "Ver versão 1" })).toHaveAttribute(
+      "href",
+      `/companies/${COMPANY}/analytical-report/r1`,
+    );
   });
+
+  it("estado vazio do histórico e erro da conferência aparecem por extenso", async () => {
+    (listAnalyticalReportsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
+    (getAnalyticalReportContextAction as jest.Mock).mockResolvedValue({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "Sem acesso (fictício)." },
+    });
+    await renderPage();
+    expect(screen.getByText(/Nenhuma versão gerada ainda/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Sem acesso (fictício).");
+  });
+
   it("apresentação (NOB-168): CIPA não verificada avisa; medidas ficam como propostas; versão não finalizada pede finalização", async () => {
     (listAnalyticalReportsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
     (getAnalyticalReportContextAction as jest.Mock).mockResolvedValue({
@@ -311,5 +343,104 @@ describe("AnalyticalReportPage", () => {
     expect(
       screen.queryByRole("button", { name: /Finalizar versão/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("AnalyticalReportVersionPage", () => {
+  const render2 = async (reportId = "r1") =>
+    render(
+      await AnalyticalReportVersionPage({
+        params: Promise.resolve({ id: COMPANY, reportId }),
+      }),
+    );
+
+  it("versão mais recente com comparação: retificação disponível e diferença em p.p.", async () => {
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(composeAnalyticalReportV5(withHistoryFixture()), { previousReportId: "r0" }),
+    );
+    await render2();
+    expect(
+      screen.getByRole("heading", { name: /Relatório analítico — versão 1/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: /Percentuais da alínea c/ }),
+    ).toHaveTextContent("-7,2 p.p.");
+    expect(screen.getByText(/Mudança de critério/)).toBeInTheDocument();
+    expect(
+      screen.getByLabelText(/Motivo da retificação da versão 1 .* \*$/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Gerar retificação" })).toBeInTheDocument();
+  });
+
+  it("versão mais recente para quem não é o coordenador: sem o formulário de retificação", async () => {
+    const view = viewOf(composeAnalyticalReportV5(withHistoryFixture()), {
+      previousReportId: "r0",
+    });
+    view.data = { ...view.data, canRevise: false } as never;
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(view);
+    await render2();
+    expect(
+      screen.getByRole("heading", { name: /Relatório analítico — versão 1/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Gerar retificação" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("versão v3 substituída: aviso de legado e de substituição, sem retificação", async () => {
+    const v3 = {
+      schemaVersion: 3,
+      notice: "PRÉVIA (fictícia)",
+      period: { start: "2024-11-01", end: "2025-10-31" },
+      items: {
+        c: {
+          status: "partial",
+          altered: "*",
+          normal: 9,
+          withoutInterpretation: 0,
+          resultPending: 0,
+          byProcedure: [
+            {
+              procedureCode: "0281",
+              description: "Audiometria",
+              performed: 10,
+              altered: "<3",
+              normal: "*",
+              withoutInterpretation: 0,
+              resultPending: 0,
+            },
+          ],
+        },
+      },
+    };
+    const view = viewOf(v3);
+    view.data = {
+      ...view.data,
+      isLatest: false,
+      canRevise: false,
+      supersededBy: { id: "r2", version: 2 },
+    } as never;
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(view);
+    await render2();
+    expect(screen.getByText(/regra de proteção anterior \(v3\)/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver a versão 2" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: "Resultados por procedimento" }),
+    ).toHaveTextContent(/0281 Audiometria\s*10\s*\*\s*\*/);
+    expect(
+      screen.queryByRole("button", { name: "Gerar retificação" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("versão de outra empresa ou inexistente → não encontrada", async () => {
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(content, { companyId: "c2222222-2222-4222-8222-222222222222" }),
+    );
+    await expect(render2()).rejects.toThrow("NEXT_NOT_FOUND");
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue({
+      ok: false,
+      error: { code: "NOT_FOUND", message: "x" },
+    });
+    await expect(render2()).rejects.toThrow("NEXT_NOT_FOUND");
   });
 });

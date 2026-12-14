@@ -44,7 +44,15 @@ export const pcmsoAnalyticalReports = pgTable(
     periodStart: date("period_start").notNull(),
     periodEnd: date("period_end").notNull(),
     previousReportId: uuid("previous_report_id"),
+    // Retificação (NOB-110, F4; D9): nova versão do MESMO período que substitui a mais recente,
+    // com motivo. A versão substituída fica arquivada, com o hash (trigger de guarda na 0113).
+    supersedesReportId: uuid("supersedes_report_id"),
+    revisionReason: text("revision_reason"),
     content: jsonb("content").notNull(),
+    // Versão do esquema do conteúdo (1 a 5), derivada do próprio conteúdo: nunca diverge dele.
+    schemaVersion: integer("schema_version")
+      .notNull()
+      .generatedAlwaysAs(sql`coalesce(((content ->> 'schemaVersion'))::integer, 1)`),
     contentSha256: text("content_sha256").notNull(),
     // Proveniência: sem FK, para a autoria sobreviver a mudanças no cadastro do médico.
     authoredByMedicoId: uuid("authored_by_medico_id").notNull(),
@@ -62,7 +70,18 @@ export const pcmsoAnalyticalReports = pgTable(
       columns: [t.previousReportId, t.orgId, t.companyId],
       foreignColumns: [t.id, t.orgId, t.companyId],
     }),
+    foreignKey({
+      name: "fk_pcmso_analytical_reports_supersedes",
+      columns: [t.supersedesReportId, t.orgId, t.companyId],
+      foreignColumns: [t.id, t.orgId, t.companyId],
+    }),
+    uniqueIndex("uq_pcmso_analytical_reports_supersedes").on(t.supersedesReportId),
     index("idx_pcmso_analytical_reports_company").on(t.orgId, t.companyId, t.periodEnd),
+    check(
+      "ck_pcmso_analytical_reports_revision",
+      sql`(${t.supersedesReportId} is null) = (${t.revisionReason} is null)
+        and (${t.revisionReason} is null or char_length(${t.revisionReason}) between 10 and 2000)`,
+    ),
     check("ck_pcmso_analytical_reports_status", sql`${t.status} = 'preview'`),
     check("ck_pcmso_analytical_reports_version", sql`${t.version} > 0`),
     check("ck_pcmso_analytical_reports_period", sql`${t.periodEnd} >= ${t.periodStart}`),
