@@ -134,17 +134,17 @@ export default async function MinhasTarefasPage({
         status: "duesoon",
         badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
       });
-      // NOB-110 (F6b, lacuna 3; NR-7 7.6.1.2): termo de transferência de prontuários pendente.
-      items.custodyTransfersPending.forEach((r) => {
-        allRealTasks.push({
-          id: `custody-transfer-${r.id}`,
-          category: "Medicina → prontuários",
-          primary: `Termo de transferência de prontuários: ${r.primary}`,
-          secondary: r.secondary,
-          href: r.href,
-          status: "duesoon",
-          badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
-        });
+    });
+    // NOB-110 (F6b, lacuna 3; NR-7 7.6.1.2): termo de transferência de prontuários pendente.
+    items.custodyTransfersPending.forEach((r) => {
+      allRealTasks.push({
+        id: `custody-transfer-${r.id}`,
+        category: "Medicina → prontuários",
+        primary: `Termo de transferência de prontuários: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
   }
