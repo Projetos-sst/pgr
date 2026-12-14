@@ -78,6 +78,9 @@ describe("histórico de lotação (F6a)", () => {
     expect(screen.getByText(/não é acompanhado aqui/)).toBeTruthy();
     rerender(<AssignmentChangesSection items={[]} loadError="Falha fictícia." />);
     expect(screen.getByRole("alert").textContent).toBe("Falha fictícia.");
+    // Revisão F6a (P2): erro de carga não aparece como "em dia".
+    expect(screen.queryByText(/Nenhuma troca de lotação registrada/)).toBeNull();
+    rerender(<AssignmentChangesSection items={[]} loadError={null} />);
     expect(screen.getByText(/Nenhuma troca de lotação registrada/)).toBeTruthy();
   });
 });
@@ -145,5 +148,29 @@ describe("vínculo cumprido com atraso (F6a, D6.3)", () => {
         late: { reason: "Agenda da clínica fictícia indisponível." },
       }),
     );
+  });
+});
+
+describe("correção do retorno com vínculo cumprido com atraso (revisão F6a, P2)", () => {
+  it("com linked_late, o formulário de correção não aparece (o gatilho recusaria)", () => {
+    render(
+      <AbsencesSection
+        employeeId="emp"
+        items={[
+          {
+            ...RETURNED,
+            returnExamLink: {
+              ...RETURNED.returnExamLink,
+              status: "linked_late",
+              examId: EXAM,
+              examPerformedAt: "2026-11-12",
+            },
+          },
+        ]}
+        loadError={null}
+      />,
+    );
+    expect(screen.queryByText(/Corrigir a data do retorno/)).toBeNull();
+    expect(screen.getByText(/desfaça antes o vínculo/)).toBeTruthy();
   });
 });

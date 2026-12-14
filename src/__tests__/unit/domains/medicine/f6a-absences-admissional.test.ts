@@ -357,3 +357,61 @@ describe("prazo e vínculo com atraso (D6.3, D6.6)", () => {
     ).toMatch(/Clínica/);
   });
 });
+
+describe("revisão F6a (P2): vínculo com atraso limitado ao afastamento seguinte", () => {
+  const returned = {
+    id: "a1",
+    employeeId: "e1",
+    startsOn: "2026-02-01",
+    returnedOn: "2026-03-06",
+    cancelledAt: null,
+  };
+  const exam = (performedAt: string) => ({
+    employeeId: "e1",
+    examType: "return_to_work" as const,
+    performedAt,
+  });
+  it("exame antes do início do seguinte: aceito; no dia do início ou depois: recusado", () => {
+    expect(
+      checkReturnExamLink(returned, exam("2026-03-31"), {
+        late: true,
+        nextStartsOn: "2026-04-01",
+      }).ok,
+    ).toBe(true);
+    expect(
+      checkReturnExamLink(returned, exam("2026-04-01"), {
+        late: true,
+        nextStartsOn: "2026-04-01",
+      }).ok,
+    ).toBe(false);
+    expect(
+      checkReturnExamLink(returned, exam("2026-07-10"), {
+        late: true,
+        nextStartsOn: null,
+      }).ok,
+    ).toBe(true);
+  });
+  it("candidatos com atraso param antes do afastamento seguinte", () => {
+    const link = assessReturnExamLink(
+      { ...returned, returnExamId: null, endsOn: "2026-03-05" },
+      {
+        status: "returned",
+        returnExam: {
+          state: "required",
+          reason: "x",
+          mustBeDoneBefore: null,
+          recordedOn: null,
+          requiresMedicalConfirmation: true,
+          reference: "NR-7 7.5.9",
+        },
+      } as never,
+      [
+        { id: "x1", performedAt: "2026-03-20", linkedAbsenceId: null },
+        { id: "x2", performedAt: "2026-07-10", linkedAbsenceId: null },
+      ],
+      null,
+      "2026-04-01",
+    );
+    expect(link.lateCandidates.map((c) => c.id)).toEqual(["x1"]);
+  });
+});

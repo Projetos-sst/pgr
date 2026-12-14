@@ -312,3 +312,52 @@ describe("entradas", () => {
     ).toBe(false);
   });
 });
+
+describe("revisão F6a (P2): função do risco que não casa com nenhum lado", () => {
+  it("'Pintor' × 'Pintor Industrial' não some em silêncio: unknown (a avaliar)", () => {
+    const withRole = (description: string, group: string, jobRole: string) => ({
+      status: "validated",
+      content: { exposureGroup: group, description, agentType: "chemical", jobRole },
+    });
+    const c = compareAssignmentRisks({
+      sources: [
+        source({
+          risks: [
+            risk("Ruído", "Produção"),
+            risk("Ruído", "Pintura"),
+            withRole("Tolueno", "Pintura", "Pintor Industrial"),
+          ],
+        }),
+      ],
+      previous: { gesId: "id-Produção", gesName: "Produção", jobRole: "Pintor" },
+      next: { gesId: "id-Pintura", gesName: "Pintura", jobRole: "Pintor" },
+      companyChanged: false,
+    });
+    expect(c.outcome).toBe("unknown");
+  });
+
+  it("função do risco igual à de um dos lados continua comparável", () => {
+    const c = compareAssignmentRisks({
+      sources: [
+        source({
+          risks: [
+            risk("Ruído", "Produção"),
+            {
+              status: "validated",
+              content: {
+                exposureGroup: "Pintura",
+                description: "Ruído",
+                agentType: "physical",
+                jobRole: "Pintor",
+              },
+            },
+          ],
+        }),
+      ],
+      previous: { gesId: "id-Produção", gesName: "Produção", jobRole: "Pintor" },
+      next: { gesId: "id-Pintura", gesName: "Pintura", jobRole: "Pintor" },
+      companyChanged: false,
+    });
+    expect(c.outcome).toBe("unchanged");
+  });
+});

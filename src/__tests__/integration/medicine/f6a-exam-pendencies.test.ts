@@ -22,6 +22,9 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { todayInSaoPaulo } from "@/shared/dates";
 import { annulHealthExam, createHealthExam } from "@/shared/db/repositories/health-exams";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
+import { deleteCompany } from "@/shared/db/repositories/companies";
+import { deleteGes } from "@/shared/db/repositories/ges";
+import { deleteJobRole } from "@/shared/db/repositories/job-roles";
 import { loadPendingSources } from "@/shared/db/repositories/pcmso-action-schedule-facts";
 import { getPendingItems } from "@/shared/db/repositories/pending-items";
 import { updateEmployeeAction } from "@/shared/server/actions/pgr/employees";
@@ -77,6 +80,18 @@ const WU_A2 = "aaaaaaaa-0000-4000-8000-0000000000b2";
 const WU_A3 = "aaaaaaaa-0000-4000-8000-0000000000b3";
 const GES_ON_A2 = "aaaaaaaa-0000-4000-8000-0000000000c2";
 const GES_ON_A3 = "aaaaaaaa-0000-4000-8000-0000000000c3";
+const COMPANY_P = "aaaaaaaa-0000-4000-8000-0000000000d1";
+const COMPANY_M = "aaaaaaaa-0000-4000-8000-0000000000d2";
+const WU_P = "aaaaaaaa-0000-4000-8000-0000000000d3";
+const WU_M = "aaaaaaaa-0000-4000-8000-0000000000d4";
+const GES_P1 = "aaaaaaaa-0000-4000-8000-0000000000d5";
+const GES_P2 = "aaaaaaaa-0000-4000-8000-0000000000d6";
+const GES_M1 = "aaaaaaaa-0000-4000-8000-0000000000d7";
+const GES_M2 = "aaaaaaaa-0000-4000-8000-0000000000d8";
+const ROLE_M = "aaaaaaaa-0000-4000-8000-0000000000d9";
+const EMP_P = "aaaaaaaa-0000-4000-8000-0000000000e1";
+const EMP_P2 = "aaaaaaaa-0000-4000-8000-0000000000e2";
+const EMP_M = "aaaaaaaa-0000-4000-8000-0000000000e3";
 const JUSTIFICATION = "Avaliação fictícia: mesma exposição na prática, sem exame.";
 
 const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
@@ -372,19 +387,14 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
   });
 
   it("módulos: só PGR registra histórico sem comparação; só Medicina fica a avaliar; troca de empresa", async () => {
-    // Empresa só PGR (A3): histórico existe, sem avaliação e sem situação.
+    // Empresa só PGR (A3): sem histórico de lotação (revisão F6a, P1: só com Medicina na troca).
     await move(
       GES_ON_A3,
       {},
       { companyId: M.companyA3, fullName: "EXEMPLO Funcionário A3", cpf: "00000000003" },
       M.employeeA3,
     );
-    const [onlyPgr] = await listAssignmentChanges(staff, M.employeeA3);
-    expect(onlyPgr).toMatchObject({
-      newGesId: GES_ON_A3,
-      assessments: [],
-      riskChange: null,
-    });
+    expect(await listAssignmentChanges(staff, M.employeeA3)).toEqual([]);
     // Empresa só Medicina (A2), sem base de riscos: a comparação é "unknown" → a avaliar.
     await move(
       GES_ON_A2,
@@ -475,5 +485,167 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     const [row] =
       await admin`select return_exam_link_basis, return_exam_late_reason from employee_absences where id=${absence.id}`;
     expect(row).toEqual({ return_exam_link_basis: null, return_exam_late_reason: null });
+  });
+
+  // ── Revisão independente da F6a ─────────────────────────────────────────────────────────
+  /** Empresa só PGR (P) e empresa com Medicina (M), cada uma com 2 GES e funcionários. */
+  async function seedReviewCompanies() {
+    await admin.unsafe(`
+      insert into companies (id, org_id, razao_social) values
+        ('${COMPANY_P}','org_a','EXEMPLO Só PGR'), ('${COMPANY_M}','org_a','EXEMPLO Com Medicina');
+      insert into company_modules (org_id, company_id, module, enabled) values
+        ('org_a','${COMPANY_P}','pgr',true), ('org_a','${COMPANY_P}','medicine',false),
+        ('org_a','${COMPANY_M}','pgr',true), ('org_a','${COMPANY_M}','medicine',true);
+      insert into work_units (id, org_id, company_id, name, description) values
+        ('${WU_P}','org_a','${COMPANY_P}','WU P','desc'), ('${WU_M}','org_a','${COMPANY_M}','WU M','desc');
+      insert into ges (id, org_id, company_id, work_unit_id, name) values
+        ('${GES_P1}','org_a','${COMPANY_P}','${WU_P}','GES P1'), ('${GES_P2}','org_a','${COMPANY_P}','${WU_P}','GES P2'),
+        ('${GES_M1}','org_a','${COMPANY_M}','${WU_M}','GES M1'), ('${GES_M2}','org_a','${COMPANY_M}','${WU_M}','GES M2');
+      insert into job_roles (id, org_id, company_id, title) values ('${ROLE_M}','org_a','${COMPANY_M}','Função M');
+      insert into ges_job_roles (org_id, ges_id, job_role_id, worker_count) values ('org_a','${GES_M1}','${ROLE_M}',1);
+      insert into employees (id, org_id, company_id, ges_id, full_name, cpf) values
+        ('${EMP_P}','org_a','${COMPANY_P}','${GES_P1}','EXEMPLO P','00000000091'),
+        ('${EMP_P2}','org_a','${COMPANY_P}','${GES_P2}','EXEMPLO P2','00000000092');
+      insert into employees (id, org_id, company_id, ges_id, job_role_id, full_name, cpf) values
+        ('${EMP_M}','org_a','${COMPANY_M}','${GES_M1}','${ROLE_M}','EXEMPLO M','00000000093');
+    `);
+  }
+  const countHistory = async (employeeId: string) =>
+    (
+      await admin`select count(*)::int as n from employee_assignment_changes where employee_id=${employeeId}`
+    )[0].n as number;
+
+  it("P1: empresa só PGR não ganha histórico; exclusões de GES, funcionário e empresa seguem", async () => {
+    await seedReviewCompanies();
+    const base = { companyId: COMPANY_P, fullName: "EXEMPLO P", cpf: "00000000091" };
+    expect((await move(GES_P2, {}, base, EMP_P)).ok).toBe(true);
+    expect(await deleteGes("org_a", GES_P2)).toBe(true); // SET NULL em EMP_P e EMP_P2
+    expect(await countHistory(EMP_P)).toBe(0);
+    expect(await countHistory(EMP_P2)).toBe(0);
+    expect(await deleteEmployee("org_a", EMP_P2)).toBe(true);
+    // Empresa só PGR com GES e funcionário: exclusão continua funcionando.
+    expect(await deleteCompany("org_a", COMPANY_P)).toBe(true);
+  });
+
+  it("P1: com Medicina, exclusão de GES ou função grava a troca (a avaliar) e guarda o funcionário", async () => {
+    await seedReviewCompanies();
+    expect(await deleteJobRole("org_a", ROLE_M)).toBe(true);
+    expect(await deleteGes("org_a", GES_M1)).toBe(true);
+    const history = await listAssignmentChanges(owner, EMP_M);
+    expect(
+      history.map((h) => (h as unknown as { origin: string }).origin).sort(),
+    ).toEqual(["ges_deleted", "job_role_deleted"]);
+    expect(history.every((h) => h.riskChange?.status === "to_assess")).toBe(true);
+    await expect(deleteEmployee("org_a", EMP_M)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
+    // Comportamento registrado: empresa com Medicina e histórico de lotação → IN_USE (409), não 500.
+    await expect(deleteCompany("org_a", COMPANY_M)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
+  });
+
+  it("P2: pendente com prazo anterior a hoje é atrasado em /pending-items, inclusive a avaliar", async () => {
+    await move(
+      GES_ON_A2,
+      { assignmentEffectiveOn: daysAgo(2) },
+      { companyId: M.companyA2, fullName: "EXEMPLO Funcionário A2", cpf: "00000000002" },
+      M.employeeA2,
+    );
+    const items = await getPendingItems("org_a");
+    expect(items.riskChangeExamsPending[0]).toMatchObject({ overdue: true });
+    expect(items.riskChangeExamsOverdueTotal).toBe(1);
+  });
+
+  it("P2: situação da mudança é a mesma na ficha e nas pendências (todas as mudanças do trabalhador)", async () => {
+    await move(GES_A2, { assignmentEffectiveOn: daysAgo(10) });
+    // Exame de mudança na empresa A feito DEPOIS da mudança seguinte (troca para A2, também com
+    // Medicina): não cumpre a primeira mudança.
+    await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      examType: "change_of_function",
+      performedAt: daysAgo(3),
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    } as never);
+    await UPDATE_EMPLOYEE(
+      req(owner, "PUT", {
+        ...employeeA,
+        companyId: M.companyA2,
+        gesId: "",
+        jobRoleId: "",
+        assignmentEffectiveOn: daysAgo(5),
+      }),
+      params(I.employeeA),
+    );
+    const history = await listAssignmentChanges(owner, I.employeeA);
+    const first = history.find((h) => h.newGesId === GES_A2)!;
+    expect(first.riskChange?.status).toBe("overdue");
+    const year = today.slice(0, 4);
+    const pending = await loadPendingSources(
+      staff,
+      I.companyA,
+      { start: `${year}-01-01`, end: `${year}-12-31` },
+      today,
+    );
+    expect(pending.onDemand).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: "change_of_function", employeeId: I.employeeA }),
+      ]),
+    );
+  });
+
+  it("P2: vínculo com atraso só antes do afastamento seguinte; nit: motivo novo é gravado", async () => {
+    const first = await createAbsence(staff, I.employeeA, {
+      cause: "illness",
+      startsOn: "2026-02-01",
+      endsOn: "2026-03-05",
+    });
+    await confirmReturn(staff, first.id, { returnedOn: "2026-03-06" });
+    const second = await createAbsence(staff, I.employeeA, {
+      cause: "other",
+      startsOn: "2026-04-01",
+      endsOn: "2026-04-03",
+    });
+    await confirmReturn(staff, second.id, { returnedOn: "2026-04-04" });
+    const july = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      examType: "return_to_work",
+      performedAt: "2026-07-10",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    } as never);
+    await expect(
+      linkReturnExam(staff, first.id, {
+        healthExamId: july.id,
+        late: { reason: "Motivo fictício de atraso." },
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    await expect(
+      asRuntime(
+        "staff",
+        (tx) =>
+          tx`update employee_absences set return_exam_id=${july.id}, return_exam_link_basis='late', return_exam_late_reason='Motivo fictício de atraso.' where id=${first.id}`,
+      ),
+    ).rejects.toMatchObject({ code: "23514" });
+    // Exame de março (antes do afastamento seguinte): aceito; motivo novo regravado.
+    const march = await createHealthExam("org_a", {
+      employeeId: I.employeeA,
+      examType: "return_to_work",
+      performedAt: "2026-03-20",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    } as never);
+    await linkReturnExam(staff, first.id, {
+      healthExamId: march.id,
+      late: { reason: "Motivo fictício número um." },
+    });
+    await linkReturnExam(staff, first.id, {
+      healthExamId: march.id,
+      late: { reason: "Motivo fictício número dois." },
+    });
+    const [row] =
+      await admin`select return_exam_late_reason from employee_absences where id=${first.id}`;
+    expect(row.return_exam_late_reason).toBe("Motivo fictício número dois.");
   });
 });
