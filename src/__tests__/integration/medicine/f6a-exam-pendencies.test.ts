@@ -311,6 +311,12 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
   it("avaliação só do coordenador em vigor; prevalece a mais recente; cliente e outro tenant fora", async () => {
     await move(GES_A2, { assignmentEffectiveOn: daysAgo(3) });
     const [change] = await listAssignmentChanges(staff, I.employeeA);
+    // A tela só mostra a ação a quem pode executá-la.
+    expect(change.canAssess).toBe(false);
+    expect((await listAssignmentChanges(coordinator, I.employeeA))[0].canAssess).toBe(
+      true,
+    );
+    expect((await listAssignmentChanges(other, I.employeeA))[0].canAssess).toBe(false);
     const body = { kind: "medical_waiver", justification: JUSTIFICATION };
     for (const ctx of [owner, staff, other])
       await expect(
