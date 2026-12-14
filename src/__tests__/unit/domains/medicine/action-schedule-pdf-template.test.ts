@@ -104,6 +104,22 @@ describe("PDF de acompanhamento do cronograma anual (F5b §7.4)", () => {
       "01/28",
       "02/28",
     ]);
+    // Metas de exame: "0" só em mês já passado (09/27); mês futuro (12/27) fica em branco.
+    const clinical = render().view.rows.find((r) => r.item === 2)!;
+    expect(clinical.cells.map((c) => c.realized)).toEqual([
+      "",
+      "1",
+      "",
+      "1",
+      "",
+      "",
+      "0",
+      "",
+      "",
+      "",
+      "",
+      "",
+    ]);
     expect(html).toContain('<td class="ln">Programado</td>');
     expect(html).toContain('<td class="ln">Realizado</td>');
     // Campanha reprogramada maio → junho: "→06/27" em maio, "P*" em junho, realizada em junho.
@@ -140,6 +156,12 @@ describe("PDF de acompanhamento do cronograma anual (F5b §7.4)", () => {
     expect(text("I6")).toMatch(/^100,0 % \(1 ÷ 1, sobre /);
     expect(text("I7")).toMatch(/^100,0 % \(2 ÷ 2, sobre /);
     expect(text("I8")).toMatch(/^1 ação\(ões\) atrasada/);
+    // O desligado só tinha meta clínica: a nota "à parte" é do I4, não do I5.
+    const apart = (key: string) => view.indicators.find((i) => i.key === key)!.apart;
+    expect(apart("I4")).toEqual([
+      "1 meta(s) de desligados antes do mês previsto, fora do denominador",
+    ]);
+    expect(apart("I5")).toEqual([]);
     for (const i of view.indicators)
       expect(html).toContain(i.text.replace(/'/g, "&#39;"));
     expect(html).toContain("1 slot(s) cancelado(s) com motivo, fora do denominador");

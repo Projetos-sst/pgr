@@ -1254,7 +1254,9 @@ function examTargetsRow(
     return {
       month: key,
       programmed: due.length ? String(due.length) : "",
-      realized: due.length ? String(realized) : "",
+      // Mês depois da referência ainda não aconteceu: "0" leria como "nada feito". Só aparece
+      // número se houve realização antecipada.
+      realized: due.length && (key <= refMonth || realized > 0) ? String(realized) : "",
     };
   });
   const carried = counted.filter((t) => t.carriedOver);
@@ -1451,10 +1453,17 @@ function buildIndicators(
   const live = targets.filter(
     (t) => !dismissedBefore(employees.get(t.employeeId), t.dueMonth),
   );
-  const dismissed = targets.length - live.length;
-  const dismissedApart = dismissed
-    ? [`${dismissed} meta(s) de desligados antes do mês previsto, fora do denominador`]
-    : [];
+  // "À parte" de cada indicador conta só as metas do próprio escopo (clínico × complementar).
+  const dismissedApart = (clinicalScope: boolean) => {
+    const n = targets.filter(
+      (t) =>
+        (t.procedureCode === "0295") === clinicalScope &&
+        dismissedBefore(employees.get(t.employeeId), t.dueMonth),
+    ).length;
+    return n
+      ? [`${n} meta(s) de desligados antes do mês previsto, fora do denominador`]
+      : [];
+  };
   const dueTargets = live.filter(
     (t) => !t.carriedOver && monthOf(t.dueMonth) <= refMonth,
   );
@@ -1469,7 +1478,7 @@ function buildIndicators(
     clinical.length,
     `metas de exame clínico com mês previsto até ${ref}, sem herdados e sem desligados`,
     refMonth,
-    dismissedApart,
+    dismissedApart(true),
   );
   const byProcedure = new Map<string, TargetInput[]>();
   for (const t of complementary) {
@@ -1487,7 +1496,7 @@ function buildIndicators(
       complementary.length,
       `metas de exame complementar com mês previsto até ${ref}, sem herdados e sem desligados`,
       refMonth,
-      dismissedApart,
+      dismissedApart(false),
     ),
     breakdown: [...byProcedure.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
