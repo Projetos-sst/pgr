@@ -156,4 +156,21 @@ type ArchivedB = {
       });
     });
   });
+  describe("regras de contagem v5", () => {
+    it("aceite de aproveitamento (NR-7 7.5.17) não conta como nova realização na alínea b", async () => {
+      const periodic = await exam(I.employeeA, "2026-01-10");
+      await procedure(periodic, "0281", "2026-01-08");
+      const [source] =
+        await admin`select id from health_exam_procedures where health_exam_id = ${periodic}`;
+      const [admissional] =
+        await admin`insert into health_exams (org_id, employee_id, company_id, company_origin, exam_type, performed_at, aptitude)
+          values ('org_a', ${EMPLOYEE_2}, ${I.companyA}, 'registered', 'admissional', '2026-02-20', 'fit') returning id`;
+      await admin`insert into aso_procedure_reuses (org_id, company_id, health_exam_id, action, source_procedure_id, procedure_code, justification, author_medico_id, recorded_by)
+        values ('org_a', ${I.companyA}, ${admissional.id}, 'accepted', ${source.id}, '0281', 'Aproveitamento fictício (NR-7 7.5.17).', ${MEDICO}, 'doctor')`;
+      const b = await archivedB();
+      // Um só 0281: o aproveitado conta uma vez, na data e no exame de origem.
+      expect(b.byProcedure.map((p) => [p.procedureCode, p.count])).toEqual([["0281", 1]]);
+      expect(b.total).toBe(1);
+    });
+  });
 });

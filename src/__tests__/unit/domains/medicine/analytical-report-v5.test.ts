@@ -18,10 +18,15 @@ import {
   protectedSnapshotOf,
   simplificationEligibilityV5,
   transferredRecordsItem,
+  workforceDivergences,
   workforceFigures,
   type AnalyticalReportV5Input,
   type V5ProcedureRow,
 } from "@/shared/domains/medicine/analytical-report-v5";
+import {
+  headcountReconciliationProblems,
+  pcmsoHeadcount,
+} from "@/shared/domains/medicine/pcmso-definitive";
 import { procedureLabel } from "@/shared/domains/medicine/interpretation-criteria";
 import type { NominalSchedule } from "@/shared/domains/medicine/nominal-schedule";
 import {
@@ -217,6 +222,91 @@ describe("efetivo", () => {
     expect(w.coverage.status).toBe("insufficient");
     const mean = w.figures.find((f) => f.key === "mean")!;
     expect(mean.note).toMatch(INSUFFICIENT);
+  });
+});
+
+describe("efetivo — divergências com fonte e data (mesma regra do PCMSO)", () => {
+  const structure = {
+    workUnits: [
+      { name: "Unidade EXEMPLO", type: null, status: "active", city: null, state: null },
+    ],
+    ges: [{ id: "g1", name: "GES 01", workUnitName: "Unidade EXEMPLO" }],
+    gesJobRoles: [
+      { gesId: "g1", jobRoleTitle: "Operador", workerCount: 5, workSchedule: null },
+    ],
+    employees: [
+      {
+        status: "active" as const,
+        gesName: "GES 01",
+        jobRoleTitle: "Operador",
+        workUnitName: "Unidade EXEMPLO",
+      },
+      {
+        status: "active" as const,
+        gesName: "GES 01",
+        jobRoleTitle: "Operador",
+        workUnitName: "Unidade EXEMPLO",
+      },
+      {
+        status: "on_leave" as const,
+        gesName: "GES 01",
+        jobRoleTitle: "Operador",
+        workUnitName: "Unidade EXEMPLO",
+      },
+    ],
+  };
+
+  it("previsto × cadastro e geração × fim do período, sem ajustar os números", () => {
+    const headcount = pcmsoHeadcount({
+      structure,
+      scheduleEmployees: null,
+      referenceDate: "2026-11-20",
+    });
+    // A reconciliação do PCMSO fecha (a divergência está sinalizada).
+    expect(headcountReconciliationProblems(headcount)).toEqual([]);
+    const divergences = workforceDivergences({
+      headcount,
+      generatedOn: "2026-11-20",
+      atGeneration: 3,
+      periodEnd: { date: "2026-10-31", value: 4 },
+    });
+    expect(divergences).toEqual([
+      expect.stringMatching(
+        /^Efetivo previsto na estrutura do PGR: 5; empregados no cadastro de trabalhadores: 3 .*data de referência: 2026-11-20/,
+      ),
+      expect.stringMatching(/^GES 01 · Operador: 5 previsto\(s\).*3 no cadastro/),
+      expect.stringMatching(
+        /3 ativo\(s\) e afastado\(s\) na data da geração \(2026-11-20\); 4 ativo\(s\) no fim do período \(2026-10-31\)/,
+      ),
+    ]);
+  });
+
+  it("sem divergência, lista vazia; fim do período desconhecido não é comparado", () => {
+    const equal = {
+      ...structure,
+      gesJobRoles: [{ ...structure.gesJobRoles[0], workerCount: 3 }],
+    };
+    const headcount = pcmsoHeadcount({
+      structure: equal,
+      scheduleEmployees: null,
+      referenceDate: "2026-11-20",
+    });
+    expect(
+      workforceDivergences({
+        headcount,
+        generatedOn: "2026-11-20",
+        atGeneration: 3,
+        periodEnd: { date: "2026-10-31", value: null },
+      }),
+    ).toEqual([]);
+  });
+
+  it("a amostra multissetorial leva as divergências ao conteúdo", () => {
+    const content = compose({
+      ...multiSectorFixture(),
+      headcount: { basis: "b", divergences: ["Divergência EXEMPLO."], plannedPgr: 30 },
+    });
+    expect(content.workforce.divergences).toEqual(["Divergência EXEMPLO."]);
   });
 });
 

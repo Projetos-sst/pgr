@@ -23,6 +23,7 @@ import {
   nextPeriodOf,
   protectedSnapshotOf,
   simplificationEligibilityV5,
+  workforceDivergences,
   workforceFigures,
   type AnalyticalReportRevisionValues,
   type AnalyticalReportV5Values,
@@ -32,6 +33,7 @@ import {
 import { formatDateBr } from "@/shared/domains/medicine/aso-pdf-template";
 import {
   pcmsoEstablishments,
+  pcmsoHeadcount,
   pcmsoIdentification,
 } from "@/shared/domains/medicine/pcmso-definitive";
 import { canUseMedicalRisk } from "@/shared/domains/medicine/risk-sources";
@@ -58,13 +60,21 @@ function suggestedPeriod(
   return { periodStart: start, periodEnd: yearEnd < today ? yearEnd : today };
 }
 
-/** Efetivo previsto pela estrutura do PGR: soma de trabalhadores por GES × função; sem ela, null. */
-async function plannedHeadcount(ctx: TenantContext, companyId: string) {
+/**
+ * Efetivo previsto pela estrutura do PGR e a reconciliação com o cadastro, pela mesma regra do
+ * PCMSO (`pcmsoHeadcount`): sem GES × função com número de trabalhadores, o previsto é null.
+ */
+async function plannedHeadcount(
+  ctx: TenantContext,
+  companyId: string,
+  referenceDate: string,
+) {
   const structure = await loadPcmsoStructureSources(ctx, companyId);
-  const planned = structure.gesJobRoles.length
-    ? structure.gesJobRoles.reduce((s, link) => s + link.workerCount, 0)
+  const headcount = pcmsoHeadcount({ structure, scheduleEmployees: null, referenceDate });
+  const planned = headcount.rows.some((r) => r.planned !== null)
+    ? headcount.totalPlanned
     : null;
-  return { structure, planned };
+  return { structure, planned, headcount };
 }
 
 function coordinatorChange(
@@ -106,9 +116,13 @@ export function listReports(ctx: TenantContext, companyId: string) {
   return repo.listAnalyticalReports(ctx, companyUuid(companyId));
 }
 
-/** Arquivo original (conteúdo e hash arquivados, para conferência; D8). */
-export function getReport(ctx: TenantContext, id: string) {
-  return repo.getAnalyticalReport(ctx, reportUuid(id));
+export const ORIGINAL_ARCHIVE_NOTICE =
+  "Arquivo original, como foi arquivado, para conferência do SHA-256. Tela, PDF e /view usam a visualização protegida (versões v2 e v3 recebem a proteção atual). Acesso ao original mantido para a equipe que já o lia; restringir à conta do coordenador é decisão pendente (D8).";
+
+/** Arquivo original (conteúdo e hash arquivados, para conferência; D8), com aviso. */
+export async function getReport(ctx: TenantContext, id: string) {
+  const row = await repo.getAnalyticalReport(ctx, reportUuid(id));
+  return { ...row, archiveNotice: ORIGINAL_ARCHIVE_NOTICE };
 }
 
 /**
@@ -190,7 +204,7 @@ export async function getReportContext(
       totals: null,
     };
   const data = await repo.loadAnalyticalReportData(ctx, id, chosen);
-  const { planned } = await plannedHeadcount(ctx, id);
+  const { planned } = await plannedHeadcount(ctx, id, todayInSaoPaulo());
   const clinical = countClinicalExams(data.clinicalRows);
   const workforce = workforceFigures({
     employees: data.employees,
@@ -239,13 +253,13 @@ type ComposeArgs = {
 async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
   const { companyId: id, period, values } = args;
   const data = await repo.loadAnalyticalReportData(ctx, id, period, values.dimension);
-  const [company, { structure, planned }, exposures] = await Promise.all([
+  const today = todayInSaoPaulo();
+  const [company, { structure, planned, headcount }, exposures] = await Promise.all([
     getCompanyById(ctx.tenantId, id),
-    plannedHeadcount(ctx, id),
+    plannedHeadcount(ctx, id, today),
     exposureSummary(ctx, id),
   ]);
   if (!company) throw new NotFoundError();
-  const today = todayInSaoPaulo();
   const workforce = workforceFigures({
     employees: data.employees,
     period: { start: period.periodStart, end: period.periodEnd },
@@ -327,7 +341,12 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
         planned === null
           ? "A estrutura do PGR não traz GES × função com o número de trabalhadores."
           : "Efetivo previsto pela estrutura do PGR (soma dos trabalhadores por GES × função).",
-      divergences: [],
+      divergences: workforceDivergences({
+        headcount,
+        generatedOn: today,
+        atGeneration: workforce.atGeneration,
+        periodEnd: { date: period.periodEnd, value: workforce.periodEnd },
+      }),
       plannedPgr: planned,
     },
     clinicalRows: data.clinicalRows,

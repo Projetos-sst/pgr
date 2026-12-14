@@ -31,7 +31,7 @@ import { isClinicalExamProcedure } from "./exam-rules";
 import { procedureLabel } from "./interpretation-criteria";
 import type { NominalSchedule } from "./nominal-schedule";
 import { addDays, addMonths } from "./nr7-schedule-rules";
-import { ANALYTICAL_REPORT_OWNERSHIP } from "./pcmso-definitive";
+import { ANALYTICAL_REPORT_OWNERSHIP, type pcmsoHeadcount } from "./pcmso-definitive";
 import { OTHER_PROCEDURE_CODE } from "./procedure-catalog";
 
 /**
@@ -262,6 +262,29 @@ export type WorkforceFigure = {
   referenceDate: string;
   note: string | null;
 };
+
+/**
+ * Divergências do efetivo (§2.2), cada uma com fonte e data, sem ajustar número nenhum. A
+ * reconciliação cadastro × estrutura do PGR é a do PCMSO (`pcmsoHeadcount`, mesma regra e mesmo
+ * texto); o relatório acrescenta só a comparação que é dele: cadastro na data da geração × ativos
+ * no fim do período (pelas datas de admissão e desligamento).
+ */
+export function workforceDivergences(input: {
+  headcount: Pick<ReturnType<typeof pcmsoHeadcount>, "divergences">;
+  generatedOn: string;
+  atGeneration: number;
+  periodEnd: { date: string; value: number | null };
+}): string[] {
+  const out = input.headcount.divergences.map(
+    (d) =>
+      `${d.replace(/\.$/, "")} (fontes: cadastro de trabalhadores e estrutura do PGR; data de referência: ${input.generatedOn}).`,
+  );
+  if (input.periodEnd.value !== null && input.periodEnd.value !== input.atGeneration)
+    out.push(
+      `Cadastro de trabalhadores: ${input.atGeneration} ativo(s) e afastado(s) na data da geração (${input.generatedOn}); ${input.periodEnd.value} ativo(s) no fim do período (${input.periodEnd.date}), pelas datas de admissão e desligamento. Os dois números são mostrados; nenhum foi ajustado.`,
+    );
+  return out;
+}
 
 export function workforceFigures(input: {
   employees: readonly WorkforceEmployee[];
