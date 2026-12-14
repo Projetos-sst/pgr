@@ -9449,6 +9449,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'employee_update'"
         }
       },
       "indexes": {
@@ -9596,6 +9603,10 @@
         }
       },
       "checkConstraints": {
+        "ck_employee_assignment_changes_origin": {
+          "name": "ck_employee_assignment_changes_origin",
+          "value": "\"employee_assignment_changes\".\"origin\" in ('employee_update','ges_deleted','job_role_deleted')"
+        },
         "ck_employee_assignment_changes_changed": {
           "name": "ck_employee_assignment_changes_changed",
           "value": "(\"employee_assignment_changes\".\"previous_company_id\", \"employee_assignment_changes\".\"previous_ges_id\", \"employee_assignment_changes\".\"previous_job_role_id\") is distinct from (\"employee_assignment_changes\".\"company_id\", \"employee_assignment_changes\".\"new_ges_id\", \"employee_assignment_changes\".\"new_job_role_id\")"

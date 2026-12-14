@@ -33,7 +33,9 @@ CREATE TABLE "employee_assignment_changes" (
 	"effective_on" date NOT NULL,
 	"recorded_by" text,
 	"recorded_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"origin" text DEFAULT 'employee_update' NOT NULL,
 	CONSTRAINT "uq_employee_assignment_changes_identity" UNIQUE("id","org_id","company_id"),
+	CONSTRAINT "ck_employee_assignment_changes_origin" CHECK ("employee_assignment_changes"."origin" in ('employee_update','ges_deleted','job_role_deleted')),
 	CONSTRAINT "ck_employee_assignment_changes_changed" CHECK (("employee_assignment_changes"."previous_company_id", "employee_assignment_changes"."previous_ges_id", "employee_assignment_changes"."previous_job_role_id") is distinct from ("employee_assignment_changes"."company_id", "employee_assignment_changes"."new_ges_id", "employee_assignment_changes"."new_job_role_id"))
 );
 --> statement-breakpoint
@@ -87,17 +89,28 @@ END $$;--> statement-breakpoint
 DROP TRIGGER IF EXISTS employee_assignment_changes_guard ON public.employee_assignment_changes;--> statement-breakpoint
 CREATE TRIGGER employee_assignment_changes_guard BEFORE INSERT ON public.employee_assignment_changes
   FOR EACH ROW EXECUTE FUNCTION public.employee_assignment_changes_guard();--> statement-breakpoint
--- Custom (NOB-110, F6a, R2): toda troca de GES, função ou empresa do funcionário entra no histórico,
--- por qualquer caminho (app, REST, SQL, import, seed). A data vem de app.assignment_effective_on
--- (transação do app); sem valor, hoje em São Paulo; data futura ou inválida recusa a troca. O autor
--- é o ator da sessão, ou nenhum em escrita sem ator. INVOKER: a inclusão passa pela RLS do ator.
+-- Custom (NOB-110, F6a, R2; revisão P1): a troca de GES, função ou empresa do funcionário entra
+-- no histórico por qualquer caminho (app, REST, SQL, import, seed, exclusão do GES ou da função)
+-- SÓ quando a empresa antiga ou a nova tem o módulo de Medicina ativo na hora da troca (mesma fonte
+-- da policy de módulo: company_modules). Empresa só PGR não ganha histórico nem guarda. A data vem
+-- de app.assignment_effective_on (transação do app); sem valor, hoje em São Paulo; data futura ou
+-- inválida recusa a troca. A origem distingue a exclusão do GES/função (o registro já não existe).
+-- O autor é o ator da sessão, ou nenhum em escrita sem ator. INVOKER: passa pela RLS do ator.
 CREATE OR REPLACE FUNCTION public.employees_assignment_history() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
 DECLARE
   raw text := nullif(btrim(coalesce(current_setting('app.assignment_effective_on', true), '')), '');
   today date := (now() at time zone 'America/Sao_Paulo')::date;
   eff date;
+  source text := 'employee_update';
 BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM public.company_modules cm
+    WHERE cm.org_id = NEW.org_id AND cm.company_id IN (NEW.company_id, OLD.company_id)
+      AND cm.module = 'medicine' AND cm.enabled = true
+  ) THEN
+    RETURN NULL;
+  END IF;
   IF raw IS NULL THEN
     eff := today;
   ELSIF raw !~ '^\d{4}-\d{2}-\d{2}$' THEN
@@ -109,11 +122,21 @@ BEGIN
     RAISE EXCEPTION 'A data da mudança de lotação não pode ser no futuro (NR-7 7.5.10).'
       USING ERRCODE = '23514';
   END IF;
+  IF OLD.company_id = NEW.company_id THEN
+    IF OLD.ges_id IS NOT NULL AND NEW.ges_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.ges g WHERE g.id = OLD.ges_id) THEN
+      source := 'ges_deleted';
+    ELSIF OLD.job_role_id IS NOT NULL AND NEW.job_role_id IS NULL
+       AND NOT EXISTS (SELECT 1 FROM public.job_roles j WHERE j.id = OLD.job_role_id) THEN
+      source := 'job_role_deleted';
+    END IF;
+  END IF;
   INSERT INTO public.employee_assignment_changes
     (org_id, company_id, employee_id, previous_company_id, previous_ges_id, previous_job_role_id,
-     new_ges_id, new_job_role_id, effective_on, recorded_by)
+     new_ges_id, new_job_role_id, effective_on, recorded_by, origin)
   VALUES (NEW.org_id, NEW.company_id, NEW.id, OLD.company_id, OLD.ges_id, OLD.job_role_id,
-     NEW.ges_id, NEW.job_role_id, eff, nullif(current_setting('app.current_actor', true), ''));
+     NEW.ges_id, NEW.job_role_id, eff, nullif(current_setting('app.current_actor', true), ''),
+     source);
   RETURN NULL;
 END $$;--> statement-breakpoint
 DROP TRIGGER IF EXISTS employees_assignment_history ON public.employees;--> statement-breakpoint

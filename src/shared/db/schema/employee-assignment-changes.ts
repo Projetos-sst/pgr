@@ -42,7 +42,9 @@ const coordinatorFor = (orgId: SQLWrapper, companyId: SQLWrapper, medico: SQLWra
 /**
  * Histórico de lotação do funcionário (NOB-110, F6a, lacuna 5; NR-7 7.5.10). Só inclusão e
  * escrito SÓ pelo gatilho `employees_assignment_history` em toda troca de GES, função ou empresa
- * (`IS DISTINCT FROM`), por qualquer caminho (app, REST ou SQL). A data da mudança vem de
+ * (`IS DISTINCT FROM`), por qualquer caminho (app, REST, SQL ou exclusão do GES/função), quando a
+ * empresa antiga ou a nova tem o módulo de Medicina ativo na hora da troca (revisão F6a, P1:
+ * empresa só PGR não ganha histórico nem guarda). A data da mudança vem de
  * `app.assignment_effective_on` (transação do app); sem valor, hoje em São Paulo; nunca futura.
  * - `company_id`: empresa NOVA (FK composta, RESTRICT); `previous_*`: proveniência, sem FK;
  * - `recorded_by`: ator da sessão; nulo só em escrita sem ator (import, seed, manutenção).
@@ -66,6 +68,16 @@ export const employeeAssignmentChanges = pgTable(
     effectiveOn: date("effective_on").notNull(),
     recordedBy: text("recorded_by"),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
+    /**
+     * Revisão F6a (P1): origem da troca. `employee_update` = cadastro (app, REST, SQL);
+     * `ges_deleted` / `job_role_deleted` = exclusão do GES ou da função (`SET NULL` no funcionário),
+     * que deixa a exposição desconhecida ("a avaliar").
+     */
+    origin: text("origin", {
+      enum: ["employee_update", "ges_deleted", "job_role_deleted"],
+    })
+      .notNull()
+      .default("employee_update"),
   },
   (t) => [
     foreignKey({
@@ -88,6 +100,10 @@ export const employeeAssignmentChanges = pgTable(
       t.orgId,
       t.companyId,
       t.effectiveOn,
+    ),
+    check(
+      "ck_employee_assignment_changes_origin",
+      sql`${t.origin} in ('employee_update','ges_deleted','job_role_deleted')`,
     ),
     check(
       "ck_employee_assignment_changes_changed",

@@ -266,6 +266,8 @@ export type AssignmentChangeView = {
   }[];
   /** Situação derivada; `null` sem o módulo de Medicina na empresa da mudança. */
   riskChange: RiskChangeView | null;
+  /** Origem: cadastro, GES excluído ou função excluída (revisão F6a, P1). */
+  origin: "employee_update" | "ges_deleted" | "job_role_deleted";
 };
 
 async function namesTx(tx: TenantTransaction, orgId: string, ids: (string | null)[]) {
@@ -294,9 +296,17 @@ async function namesTx(tx: TenantTransaction, orgId: string, ids: (string | null
 async function deriveTx(
   tx: TenantTransaction,
   orgId: string,
-  rows: (typeof changes.$inferSelect)[],
+  employeeIds: readonly string[],
   today: string,
 ): Promise<Map<string, RiskChangeView>> {
+  // Revisão F6a (P2): a situação é derivada SEMPRE com todas as mudanças do trabalhador (a mudança
+  // seguinte limita o exame com atraso), qualquer que seja a tela.
+  const ids0 = [...new Set(employeeIds)];
+  if (!ids0.length) return new Map();
+  const rows = await tx
+    .select()
+    .from(changes)
+    .where(and(eq(changes.orgId, orgId), inArray(changes.employeeId, ids0)));
   if (!rows.length) return new Map();
   const ids = rows.map((r) => r.id);
   const assessmentRows = await tx
@@ -365,12 +375,7 @@ export async function listEmployeeAssignmentChanges(
     const medicine = new Map<string, boolean>();
     for (const companyId of new Set(rows.map((r) => r.companyId)))
       medicine.set(companyId, await medicineEnabledTx(tx, orgId, companyId));
-    const derived = await deriveTx(
-      tx,
-      orgId,
-      rows.filter((r) => medicine.get(r.companyId)),
-      today,
-    );
+    const derived = await deriveTx(tx, orgId, [employeeId], today);
     const assessmentRows = rows.length
       ? await tx
           .select({
@@ -430,7 +435,8 @@ export async function listEmployeeAssignmentChanges(
           newRisks: a.newRisks ?? null,
           recordedAt: a.recordedAt.toISOString(),
         })),
-      riskChange: derived.get(r.id) ?? null,
+      riskChange: medicine.get(r.companyId) ? (derived.get(r.id) ?? null) : null,
+      origin: r.origin,
     }));
   });
 }
@@ -447,10 +453,16 @@ export async function companyRiskChangesTx(
 ): Promise<RiskChangeView[]> {
   if (!(await medicineEnabledTx(tx, orgId, companyId))) return [];
   const rows = await tx
-    .select()
+    .select({ employeeId: changes.employeeId })
     .from(changes)
     .where(and(eq(changes.orgId, orgId), eq(changes.companyId, companyId)));
-  return [...(await deriveTx(tx, orgId, rows, today)).values()];
+  const derived = await deriveTx(
+    tx,
+    orgId,
+    rows.map((r) => r.employeeId),
+    today,
+  );
+  return [...derived.values()].filter((v) => v.companyId === companyId);
 }
 
 /**
@@ -571,17 +583,7 @@ export async function recordRiskChangeAssessment(
           medicoId,
           actorUserId: ctx.userId,
         });
-        const derived = await deriveTx(
-          tx,
-          orgId,
-          await tx
-            .select()
-            .from(changes)
-            .where(
-              and(eq(changes.orgId, orgId), eq(changes.employeeId, change.employeeId)),
-            ),
-          today,
-        );
+        const derived = await deriveTx(tx, orgId, [change.employeeId], today);
         return derived.get(change.id)!;
       }),
   );
@@ -607,20 +609,19 @@ export async function orgRiskChangePendingsTx(
       ),
     );
   if (!enabled.length) return [];
+  const companies = new Set(enabled.map((e) => e.companyId));
   const rows = await tx
-    .select()
+    .select({ employeeId: changes.employeeId })
     .from(changes)
-    .where(
-      and(
-        eq(changes.orgId, orgId),
-        inArray(
-          changes.companyId,
-          enabled.map((e) => e.companyId),
-        ),
-      ),
-    );
-  const pending = [...(await deriveTx(tx, orgId, rows, today)).values()].filter((v) =>
-    PENDING_RISK_CHANGE_STATUSES.includes(v.status),
+    .where(and(eq(changes.orgId, orgId), inArray(changes.companyId, [...companies])));
+  const derived = await deriveTx(
+    tx,
+    orgId,
+    rows.map((r) => r.employeeId),
+    today,
+  );
+  const pending = [...derived.values()].filter(
+    (v) => companies.has(v.companyId) && PENDING_RISK_CHANGE_STATUSES.includes(v.status),
   );
   if (!pending.length) return [];
   const names = await tx

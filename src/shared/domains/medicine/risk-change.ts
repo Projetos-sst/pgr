@@ -183,6 +183,24 @@ export function compareAssignmentRisks(input: {
     return unknown(
       "Há fonte de riscos desatualizada ou indisponível em relação ao PGR de origem: a comparação não é feita sobre base desatualizada.",
     );
+  // Revisão F6a (P2): risco do GES antigo ou novo com função preenchida que não casa com a função
+  // de nenhum dos lados ("Pintor" × "Pintor Industrial") não é descartado em silêncio: a
+  // comparação fica "a avaliar".
+  const sides = [input.previous, input.next];
+  const roleMismatch = live.some((s) =>
+    s.risks.some((r) => {
+      const role = norm(r.content.jobRole);
+      if (!role || r.status === "rejected") return false;
+      const inGes = sides.some((side) =>
+        riskMatchesScope({ ...r.content, jobRole: undefined }, side),
+      );
+      return inGes && sides.every((side) => norm(side.jobRole) !== role);
+    }),
+  );
+  if (roleMismatch)
+    return unknown(
+      "Há risco do GES com função que não corresponde à função antiga nem à nova: a comparação aguarda a avaliação do médico.",
+    );
   const before = scopeRisks(live, input.previous);
   const after = scopeRisks(live, input.next);
   if (before.pending || after.pending)
@@ -235,6 +253,8 @@ export type RiskChangeExam = {
 export type RiskChangeView = {
   changeId: string;
   employeeId: string;
+  /** Empresa da mudança (a nova). */
+  companyId: string;
   effectiveOn: string;
   status: RiskChangeStatus;
   statusLabel: string;
@@ -401,6 +421,7 @@ export function deriveRiskChanges(input: {
     const windowFrom = addDays(c.effectiveOn, -RISK_CHANGE_WINDOW_DAYS);
     const base = {
       changeId: c.id,
+      companyId: c.companyId,
       employeeId: c.employeeId,
       effectiveOn: c.effectiveOn,
       basis: r.basis,
