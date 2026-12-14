@@ -606,6 +606,8 @@ export async function insertResultReceipt(
               cpf: employees.cpf,
               razaoSocial: companies.razaoSocial,
               cnpj: companies.cnpj,
+              registrationType: companies.registrationType,
+              caepf: companies.caepf,
             })
             .from(employees)
             .innerJoin(
@@ -625,7 +627,12 @@ export async function insertResultReceipt(
           if (!facts) throw new NotFoundError();
           content = buildResultReceiptContent({
             worker: { fullName: facts.fullName, cpf: facts.cpf },
-            company: { razaoSocial: facts.razaoSocial, cnpj: facts.cnpj },
+            company: {
+              razaoSocial: facts.razaoSocial,
+              cnpj: facts.cnpj,
+              registrationType: facts.registrationType,
+              caepf: facts.caepf,
+            },
             procedure: {
               code: procedure.procedureCode,
               otherDescription: procedure.otherDescription,

@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import {
+  COMPANY_REGISTRATION_TYPE_LABELS,
+  type CompanyRegistrationType,
+} from "@/shared/domains/pgr/company-registration";
+
+import {
   EXAM_APTITUDE_LABELS,
   EXAM_TYPE_LABELS,
   EXAM_TYPES,
@@ -86,6 +91,8 @@ export type ExternalAsoDivergence = {
   found: string;
   /** Explicação adicional, quando há (ex.: cadastro do CRM não comparável). */
   note?: string;
+  /** NOB-110 (F6c1): rótulo do campo quando difere do padrão (empresa inscrita por CAEPF). */
+  label?: string;
 };
 
 /** Dados como impressos no documento externo, digitados pela equipe. */
@@ -115,7 +122,13 @@ export type ExternalDocSpecificAptitude = {
 export type ExternalAsoExamFacts = {
   workerName: string;
   workerCpf: string;
+  /**
+   * NOB-110 (F6c1): número da inscrição escolhida no cadastro da empresa (CNPJ ou CAEPF, conforme
+   * `companyRegistrationType`); `null` sem o número desse tipo.
+   */
   companyCnpj: string | null;
+  /** Ausente = `cnpj` (comportamento anterior à 0120). */
+  companyRegistrationType?: CompanyRegistrationType;
   examType: ExamType;
   performedAt: string;
   aptitude: ExamAptitude;
@@ -165,6 +178,8 @@ export type ExternalConferenceExamView = {
   workerName: string;
   workerCpfMasked: string;
   companyCnpj: string | null;
+  /** NOB-110 (F6c1): rótulo da inscrição escolhida (CNPJ ou CAEPF). */
+  companyRegistrationLabel?: string;
   examType: ExamType;
   examTypeLabel: string;
   examDate: string;
@@ -219,8 +234,16 @@ export function externalAsoDivergences(
     expected: string,
     found: string,
     note?: string,
+    label?: string,
   ) =>
-    out.push({ field, kind: "registration", expected, found, ...(note ? { note } : {}) });
+    out.push({
+      field,
+      kind: "registration",
+      expected,
+      found,
+      ...(note ? { note } : {}),
+      ...(label ? { label } : {}),
+    });
 
   if (normalizePersonName(doc.workerName) !== normalizePersonName(exam.workerName))
     registration("workerName", exam.workerName.trim(), doc.workerName.trim());
@@ -229,16 +252,30 @@ export function externalAsoDivergences(
   if (onlyDigits(doc.workerCpf) !== examCpf || examCpf === "")
     registration("workerCpf", maskCpf(exam.workerCpf), maskCpf(doc.workerCpf));
 
+  // NOB-110 (F6c1): a inscrição escolhida no cadastro (CNPJ ou CAEPF), pelo tipo.
+  const registrationType = exam.companyRegistrationType ?? "cnpj";
+  const label = COMPANY_REGISTRATION_TYPE_LABELS[registrationType];
+  const formatRegistration = (value: string | null | undefined) =>
+    registrationType === "caepf" ? onlyDigits(value) : formatCnpj(value);
   const examCnpj = onlyDigits(exam.companyCnpj);
+  // Empresa com CNPJ: exatamente como antes; com CAEPF, o rótulo do campo diz CAEPF.
+  const fieldLabel = registrationType === "caepf" ? "CAEPF da empresa" : undefined;
   if (examCnpj === "")
     registration(
       "companyCnpj",
-      "empresa do exame sem CNPJ cadastrado",
-      formatCnpj(doc.companyCnpj),
-      "Cadastre o CNPJ da empresa antes de registrar o ASO externo.",
+      `empresa do exame sem ${label} cadastrado`,
+      formatRegistration(doc.companyCnpj),
+      `Cadastre o ${label} da empresa antes de registrar o ASO externo.`,
+      fieldLabel,
     );
   else if (onlyDigits(doc.companyCnpj) !== examCnpj)
-    registration("companyCnpj", formatCnpj(examCnpj), formatCnpj(doc.companyCnpj));
+    registration(
+      "companyCnpj",
+      formatRegistration(examCnpj),
+      formatRegistration(doc.companyCnpj),
+      undefined,
+      fieldLabel,
+    );
 
   if (doc.examType !== exam.examType)
     registration(
@@ -394,7 +431,7 @@ export function describeDivergence(d: ExternalAsoDivergence): string {
   // Complementar previsto e aptidão exigida pelo plano: "o que se espera — o que falta".
   if (d.field === "complementary" || (d.field === "specificAptitude" && d.note))
     return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} — ${d.found}.${d.note ? ` ${d.note}` : ""}`;
-  const base = `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
+  const base = `${d.label ?? EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
   return d.note ? `${base} ${d.note}` : base;
 }
 
@@ -652,7 +689,10 @@ export const externalDocFieldsSchema = z.object({
     .trim()
     .optional()
     .transform((v) => (v ? v.replace(/\D/g, "") : null))
-    .refine((v) => v === null || v.length === 14, "CNPJ do documento: 14 dígitos."),
+    .refine(
+      (v) => v === null || v.length === 14,
+      "CNPJ ou CAEPF do documento: 14 dígitos.",
+    ),
   docExamType: z
     .string()
     .optional()
@@ -717,7 +757,7 @@ export const EXTERNAL_DOC_FIELD_LABELS: Record<
 > = {
   docWorkerName: "Nome do trabalhador no documento",
   docWorkerCpf: "CPF do trabalhador no documento",
-  docCompanyCnpj: "CNPJ da empresa no documento",
+  docCompanyCnpj: "CNPJ ou CAEPF da empresa no documento",
   docExamType: "Tipo de exame no documento",
   docExamDate: "Data do exame no documento",
 };

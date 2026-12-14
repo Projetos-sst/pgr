@@ -18,6 +18,8 @@ import {
   buildActionSchedulePdfHtml,
 } from "@/shared/domains/medicine/action-schedule-pdf-template";
 
+import { createHash } from "node:crypto";
+
 import { cycleScenario } from "../../../fixtures/action-schedule-documents";
 
 const SECRET_NAME = "Fulana EXEMPLO Sigilosa";
@@ -196,5 +198,34 @@ describe("PDF de acompanhamento do cronograma anual (F5b §7.4)", () => {
     );
     expect(html).toContain("não se aplica (programação não aprovada)");
     expect(html).toContain("Sem linha de base de exames");
+  });
+});
+
+describe("inscrição da empresa (NOB-110 F6c1)", () => {
+  const sha = (html: string) => createHash("sha256").update(html).digest("hex");
+
+  it("empresa com CAEPF escolhido: identificação diz CAEPF e o número, sem CNPJ vazio", () => {
+    const { input } = render();
+    const html = buildActionSchedulePdfHtml({
+      ...input,
+      company: {
+        razaoSocial: "Produtor EXEMPLO",
+        cnpj: null,
+        registrationType: "caepf",
+        caepf: "12345678901234",
+      },
+    });
+    expect(html).toMatch(/>CAEPF<\/t[hd]><td>12345678901234</);
+    expect(html).not.toMatch(/>CNPJ</);
+  });
+
+  it("empresa com CNPJ: HTML byte a byte igual ao de antes da F6c1 (medido)", () => {
+    const { input, html } = render();
+    expect(sha(html)).toBe(
+      "80da06a55da6a09389e1c079fecee824c58d429747d2ff04c294208767354efb",
+    );
+    expect(sha(buildActionSchedulePdfHeaderHtml(input))).toBe(
+      "e3365c57886acc43024ec77c6dd9131536ed47da8abd016c87050f5106b4d180",
+    );
   });
 });

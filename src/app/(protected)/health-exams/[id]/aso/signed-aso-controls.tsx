@@ -64,7 +64,7 @@ const describeSignedAsoPath = pathDescriber({
     replaceReason: "Motivo da substituição",
     docWorkerName: "Nome do trabalhador no documento",
     docWorkerCpf: "CPF do trabalhador no documento",
-    docCompanyCnpj: "CNPJ da empresa no documento",
+    docCompanyCnpj: "CNPJ ou CAEPF da empresa no documento",
     docExamType: "Tipo de exame no documento",
     docExamDate: "Data do exame no documento",
   },
@@ -360,8 +360,9 @@ export function SignedAsoForm({
           </legend>
           <p className="text-text-subtle text-xs">
             Os valores do exame aparecem ao lado só para comparação: o sistema não
-            preenche o documento por você. Qualquer divergência no trabalhador, CPF, CNPJ,
-            tipo, data ou examinador impede o registro.
+            preenche o documento por você. Qualquer divergência no trabalhador, CPF,{" "}
+            {examFacts?.companyRegistrationLabel ?? "CNPJ"}, tipo, data ou examinador
+            impede o registro.
           </p>
           <TextField
             label="Nome do trabalhador (no documento)"
@@ -379,14 +380,20 @@ export function SignedAsoForm({
           />
           {examFacts ? <ExamValue value={examFacts.workerCpfMasked} /> : null}
           <TextField
-            label="CNPJ da empresa (no documento)"
+            label="CNPJ ou CAEPF da empresa (no documento)"
             name="docCompanyCnpj"
             required
             isMono
             error={fields.docCompanyCnpj ?? check.feedback.fields.docCompanyCnpj}
           />
           {examFacts ? (
-            <ExamValue value={examFacts.companyCnpj ?? "empresa sem CNPJ cadastrado"} />
+            <ExamValue
+              value={
+                examFacts.companyCnpj
+                  ? `${examFacts.companyRegistrationLabel ?? "CNPJ"} ${examFacts.companyCnpj}`
+                  : "empresa sem a inscrição escolhida (CNPJ ou CAEPF) cadastrada"
+              }
+            />
           ) : null}
           <SelectField
             label="Tipo de exame (no documento)"

@@ -161,7 +161,11 @@ export async function generateS2220FromSignedAso(
   const xmlFacts = {
     // Sem configuração salva vale o padrão da tabela (homologação), nunca produção presumida.
     environment: config?.environment ?? "homologation",
-    employer: { cnpj: facts.company.cnpj },
+    employer: {
+      cnpj: facts.company.cnpj,
+      registrationType: facts.company.registrationType,
+      employerCpf: facts.company.employerCpf,
+    },
     employee: { cpf: facts.employee.cpf, registration: employee.registration },
     exam: { examType: facts.exam.examType, performedAt: facts.exam.performedAt },
     signedAso: {

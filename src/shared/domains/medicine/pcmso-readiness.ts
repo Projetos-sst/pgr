@@ -1,3 +1,8 @@
+import {
+  companyAsoDocument,
+  type CompanyRegistrationType,
+} from "../pgr/company-registration";
+
 import type { ExamProposal } from "./exam-proposal";
 import type { GesRiskStatus } from "./pcmso-definitive";
 
@@ -25,11 +30,19 @@ export type PcmsoReadinessInput = {
   company: {
     razaoSocial: string | null;
     cnpj: string | null;
+    /** NOB-110 (F6c1): inscrição escolhida (ausente = CNPJ) e o CAEPF, quando houver. */
+    registrationType?: CompanyRegistrationType | null;
+    caepf?: string | null;
     cnae: string | null;
     mainActivity: string | null;
     riskGrade: number | null;
   };
   activeEmployees: number;
+  /**
+   * NOB-110 (F6c1, NR-01 1.8.6): texto da dispensa do PCMSO (declarada em vigor, condição que mudou
+   * ou vencida); ausente/`null` = sem aviso. Só avisa: nunca tira nem cria bloqueio.
+   */
+  pcmsoExemptionMessage?: string | null;
   coordinator: {
     medicoName: string;
     rqe: string | null;
@@ -135,11 +148,17 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
   const proposal = `/companies/${input.companyId}/exam-proposal`;
   const { company: c, proposal: p } = input;
 
-  if (!c.razaoSocial?.trim() || !c.cnpj?.trim())
+  // NOB-110 (F6c1, FIN-01): CNPJ ou CAEPF, o escolhido no cadastro da empresa.
+  const document = companyAsoDocument({
+    registrationType: c.registrationType,
+    cnpj: c.cnpj?.trim() ? c.cnpj : null,
+    caepf: c.caepf,
+  });
+  if (!c.razaoSocial?.trim() || !document.ok)
     add(
       "company_identity",
       "blocking",
-      "Informe a razão social e o CNPJ da empresa.",
+      `Informe a razão social e o ${document.label} da empresa.`,
       "MED-08",
       company,
     );
@@ -462,6 +481,15 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       `O ciclo do cronograma anual de ações de ${annualMonth} está em rascunho: a prévia sai com a faixa "Programação não aprovada" e a contagem provisória dos exames. Aprove a programação para guardar a linha de base. Não impede a prévia.`,
       "NR-7 7.5.4; MED-08 (cronograma anual de ações)",
       scheduleHref,
+    );
+
+  if (input.pcmsoExemptionMessage)
+    add(
+      "pcmso_exemption",
+      "warning",
+      input.pcmsoExemptionMessage,
+      "NR-01 1.8.6; NR-01 1.8.7.1",
+      `/companies/${input.companyId}/pcmso-readiness#dispensa`,
     );
 
   const counts = { blocking: 0, warning: 0, not_available: 0 };

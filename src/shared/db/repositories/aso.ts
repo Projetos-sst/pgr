@@ -112,6 +112,7 @@ import {
   type AsoProcedureReuse,
   type AsoSignedDocument,
 } from "../schema/aso-documents";
+import { companyAsoDocument } from "@/shared/domains/pgr/company-registration";
 import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
 import { esocialEvents } from "../schema/esocial";
@@ -220,7 +221,16 @@ export type AsoExamFacts = {
     /** NOB-110 (F6a): data de admissão, só para o aviso da NR-7 7.5.8 I (fora do carimbo). */
     admissionDate: string | null;
   };
-  company: { razaoSocial: string; cnpj: string | null; logoPath: string | null };
+  company: {
+    razaoSocial: string;
+    cnpj: string | null;
+    /** NOB-110 (F6c1): inscrição escolhida para o ASO e o CAEPF (o carimbo só os lê com CAEPF). */
+    registrationType: "cnpj" | "caepf";
+    caepf: string | null;
+    /** CPF do empregador pessoa física: só o S-2220 lê (nunca entra no ASO). */
+    employerCpf: string | null;
+    logoPath: string | null;
+  };
   examiner: Medico | null;
   procedures: HealthExamProcedure[];
   /** Complementares de outros exames do mesmo trabalhador na mesma empresa do exame (MED-07). */
@@ -294,6 +304,9 @@ async function examFactsTx(
     .select({
       razaoSocial: companies.razaoSocial,
       cnpj: companies.cnpj,
+      registrationType: companies.registrationType,
+      caepf: companies.caepf,
+      employerCpf: companies.employerCpf,
       logoPath: companies.logoPath,
     })
     .from(companies)
@@ -1502,6 +1515,7 @@ function toSignedItem(
             workerName: row.docWorkerName,
             workerCpfMasked: maskCpf(row.docWorkerCpf),
             companyCnpj: row.docCompanyCnpj ?? "",
+            companyRegistrationType: row.docCompanyRegistrationType ?? "cnpj",
             examType: row.docExamType ?? "",
             examDate: row.docExamDate ?? "",
             specificAptitudes: row.docSpecificAptitudes ?? null,
@@ -1821,11 +1835,17 @@ async function externalExamFactsTx(
     .limit(1);
   const [company] = exam.companyId
     ? await tx
-        .select({ cnpj: companies.cnpj })
+        .select({
+          cnpj: companies.cnpj,
+          registrationType: companies.registrationType,
+          caepf: companies.caepf,
+        })
         .from(companies)
         .where(and(eq(companies.orgId, orgId), eq(companies.id, exam.companyId)))
         .limit(1)
     : [];
+  // NOB-110 (F6c1): o documento externo confere com a inscrição escolhida (CNPJ ou CAEPF).
+  const companyDocument = company ? companyAsoDocument(company) : null;
   const [examiner] = exam.doctorId
     ? await tx
         .select({ name: medicos.name, crm: medicos.crm, uf: medicos.registrationUf })
@@ -1836,7 +1856,8 @@ async function externalExamFactsTx(
   return {
     workerName: employee?.fullName ?? "",
     workerCpf: employee?.cpf ?? "",
-    companyCnpj: company?.cnpj ?? null,
+    companyCnpj: companyDocument?.ok ? companyDocument.number : null,
+    companyRegistrationType: companyDocument?.type ?? "cnpj",
     examType: exam.examType,
     performedAt: exam.performedAt,
     aptitude: exam.aptitude,

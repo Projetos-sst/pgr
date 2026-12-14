@@ -4,7 +4,7 @@ import { SPECIFIC_ACTIVITY_REFERENCE } from "./specific-aptitudes";
 /**
  * HTML do PDF da PRÉVIA do ASO (NOB-110), montado só a partir do conteúdo ARQUIVADO da prévia
  * (imutável, com SHA-256). Puro: sem rede, sem banco; o logo chega pronto como data URI (ou não
- * chega). Aceita prévias v1–v5: campos novos são opcionais e os ausentes são omitidos, nunca
+ * chega). Aceita prévias v1–v6 (v6: CNPJ ou CAEPF): campos novos são opcionais e os ausentes são omitidos, nunca
  * inventados (prévia v1–v4 sai byte a byte igual: a seção da v5 só existe com aptidão registrada). Nada clínico entra aqui (resultado, diagnóstico, CID, questionário): o conteúdo
  * arquivado já não tem esses dados, e o template não lê os avisos da conferência.
  *
@@ -25,14 +25,18 @@ export type AsoFooterBlock = "coordinator_and_worker" | "examiner";
 
 export const ASO_PDF_PREVIEW_BANNER = "PRÉVIA — sem validade como ASO assinado";
 
-/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 5). */
+/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 6). */
 export type ArchivedAsoContent = {
   schemaVersion?: number;
   notice?: string;
   examType?: { code?: string; label?: string };
   company?: {
     razaoSocial?: string;
+    /** v1–v5: só o CNPJ. */
     cnpj?: string;
+    /** v6 (F6c1): tipo e número da inscrição escolhida (CNPJ ou CAEPF). */
+    registrationType?: string;
+    registration?: string;
     logo?: { path?: string } | null;
   };
   employee?: { fullName?: string; cpf?: string; jobRole?: string };
@@ -112,6 +116,22 @@ export function formatCnpj(value: string | undefined): string {
   const digits = (value ?? "").replace(/\D/g, "");
   if (digits.length !== 14) return text(value);
   return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12)}`;
+}
+
+/**
+ * Inscrição da empresa por versão (R5): v1–v5 imprimem "CNPJ" e o `cnpj` exatamente como antes
+ * (mesmo PDF); v6 imprime o rótulo do tipo escolhido. O CAEPF sai só com os dígitos (máscara a
+ * conferir).
+ */
+function companyRegistration(company: NonNullable<ArchivedAsoContent["company"]>): {
+  label: string;
+  value: string;
+} {
+  if (company.registrationType === "caepf")
+    return { label: "CAEPF", value: text(company.registration?.replace(/\D/g, "")) };
+  if (company.registrationType === "cnpj")
+    return { label: "CNPJ", value: formatCnpj(company.registration) };
+  return { label: "CNPJ", value: formatCnpj(company.cnpj) };
 }
 
 function formatCpf(value: string | undefined): string {
@@ -239,6 +259,7 @@ export function buildAsoPdfHtml(
 ): string {
   const logo = safeLogo(options.logoDataUrl);
   const company = content.company ?? {};
+  const registration = companyRegistration(company);
   const employee = content.employee ?? {};
   const coordinator = content.coordinator;
   const examiner = content.examiner ?? {};
@@ -288,13 +309,13 @@ footer.signatures .side { flex: 1; border: 1px solid #ccc; border-radius: 4px; p
   ${logo ? `<img src="${logo}" alt="Logo da empresa">` : ""}
   <div class="title">
     <h1>ASO — Atestado de Saúde Ocupacional · ${examLabel}</h1>
-    <div class="company"><strong>${text(company.razaoSocial)}</strong> · CNPJ ${formatCnpj(company.cnpj)}</div>
+    <div class="company"><strong>${text(company.razaoSocial)}</strong> · ${registration.label} ${registration.value}</div>
   </div>
 </header>
 <section><h2>a) Empresa</h2>
 <table class="def"><tbody>
 <tr><td class="k">Razão social</td><td>${text(company.razaoSocial)}</td></tr>
-<tr><td class="k">CNPJ</td><td>${formatCnpj(company.cnpj)}</td></tr>
+<tr><td class="k">${registration.label}</td><td>${registration.value}</td></tr>
 </tbody></table></section>
 <section><h2>b) Trabalhador</h2>
 <table class="def"><tbody>

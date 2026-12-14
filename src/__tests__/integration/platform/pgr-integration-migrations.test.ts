@@ -185,6 +185,9 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
             ],
             // NOB-111 (0079): proveniência do PGR externo; legado fica vazio, nada é presumido.
             medical_risk_sources: ["document_date", "prepared_by", "review_due_on"],
+            // NOB-110 (F6c1, 0120): inscrição da empresa (CNPJ ou CAEPF); legado fica `cnpj`, sem
+            // CAEPF nem CPF do empregador (nada é presumido). Conferido à parte abaixo.
+            companies: ["registration_type", "caepf", "employer_cpf"],
           };
           const read = async () => {
             const records: Record<string, unknown> = {};
@@ -206,6 +209,9 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           await migrate(drizzle(db), { migrationsFolder: folder });
           await assertFinal(db);
           expect(await read()).toEqual(before);
+          expect(
+            await db`select count(*)::int as n from companies where registration_type <> 'cnpj' or caepf is not null or employer_cpf is not null`,
+          ).toEqual([{ n: 0 }]);
           expect(
             await db`select count(*)::int as n from medical_risk_sources where document_date is not null or prepared_by is not null or review_due_on is not null`,
           ).toEqual([{ n: 0 }]);

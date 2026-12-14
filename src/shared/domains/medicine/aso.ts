@@ -11,6 +11,10 @@ import {
   type ExamType,
 } from "../pgr/health-exams";
 import {
+  companyAsoDocument,
+  type CompanyRegistrationType,
+} from "../pgr/company-registration";
+import {
   EXAMINER_CLINICAL_RECORD_MISSING_CODE,
   EXAMINER_CLINICAL_RECORD_REFERENCE,
   EXAMINER_CLINICAL_RECORD_WARNING,
@@ -32,6 +36,7 @@ import {
   type SourceFreshness,
 } from "./risk-sources";
 import { isClinicalExamProcedure } from "./exam-rules";
+import { PCMSO_EXEMPT_ASO_NOTE } from "./pcmso-exemption";
 import {
   addMonths,
   admissionalTiming,
@@ -70,7 +75,10 @@ import {
 // v5 (NOB-110, NR-7 7.5.19.2): aptidões para atividades específicas (`specificAptitudes`: altura,
 // espaço confinado, radiação ionizante) registradas pelo examinador, com a referência normativa.
 // Prévias v1–v4 arquivadas não mudam (nem o PDF delas).
-export const ASO_CONTENT_SCHEMA_VERSION = 5;
+// v6 (NOB-110, F6c1, NR-7 7.5.19.1 a): a empresa sai com o tipo e o número da inscrição escolhida no
+// cadastro (`registrationType` + `registration`: CNPJ ou CAEPF) no lugar de `cnpj`. Prévias v1–v5
+// arquivadas não mudam (mesmo hash e mesmo PDF); o leitor do PDF trata cada versão.
+export const ASO_CONTENT_SCHEMA_VERSION = 6;
 export const ASO_PREVIEW_NOTICE =
   "PRÉVIA — sem assinatura do médico examinador; não é ASO emitido e não tem validade legal (MED-12).";
 
@@ -302,6 +310,9 @@ export type AsoFacts = {
   company: {
     razaoSocial: string;
     cnpj: string | null;
+    /** NOB-110 (F6c1): inscrição escolhida (ausente = CNPJ) e o CAEPF, quando houver. */
+    registrationType?: CompanyRegistrationType | null;
+    caepf?: string | null;
     /**
      * Logo cadastrado (v4): só o caminho no storage. Os bytes não entram no conteúdo nem no hash:
      * a composição não depende do storage; o PDF lê o arquivo ao imprimir.
@@ -316,6 +327,11 @@ export type AsoFacts = {
     rqe?: string | null;
   } | null;
   coordinator: { name: string; registration: string; rqe: string | null } | null;
+  /**
+   * NOB-110 (F6c1): empresa dispensada do PCMSO hoje (NR-01 1.8.6). Só acrescenta um aviso da
+   * conferência (NR-7 7.7.3), fora do conteúdo e do hash do ASO. Ausente = não dispensada.
+   */
+  pcmsoExempt?: boolean;
   /**
    * Mais de uma designação de coordenador em vigor na data do exame (só alcançável fora do app).
    * O sistema não escolhe uma delas: a conferência bloqueia até a regularização.
@@ -1104,6 +1120,9 @@ export function asoClinicalPrerequisiteMessage(items: AsoReadinessItem[]): strin
 
 const REF = "NR-7 7.5.19.1";
 
+/** Aviso da conferência (F6c1, lacuna 1): empresa dispensada do PCMSO (NR-7 7.7.3). */
+export const PCMSO_EXEMPT_ASO_CODE = "pcmso_exempt";
+
 /** Aviso da conferência (F6a, lacuna 4): admissional feito depois da data de admissão. */
 export const ADMISSIONAL_AFTER_ADMISSION_CODE = "admissional_after_admission";
 
@@ -1146,12 +1165,10 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
 
   if (!facts.company.razaoSocial.trim())
     block("company_name", "a", "Empresa sem razão social.");
-  if (!facts.company.cnpj?.trim())
-    block(
-      "company_document",
-      "a",
-      "Empresa sem CNPJ cadastrado. O CAEPF ainda não é aceito pelo sistema.",
-    );
+  // NOB-110 (F6c1): CNPJ ou CAEPF, o escolhido no cadastro (7.5.19.1 a). Sem o número do tipo
+  // escolhido, bloqueia (o outro número, se houver, não substitui a escolha).
+  const companyDocument = companyAsoDocument(facts.company);
+  if (!companyDocument.ok) block("company_document", "a", companyDocument.message);
 
   if (!facts.employee.fullName.trim())
     block("employee_name", "b", "Funcionário sem nome.");
@@ -1404,6 +1421,10 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
       "Sem médico responsável pelo PCMSO designado na data do exame. A NR-7 pede o nome “se houver”; o Dr. Alcides pede o coordenador com RQE no ASO.",
       "NR-7 7.5.19.1 f; MED-01",
     );
+  // NOB-110 (F6c1): o aviso acima segue igual (está no conteúdo arquivado e no hash); a dispensa
+  // é outro aviso, só da conferência.
+  if (!facts.coordinatorOverlap && !facts.coordinator && facts.pcmsoExempt)
+    warn(PCMSO_EXEMPT_ASO_CODE, "f", PCMSO_EXEMPT_ASO_NOTE, "NR-7 7.7.3; NR-01 1.8.6");
 
   // NOB-110 (F2b, D3.1): sem o registro clínico do examinador, a prévia só avisa; a confirmação de
   // apto/inapto e o ASO assinado do fluxo A é que são recusados (repositório e banco, 0110).
@@ -1556,6 +1577,17 @@ function asoComplementaryLines(facts: AsoFacts) {
   );
 }
 
+/** v6: a inscrição escolhida (tipo + número). Sem documento, o número sai vazio (há bloqueio). */
+function asoCompany(company: AsoFacts["company"]) {
+  const document = companyAsoDocument(company);
+  return {
+    razaoSocial: company.razaoSocial,
+    registrationType: document.type,
+    registration: document.ok ? document.number : "",
+    logo: company.logo ?? null,
+  };
+}
+
 export function composeAso(facts: AsoFacts) {
   const readiness = asoReadiness(facts);
   return {
@@ -1564,11 +1596,7 @@ export function composeAso(facts: AsoFacts) {
     notice: ASO_PREVIEW_NOTICE,
     reference: REF,
     examType: { code: facts.exam.examType, label: EXAM_TYPE_LABELS[facts.exam.examType] },
-    company: {
-      razaoSocial: facts.company.razaoSocial,
-      cnpj: facts.company.cnpj ?? "",
-      logo: facts.company.logo ?? null,
-    },
+    company: asoCompany(facts.company),
     employee: {
       fullName: facts.employee.fullName,
       cpf: facts.employee.cpf,
@@ -1620,13 +1648,14 @@ export function composeAso(facts: AsoFacts) {
     // O aviso do registro clínico (F2b) é da conferência, não do documento: o ASO não fala do
     // prontuário, e registrar o atendimento depois não desatualiza a prévia já gerada.
     // O aviso do admissional depois da admissão (F6a) também é só da conferência: o conteúdo e o
-    // hash do documento não mudam.
+    // hash do documento não mudam. Idem o da dispensa do PCMSO (F6c1, NR-7 7.7.3).
     warnings: readiness
       .filter(
         (i) =>
           i.severity === "warning" &&
           i.code !== EXAMINER_CLINICAL_RECORD_MISSING_CODE &&
-          i.code !== ADMISSIONAL_AFTER_ADMISSION_CODE,
+          i.code !== ADMISSIONAL_AFTER_ADMISSION_CODE &&
+          i.code !== PCMSO_EXEMPT_ASO_CODE,
       )
       .map(({ code, message, reference }) => ({ code, message, reference })),
   };

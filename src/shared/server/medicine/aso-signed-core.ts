@@ -2,6 +2,11 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 
+import {
+  COMPANY_REGISTRATION_TYPE_LABELS,
+  formatCompanyRegistration,
+} from "@/shared/domains/pgr/company-registration";
+
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/aso";
 import { todayInSaoPaulo } from "@/shared/dates";
@@ -24,7 +29,6 @@ import {
   externalConferenceInputSchema,
   externalReleaseInputSchema,
   externalReleaseRecordSchema,
-  formatCnpj,
   maskCpf,
   registrationDivergences,
   type ExternalAsoDocFacts,
@@ -292,7 +296,15 @@ function examFactsView(facts: ExternalAsoExamFacts): ExternalConferenceExamView 
   return {
     workerName: facts.workerName,
     workerCpfMasked: maskCpf(facts.workerCpf),
-    companyCnpj: facts.companyCnpj ? formatCnpj(facts.companyCnpj) : null,
+    // NOB-110 (F6c1): a inscrição escolhida (CNPJ com máscara; CAEPF só com os dígitos).
+    companyCnpj: facts.companyCnpj
+      ? formatCompanyRegistration(
+          facts.companyRegistrationType ?? "cnpj",
+          facts.companyCnpj,
+        )
+      : null,
+    companyRegistrationLabel:
+      COMPANY_REGISTRATION_TYPE_LABELS[facts.companyRegistrationType ?? "cnpj"],
     examType: facts.examType,
     examTypeLabel: EXAM_TYPE_LABELS[facts.examType],
     examDate: facts.performedAt,

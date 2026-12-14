@@ -2,7 +2,11 @@ import { z } from "zod";
 
 import type { ExamType } from "@/shared/domains/pgr/health-exams";
 import { CLINICAL_EXAM_PROCEDURE_CODE } from "@/shared/domains/medicine/exam-rules";
-import { isValidCnpjChecksum, normalizeCnpj } from "@/shared/domains/pgr/cnpj";
+import {
+  s2220Employer,
+  type CompanyRegistrationType,
+} from "@/shared/domains/pgr/company-registration";
+import { isValidCpf } from "@/shared/domains/pgr/cpf";
 import { canonicalRegistrationNumber } from "@/shared/domains/pgr/medicos";
 
 import { S2220_NAMESPACE } from "./s2220-schema";
@@ -14,7 +18,9 @@ import { xmlEscape } from "./xml";
  * vendorizado (ver `xsd/2026-12-01/README.md` e a matriz normativa §11).
  *
  * Fonte de cada campo (nada é inventado; faltou dado obrigatório → pendência bloqueante):
- * - `ideEmpregador`: CNPJ da empresa onde o exame foi realizado (raiz, 8 posições, `tpInsc` 1);
+ * - `ideEmpregador`: CNPJ da empresa onde o exame foi realizado (raiz, 8 posições, `tpInsc` 1) ou,
+ *   na empresa inscrita por CAEPF (empregador pessoa física, NOB-110 F6c1), o CPF do empregador
+ *   (`tpInsc` 2, 11 dígitos). O CAEPF não é `ideEmpregador` (XSD: `tpInsc` 1 ou 2);
  * - `ideVinculo`: CPF e matrícula do funcionário (`codCateg` só existe para TSVE sem matrícula, e o
  *   cadastro não tem categoria: matrícula ausente bloqueia);
  * - `tpExameOcup`: tipo do exame (o sistema não tem "monitoração pontual", código 4);
@@ -143,7 +149,15 @@ export type S2220Coordinator =
 
 export type S2220Source = {
   environment: "production" | "homologation";
-  employer: { cnpj: string | null };
+  /**
+   * NOB-110 (F6c1): `registrationType` ausente = CNPJ. Com CAEPF, o empregador vai pelo
+   * `employerCpf` (pessoa física).
+   */
+  employer: {
+    cnpj: string | null;
+    registrationType?: CompanyRegistrationType | null;
+    employerCpf?: string | null;
+  };
   employee: {
     cpf: string;
     registration: string | null;
@@ -181,17 +195,7 @@ function onlyDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
-/** CPF com 11 dígitos e dígitos verificadores corretos (o eSocial recusa CPF inválido). */
-export function isValidCpf(value: string): boolean {
-  if (!/^\d{11}$/.test(value) || /^(\d)\1{10}$/.test(value)) return false;
-  const dv = (len: number) => {
-    let sum = 0;
-    for (let i = 0; i < len; i += 1) sum += Number(value[i]) * (len + 1 - i);
-    const rest = (sum * 10) % 11;
-    return rest === 10 ? 0 : rest;
-  };
-  return dv(9) === Number(value[9]) && dv(10) === Number(value[10]);
-}
+export { isValidCpf };
 
 function nameOk(value: string): boolean {
   return value.length >= NAME_MIN && value.length <= NAME_MAX && /\S/.test(value);
@@ -218,11 +222,18 @@ function saoPauloStamp(instant: Date): string {
 }
 
 /**
- * Id do evento: "ID" + tpInsc (1) + inscrição com 14 posições (raiz do CNPJ completada com zeros)
- * + AAAAMMDDHHMMSS + sequencial de 5 dígitos (padrão `TS_Id`).
+ * Id do evento: "ID" + tpInsc + inscrição com 14 posições (raiz do CNPJ, ou o CPF do empregador
+ * pessoa física, completados com zeros à direita) + AAAAMMDDHHMMSS + sequencial de 5 dígitos
+ * (padrão `TS_Id`). A forma com `tpInsc` 2 segue a mesma regra do CNPJ e fica "a conferir" no
+ * leiaute (desenho F6 §3.2); nada é transmitido.
  */
-export function s2220EventId(cnpjRoot: string, generatedAt: Date, sequence = 1): string {
-  return `ID1${cnpjRoot.padEnd(14, "0")}${saoPauloStamp(generatedAt)}${String(sequence).padStart(5, "0")}`;
+export function s2220EventId(
+  inscription: string,
+  generatedAt: Date,
+  sequence = 1,
+  tpInsc: "1" | "2" = "1",
+): string {
+  return `ID${tpInsc}${inscription.padEnd(14, "0")}${saoPauloStamp(generatedAt)}${String(sequence).padStart(5, "0")}`;
 }
 
 type ExamLine = {
@@ -327,18 +338,9 @@ function examLines(source: S2220Source, problems: S2220Problem[]): ExamLine[] {
 export function buildS2220FromSignedAso(source: S2220Source): S2220BuildResult {
   const problems: S2220Problem[] = [];
 
-  const cnpj = source.employer.cnpj ? normalizeCnpj(source.employer.cnpj) : "";
-  if (!cnpj)
-    problems.push({
-      code: "employer.cnpj",
-      message: "A empresa do exame não tem CNPJ cadastrado (ideEmpregador).",
-    });
-  else if (!isValidCnpjChecksum(cnpj))
-    problems.push({
-      code: "employer.cnpj",
-      message: "O CNPJ da empresa do exame é inválido (ideEmpregador).",
-    });
-  const cnpjRoot = cnpj.slice(0, 8);
+  // NOB-110 (F6c1): CNPJ → tpInsc 1 com a raiz; CAEPF → empregador pessoa física pelo CPF.
+  const employer = s2220Employer(source.employer);
+  if (!employer.ok) problems.push(...employer.problems);
 
   const cpf = onlyDigits(source.employee.cpf ?? "");
   if (!isValidCpf(cpf))
@@ -439,7 +441,13 @@ export function buildS2220FromSignedAso(source: S2220Source): S2220BuildResult {
 
   if (problems.length) return { ok: false, problems };
 
-  const eventId = s2220EventId(cnpjRoot, source.generatedAt, source.eventSequence ?? 1);
+  if (!employer.ok) return { ok: false, problems };
+  const eventId = s2220EventId(
+    employer.nrInsc,
+    source.generatedAt,
+    source.eventSequence ?? 1,
+    employer.tpInsc,
+  );
   const exames = lines
     .map(
       (l) =>
@@ -453,7 +461,7 @@ export function buildS2220FromSignedAso(source: S2220Source): S2220BuildResult {
     `<evtMonit Id="${eventId}">` +
     `<ideEvento>${tag("indRetif", "1")}${tag("tpAmb", source.environment === "production" ? "1" : "2")}` +
     `${tag("procEmi", "1")}${tag("verProc", VER_PROC)}</ideEvento>` +
-    `<ideEmpregador>${tag("tpInsc", "1")}${tag("nrInsc", cnpjRoot)}</ideEmpregador>` +
+    `<ideEmpregador>${tag("tpInsc", employer.tpInsc)}${tag("nrInsc", employer.nrInsc)}</ideEmpregador>` +
     `<ideVinculo>${tag("cpfTrab", cpf)}${tag("matricula", matricula)}</ideVinculo>` +
     `<exMedOcup>${tag("tpExameOcup", tpExameOcup)}` +
     `<aso>${tag("dtAso", dtAso)}${tag("resAso", source.signedAso.conclusion === "fit" ? "1" : "2")}` +

@@ -266,8 +266,11 @@ function Preview({
       <section>
         <h3 className="text-text font-semibold">Empresa</h3>
         <p className="text-text-subtle">
-          {content.company.razaoSocial} · CNPJ {content.company.cnpj} · CNAE{" "}
-          {content.company.cnae} · {content.company.mainActivity} · grau de risco{" "}
+          {content.company.razaoSocial} ·{" "}
+          {content.company.registrationType === "caepf"
+            ? `CAEPF ${content.company.registration ?? ""}`
+            : `CNPJ ${content.company.cnpj}`}{" "}
+          · CNAE {content.company.cnae} · {content.company.mainActivity} · grau de risco{" "}
           {content.company.riskGrade} · {content.company.activeEmployees} empregado(s)
         </p>
       </section>
