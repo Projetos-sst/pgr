@@ -264,6 +264,8 @@ export async function getSuggestionOriginContext(
   originType: ActionPlanOriginType,
   originId: string,
 ): Promise<Record<string, unknown> | null> {
+  // NOB-110 (F6b): a comunicação da Medicina nunca vira contexto de IA (texto do médico).
+  if (originType === "medical_communication") return null;
   return withOrg(orgId, async (tx) => {
     if (originType === "risk") {
       const [risk] = await tx

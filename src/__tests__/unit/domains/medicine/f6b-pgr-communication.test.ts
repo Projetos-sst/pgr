@@ -61,9 +61,9 @@ describe("F6b · comunicação Medicina → PGR (lacuna 9)", () => {
   });
 
   it("limites de tamanho do assunto e da descrição", () => {
-    expect(pgrCommunicationInputSchema.safeParse({ ...valid, subject: "Abc" }).success).toBe(
-      false,
-    );
+    expect(
+      pgrCommunicationInputSchema.safeParse({ ...valid, subject: "Abc" }).success,
+    ).toBe(false);
     expect(
       pgrCommunicationInputSchema.safeParse({ ...valid, description: "curta" }).success,
     ).toBe(false);
