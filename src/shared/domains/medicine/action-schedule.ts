@@ -663,6 +663,33 @@ export function activeEvents(events: readonly EventInput[]): EventInput[] {
   return events.filter((e) => e.kind !== "voided" && !voided.has(e.id)).sort(byRecorded);
 }
 
+/**
+ * Registros que ainda podem ser anulados (espelho do gatilho `pcmso_schedule_event_guard`):
+ * ativos e de tipo anulável; reprogramação só a última ativa do mesmo mês da mesma ação.
+ */
+export function voidableEventIds(
+  events: readonly Pick<
+    EventInput,
+    "id" | "actionId" | "kind" | "slotMonth" | "voidsId" | "recordedAt"
+  >[],
+): Set<string> {
+  const active = activeEvents(events as readonly EventInput[]);
+  const lastReschedule = new Map<string, string>();
+  for (const e of active)
+    if (e.kind === "rescheduled")
+      lastReschedule.set(`${e.actionId}|${e.slotMonth}`, e.id); // ordenados: fica o último
+  return new Set(
+    active
+      .filter((e) => VOIDABLE_EVENT_KINDS.includes(e.kind))
+      .filter(
+        (e) =>
+          e.kind !== "rescheduled" ||
+          lastReschedule.get(`${e.actionId}|${e.slotMonth}`) === e.id,
+      )
+      .map((e) => e.id),
+  );
+}
+
 export type SlotReschedule = {
   eventId: string;
   from: string;

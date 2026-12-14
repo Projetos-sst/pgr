@@ -11,7 +11,7 @@ import {
   monthOf,
   SCHEDULE_EVENT_LABELS,
   SOURCE_LABELS,
-  VOIDABLE_EVENT_KINDS,
+  voidableEventIds,
   type ActionCategory,
   type ActionInput,
   type ActionSourceKind,
@@ -50,10 +50,16 @@ export default async function ScheduleActionPage({
   if (cycle.companyId !== id || cycle.id !== cycleId) notFound();
   const back = `/companies/${id}/pcmso-action-schedule/${cycleId}`;
   const months = actionCycleMonths(cycle.startMonth);
+  const eventInputs = events.map((e) => ({
+    ...e,
+    recordedAt: new Date(e.recordedAt).toISOString(),
+  }));
   const slots = buildSlots(
     { ...action, plannedMonths: action.plannedMonths } as unknown as ActionInput,
-    events.map((e) => ({ ...e, recordedAt: new Date(e.recordedAt).toISOString() })),
+    eventInputs,
   );
+  // Só o que o servidor aceita anular (reprogramação: só a última ativa do mês).
+  const voidable = voidableEventIds(eventInputs);
   const voided = new Map(
     events.filter((e) => e.voidsId).map((e) => [e.voidsId!, e.reason]),
   );
@@ -194,8 +200,7 @@ export default async function ScheduleActionPage({
                   ) : null}
                   {isVoided ? (
                     <div className="text-danger text-xs">Anulado: {voided.get(e.id)}</div>
-                  ) : VOIDABLE_EVENT_KINDS.includes(e.kind) &&
-                    cycle.status !== "draft" ? (
+                  ) : voidable.has(e.id) && cycle.status !== "draft" ? (
                     <VoidEventButton
                       eventId={e.id}
                       label={SCHEDULE_EVENT_LABELS[e.kind]}

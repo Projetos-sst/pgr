@@ -8,6 +8,7 @@ import {
   buildActionScheduleView,
   buildSlots,
   currentSlotMonth,
+  voidableEventIds,
 } from "@/shared/domains/medicine/action-schedule";
 import {
   SAMPLE_CYCLE,
@@ -91,5 +92,39 @@ describe("slots e reprogramação", () => {
     expect(cells["2027-06"]).toBe("P*");
     expect(view.rows[0].whenOriginal).toBe("05/27");
     expect(view.rows[0].whenCurrent).toBe("06/27");
+  });
+});
+
+describe("registros anuláveis", () => {
+  const action = sampleAction({ plannedMonths: ["2027-05-01", "2027-08-01"] });
+  const resched = (slot: string, from: string, to: string) =>
+    sampleEvent(action.id, {
+      kind: "rescheduled",
+      slotMonth: slot,
+      fromMonth: from,
+      toMonth: to,
+      reason: "Reprogramação fictícia (EXEMPLO)",
+    });
+
+  it("só a última reprogramação ativa do mês é anulável; as outras do mesmo mês não", () => {
+    const first = resched("2027-05-01", "2027-05-01", "2027-06-01");
+    const second = resched("2027-05-01", "2027-06-01", "2027-07-01");
+    const otherSlot = resched("2027-08-01", "2027-08-01", "2027-09-01");
+    const note = sampleEvent(action.id, { kind: "note", reason: "Nota EXEMPLO" });
+    const ids = voidableEventIds([first, second, otherSlot, note]);
+    expect([...ids].sort()).toEqual([second.id, otherSlot.id, note.id].sort());
+  });
+
+  it("anulada a última, a anterior volta a ser anulável; registro anulado e a anulação não são", () => {
+    const first = resched("2027-05-01", "2027-05-01", "2027-06-01");
+    const second = resched("2027-05-01", "2027-06-01", "2027-07-01");
+    const voided = sampleEvent(action.id, {
+      kind: "voided",
+      slotMonth: "2027-05-01",
+      voidsId: second.id,
+      reason: "Registrada por engano (EXEMPLO)",
+    });
+    const ids = voidableEventIds([first, second, voided]);
+    expect([...ids]).toEqual([first.id]);
   });
 });
