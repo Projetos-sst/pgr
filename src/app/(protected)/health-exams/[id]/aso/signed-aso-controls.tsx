@@ -360,8 +360,9 @@ export function SignedAsoForm({
           </legend>
           <p className="text-text-subtle text-xs">
             Os valores do exame aparecem ao lado só para comparação: o sistema não
-            preenche o documento por você. Qualquer divergência no trabalhador, CPF, CNPJ,
-            tipo, data ou examinador impede o registro.
+            preenche o documento por você. Qualquer divergência no trabalhador, CPF,{" "}
+            {examFacts?.companyRegistrationLabel ?? "CNPJ"}, tipo, data ou examinador
+            impede o registro.
           </p>
           <TextField
             label="Nome do trabalhador (no documento)"
