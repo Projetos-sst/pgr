@@ -19,6 +19,7 @@ import { listChronicConditionsAction } from "@/shared/server/actions/medicine/ch
 
 import { PageHeader } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
+import { CatNoticeForm } from "./cat-notice-form";
 import { ChronicConditionsSection } from "./chronic-conditions-section";
 import { ClinicalNoteForm, WorkRestrictionForm } from "./clinical-record-controls";
 
@@ -150,6 +151,10 @@ export default async function ClinicalRecordPage({
           />
         ) : null}
       </section>
+      {exam.data.companyId ? (
+        // NOB-110 (F6b, lacuna 10): o clínico do exame indica a CAT; nada vem pré-preenchido.
+        <CatNoticeForm examId={id} employeeId={exam.data.employeeId} />
+      ) : null}
       {chronic.ok ? (
         <ChronicConditionsSection
           examId={id}

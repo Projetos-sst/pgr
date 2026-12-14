@@ -30,7 +30,10 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { moduleIsEnabled } from "@/shared/domains/platform/company-modules";
 import { getCompanyModuleOverviewAction } from "@/shared/server/actions/platform/company-modules";
 import { listAbsencesAction } from "@/shared/server/actions/medicine/absences";
+import { listEmployeeCatNoticesAction } from "@/shared/server/actions/medicine/cat-notices";
+import { listAccidentsAction } from "@/shared/server/actions/safety/accidents";
 import { AbsencesSection } from "./_components/absences-section";
+import { CatNoticesSection } from "./_components/cat-notices-section";
 import { listAssignmentChangesAction } from "@/shared/server/actions/medicine/assignment-changes";
 import { AssignmentChangesSection } from "./_components/assignment-changes-section";
 import { listHealthExamsAction } from "@/shared/server/actions/pgr/health-exams";
@@ -115,6 +118,21 @@ export default async function EmployeeDetailPage({
   // Afastamentos (NOB-139): só com Medicina habilitada na empresa; sem dado clínico.
   const absencesResult =
     medicineState === "enabled" ? await listAbsencesAction(employee.id) : null;
+  // Indicações de CAT do médico (NOB-110, F6b): só com Medicina na empresa; sem CID/diagnóstico.
+  const catNoticesResult =
+    medicineState === "enabled" ? await listEmployeeCatNoticesAction(employee.id) : null;
+  const pendingCat =
+    catNoticesResult?.ok &&
+    catNoticesResult.data.some((n) => n.availableEvents.includes("cat_registered"));
+  const accidentsResult = pendingCat
+    ? await listAccidentsAction({ employeeId: employee.id, pageSize: 50 })
+    : null;
+  const accidentOptions = accidentsResult?.ok
+    ? accidentsResult.data.rows.map((a) => ({
+        id: a.id,
+        label: `${a.numberLabel} · ${a.typeLabel} · ${a.occurredAt.slice(0, 10).split("-").reverse().join("/")}`,
+      }))
+    : [];
   // Histórico de lotação (NOB-110, F6a): sempre (empresa só PGR também registra a troca); a
   // situação do exame de mudança de riscos só vem com Medicina na empresa da mudança.
   const assignmentChangesResult = await listAssignmentChangesAction(employee.id);
@@ -379,6 +397,17 @@ export default async function EmployeeDetailPage({
           employeeId={employee.id}
           items={absencesResult.ok ? absencesResult.data : []}
           loadError={absencesResult.ok ? null : absencesResult.error.message}
+        />
+      ) : null}
+
+      {catNoticesResult ? (
+        <CatNoticesSection
+          items={catNoticesResult.ok ? catNoticesResult.data : []}
+          loadError={catNoticesResult.ok ? null : catNoticesResult.error.message}
+          accidentsError={
+            accidentsResult && !accidentsResult.ok ? accidentsResult.error.message : null
+          }
+          accidents={accidentOptions}
         />
       ) : null}
 

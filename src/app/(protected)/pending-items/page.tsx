@@ -122,6 +122,19 @@ export default async function MinhasTarefasPage({
         badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
+    // NOB-110 (F6b, lacuna 10; NR-7 7.5.19.5): CAT indicada pelo médico, sem desfecho da
+    // organização. Nome, natureza e data do evento; sem CID nem diagnóstico.
+    items.catNoticesPending.forEach((r) => {
+      allRealTasks.push({
+        id: `cat-notice-${r.id}`,
+        category: "Medicina → CAT",
+        primary: `CAT indicada pelo médico: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
   }
 
   if (p) {
@@ -172,7 +185,8 @@ export default async function MinhasTarefasPage({
     (p.trainingsExpired > 0 ? 1 : 0) +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
     items.riskChangeExamsPendingTotal +
-    items.medicalCommunicationsOpenTotal;
+    items.medicalCommunicationsOpenTotal +
+    items.catNoticesPendingTotal;
   const riskChangeOverdue = items.riskChangeExamsOverdueTotal;
   const overdueCount =
     p.pgrsExpired +
@@ -183,7 +197,8 @@ export default async function MinhasTarefasPage({
     p.episLowStock +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
     (items.riskChangeExamsPendingTotal - riskChangeOverdue) +
-    items.medicalCommunicationsOpenTotal;
+    items.medicalCommunicationsOpenTotal +
+    items.catNoticesPendingTotal;
   const onTimeCount = p.episPendingReturn > 0 ? 1 : 0;
   const completedCount = 0;
 
