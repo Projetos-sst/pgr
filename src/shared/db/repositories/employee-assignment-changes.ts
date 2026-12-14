@@ -212,6 +212,14 @@ export async function recordSystemComparisonsTx(
   actor: string | null,
 ): Promise<void> {
   if (!actor) return;
+  // A policy de inclusão exige que o ator seja da equipe do escritório. Sem isso (sessão sem
+  // vínculo no banco), a comparação não é gravada e a mudança fica "a avaliar": a edição do RH
+  // nunca é bloqueada por ela (D5.6; regressão shared-company-records).
+  const staff = await tx.execute(
+    sql`select 1 from public.org_memberships om where om.org_id = ${orgId} and om.user_id = ${actor}
+      and om.role in ('owner','collaborator','org:admin','org:member') limit 1`,
+  );
+  if (!staff.length) return;
   const fresh = await tx
     .select()
     .from(changes)

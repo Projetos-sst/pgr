@@ -649,4 +649,26 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       await admin`select return_exam_late_reason from employee_absences where id=${first.id}`;
     expect(row.return_exam_late_reason).toBe("Motivo fictício número dois.");
   });
+
+  it("regressão (shared-company-records): edição sem membro na equipe não vira FORBIDDEN; fica a avaliar", async () => {
+    // Sessão de owner sem linha em org_memberships (como nos testes de plataforma): a comparação
+    // do sistema não é gravada (policy exige a equipe), mas a edição do RH nunca é bloqueada.
+    (requireOfficeStaff as jest.Mock).mockResolvedValue({
+      ...owner,
+      userId: "sem-membro",
+    });
+    const result = await updateEmployeeAction(I.employeeA, {
+      companyId: I.companyA,
+      fullName: "Nome atualizado",
+      cpf: "12345678901",
+    });
+    expect(result).toMatchObject({ ok: true });
+    const [change] = await listAssignmentChanges(owner, I.employeeA);
+    expect(change).toMatchObject({
+      previousGesId: I.gesA,
+      newGesId: null,
+      assessments: [],
+      riskChange: expect.objectContaining({ status: "to_assess" }),
+    });
+  });
 });
