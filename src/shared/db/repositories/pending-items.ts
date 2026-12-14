@@ -73,18 +73,21 @@ export async function getPendingItems(orgId: string): Promise<PendingItemGroups>
       .limit(CAP);
 
     const riskChanges = await orgRiskChangePendingsTx(tx, orgId, today);
+    // Revisão F6a (P2): qualquer pendência (inclusive "a avaliar") com prazo anterior a hoje está
+    // atrasada.
+    const isLate = (r: { deadline: string | null }) =>
+      r.deadline !== null && r.deadline < today;
 
     return {
       riskChangeExamsPending: riskChanges.slice(0, CAP).map((r) => ({
         id: r.changeId,
         primary: r.employeeName,
-        overdue: r.status === "overdue",
+        overdue: isLate(r),
         secondary: `${r.statusLabel}${r.deadline ? ` · prazo ${r.deadline}` : ""}`,
         href: `/employees/${r.employeeId}`,
       })),
       riskChangeExamsPendingTotal: riskChanges.length,
-      riskChangeExamsOverdueTotal: riskChanges.filter((r) => r.status === "overdue")
-        .length,
+      riskChangeExamsOverdueTotal: riskChanges.filter(isLate).length,
       pgrsExpired: pgrsExpired.map((r) => ({
         id: r.id,
         primary: r.company ?? "PGR",
