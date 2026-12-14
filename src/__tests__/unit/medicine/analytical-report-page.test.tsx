@@ -74,6 +74,7 @@ function viewOf(archived: unknown, over: Record<string, unknown> = {}) {
       content: v.content,
       legacyNotice: v.legacyNotice,
       isLatest: true,
+      canRevise: true,
       supersededBy: null,
       presentation: {
         state: "not_finalized",
@@ -371,6 +372,21 @@ describe("AnalyticalReportVersionPage", () => {
     expect(screen.getByRole("button", { name: "Gerar retificação" })).toBeInTheDocument();
   });
 
+  it("versão mais recente para quem não é o coordenador: sem o formulário de retificação", async () => {
+    const view = viewOf(composeAnalyticalReportV5(withHistoryFixture()), {
+      previousReportId: "r0",
+    });
+    view.data = { ...view.data, canRevise: false } as never;
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(view);
+    await render2();
+    expect(
+      screen.getByRole("heading", { name: /Relatório analítico — versão 1/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Gerar retificação" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("versão v3 substituída: aviso de legado e de substituição, sem retificação", async () => {
     const v3 = {
       schemaVersion: 3,
@@ -401,6 +417,7 @@ describe("AnalyticalReportVersionPage", () => {
     view.data = {
       ...view.data,
       isLatest: false,
+      canRevise: false,
       supersededBy: { id: "r2", version: 2 },
     } as never;
     (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(view);

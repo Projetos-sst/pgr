@@ -32,6 +32,8 @@ import {
   reviseReport,
 } from "@/shared/server/medicine/analytical-report-core";
 import { renderAnalyticalReportPdf } from "@/shared/server/medicine/analytical-report-pdf-core";
+import { registerReportEvent } from "@/shared/server/medicine/analytical-report-presentation-core";
+import { getLatestFinalizedAnalyticalReport } from "@/shared/db/repositories/pcmso-analytical-reports";
 import {
   getAnalyticalReportViewAction,
   reviseAnalyticalReportAction,
@@ -285,7 +287,11 @@ type ArchivedB = {
         normal: "*",
         altered: "*",
       });
-      const original = await getReport(staff, row.id);
+      // D8, padrão conservador da revisão F4 (achado 5): o original v2/v3 (proteção anterior à C-06)
+      // só vai à conta do coordenador; a equipe usa a visualização protegida.
+      await expect(getReport(staff, row.id)).rejects.toMatchObject({ code: "FORBIDDEN" });
+      expect((await SHOW(req(staff), params(row.id))).status).toBe(403);
+      const original = await getReport(doctor, row.id);
       expect(original.content).toEqual(v3);
       expect(original.contentSha256).toBe(hash);
       const action = await getAnalyticalReportViewAction(row.id);
@@ -365,6 +371,43 @@ type ArchivedB = {
         code: "VALIDATION",
       });
       expect((await PDF(req(staff), params(created.id))).status).toBe(422);
+    });
+
+    it("retificação mantém o recorte da versão substituída e só o coordenador vê o formulário", async () => {
+      await seedPeriod();
+      const first = await generateReport(doctor, I.companyA, {
+        ...FIRST,
+        dimension: "job_role",
+      });
+      // Revisão F4, achado 4: a tela só oferece a retificação a quem pode executá-la.
+      expect((await getReportView(staff, first.id)).canRevise).toBe(false);
+      expect((await getReportView(doctor, first.id)).canRevise).toBe(true);
+      // Achado 2: outro recorte no corpo é ignorado; vale o da versão substituída.
+      const second = await reviseReport(doctor, first.id, {
+        revisionReason: REVISION,
+        dimension: "ges",
+      });
+      const content = (await getReport(doctor, second.id))
+        .content as AnalyticalReportV5Content;
+      expect(content.dimension.key).toBe("job_role");
+      // A substituída não é mais retificável, nem pelo coordenador.
+      expect((await getReportView(doctor, first.id)).canRevise).toBe(false);
+    });
+
+    it("versão finalizada e depois retificada deixa de ser citada e de servir de anterior", async () => {
+      await seedPeriod();
+      const first = await generateReport(doctor, I.companyA, FIRST);
+      await registerReportEvent(doctor, first.id, { kind: "finalized" });
+      expect(await getLatestFinalizedAnalyticalReport(staff, I.companyA)).toMatchObject({
+        id: first.id,
+      });
+      // Revisão F4, achado 3: a correção vale; a v1 finalizada não é mais citada pelo PCMSO.
+      const second = await reviseReport(doctor, first.id, { revisionReason: REVISION });
+      expect(await getLatestFinalizedAnalyticalReport(staff, I.companyA)).toBeNull();
+      await registerReportEvent(doctor, second.id, { kind: "finalized" });
+      expect(await getLatestFinalizedAnalyticalReport(staff, I.companyA)).toMatchObject({
+        id: second.id,
+      });
     });
 
     it("cliente não lê nada: original, visualização, PDF nem retificação", async () => {

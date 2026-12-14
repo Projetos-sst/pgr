@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 
 /**
  * Uma versão do relatório analítico (NOB-110, F4): visualização protegida (v2/v3 com aviso de
- * legado), download do PDF e, só na versão mais recente, a retificação pelo coordenador (o servidor
- * confere a autoria; quem não é o coordenador recebe a recusa).
+ * legado), download do PDF e, só na versão mais recente e só para o médico coordenador, a
+ * retificação (o servidor confere de novo na escrita).
  */
 export default async function AnalyticalReportVersionPage({
   params,
@@ -43,7 +43,7 @@ export default async function AnalyticalReportVersionPage({
         description={`${company.data.razaoSocial} · ${report.periodStart} a ${report.periodEnd}. Documento próprio, separado do PCMSO; sem envio ao Ministério da Saúde nem ao eSocial.`}
       />
       <ReportView view={view.data} />
-      {view.data.isLatest ? (
+      {view.data.canRevise ? (
         <section
           className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm"
           aria-label="Retificação"
@@ -51,9 +51,10 @@ export default async function AnalyticalReportVersionPage({
           <h2 className="text-text text-base font-semibold">Retificar esta versão</h2>
           <p className="text-text-subtle text-xs">
             Só o médico coordenador retifica, e só a versão mais recente: a nova versão
-            mantém o período e o relatório anterior; esta fica arquivada, com o hash.
-            Alterados e normais só saem se mudarem 0 ou pelo menos 3 em relação a esta
-            versão (proteção estatística).
+            mantém o período e o relatório anterior; esta fica arquivada, com o hash. O
+            recorte desta versão é mantido. Alterados e normais só saem se mudarem 0 ou
+            pelo menos 3 em relação a cada versão anterior do período (proteção
+            estatística).
           </p>
           <ReportForm
             companyId={id}

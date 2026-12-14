@@ -366,6 +366,23 @@ describe("protectHierarchy (v5)", () => {
       });
     });
 
+    it("cadeia de retificações: o limiar vale contra TODAS as versões do período (revisão F4, achado 1)", () => {
+      // v1 alterados=6; v2=9 (diferença 3 → publica); v3=5: diferença 4 para a v2, mas 1 para a v1.
+      const v1 = snapshot(row(6, 10));
+      const v2Output = single(row(9, 10), v1);
+      expect(v2Output.procedures.P).toMatchObject({ altered: 9, normal: 10 });
+      const v2 = snapshotOf(v2Output);
+      // Só contra a v2, sairia (o defeito): a v3 publicaria 5 e, com a v1 (6), revelaria 1 pessoa.
+      expect(single(row(5, 10), v2).procedures.P).toMatchObject({ altered: 5 });
+      const chained = protectHierarchy({
+        overall: row(5, 10),
+        procedures: [{ key: "P", row: row(5, 10) }],
+        previous: [v2, v1],
+      });
+      expect(chained.procedures.P).toMatchObject({ altered: "*", normal: "*" });
+      expect(chained.overall).toMatchObject({ altered: "*", normal: "*" });
+    });
+
     it("toda célula protegida na versão substituída continua protegida (união)", () => {
       const before = snapshot(row(2, 10));
       expect(before.cells[snapshotKey.procedure("P")]).toMatchObject({ altered: "*" });

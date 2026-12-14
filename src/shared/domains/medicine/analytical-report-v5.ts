@@ -56,6 +56,9 @@ export const ANALYTICAL_REPORT_SCHEMA_VERSION = 5;
 
 export const ANALYTICAL_DIMENSIONS = ["ges", "job_role", "work_unit"] as const;
 export type AnalyticalDimension = (typeof ANALYTICAL_DIMENSIONS)[number];
+export const isAnalyticalDimension = (value: unknown): value is AnalyticalDimension =>
+  typeof value === "string" &&
+  (ANALYTICAL_DIMENSIONS as readonly string[]).includes(value);
 export const ANALYTICAL_DIMENSION_LABELS: Record<AnalyticalDimension, string> = {
   ges: "GES (setor)",
   job_role: "Função",
@@ -825,7 +828,13 @@ export type AnalyticalReportV5Input = {
   cats: ReturnType<typeof countCats>;
   previous: PreviousReportV5Ref | null;
   revision: {
-    supersedes: { id: string; version: number; snapshot: ProtectedSnapshot };
+    supersedes: {
+      id: string;
+      version: number;
+      snapshot: ProtectedSnapshot;
+      /** Células publicadas das versões ainda mais antigas do mesmo período (cadeia completa). */
+      earlier?: readonly ProtectedSnapshot[];
+    };
     reason: string;
   } | null;
   variationDiscussion: string | null;
@@ -903,7 +912,9 @@ export function composeAnalyticalReportV5(input: AnalyticalReportV5Input) {
     overall,
     procedures: procedures.map((p) => ({ key: p.key, row: p.counts })),
     breakdowns,
-    previous: input.revision?.supersedes.snapshot ?? null,
+    previous: input.revision
+      ? [input.revision.supersedes.snapshot, ...(input.revision.supersedes.earlier ?? [])]
+      : null,
   });
 
   // Realizados por recorte (alínea b): mesma formação; os "9999" somados numa linha só (D12).

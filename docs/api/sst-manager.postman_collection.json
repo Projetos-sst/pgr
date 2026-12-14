@@ -5835,7 +5835,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "analytical-reports", "{{analyticalReportId}}"]
             },
-            "description": "Original arquivado (content como gravado, inclusive v2/v3 com a regra de proteção anterior) + contentSha256 + archiveNotice. Tela e PDF usam /view. D8 pendente (Carlos): acesso ao original v2/v3. client → 403."
+            "description": "Original arquivado (content como gravado, inclusive v2/v3 com a regra de proteção anterior) + contentSha256 + archiveNotice. Tela e PDF usam /view. Original v2/v3 só para o médico coordenador (demais → 403; D8, decisão final do Carlos). client → 403."
           }
         },
         {

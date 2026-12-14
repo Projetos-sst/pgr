@@ -78,7 +78,12 @@ export type HierarchyInput = {
   overall: ResultCounts;
   procedures: readonly { key: string; row: ResultCounts }[];
   breakdowns?: readonly HierarchyBreakdownInput[];
-  previous?: ProtectedSnapshot | null;
+  /**
+   * Retificação: células publicadas das versões anteriores do MESMO período. Passe TODAS (a
+   * substituída e as que ela substituiu): o limiar vale contra cada uma, senão diferenças pequenas
+   * entre versões não consecutivas da cadeia continuariam legíveis.
+   */
+  previous?: ProtectedSnapshot | readonly ProtectedSnapshot[] | null;
   kGroup?: number;
   revisionDiffThreshold?: number;
 };
@@ -238,7 +243,11 @@ function cellsOf(node: Node): ProtectedCells {
 export function protectHierarchy(input: HierarchyInput): HierarchyOutput {
   const kGroup = input.kGroup ?? K_GROUP;
   const threshold = input.revisionDiffThreshold ?? REVISION_DIFF_THRESHOLD;
-  const previous = input.previous ?? null;
+  const snapshots: readonly ProtectedSnapshot[] = !input.previous
+    ? []
+    : Array.isArray(input.previous)
+      ? (input.previous as readonly ProtectedSnapshot[])
+      : [input.previous as ProtectedSnapshot];
   const total: Node = {
     key: snapshotKey.total(),
     label: "Total",
@@ -285,8 +294,9 @@ export function protectHierarchy(input: HierarchyInput): HierarchyOutput {
     ...units.flatMap((u) => u.groups),
   ];
 
-  // Passo 4 (retificação): união das marcas antigas, limiar de diferença e grupos recompostos.
-  if (previous) {
+  // Passo 4 (retificação): união das marcas antigas, limiar de diferença e grupos recompostos,
+  // contra CADA versão anterior do período (não só a imediatamente substituída).
+  for (const previous of snapshots) {
     for (const node of allNodes) {
       const before = previous.cells[node.key];
       if (!before) continue;

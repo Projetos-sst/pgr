@@ -538,7 +538,12 @@ export async function getPreviousPeriodReport(
         .filter((e) => e.kind === "finalized" && effective.has(e.id))
         .map((e) => e.reportId),
     );
-    const chosen = versions.find((v) => finalized.has(v.id));
+    // Versão retificada (com sucessora) não serve de anterior: a correção vale (revisão F4,
+    // achado 3). Sem finalizada vigente, a mais recente, com o aviso de não finalizada.
+    const superseded = new Set(
+      versions.map((v) => v.supersedesReportId).filter((id): id is string => !!id),
+    );
+    const chosen = versions.find((v) => finalized.has(v.id) && !superseded.has(v.id));
     return chosen ? { ...chosen, finalized: true } : { ...versions[0], finalized: false };
   });
 }
@@ -599,6 +604,8 @@ export async function getLatestFinalizedAnalyticalReport(
           eq(reports.orgId, ctx.tenantId),
           eq(reports.companyId, companyId),
           inArray(reports.id, [...finalizedAt.keys()]),
+          // Versão retificada por outra não é mais citada (revisão F4, achado 3).
+          sql`not exists (select 1 from ${reports} successor where successor.supersedes_report_id = ${reports.id})`,
         ),
       )
       .orderBy(desc(reports.periodEnd), desc(reports.version))

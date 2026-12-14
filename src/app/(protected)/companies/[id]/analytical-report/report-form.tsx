@@ -151,16 +151,22 @@ export function ReportForm({
           />
         </div>
       )}
-      <SelectField
-        label="Recorte dos indicadores (uma dimensão por relatório)"
-        name="dimension"
-        defaultValue="ges"
-        options={ANALYTICAL_DIMENSIONS.map((d) => ({
-          value: d,
-          label: ANALYTICAL_DIMENSION_LABELS[d],
-        }))}
-        error={fields.dimension}
-      />
+      {revision ? (
+        <p className="text-text-subtle text-xs">
+          Recorte dos indicadores: o da versão substituída (uma dimensão por período).
+        </p>
+      ) : (
+        <SelectField
+          label="Recorte dos indicadores (uma dimensão por relatório)"
+          name="dimension"
+          defaultValue="ges"
+          options={ANALYTICAL_DIMENSIONS.map((d) => ({
+            value: d,
+            label: ANALYTICAL_DIMENSION_LABELS[d],
+          }))}
+          error={fields.dimension}
+        />
+      )}
       {canSimplify ? (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" name="simplified" /> Relatório simplificado, só alíneas a

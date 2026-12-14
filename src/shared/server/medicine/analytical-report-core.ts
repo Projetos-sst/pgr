@@ -1,5 +1,6 @@
 import "server-only";
 
+import { ForbiddenError } from "@/shared/auth/errors";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { getCompanyById } from "@/shared/db/repositories/companies";
 import { loadPcmsoStructureSources } from "@/shared/db/repositories/pcmso-structure";
@@ -22,6 +23,7 @@ import {
   analyticalReportV5InputSchema,
   composeAnalyticalReportV5,
   forecastNextPeriod,
+  isAnalyticalDimension,
   NO_ALLOCATION_LABEL,
   nextPeriodOf,
   protectedSnapshotOf,
@@ -120,11 +122,35 @@ export function listReports(ctx: TenantContext, companyId: string) {
 }
 
 export const ORIGINAL_ARCHIVE_NOTICE =
-  "Arquivo original, como foi arquivado, para conferência do SHA-256. Tela, PDF e /view usam a visualização protegida (versões v2 e v3 recebem a proteção atual). Acesso ao original mantido para a equipe que já o lia; restringir à conta do coordenador é decisão pendente (D8).";
+  "Arquivo original, como foi arquivado, para conferência do SHA-256. Tela, PDF e /view usam a visualização protegida. O original das versões v2 e v3 (proteção anterior à C-06) só é entregue à conta do médico coordenador; decisão final pendente (D8).";
 
-/** Arquivo original (conteúdo e hash arquivados, para conferência; D8), com aviso. */
+/**
+ * Coordenador vinculado e em vigor? Só para decidir o que a tela mostra; a escrita confere de novo
+ * no servidor e na RLS.
+ */
+async function actorIsCoordinator(ctx: TenantContext, companyId: string) {
+  try {
+    await repo.getActorCoordinator(ctx, companyId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Arquivo original (conteúdo e hash arquivados, para conferência; D8), com aviso. O original v2/v3
+ * tinha a proteção anterior à C-06 (a posição do "*" revelava valores): padrão conservador da
+ * revisão F4 (achado 5), só a conta do coordenador o recebe; o restante da equipe usa `/view`.
+ */
 export async function getReport(ctx: TenantContext, id: string) {
   const row = await repo.getAnalyticalReport(ctx, reportUuid(id));
+  if (
+    analyticalReportView(row.content).legacyNotice &&
+    !(await actorIsCoordinator(ctx, row.companyId))
+  )
+    throw new ForbiddenError(
+      "O original desta versão (proteção estatística anterior) só é entregue ao médico coordenador. Use a visualização protegida (/view).",
+    );
   return { ...row, archiveNotice: ORIGINAL_ARCHIVE_NOTICE };
 }
 
@@ -168,6 +194,9 @@ export async function getReportView(ctx: TenantContext, id: string) {
       ? { id: supersededBy.id, version: supersededBy.version }
       : null,
     presentation: summarizeReportPresentation(own, report.id),
+    /** A tela só mostra a retificação a quem pode executá-la (revisão F4, achado 4). */
+    canRevise:
+      versions[0]?.id === report.id && (await actorIsCoordinator(ctx, report.companyId)),
     finalizedAt: (() => {
       const ids = effectiveReportEventIds(own);
       return (
@@ -258,6 +287,8 @@ type ComposeArgs = {
   previous: PreviousRow;
   revision: {
     supersedes: { id: string; version: number; content: unknown };
+    /** Conteúdos das versões ainda mais antigas do mesmo período. */
+    earlier: readonly unknown[];
     reason: string;
   } | null;
 };
@@ -388,6 +419,9 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
             snapshot: protectedSnapshotOf(
               analyticalReportView(args.revision.supersedes.content).content,
             ),
+            earlier: args.revision.earlier.map((content) =>
+              protectedSnapshotOf(analyticalReportView(content).content),
+            ),
           },
           reason: args.revision.reason,
         }
@@ -466,14 +500,34 @@ export async function reviseReport(ctx: TenantContext, reportId: string, input: 
   const notice = (target.content as { items?: { f?: { previousNotice?: unknown } } })
     ?.items?.f?.previousNotice;
   const period = { periodStart: target.periodStart, periodEnd: target.periodEnd };
+  // O recorte da versão substituída vale na retificação: outro recorte no mesmo período publicaria
+  // duas partições cruzadas dos mesmos trabalhadores (revisão F4, achado 2).
+  const fixedDimension = (target.content as { dimension?: { key?: unknown } } | null)
+    ?.dimension?.key;
+  const revisionValues = isAnalyticalDimension(fixedDimension)
+    ? { ...values, dimension: fixedDimension }
+    : values;
+  // Cadeia completa do período: o limiar de diferença vale contra TODAS as versões publicadas
+  // (revisão F4, achado 1), não só contra a substituída.
+  const earlier = await Promise.all(
+    versions
+      .filter(
+        (v) =>
+          v.id !== target.id &&
+          v.periodStart === target.periodStart &&
+          v.periodEnd === target.periodEnd,
+      )
+      .map((v) => repo.getAnalyticalReport(ctx, v.id)),
+  );
   const content = await composeFromDatabase(ctx, {
     companyId: target.companyId,
     period,
-    values,
+    values: revisionValues,
     coordinator,
     previous: previousRow ? { ...previousRow, finalized: !notice } : null,
     revision: {
       supersedes: { id: target.id, version: target.version, content: target.content },
+      earlier: earlier.map((row) => row.content),
       reason: values.revisionReason,
     },
   });
