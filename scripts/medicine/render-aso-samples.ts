@@ -4,12 +4,15 @@
  * `composeAso` do app e pelo mesmo template (`buildAsoPdfHtml`); só a conversão HTML → PDF é feita
  * aqui direto no Gotenberg local (sem token).
  *
- *   node --conditions=react-server --import tsx scripts/medicine/render-aso-samples.ts <pasta-de-saída> [gotenbergUrl]
+ *   node --conditions=react-server --import tsx scripts/medicine/render-aso-samples.ts <pasta-de-saída> [gotenbergUrl] [trecho-do-nome]
  *
  * gotenbergUrl padrão: http://localhost:3001. As amostras não são versionadas.
  *
  * `aso-exemplo-manutencao-altura.pdf` (NOB-110): trabalho em altura declarado como atividade
  * crítica no plano aprovado e a aptidão registrada pelo examinador, na seção "Aptidões específicas".
+ *
+ * `aso-v6-exemplo-empregador-caepf.pdf` (NOB-110 F6c1): conteúdo v6 de empregador pessoa física
+ * (produtor rural fictício) inscrito por CAEPF, sem CNPJ.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -259,14 +262,44 @@ const samples: { file: string; facts: AsoFacts; logo: string | null }[] = [
       specificAptitudes: [{ activityCode: "height_work", result: "fit" }],
     },
   },
+  {
+    file: "aso-v6-exemplo-empregador-caepf.pdf",
+    logo: null,
+    facts: {
+      ...base,
+      exam: { ...base.exam, examType: "periodic" },
+      company: {
+        razaoSocial: "EXEMPLO José Fictício (produtor rural pessoa física)",
+        cnpj: null,
+        registrationType: "caepf",
+        caepf: "12345678901234",
+      },
+      employee: {
+        ...base.employee,
+        fullName: "EXEMPLO Antônio Trabalhador Rural Fictício",
+        jobRole: "Trabalhador agropecuário em geral (EXEMPLO)",
+        gesName: "Lavoura",
+      },
+      examiner: { ...base.examiner!, rqe: "4321" },
+      risks: {
+        validated: [
+          { description: "Radiação solar (EXEMPLO)", agentType: "physical" },
+          { description: "Manuseio de ferramentas manuais", agentType: "accident" },
+        ],
+        pending: 0,
+        usableSources: 1,
+      },
+    },
+  },
 ];
 
 async function main() {
-  const [outDir, gotenberg = "http://localhost:3001"] = process.argv.slice(2);
+  const [outDir, gotenberg = "http://localhost:3001", only] = process.argv.slice(2);
   if (!outDir) throw new Error("Informe a pasta de saída.");
   const dir = resolve(outDir);
   mkdirSync(dir, { recursive: true });
   for (const [index, sample] of samples.entries()) {
+    if (only && !sample.file.includes(only)) continue;
     const blocking = asoReadiness(sample.facts).filter((i) => i.severity === "blocking");
     if (blocking.length)
       throw new Error(
