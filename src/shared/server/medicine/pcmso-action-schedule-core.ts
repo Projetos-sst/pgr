@@ -466,7 +466,8 @@ export async function updateScheduleAction(
     how: v.how,
     where: v.where,
     why: v.why,
-    responsibleUserId: v.responsibleUserId ?? null,
+    // Ausente mantém o responsável; só `null` explícito (ou texto vazio) limpa.
+    responsibleUserId: v.responsibleUserId,
     plannedMonths: v.plannedMonths?.map(monthStartDate),
     notes: v.notes ?? null,
   });

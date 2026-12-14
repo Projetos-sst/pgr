@@ -489,7 +489,8 @@ export async function updateAction(
     how: string;
     where: string;
     why: string;
-    responsibleUserId: string | null;
+    /** `undefined` mantém o responsável atual; `null` limpa. */
+    responsibleUserId?: string | null;
     plannedMonths?: string[];
     notes: string | null;
   },
@@ -507,12 +508,15 @@ export async function updateAction(
         "A programação original não muda depois da aprovação: registre uma reprogramação do mês.",
         { plannedMonths: "Use a reprogramação." },
       );
-    if (values.responsibleUserId !== action.responsibleUserId)
+    const responsibleChanged =
+      values.responsibleUserId !== undefined &&
+      values.responsibleUserId !== action.responsibleUserId;
+    if (responsibleChanged)
       await assertResponsibleTx(
         tx,
         ctx.tenantId,
         cycle.companyId,
-        values.responsibleUserId,
+        values.responsibleUserId ?? null,
       );
     const [row] = await tx
       .update(actions)
@@ -522,7 +526,9 @@ export async function updateAction(
         how: values.how,
         where: values.where,
         why: values.why,
-        responsibleUserId: values.responsibleUserId,
+        ...(values.responsibleUserId !== undefined
+          ? { responsibleUserId: values.responsibleUserId }
+          : {}),
         notes: values.notes,
         ...(sameMonths ? {} : { plannedMonths: [...values.plannedMonths!].sort() }),
         updatedBy: ctx.userId,

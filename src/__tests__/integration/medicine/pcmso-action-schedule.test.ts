@@ -56,6 +56,7 @@ import {
   listActionCyclesAction,
   recordScheduleEventAction,
   updateActionCycleAction,
+  updateScheduleActionAction,
 } from "@/shared/server/actions/medicine/pcmso-action-schedule";
 import {
   GET as LIST_CYCLES,
@@ -540,6 +541,35 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
     const [row] =
       await admin`select start_month::text from pcmso_action_cycles where id=${c.id}`;
     expect(row.start_month).toBe("2026-04-01");
+  });
+
+  it("alterar a ação sem enviar o responsável mantém o responsável; null explícito limpa", async () => {
+    const c = await cycle();
+    const action = await createScheduleAction(staff, c.id, {
+      ...MANUAL,
+      responsibleUserId: "staff",
+    });
+    expect(action.responsibleUserId).toBe("staff");
+    const texts = {
+      what: MANUAL.what,
+      who: MANUAL.who,
+      how: "Palestra presencial de 40 minutos",
+      where: MANUAL.where,
+      why: MANUAL.why,
+      notes: "",
+    };
+    const kept = await updateScheduleActionAction(action.id, texts);
+    if (!kept.ok) throw new Error(kept.error.message);
+    expect(kept.data).toMatchObject({
+      how: "Palestra presencial de 40 minutos",
+      responsibleUserId: "staff",
+    });
+    const cleared = await updateScheduleActionAction(action.id, {
+      ...texts,
+      responsibleUserId: null,
+    });
+    if (!cleared.ok) throw new Error(cleared.error.message);
+    expect(cleared.data.responsibleUserId).toBeNull();
   });
 
   it("isolamento: outro tenant recebe 404; cliente 403; Medicina desligada recusa", async () => {
