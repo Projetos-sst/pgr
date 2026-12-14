@@ -58,6 +58,14 @@ import {
 } from "@/shared/server/medicine/pcmso-action-schedule-core";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import {
+  generateDocument,
+  getDocument,
+} from "@/shared/server/medicine/pcmso-document-core";
+import { getPcmsoReadinessOn } from "@/shared/server/medicine/pcmso-readiness-core";
+import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import type { PcmsoContent } from "@/shared/domains/medicine/pcmso-composition";
+import { PCMSO_ANNUAL_SCHEDULE_DRAFT_NOTICE } from "@/shared/domains/medicine/action-schedule-documents";
+import {
   createActionCycleAction,
   listActionCyclesAction,
   recordScheduleEventAction,
@@ -78,6 +86,7 @@ import { POST as BASELINE } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/bas
 import { GET as VIEW } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/view/route";
 import { GET as PENDING } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/pending/route";
 import { GET as HISTORY } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/history/route";
+import { GET as PDF } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/pdf/route";
 import { GET as DEPENDENTS } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/dependents/route";
 import { POST as CLOSE } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/close/route";
 import { POST as CREATE_ACTION } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/actions/route";
@@ -274,7 +283,9 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
       performedOn: "2026-07-10",
       evidenceReference: "Lista de presença EXEMPLO nº 12",
     });
-    const view = await getActionScheduleView(staff, c.id, { asOf: "2026-12-01" });
+    // Referência = hoje (padrão): a visão só enxerga registros gravados até a referência, e estes
+    // foram gravados agora.
+    const view = await getActionScheduleView(staff, c.id, {});
     const line = view.rows.find((r) => r.actionId === action.id)!;
     expect(line.slots[0]).toMatchObject({ original: "2026-05", current: "2026-06" });
     expect(line.status).toBe("done_late");
@@ -518,6 +529,83 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
         await expect(deleteEmployee("org_a", EMPLOYEE_C)).rejects.toMatchObject({
           code: "IN_USE",
         });
+      }
+    });
+
+    it("F5b: PCMSO v8 com o ciclo (rascunho → faixa; aprovado → programado, sem nomes); avisos de prontidão; PDF de acompanhamento", async () => {
+      const c = await cycle("2026-11");
+      await suggestDefaultActionsForCycle(staff, c.id);
+      await createScheduleAction(staff, c.id, { ...MANUAL, plannedMonths: ["2027-02"] });
+      const warnings = async () =>
+        (
+          await getPcmsoReadinessOn(staff, I.companyA, "2026-11-15", {
+            cycleStart: "2026-11-01",
+          })
+        ).items
+          .filter((i) => i.code.startsWith("annual_schedule"))
+          .map((i) => [i.code, i.severity]);
+      expect(await warnings()).toEqual([["annual_schedule_not_baselined", "warning"]]);
+
+      const draftDoc = await generateDocument(staff, I.companyA, {
+        cycleStart: "2026-11-01",
+      });
+      const draft = (await getDocument(staff, draftDoc.id)).content as PcmsoContent;
+      expect(draft.schemaVersion).toBe(8);
+      expect(draft.annualActionSchedule).toMatchObject({
+        source: "registered_cycle",
+        cycleStatus: "draft",
+        baselinedAt: null,
+        notice: PCMSO_ANNUAL_SCHEDULE_DRAFT_NOTICE,
+      });
+
+      await baselineActionCycle(staff, c.id, { confirm: true });
+      expect(await warnings()).toEqual([]);
+      const doc = await generateDocument(staff, I.companyA, { cycleStart: "2026-11-01" });
+      const content = (await getDocument(staff, doc.id)).content as PcmsoContent;
+      const a = content.annualActionSchedule;
+      if (a.source !== "registered_cycle") throw new Error("esperado ciclo cadastrado");
+      expect(a).toMatchObject({
+        startMonth: "2026-11",
+        endMonth: "2027-10",
+        cycleStatus: "baselined",
+        notice: null,
+      });
+      expect(a.months[0].label).toBe("11/26");
+      const manual = a.rows.find((r) => r.action === MANUAL.what)!;
+      expect(manual.cells).toEqual(["", "", "", "P", "", "", "", "", "", "", "", ""]);
+      expect(a.plan5w1h.map((p) => p.what)).toContain(MANUAL.what);
+      const text = JSON.stringify(a);
+      for (const secret of ["Func A", "12345678901", I.employeeA])
+        expect(text).not.toContain(secret);
+
+      (htmlToPdf as jest.Mock).mockResolvedValue(Buffer.from("%PDF-1.4 EXEMPLO"));
+      const res = await PDF(
+        req(staff, "GET", undefined, "?asOf=2026-12-01"),
+        cycleP(c.id),
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toBe("application/pdf");
+      expect(res.headers.get("content-disposition")).toContain(
+        "cronograma-anual-2026-11.pdf",
+      );
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      const [html, , options] = (htmlToPdf as jest.Mock).mock.calls[0];
+      expect(html).toContain("PRÉVIA");
+      expect(html).toContain("Palestra sobre ergonomia (EXEMPLO)");
+      for (const secret of ["Func A", "12345678901", I.employeeA])
+        expect(html).not.toContain(secret);
+      expect(options.page).toMatchObject({ paperWidth: "11.7", paperHeight: "8.27" });
+      expect((await PDF(req(ownerB), cycleP(c.id))).status).toBe(404);
+      expect((await PDF(req(client), cycleP(c.id))).status).toBe(403);
+      expect((await PDF(req(staff), cycleP("not-a-uuid"))).status).toBe(422);
+      // Referência futura: meses que ainda não chegaram não podem aparecer como atrasados.
+      for (const route of [PDF, VIEW, PENDING]) {
+        const future = await route(
+          req(staff, "GET", undefined, "?asOf=2999-01-01"),
+          cycleP(c.id),
+        );
+        expect(future.status).toBe(422);
+        expect(JSON.stringify(await future.json())).toMatch(/futura/);
       }
     });
   });

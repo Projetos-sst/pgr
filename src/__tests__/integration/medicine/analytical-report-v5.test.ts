@@ -40,6 +40,13 @@ import {
 } from "@/shared/server/actions/medicine/analytical-reports";
 import { analyticalReportHash } from "@/shared/domains/medicine/analytical-report";
 import type { AnalyticalReportV5Content } from "@/shared/domains/medicine/analytical-report-v5";
+import type { AnalyticalReportV6Content } from "@/shared/domains/medicine/analytical-report-v6";
+import {
+  baselineActionCycle,
+  createActionCycle,
+  createScheduleAction,
+  recordScheduleEvent,
+} from "@/shared/server/medicine/pcmso-action-schedule-core";
 import { GET as SHOW } from "@/app/api/v1/analytical-reports/[id]/route";
 import { GET as VIEW } from "@/app/api/v1/analytical-reports/[id]/view/route";
 import { GET as PDF } from "@/app/api/v1/analytical-reports/[id]/pdf/route";
@@ -223,8 +230,10 @@ type ArchivedB = {
       const { a, b } = await seedPeriod();
       const created = await generateReport(doctor, I.companyA, FIRST);
       const raw = await getReport(staff, created.id);
-      const content = raw.content as AnalyticalReportV5Content;
-      expect(content.schemaVersion).toBe(5);
+      const content = raw.content as AnalyticalReportV6Content;
+      // v6 (F5b) = v5 + anexo do cronograma; sem ciclo cadastrado, só a situação.
+      expect(content.schemaVersion).toBe(6);
+      expect(content.schedule).toMatchObject({ status: "not_registered" });
       const text = JSON.stringify(content);
       for (const secret of [
         I.employeeA,
@@ -249,6 +258,80 @@ type ArchivedB = {
       );
       expect(raw.archiveNotice).toMatch(/Arquivo original/);
       expect(raw.contentSha256).toBe(analyticalReportHash(raw.content));
+    });
+
+    it("v6 (F5b): anexo programado × realizado do ciclo que cruza o período, recortado e só agregado", async () => {
+      const { a, b } = await seedPeriod();
+      const cycle = await createActionCycle(staff, I.companyA, { startMonth: "2026-03" });
+      const action = await createScheduleAction(staff, cycle.id, {
+        category: "educational",
+        sourceKind: "manual",
+        what: "Palestra sobre ergonomia (EXEMPLO)",
+        who: "Técnica de segurança fictícia",
+        how: "Palestra presencial de 30 minutos",
+        where: "Refeitório da unidade fictícia",
+        why: "Ação educativa (texto fictício).",
+        plannedMonths: ["2026-05", "2026-12"],
+      });
+      await baselineActionCycle(staff, cycle.id, { confirm: true });
+      await recordScheduleEvent(staff, action.id, {
+        kind: "rescheduled",
+        slotMonth: "2026-05",
+        toMonth: "2026-06",
+        reason: "Palestrante indisponível (EXEMPLO)",
+      });
+      await recordScheduleEvent(staff, action.id, {
+        kind: "performed",
+        slotMonth: "2026-05",
+        performedOn: "2026-06-18",
+        evidenceReference: "Lista de presença EXEMPLO nº 3",
+      });
+      // A visão só enxerga o que estava registrado no fim do período (31/10/2026): os registros
+      // acima são de "agora" (depois dele) e ficariam de fora. Deslocados para junho, na mesma ordem,
+      // como se feitos na época (só o owner consegue; o app_runtime não altera eventos).
+      await admin`update pcmso_schedule_events set recorded_at = recorded_at - (now() - timestamptz '2026-06-20 12:00:00+00') where cycle_id = ${cycle.id}`;
+      const created = await generateReport(doctor, I.companyA, FIRST);
+      const content = (await getReport(staff, created.id))
+        .content as AnalyticalReportV6Content;
+      expect(content.schemaVersion).toBe(6);
+      const sc = content.schedule;
+      if (sc.status !== "included") throw new Error(`anexo: ${sc.status}`);
+      expect(sc.referenceDate).toBe("2026-10-31");
+      expect(sc.cycles).toHaveLength(1);
+      const [cy] = sc.cycles;
+      // Ciclo 03/2026 a 02/2027 recortado ao período (até 10/2026).
+      expect(cy.months.map((m) => m.label)).toEqual([
+        "03/26",
+        "04/26",
+        "05/26",
+        "06/26",
+        "07/26",
+        "08/26",
+        "09/26",
+        "10/26",
+      ]);
+      const row = cy.rows.find((r) => r.what === "Palestra sobre ergonomia (EXEMPLO)")!;
+      expect(row.reschedules).toEqual([
+        { from: "05/26", to: "06/26", reason: "Palestrante indisponível (EXEMPLO)" },
+      ]);
+      const i1 = cy.indicators.find((i) => i.key === "I1")!;
+      expect([i1.numerator, i1.denominator]).toEqual([1, 1]);
+      expect(i1.text).toMatch(/^100,0 % \(1 ÷ 1, sobre /);
+      const text = JSON.stringify(sc);
+      for (const secret of [
+        I.employeeA,
+        EMPLOYEE_2,
+        a,
+        b,
+        "Func A",
+        "Func Dois",
+        "12345678901",
+      ])
+        expect(text).not.toContain(secret);
+      expect(text).not.toContain("Lista de presença EXEMPLO");
+      expect(
+        text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? [],
+      ).toEqual([]);
     });
 
     it("visualização protegida de uma versão v3 arquivada: hash e arquivo intactos", async () => {
@@ -317,7 +400,7 @@ type ArchivedB = {
         periodEnd: FIRST.periodEnd,
         supersedesReportId: first.id,
         revisionReason: REVISION,
-        schemaVersion: 5,
+        schemaVersion: 6,
       });
       const content = (await getReport(staff, second.id))
         .content as AnalyticalReportV5Content;

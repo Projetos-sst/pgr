@@ -101,6 +101,14 @@ export type PcmsoReadinessInput = {
    * anterior a `pcmso-texto-2026.12-3`) e ainda fala em "pendente" (NOB-108). Aviso, não bloqueia.
    */
   healthActionsTextOutdated?: boolean;
+  /**
+   * Cronograma anual de ações (NOB-110, F5b §8.1): situação do ciclo cadastrado que começa no mês da
+   * data-base (`null` = nenhum). Ausente = não conferido. Só aviso: nunca bloqueia a prévia.
+   */
+  annualActionCycle?: {
+    startMonth: string;
+    status: "draft" | "baselined" | "closed" | null;
+  } | null;
 };
 
 const brDate = (iso: string) =>
@@ -432,6 +440,28 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       "O texto do bloco Ações de saúde foi editado antes da seção de campanhas — revise. O PCMSO traz as campanhas da empresa em seção própria; o texto do médico não é alterado pelo sistema. Não impede a prévia.",
       "Texto-base do PCMSO (NOB-109); NOB-108",
       `/companies/${input.companyId}/pcmso-text`,
+    );
+
+  const annual = input.annualActionCycle;
+  const scheduleHref = `/companies/${input.companyId}/pcmso-action-schedule`;
+  const annualMonth = annual
+    ? `${annual.startMonth.slice(5, 7)}/${annual.startMonth.slice(0, 4)}`
+    : "";
+  if (annual && annual.status === null)
+    add(
+      "annual_schedule_missing",
+      "warning",
+      `Nenhum ciclo do cronograma anual de ações cadastrado começando em ${annualMonth} (mês da data-base). A prévia sai com a programação derivada do cronograma nominal e das campanhas, com aviso, e sem o plano de ações 5W1H. Não impede a prévia.`,
+      "NR-7 7.5.4; MED-08 (cronograma anual de ações)",
+      scheduleHref,
+    );
+  else if (annual?.status === "draft")
+    add(
+      "annual_schedule_not_baselined",
+      "warning",
+      `O ciclo do cronograma anual de ações de ${annualMonth} está em rascunho: a prévia sai com a faixa "Programação não aprovada" e a contagem provisória dos exames. Aprove a programação para guardar a linha de base. Não impede a prévia.`,
+      "NR-7 7.5.4; MED-08 (cronograma anual de ações)",
+      scheduleHref,
     );
 
   const counts = { blocking: 0, warning: 0, not_available: 0 };

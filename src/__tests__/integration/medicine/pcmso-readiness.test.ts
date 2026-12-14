@@ -92,10 +92,12 @@ const gate = (tenantId = "org_a") =>
     // Sem relatório analítico elaborado (NOB-154): aviso, não etapa inexistente. Texto-base ainda
     // no padrão do modelo (NOB-109): aviso que não impede a prévia.
     // Sem campanha de saúde planejada no ciclo (NOB-108): aviso, nunca bloqueio.
+    // Sem ciclo do cronograma anual cadastrado (NOB-110, F5b): aviso, nunca bloqueio.
     expect(codes(result.data.items, "warning")).toEqual([
       "health_campaigns",
       "analytical_report",
       "pcmso_text_defaults",
+      "annual_schedule_missing",
     ]);
     // Clínicas (questionário P2) e campanhas de saúde (NOB-108) deixaram de ser etapa inexistente.
     expect(codes(result.data.items, "not_available")).toEqual([]);
@@ -187,6 +189,7 @@ const gate = (tenantId = "org_a") =>
       "health_campaigns",
       "analytical_report",
       "pcmso_text_defaults",
+      "annual_schedule_missing",
     ]);
   });
 

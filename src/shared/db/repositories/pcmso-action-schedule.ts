@@ -240,6 +240,75 @@ export async function loadCycleData(ctx: TenantContext, cycleId: string) {
   });
 }
 
+/**
+ * Ciclo da empresa que começa no mês informado (dia 1), para os documentos do PCMSO (F5b §8.1).
+ * Confere empresa do tenant e Medicina (a RLS repete), como a geração e a conferência da prévia do
+ * PCMSO; não exige escopo da empresa inteira (a prévia não exigia, e estas tabelas não são
+ * filtradas por escopo, então o retrato sai inteiro). Sem ciclo nesse mês → `null`.
+ */
+async function cycleByStartMonthTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId: string,
+  startMonth: string,
+): Promise<PcmsoActionCycle | null> {
+  const [company] = await tx
+    .select({ id: companies.id })
+    .from(companies)
+    .where(and(eq(companies.orgId, orgId), eq(companies.id, companyId)))
+    .limit(1);
+  if (!company) throw new NotFoundError();
+  await assertCompanyModuleTx(tx, orgId, companyId, "medicine");
+  const [cycle] = await tx
+    .select()
+    .from(cycles)
+    .where(
+      and(
+        eq(cycles.orgId, orgId),
+        eq(cycles.companyId, companyId),
+        eq(cycles.startMonth, startMonth),
+      ),
+    )
+    .limit(1);
+  return cycle ?? null;
+}
+
+/** Situação do ciclo que começa no mês (conferência do PCMSO); `null` sem ciclo. */
+export async function findCycleByStartMonth(
+  ctx: TenantContext,
+  companyId: string,
+  startMonth: string,
+): Promise<PcmsoActionCycle | null> {
+  return actorTx(ctx, (tx) =>
+    cycleByStartMonthTx(tx, ctx.tenantId, companyId, startMonth),
+  );
+}
+
+/** Ciclo que começa no mês com ações, eventos e metas (só ids, códigos e datas); `null` sem ciclo. */
+export async function findCycleDataByStartMonth(
+  ctx: TenantContext,
+  companyId: string,
+  startMonth: string,
+) {
+  return actorTx(ctx, async (tx) => {
+    const orgId = ctx.tenantId;
+    const cycle = await cycleByStartMonthTx(tx, orgId, companyId, startMonth);
+    if (!cycle) return null;
+    const scope = (table: typeof actions | typeof events | typeof targets) =>
+      and(eq(table.orgId, orgId), eq(table.cycleId, cycle.id));
+    const [actionRows, eventRows, targetRows] = await Promise.all([
+      tx.select().from(actions).where(scope(actions)).orderBy(asc(actions.itemNumber)),
+      tx
+        .select()
+        .from(events)
+        .where(scope(events))
+        .orderBy(asc(events.recordedAt), asc(events.id)),
+      tx.select().from(targets).where(scope(targets)),
+    ]);
+    return { cycle, actions: actionRows, events: eventRows, targets: targetRows };
+  });
+}
+
 export async function createCycle(
   ctx: TenantContext,
   companyId: string,

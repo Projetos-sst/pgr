@@ -6344,6 +6344,34 @@
           }
         },
         {
+          "name": "GET /pcmso-action-cycles/{cycleId}/pdf (PDF de acompanhamento, sem nomes)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "description": "NOB-110 F5b: PDF A4 paisagem do programado × realizado, indicadores com denominador e pendências agregadas (sem nomes). Marca PRÉVIA; não substitui o PCMSO nem o relatório analítico; não é arquivado. `asOf` opcional (AAAA-MM-DD). Outro tenant 404; client 403; Gotenberg fora 503.",
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/pdf?asOf=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}", "pdf"],
+              "query": [
+                {
+                  "key": "asOf",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
           "name": "POST /pcmso-action-cycles/{cycleId}/close (encerrar)",
           "request": {
             "method": "POST",
