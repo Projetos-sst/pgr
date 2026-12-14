@@ -31,4 +31,10 @@ export type PendingItemGroups = {
    */
   catNoticesPending: PendingItem[];
   catNoticesPendingTotal: number;
+  /**
+   * NOB-110 (F6b, lacuna 3; NR-7 7.6.1.2): termo de transferência de prontuários aguardando o
+   * aceite do sucessor, a declaração de guarda ou com prontuários não recebidos. Só contagens.
+   */
+  custodyTransfersPending: PendingItem[];
+  custodyTransfersPendingTotal: number;
 };

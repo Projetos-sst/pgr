@@ -92,6 +92,11 @@ const CLINICAL_FK_CONSTRAINTS = [
   // NOB-110 (F6b, 0118): indicação de CAT fica sob guarda com o trabalhador e a empresa.
   "fk_medical_cat_notices_employee",
   "fk_medical_cat_notices_company",
+  // NOB-110 (F6b, 0119): termo de transferência de prontuários e sua lista nominal.
+  "fk_custody_transfers_company",
+  "fk_custody_transfers_from",
+  "fk_custody_transfers_to",
+  "fk_custody_transfer_items_employee",
 ];
 
 /**
