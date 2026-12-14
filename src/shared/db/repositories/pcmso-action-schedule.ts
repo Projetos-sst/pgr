@@ -278,15 +278,19 @@ export async function updateCycle(
           "O mês inicial só muda com o ciclo em rascunho (antes da aprovação).",
           { startMonth: "O mês inicial só muda com o ciclo em rascunho." },
         );
-      const out = await tx
-        .select({ month: sql<string>`unnest(${actions.plannedMonths})::text` })
-        .from(actions)
-        .where(and(eq(actions.orgId, ctx.tenantId), eq(actions.cycleId, cycleId)));
+      // Conta no SQL, a partir da coluna (um array JS interpolado vira lista de parâmetros).
       const end = sql`(${values.startMonth}::date + interval '11 months')::date`;
       const [outside] = await tx
         .select({ n: count() })
-        .from(sql`unnest(${out.map((o) => o.month)}::date[]) as m(month)`)
-        .where(sql`m.month < ${values.startMonth}::date or m.month > ${end}`);
+        .from(actions)
+        .where(
+          and(
+            eq(actions.orgId, ctx.tenantId),
+            eq(actions.cycleId, cycleId),
+            sql`exists (select 1 from unnest(${actions.plannedMonths}) as m(month)
+              where m.month < ${values.startMonth}::date or m.month > ${end})`,
+          ),
+        );
       if (outside.n > 0)
         throw new ValidationError(
           "Há ações com meses programados fora do novo período. Ajuste os meses das ações antes de mudar o mês inicial.",

@@ -55,6 +55,7 @@ import {
   createActionCycleAction,
   listActionCyclesAction,
   recordScheduleEventAction,
+  updateActionCycleAction,
 } from "@/shared/server/actions/medicine/pcmso-action-schedule";
 import {
   GET as LIST_CYCLES,
@@ -503,6 +504,42 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
     expect(late.status).toBe(422);
     const draft = await cycle("2027-03");
     expect((await DELETE_CYCLE(req(staff, "DELETE"), cycleP(draft.id))).status).toBe(204);
+  });
+
+  it("troca do mês inicial em rascunho com 0, 1 e 2+ ações (REST e Server Action)", async () => {
+    const c = await cycle("2026-03");
+    const none = await UPDATE_CYCLE(
+      req(staff, "PUT", { startMonth: "2026-04" }),
+      cycleP(c.id),
+    );
+    expect(none.status).toBe(200);
+    expect((await none.json()).startMonth).toBe("2026-04-01");
+
+    await createScheduleAction(staff, c.id, MANUAL); // maio/2026
+    const one = await updateActionCycleAction(c.id, { startMonth: "2026-02" });
+    if (!one.ok) throw new Error(one.error.message);
+    expect(one.data).toMatchObject({ startMonth: "2026-02-01", endMonth: "2027-01-01" });
+    const oneOut = await updateActionCycleAction(c.id, { startMonth: "2026-06" });
+    expect(!oneOut.ok && oneOut.error.code).toBe("VALIDATION");
+
+    await createScheduleAction(staff, c.id, {
+      ...MANUAL,
+      what: "Treinamento de primeiros socorros (EXEMPLO)",
+      plannedMonths: ["2026-08", "2027-01"],
+    });
+    const many = await UPDATE_CYCLE(
+      req(staff, "PUT", { startMonth: "2026-04" }),
+      cycleP(c.id),
+    );
+    expect(many.status).toBe(200);
+    const manyOut = await UPDATE_CYCLE(
+      req(staff, "PUT", { startMonth: "2026-06" }),
+      cycleP(c.id),
+    );
+    expect(manyOut.status).toBe(422);
+    const [row] =
+      await admin`select start_month::text from pcmso_action_cycles where id=${c.id}`;
+    expect(row.start_month).toBe("2026-04-01");
   });
 
   it("isolamento: outro tenant recebe 404; cliente 403; Medicina desligada recusa", async () => {
