@@ -496,6 +496,11 @@
       "key": "pgrCommunicationId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "catNoticeId",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -19739,6 +19744,259 @@
               "path": ["api", "v1", "action-plans"]
             },
             "description": "Plano 5W2H com a comunicação como origem (D9.5). O snapshot da origem mostra só o assunto e o grupo. Origem inexistente ou de outro tenant → 422 FK_NOT_FOUND. Nunca vai à sugestão por IA."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Indicação de CAT (NOB-110 F6b)",
+      "item": [
+        {
+          "name": "Listar indicações do funcionário",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "cat-notices"]
+            },
+            "description": "Indicações de CAT do trabalhador com a situação. Empresa sem Medicina → 403."
+          }
+        },
+        {
+          "name": "Indicar CAT (examinador ou coordenador)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"healthExamId\": \"{{healthExamId}}\",\n  \"nature\": \"occupational_disease\",\n  \"eventOn\": \"2026-12-01\",\n  \"leaveRecommended\": true,\n  \"socialSecurityReferralRecommended\": false,\n  \"note\": \"Avaliar os demais trabalhadores do mesmo setor.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "cat-notices"]
+            },
+            "description": "201. Só o examinador do exame ou o coordenador em vigor (conta vinculada). Sem CID, sem diagnóstico, sem CPF (422). Não emite a CAT."
+          }
+        },
+        {
+          "name": "Indicar CAT — CID na nota (422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"healthExamId\": \"{{healthExamId}}\",\n  \"nature\": \"occupational_disease\",\n  \"eventOn\": \"2026-12-01\",\n  \"leaveRecommended\": true,\n  \"socialSecurityReferralRecommended\": false,\n  \"note\": \"Compatível com M54.5.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "cat-notices"]
+            },
+            "description": "422: a indicação nunca leva CID."
+          }
+        },
+        {
+          "name": "Listar indicações da empresa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/cat-notices",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "cat-notices"]
+            },
+            "description": "Indicações de CAT da empresa."
+          }
+        },
+        {
+          "name": "Obter indicação",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}"]
+            },
+            "description": "Uma indicação com o desfecho. Outro tenant → 404."
+          }
+        },
+        {
+          "name": "Registrar CAT (acidente ligado)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"cat_registered\",\n  \"accidentId\": \"{{incidentId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
+            },
+            "description": "201. Equipe do escritório (não o médico autor). Acidente da mesma empresa e trabalhador."
+          }
+        },
+        {
+          "name": "CAT não emitida (motivo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"not_issued\",\n  \"note\": \"Organização avaliou e não emitiu.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
+            },
+            "description": "201. Motivo obrigatório (≥ 10 caracteres). Um desfecho por indicação."
+          }
+        },
+        {
+          "name": "Cancelar indicação (autor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"cancelled\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/cat-notices/{{catNoticeId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "cat-notices", "{{catNoticeId}}", "events"]
+            },
+            "description": "201. Só o médico autor."
           }
         }
       ]
