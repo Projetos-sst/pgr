@@ -135,3 +135,30 @@ describe("F6b · comunicação Medicina → PGR (lacuna 9)", () => {
     expect(smallGroupWarning(3)).toBeNull();
   });
 });
+
+// Revisão independente (P2): o link da origem do plano de ação vai para a comunicação.
+import { actionPlanOriginHref } from "@/shared/domains/safety/action-plan-origin";
+
+describe("actionPlanOriginHref", () => {
+  it("comunicação da Medicina leva à página da comunicação na empresa", () => {
+    expect(
+      actionPlanOriginHref({
+        type: "medical_communication",
+        id: "m1",
+        companyId: "c1",
+        removed: false,
+      }),
+    ).toBe("/companies/c1/pgr-communications/m1");
+  });
+  it("risco e incidente mantêm as rotas; removida não tem link", () => {
+    expect(actionPlanOriginHref({ type: "risk", id: "r1", removed: false })).toBe(
+      "/risks/r1",
+    );
+    expect(actionPlanOriginHref({ type: "incident", id: "i1", removed: false })).toBe(
+      "/incidents/i1",
+    );
+    expect(
+      actionPlanOriginHref({ type: "medical_communication", id: "m1", removed: true }),
+    ).toBeNull();
+  });
+});
