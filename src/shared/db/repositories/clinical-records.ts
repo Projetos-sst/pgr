@@ -87,6 +87,8 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_employee_assignment_changes_employee",
   "fk_employee_assignment_changes_company",
   "fk_assignment_change_risk_assessments_change",
+  // NOB-110 (F6b, 0117): comunicação da Medicina ao PGR fica sob guarda com a empresa.
+  "fk_medical_pgr_communications_company",
 ];
 
 /**

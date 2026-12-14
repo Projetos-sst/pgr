@@ -19,4 +19,10 @@ export type PendingItemGroups = {
   riskChangeExamsPendingTotal: number;
   /** Dos pendentes, quantos já passaram do prazo (data da mudança). */
   riskChangeExamsOverdueTotal: number;
+  /**
+   * NOB-110 (F6b, lacuna 9): comunicações da Medicina ao PGR em aberto (NR-7 7.5.5, 7.5.19.4,
+   * 7.5.19.5 d). Empresa, assunto e situação; sem trabalhador e sem dado clínico.
+   */
+  medicalCommunicationsOpen: PendingItem[];
+  medicalCommunicationsOpenTotal: number;
 };

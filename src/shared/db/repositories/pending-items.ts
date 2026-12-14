@@ -9,6 +9,7 @@ import type { PendingItemGroups } from "@/shared/domains/platform/pending-items"
 import { companies, controlMeasures, epiCatalog, epiStock, pgr, risks } from "../schema";
 import { withOrg } from "../with-org";
 import { orgRiskChangePendingsTx } from "./employee-assignment-changes";
+import { orgOpenCommunicationsTx } from "./medical-pgr-communications";
 
 const CAP = 5;
 
@@ -78,7 +79,16 @@ export async function getPendingItems(orgId: string): Promise<PendingItemGroups>
     const isLate = (r: { deadline: string | null }) =>
       r.deadline !== null && r.deadline < today;
 
+    const communications = await orgOpenCommunicationsTx(tx, orgId);
+
     return {
+      medicalCommunicationsOpen: communications.slice(0, CAP).map((c) => ({
+        id: c.id,
+        primary: c.companyName,
+        secondary: `${c.statusLabel} · ${c.subject}`,
+        href: `/companies/${c.companyId}/pgr-communications/${c.id}`,
+      })),
+      medicalCommunicationsOpenTotal: communications.length,
       riskChangeExamsPending: riskChanges.slice(0, CAP).map((r) => ({
         id: r.changeId,
         primary: r.employeeName,
