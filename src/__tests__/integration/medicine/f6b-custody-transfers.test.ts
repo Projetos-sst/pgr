@@ -331,5 +331,125 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       });
       expect((await getPendingItems("org_a")).custodyTransfersPendingTotal).toBe(0);
     });
+
+    // Revisão independente (P1): encerramento antes da nova designação liga o sucessor ao termo.
+    const addDays = (iso: string, n: number) => {
+      const d = new Date(`${iso}T12:00:00Z`);
+      d.setUTCDate(d.getUTCDate() + n);
+      return d.toISOString().slice(0, 10);
+    };
+    const closeOpen = async (endsOn: string) => {
+      const [open] = await coordinatorsRepo.listCoordinatorAssignments(owner, I.companyA);
+      await closeCoordinator(owner, open.id, {
+        endsOn,
+        endReason: "Contrato do médico encerrado.",
+      });
+    };
+    const expectLinkedAndAccepted = async () => {
+      const terms = await listCompanyCustodyTransfers(owner, I.companyA);
+      expect(terms).toHaveLength(1);
+      expect(terms[0]).toMatchObject({
+        toMedicoName: "Dr. Sucessor Fictício",
+        status: "pending_acceptance",
+      });
+      expect(
+        (await getCustodyTransfer(successor, terms[0].id)).availableEvents,
+      ).toContain("accepted");
+      // O sucessor ligado depois também vê a lista nominal (RLS).
+      expect((await getCustodyTransfer(successor, terms[0].id)).items).not.toBeNull();
+      const [{ n }] = await asRuntime(
+        "next-doc",
+        (tx) => tx`select count(*)::int as n from medical_record_custody_transfer_items`,
+      );
+      expect(n).toBe(1);
+      expect(
+        (await recordCustodyTransferEvent(successor, terms[0].id, { kind: "accepted" }))
+          .status,
+      ).toBe("accepted");
+    };
+
+    it("encerrar hoje e designar no dia seguinte liga o sucessor", async () => {
+      await closeOpen(today);
+      await designateCoordinator(owner, I.companyA, {
+        medicoId: SUCCESSOR,
+        startsOn: addDays(today, 1),
+      });
+      await expectLinkedAndAccepted();
+    });
+
+    it("encerramento com data futura e depois a designação liga o sucessor", async () => {
+      await closeOpen(addDays(today, 10));
+      await designateCoordinator(owner, I.companyA, {
+        medicoId: SUCCESSOR,
+        startsOn: addDays(today, 11),
+      });
+      await expectLinkedAndAccepted();
+    });
+
+    it("encerrar e designar no mesmo dia liga o sucessor; outro médico não aceita", async () => {
+      await closeOpen(addDays(today, -1));
+      await designateCoordinator(owner, I.companyA, {
+        medicoId: SUCCESSOR,
+        startsOn: today,
+      });
+      const [term] = await listCompanyCustodyTransfers(owner, I.companyA);
+      await expect(
+        asRuntime(
+          "other-doc",
+          (tx) => tx`insert into medical_record_custody_transfer_events
+          (org_id, company_id, transfer_id, kind, medico_id, actor_user_id)
+          values ('org_a', ${I.companyA}, ${term.id}, 'accepted', ${OTHER}, 'other-doc')`,
+        ),
+      ).rejects.toMatchObject({ code: "23514" });
+      await expectLinkedAndAccepted();
+    });
+
+    it("guarda pela organização já registrada: a designação não mexe; o termo manual liga o sucessor", async () => {
+      await closeOpen(today);
+      const [term] = await listCompanyCustodyTransfers(owner, I.companyA);
+      await recordCustodyTransferEvent(owner, term.id, {
+        kind: "custody_by_organization",
+        note: "Arquivo do RH, sala 2, sob a gerente fictícia.",
+      });
+      const next = await designateCoordinator(owner, I.companyA, {
+        medicoId: SUCCESSOR,
+        startsOn: addDays(today, 1),
+      });
+      expect((await getCustodyTransfer(owner, term.id)).status).toBe(
+        "custody_by_organization",
+      );
+      const [closed] = (
+        await coordinatorsRepo.listCoordinatorAssignments(owner, I.companyA)
+      ).filter((a) => a.id !== next.id);
+      const linked = await openManualCustodyTransfer(owner, I.companyA, {
+        fromAssignmentId: closed.id,
+      });
+      expect(linked).toMatchObject({
+        id: term.id,
+        toMedicoName: "Dr. Sucessor Fictício",
+        status: "pending_acceptance",
+      });
+    });
+
+    // Revisão independente (P2): o inventário conta pela empresa do exame, não pela atual.
+    it("trabalhador transferido para empresa só PGR continua no inventário", async () => {
+      await admin`update employees set company_id = ${M.companyA3} where id = ${I.employeeA}`;
+      await switchToSuccessor();
+      const [term] = await listCompanyCustodyTransfers(owner, I.companyA);
+      expect(term.counts).toEqual({ employees: 1, exams: 3 });
+      // A função de inventário só responde ao owner, no tenant da sessão.
+      await expect(
+        asRuntime(
+          "staff",
+          (tx) => tx`select * from custody_transfer_inventory('org_a', ${I.companyA})`,
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+      await expect(
+        asRuntime(
+          "owner",
+          (tx) => tx`select * from custody_transfer_inventory('org_b', ${I.companyA})`,
+        ),
+      ).rejects.toMatchObject({ code: "42501" });
+    });
   },
 );
