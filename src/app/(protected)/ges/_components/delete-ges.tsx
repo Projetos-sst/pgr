@@ -22,6 +22,8 @@ export function DeleteGes({
       dependentLabels={{
         jobRoleLinks: "Vínculos de função (removidos)",
         employees: "Funcionários (ficarão sem GES)",
+        immunizationRequirements:
+          "Requisitos de imunização do PCMSO (impedem a exclusão)",
       }}
       redirectTo={redirectTo}
       hasLabel={hasLabel}

@@ -11,6 +11,7 @@ import {
   type GesListItem,
   type GesValues,
 } from "@/shared/domains/pgr/ges";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
@@ -19,6 +20,7 @@ import { ges, type Ges } from "../schema/ges";
 import { workUnits } from "../schema/work-units";
 import { gesJobRoles } from "../schema/ges-job-roles";
 import { employees } from "../schema/employees";
+import { occupationalImmunizationRequirements } from "../schema/occupational-immunization";
 import { auditedTenantWrite } from "./audited-write";
 
 export type ListGesParams = PageParams & {
@@ -174,16 +176,38 @@ export async function listGesOptions(orgId: string): Promise<GesOption[]> {
   );
 }
 
+/** A exclusão esbarrou no requisito de imunização do PCMSO (FK `RESTRICT`, NOB-110 F6c2)? */
+function isImmunizationRequirementFkViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    if (typeof current !== "object") return false;
+    const pg = current as { code?: unknown; constraint_name?: unknown; cause?: unknown };
+    if (pg.code === "23503" && pg.constraint_name === "fk_immunization_requirements_ges")
+      return true;
+    current = pg.cause;
+  }
+  return false;
+}
+
 export async function deleteGes(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
-    withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(ges)
-        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
-        .returning({ id: ges.id });
-      return rows.length > 0;
-    }),
-  );
+  return auditedTenantWrite(orgId, "pgr.ges.write_rejected", async () => {
+    try {
+      return await withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .delete(ges)
+          .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
+          .returning({ id: ges.id });
+        return rows.length > 0;
+      });
+    } catch (error) {
+      // Requisito de imunização do coordenador do PCMSO (ativo ou retirado) fica com o GES.
+      if (isImmunizationRequirementFkViolation(error))
+        throw new EntityInUseError(
+          "O GES tem requisitos de imunização do PCMSO e não pode ser excluído.",
+        );
+      throw error;
+    }
+  });
 }
 
 export async function countExposedWorkersByGes(
@@ -204,7 +228,11 @@ export async function countExposedWorkersByGes(
 export async function countGesDependents(
   orgId: string,
   gesId: string,
-): Promise<{ jobRoleLinks: number; employees: number }> {
+): Promise<{
+  jobRoleLinks: number;
+  employees: number;
+  immunizationRequirements: number;
+}> {
   return withOrg(orgId, async (tx) => {
     const [links] = await tx
       .select({ total: sql<number>`count(*)::int` })
@@ -214,7 +242,21 @@ export async function countGesDependents(
       .select({ total: sql<number>`count(*)::int` })
       .from(employees)
       .where(and(eq(employees.orgId, orgId), eq(employees.gesId, gesId)));
-    return { jobRoleLinks: links.total, employees: emps.total };
+    // NOB-110 (F6c2): requisitos de imunização (empresa com Medicina) impedem a exclusão.
+    const [immunization] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(occupationalImmunizationRequirements)
+      .where(
+        and(
+          eq(occupationalImmunizationRequirements.orgId, orgId),
+          eq(occupationalImmunizationRequirements.gesId, gesId),
+        ),
+      );
+    return {
+      jobRoleLinks: links.total,
+      employees: emps.total,
+      immunizationRequirements: immunization.total,
+    };
   });
 }
 

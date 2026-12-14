@@ -37,4 +37,13 @@ export type PendingItemGroups = {
    */
   custodyTransfersPending: PendingItem[];
   custodyTransfersPendingTotal: number;
+  /**
+   * NOB-110 (F6c2, lacuna 8; NR-7 7.3.2 l): GES com trabalhadores de imunização pendente ou
+   * atrasada (requisito do coordenador do PCMSO). Empresa, GES e contagens; nunca o nome da
+   * pessoa nem a vacina de alguém (o RH vê só a situação).
+   */
+  immunizationPending: PendingItem[];
+  immunizationPendingTotal: number;
+  /** Dos GES pendentes, quantos têm reforço atrasado. */
+  immunizationOverdueTotal: number;
 };

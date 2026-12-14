@@ -97,6 +97,11 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_custody_transfers_from",
   "fk_custody_transfers_to",
   "fk_custody_transfer_items_employee",
+  // NOB-110 (F6c2, 0122): registros de imunização (dado de saúde) ficam sob guarda com o
+  // trabalhador e a empresa; o requisito por GES do coordenador barra a cascata da empresa.
+  "fk_immunization_records_employee",
+  "fk_immunization_records_company",
+  "fk_immunization_requirements_ges",
 ];
 
 /**

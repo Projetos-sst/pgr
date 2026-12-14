@@ -93,7 +93,13 @@ export async function deleteGesAction(id: string): Promise<ActionResult<{ id: st
 
 export async function getGesDependentsAction(
   id: string,
-): Promise<ActionResult<{ jobRoleLinks: number; employees: number }>> {
+): Promise<
+  ActionResult<{
+    jobRoleLinks: number;
+    employees: number;
+    immunizationRequirements: number;
+  }>
+> {
   return officeAction("pgr.ges.dependents", ({ tenantId }) =>
     gesRepo.countGesDependents(tenantId, id),
   );

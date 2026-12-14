@@ -147,6 +147,21 @@ export default async function MinhasTarefasPage({
         badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
+    // NOB-110 (F6c2, lacuna 8; NR-7 7.3.2 l): imunização pendente por GES. Empresa, GES e
+    // contagens; nunca o nome do trabalhador (o RH vê só a situação).
+    items.immunizationPending.forEach((r) => {
+      allRealTasks.push({
+        id: `immunization-${r.id}`,
+        category: "Medicina → imunização",
+        primary: `Imunização pendente: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: r.overdue ? "overdue" : "duesoon",
+        badgeColor: r.overdue
+          ? "bg-red-500/10 text-red-600 border-red-200"
+          : "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
   }
 
   if (p) {
@@ -199,20 +214,24 @@ export default async function MinhasTarefasPage({
     items.riskChangeExamsPendingTotal +
     items.medicalCommunicationsOpenTotal +
     items.catNoticesPendingTotal +
-    items.custodyTransfersPendingTotal;
+    items.custodyTransfersPendingTotal +
+    items.immunizationPendingTotal;
   const riskChangeOverdue = items.riskChangeExamsOverdueTotal;
+  const immunizationOverdue = items.immunizationOverdueTotal;
   const overdueCount =
     p.pgrsExpired +
     p.controlsOverdue +
     (p.trainingsExpired > 0 ? 1 : 0) +
-    riskChangeOverdue;
+    riskChangeOverdue +
+    immunizationOverdue;
   const dueSoonCount =
     p.episLowStock +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
     (items.riskChangeExamsPendingTotal - riskChangeOverdue) +
     items.medicalCommunicationsOpenTotal +
     items.catNoticesPendingTotal +
-    items.custodyTransfersPendingTotal;
+    items.custodyTransfersPendingTotal +
+    (items.immunizationPendingTotal - immunizationOverdue);
   const onTimeCount = p.episPendingReturn > 0 ? 1 : 0;
   const completedCount = 0;
 
