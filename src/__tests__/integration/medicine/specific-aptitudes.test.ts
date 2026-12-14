@@ -491,7 +491,7 @@ const pdf = (text = "ASO assinado fictício") =>
     expect(await blocking(exam.id)).toEqual([]);
     const doc = await generateDocument(staff, exam.id);
     const content = (await getDocument(staff, doc.id)).content as AsoContent;
-    expect(content.schemaVersion).toBe(5);
+    expect(content.schemaVersion).toBe(6);
     expect(content.conclusion.result).toBe("fit");
     expect(content.specificAptitudes).toEqual([
       {

@@ -66,7 +66,7 @@ export type ExternalAsoField = (typeof EXTERNAL_ASO_FIELDS)[number];
 export const EXTERNAL_ASO_FIELD_LABELS: Record<ExternalAsoField, string> = {
   workerName: "Nome do trabalhador",
   workerCpf: "CPF do trabalhador",
-  companyCnpj: "CNPJ ou CAEPF da empresa",
+  companyCnpj: "CNPJ da empresa",
   examType: "Tipo de exame",
   examDate: "Data do exame",
   examiner: "Médico examinador (CRM/UF)",
@@ -91,6 +91,8 @@ export type ExternalAsoDivergence = {
   found: string;
   /** Explicação adicional, quando há (ex.: cadastro do CRM não comparável). */
   note?: string;
+  /** NOB-110 (F6c1): rótulo do campo quando difere do padrão (empresa inscrita por CAEPF). */
+  label?: string;
 };
 
 /** Dados como impressos no documento externo, digitados pela equipe. */
@@ -232,8 +234,16 @@ export function externalAsoDivergences(
     expected: string,
     found: string,
     note?: string,
+    label?: string,
   ) =>
-    out.push({ field, kind: "registration", expected, found, ...(note ? { note } : {}) });
+    out.push({
+      field,
+      kind: "registration",
+      expected,
+      found,
+      ...(note ? { note } : {}),
+      ...(label ? { label } : {}),
+    });
 
   if (normalizePersonName(doc.workerName) !== normalizePersonName(exam.workerName))
     registration("workerName", exam.workerName.trim(), doc.workerName.trim());
@@ -248,18 +258,23 @@ export function externalAsoDivergences(
   const formatRegistration = (value: string | null | undefined) =>
     registrationType === "caepf" ? onlyDigits(value) : formatCnpj(value);
   const examCnpj = onlyDigits(exam.companyCnpj);
+  // Empresa com CNPJ: exatamente como antes; com CAEPF, o rótulo do campo diz CAEPF.
+  const fieldLabel = registrationType === "caepf" ? "CAEPF da empresa" : undefined;
   if (examCnpj === "")
     registration(
       "companyCnpj",
       `empresa do exame sem ${label} cadastrado`,
       formatRegistration(doc.companyCnpj),
-      `Cadastre o ${label} da empresa (inscrição escolhida no cadastro) antes de registrar o ASO externo.`,
+      `Cadastre o ${label} da empresa antes de registrar o ASO externo.`,
+      fieldLabel,
     );
   else if (onlyDigits(doc.companyCnpj) !== examCnpj)
     registration(
       "companyCnpj",
       formatRegistration(examCnpj),
       formatRegistration(doc.companyCnpj),
+      undefined,
+      fieldLabel,
     );
 
   if (doc.examType !== exam.examType)
@@ -416,7 +431,7 @@ export function describeDivergence(d: ExternalAsoDivergence): string {
   // Complementar previsto e aptidão exigida pelo plano: "o que se espera — o que falta".
   if (d.field === "complementary" || (d.field === "specificAptitude" && d.note))
     return `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: ${d.expected} — ${d.found}.${d.note ? ` ${d.note}` : ""}`;
-  const base = `${EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
+  const base = `${d.label ?? EXTERNAL_ASO_FIELD_LABELS[d.field]}: no exame "${d.expected}"; no documento "${d.found}".`;
   return d.note ? `${base} ${d.note}` : base;
 }
 

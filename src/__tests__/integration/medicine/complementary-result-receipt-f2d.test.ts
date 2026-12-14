@@ -521,7 +521,12 @@ const params = <T extends Record<string, string>>(p: T) => ({
       );
       expect(stored.content).toMatchObject({
         worker: { fullName: "Func A", cpf: "12345678901" },
-        company: { razaoSocial: "A Ltda", cnpj: "11222333000181" },
+        // v2 (F6c1): tipo + número da inscrição escolhida.
+        company: {
+          razaoSocial: "A Ltda",
+          registrationType: "cnpj",
+          registration: "11222333000181",
+        },
         procedure: {
           code: "0281",
           name: "Audiometria tonal ocupacional",

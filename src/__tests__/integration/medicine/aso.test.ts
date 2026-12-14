@@ -392,9 +392,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     const doc = await getDocument(staff, created.id);
     const content = doc.content as AsoContent;
     expect(content.notice).toMatch(/PRÉVIA/);
+    // v6 (F6c1): tipo + número da inscrição escolhida (CNPJ por padrão).
     expect(content.company).toEqual({
       razaoSocial: "A Ltda",
-      cnpj: "11222333000181",
+      registrationType: "cnpj",
+      registration: "11222333000181",
       logo: null,
     });
     expect(content.employee).toEqual({
