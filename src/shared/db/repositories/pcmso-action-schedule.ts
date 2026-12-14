@@ -14,6 +14,7 @@ import { withOrg, type TenantTransaction } from "../with-org";
 import { actorWholeCompanyScope } from "../schema/access-scope-policy";
 import { companies } from "../schema/companies";
 import { companyHealthCampaigns as campaigns } from "../schema/health-campaigns";
+import { medicalExamPlans } from "../schema/medical-exam-plans";
 import { orgMemberships } from "../schema/org-memberships";
 import {
   pcmsoActionCycles as cycles,
@@ -573,7 +574,7 @@ export type NewTargetRow = Omit<
 >;
 
 export const BASELINE_CHANGED_MESSAGE =
-  "A programação mudou enquanto era aprovada (ação incluída, alterada ou mês inicial). Confira e aprove de novo.";
+  "A programação mudou enquanto era aprovada (ação incluída, alterada, mês inicial ou plano de exames aprovado). Confira e aprove de novo.";
 
 /**
  * Aprova a programação numa transação: metas (ciclo ainda em rascunho), evento `baselined` com o
@@ -583,12 +584,14 @@ export async function baselineCycle(
   ctx: TenantContext,
   cycleId: string,
   /**
-   * Cálculo feito FORA da transação (o pool do runtime tem uma conexão só): recebe o ciclo e as
-   * ações lidos sob a trava e confere que são os mesmos usados no cálculo.
+   * Cálculo feito FORA da transação (o pool do runtime tem uma conexão só): recebe o ciclo, as
+   * ações e o plano de exames aprovado lidos sob a trava e confere que são os mesmos usados no
+   * cálculo.
    */
   build: (
     cycle: PcmsoActionCycle,
     actions: PcmsoScheduleAction[],
+    approvedPlan: { id: string; version: number } | null,
   ) => { targets: NewTargetRow[]; snapshot: unknown; sha256: string },
 ): Promise<PcmsoActionCycle> {
   return write(ctx, "baseline", async (tx) => {
@@ -604,7 +607,18 @@ export async function baselineCycle(
       throw new ValidationError(
         "Cadastre ou sugira as ações do ciclo antes de aprovar a programação.",
       );
-    const built = build(cycle, actionRows);
+    const [approvedPlan] = await tx
+      .select({ id: medicalExamPlans.id, version: medicalExamPlans.version })
+      .from(medicalExamPlans)
+      .where(
+        and(
+          eq(medicalExamPlans.orgId, ctx.tenantId),
+          eq(medicalExamPlans.companyId, cycle.companyId),
+          eq(medicalExamPlans.status, "approved"),
+        ),
+      )
+      .limit(1);
+    const built = build(cycle, actionRows, approvedPlan ?? null);
     const base = {
       orgId: ctx.tenantId,
       companyId: cycle.companyId,

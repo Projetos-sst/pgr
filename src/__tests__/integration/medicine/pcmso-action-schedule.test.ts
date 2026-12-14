@@ -22,10 +22,16 @@ jest.mock("@/shared/integrations/pdf/gotenberg", () => ({ htmlToPdf: jest.fn() }
 jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
   downloadCompanyLogo: jest.fn(),
 }));
+// Repositório real; `baselineCycle` embrulhado para simular mudança concorrente do plano de exames.
+jest.mock("@/shared/db/repositories/pcmso-action-schedule", () => {
+  const actual = jest.requireActual("@/shared/db/repositories/pcmso-action-schedule");
+  return { ...actual, baselineCycle: jest.fn(actual.baselineCycle) };
+});
 import { ForbiddenError } from "@/shared/auth/errors";
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
+import * as scheduleRepo from "@/shared/db/repositories/pcmso-action-schedule";
 import {
   approve,
   createDraft,
@@ -390,6 +396,43 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
         periodicity: "Admissional, anual e demissional",
       });
       await approve(doctor, plan.id, { note: "Aprovação fictícia." });
+    });
+
+    it("plano de exames trocado durante a aprovação: VALIDATION pedindo nova tentativa; a nova tentativa aprova", async () => {
+      const c = await cycle();
+      await suggestDefaultActionsForCycle(staff, c.id);
+      const actual = jest.requireActual(
+        "@/shared/db/repositories/pcmso-action-schedule",
+      ) as typeof scheduleRepo;
+      (scheduleRepo.baselineCycle as jest.Mock).mockImplementationOnce(
+        async (...args: Parameters<typeof actual.baselineCycle>) => {
+          // Entre a leitura e a escrita travada, a coordenadora aprova nova versão do plano.
+          const next = await createDraft(staff, I.companyA);
+          for (const it of (await getPlan(staff, next.id)).items)
+            await decideItem(doctor, next.id, it.id, {
+              decision: "kept",
+              periodicity: "Admissional, anual e demissional",
+            });
+          await approve(doctor, next.id, { note: "Nova versão fictícia." });
+          return actual.baselineCycle(...args);
+        },
+      );
+      await expect(
+        baselineActionCycle(staff, c.id, { confirm: true }),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+        message: scheduleRepo.BASELINE_CHANGED_MESSAGE,
+      });
+      const [{ n }] =
+        await admin`select count(*)::int as n from pcmso_schedule_exam_targets where cycle_id=${c.id}`;
+      expect(n).toBe(0);
+      const done = await baselineActionCycle(staff, c.id, { confirm: true });
+      expect(done.status).toBe("baselined");
+      const [event] =
+        await admin`select snapshot from pcmso_schedule_events where cycle_id=${c.id} and kind='baselined'`;
+      const [plan] =
+        await admin`select id, version from medical_exam_plans where org_id='org_a' and company_id=${I.companyA} and status='approved'`;
+      expect(event.snapshot.plan).toEqual({ id: plan.id, version: plan.version });
     });
 
     it("aprovação congela metas na abertura do ciclo e o exame registrado realiza a meta; ?cycleId= no nominal; IN_USE no funcionário com meta", async () => {

@@ -292,9 +292,25 @@ export async function baselineActionCycle(
       .map((a) => `${a.id}:${new Date(a.updatedAt).toISOString()}`)
       .sort()
       .join("|");
-  const readStamp = `${read.cycle.startMonth}#${stamp(read.actions)}`;
-  return repo.baselineCycle(ctx, cid, (cycle, actions) => {
-    if (`${cycle.startMonth}#${stamp(actions)}` !== readStamp)
+  // O plano de exames aprovado (id e versão) entra no carimbo quando há metas nominais.
+  const planStamp = (
+    actions: readonly PcmsoScheduleAction[],
+    plan: { id: string; version: number } | null,
+  ) =>
+    actions.some((a) => a.sourceKind === "nominal_exams")
+      ? plan
+        ? `${plan.id}:${plan.version}`
+        : "sem-plano"
+      : "-";
+  const readPlan = nominal
+    ? { id: nominal.plan.id, version: nominal.plan.version }
+    : null;
+  const readStamp = `${read.cycle.startMonth}#${stamp(read.actions)}#${planStamp(read.actions, readPlan)}`;
+  return repo.baselineCycle(ctx, cid, (cycle, actions, approvedPlan) => {
+    if (
+      `${cycle.startMonth}#${stamp(actions)}#${planStamp(actions, approvedPlan)}` !==
+      readStamp
+    )
       throw new ValidationError(repo.BASELINE_CHANGED_MESSAGE);
     const basis = { factsBefore, activeOn: today };
     const programming = {
