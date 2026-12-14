@@ -161,6 +161,47 @@ describe("situação na visão do ciclo", () => {
     expect(byId[report.id].status).toBe("in_progress");
   });
 
+  it("campanha concluída fora do período do ciclo não realiza o slot (nem antes do início nem depois do fim)", () => {
+    const campaign = (performedOn: string) =>
+      sampleAction({
+        category: "campaign",
+        sourceKind: "health_campaign",
+        healthCampaignId: `camp-${performedOn}`,
+        plannedMonths: ["2027-03-01", "2028-02-01"],
+      });
+    const before = campaign("2027-02-15");
+    const after = campaign("2028-03-10");
+    const view = buildActionScheduleView({
+      cycle: SAMPLE_CYCLE,
+      actions: [before, after],
+      events: [],
+      targets: [],
+      facts: sampleFacts({
+        campaigns: [
+          {
+            id: "camp-2027-02-15",
+            theme: "EXEMPLO",
+            status: "done",
+            performedOn: "2027-02-15",
+          },
+          {
+            id: "camp-2028-03-10",
+            theme: "EXEMPLO",
+            status: "done",
+            performedOn: "2028-03-10",
+          },
+        ],
+      }),
+      asOf: "2028-06-01",
+    });
+    for (const a of [before, after]) {
+      const row = view.rows.find((r) => r.actionId === a.id)!;
+      // Referência limitada ao último mês do ciclo: o último slot fica "no mês", nunca realizado.
+      expect(row.slots.map((s) => s.status)).toEqual(["overdue_unjustified", "due"]);
+      expect(row.slots.every((s) => s.realizedOn == null)).toBe(true);
+    }
+  });
+
   it("sob demanda: sem mês e só contagem por mês", () => {
     const demand = sampleAction({
       category: "occupational_exams",

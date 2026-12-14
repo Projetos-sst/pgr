@@ -1005,10 +1005,12 @@ export function buildActionScheduleView(input: {
       const currents = slots.map((s) => s.current).sort();
       if (currents.length) window = { from: currents[0], to: currents.at(-1)! };
       for (const s of slots) {
+        // Só conta execução dentro do período do ciclo (até a data de referência): campanha que
+        // cruza dois ciclos realiza só o ciclo em que foi executada.
         if (
           campaign?.status === "done" &&
           campaign.performedOn &&
-          campaign.performedOn <= input.asOf
+          inCycleFact(campaign.performedOn)
         )
           realization.set(s.original, {
             on: campaign.performedOn,
