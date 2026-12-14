@@ -9,6 +9,7 @@ import {
 } from "./action-schedule";
 import type { AggregatedPendingRow } from "./action-schedule-documents";
 import { escapeHtml, formatCnpj, formatDateBr } from "./aso-pdf-template";
+import type { CompanyRegistrationType } from "../pgr/company-registration";
 
 /**
  * HTML do PDF de acompanhamento do cronograma anual de ações do PCMSO (NOB-110, F5b; desenho F5
@@ -34,7 +35,13 @@ export const ACTION_SCHEDULE_PDF_PAGE = {
 
 export type ActionSchedulePdfInput = {
   view: ActionScheduleView;
-  company: { razaoSocial: string; cnpj: string | null };
+  company: {
+    razaoSocial: string;
+    cnpj: string | null;
+    /** NOB-110 (F6c1): inscrição escolhida; ausente/CNPJ = linha "CNPJ" de sempre. */
+    registrationType?: CompanyRegistrationType;
+    caepf?: string | null;
+  };
   /** Data (AAAA-MM-DD, America/Sao_Paulo) em que o PDF foi gerado. */
   generatedOn: string;
   pending: readonly AggregatedPendingRow[];
@@ -63,7 +70,10 @@ function identification(input: ActionSchedulePdfInput): string {
   const c = view.cycle;
   const rows: [string, string][] = [
     ["Empresa", t(company.razaoSocial)],
-    ["CNPJ", escapeHtml(formatCnpj(company.cnpj ?? ""))],
+    // NOB-110 (F6c1): CAEPF só quando é a inscrição escolhida; CNPJ segue byte a byte igual.
+    company.registrationType === "caepf"
+      ? ["CAEPF", escapeHtml(company.caepf ?? "")]
+      : ["CNPJ", escapeHtml(formatCnpj(company.cnpj ?? ""))],
     [
       "Ciclo",
       `${monthLabelLong(monthOf(c.startMonth))} a ${monthLabelLong(c.months[11].key)} (12 meses)`,

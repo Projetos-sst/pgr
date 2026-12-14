@@ -30,7 +30,12 @@ export async function renderActionSchedulePdf(
   if (!company) throw new NotFoundError();
   const input = {
     view: doc.view,
-    company: { razaoSocial: company.razaoSocial, cnpj: company.cnpj },
+    company: {
+      razaoSocial: company.razaoSocial,
+      cnpj: company.cnpj,
+      registrationType: company.registrationType,
+      caepf: company.caepf,
+    },
     generatedOn: todayInSaoPaulo(),
     pending: doc.pending,
   };
