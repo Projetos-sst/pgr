@@ -56,7 +56,7 @@ const ref = (v: unknown) => (has(v) ? `<p class="ref">Referência: ${t(v)}</p>` 
 
 function notRequired(item: Rec) {
   return item.status === "not_required"
-    ? `<p class="status">Não exigida. ${t(item.note)}</p>`
+    ? `<p class="status">Situação: <strong>não exigida (7.6.6)</strong></p><p>${t(item.note)}</p>`
     : null;
 }
 
@@ -386,7 +386,7 @@ table { width: 100%; border-collapse: collapse; margin: 4px 0 8px; page-break-in
 th, td { border: 1px solid #cbd5e1; padding: 3px 5px; text-align: left; vertical-align: top; } th { background: #eef2ff; }
 caption { text-align: left; font-weight: 700; padding: 2px 0; }
 .banner { border: 2px solid #b42828; color: #b42828; font-weight: 700; padding: 6px; text-align: center; margin-bottom: 8px; }
-.warn { border-left: 3px solid #b45309; padding-left: 6px; } .note { color: #334155; } .ref { color: #64748b; font-size: 9px; }
+.warn { border-left: 3px solid #b45309; padding-left: 6px; } .note { color: #334155; } .ref { color: #64748b; font-size: 9px; break-before: avoid; page-break-before: avoid; }
 .legend { font-size: 9px; color: #334155; } .free { white-space: pre-wrap; border: 1px solid #e2e8f0; padding: 6px; }
 .meta td:first-child { width: 32%; font-weight: 700; }
 </style></head><body>
