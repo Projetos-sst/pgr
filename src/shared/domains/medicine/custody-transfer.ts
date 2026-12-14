@@ -15,6 +15,7 @@ import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 
 import { containsCpf } from "./pgr-communication";
 
+/** Eventos que a conta registra pela tela ou pelo REST. */
 export const CUSTODY_EVENT_KINDS = [
   "accepted",
   "accepted_with_reservations",
@@ -23,7 +24,13 @@ export const CUSTODY_EVENT_KINDS = [
   "cancelled",
 ] as const;
 export type CustodyEventKind = (typeof CUSTODY_EVENT_KINDS)[number];
-export const CUSTODY_EVENT_LABELS: Record<CustodyEventKind, string> = {
+/**
+ * Todos os eventos gravados: os acima e `successor_designated`, que o sistema registra quando o
+ * owner designa o novo coordenador depois de encerrar o anterior (o termo nasceu sem sucessor).
+ */
+export type StoredCustodyEventKind = CustodyEventKind | "successor_designated";
+export const CUSTODY_EVENT_LABELS: Record<StoredCustodyEventKind, string> = {
+  successor_designated: "Sucessor designado",
   accepted: "Recebimento aceito pelo sucessor",
   accepted_with_reservations: "Aceito com ressalvas",
   not_received: "Não recebido ou insuficiente",
@@ -59,13 +66,37 @@ export const OWNER_EVENTS: readonly CustodyEventKind[] = [
   "cancelled",
 ];
 
+/** O termo tem sucessor: o da designação ligada na abertura ou o ligado depois por evento. */
+export function hasCustodySuccessor(
+  toAssignmentId: string | null,
+  events: readonly { kind: StoredCustodyEventKind }[],
+): boolean {
+  return toAssignmentId !== null || events.some((e) => e.kind === "successor_designated");
+}
+
 export function deriveCustodyStatus(
   hasSuccessor: boolean,
-  events: readonly { kind: CustodyEventKind }[],
+  events: readonly { kind: StoredCustodyEventKind }[],
 ): CustodyStatus {
   const last = events.at(-1);
-  if (last) return last.kind;
+  if (last && last.kind !== "successor_designated") return last.kind;
   return hasSuccessor ? "pending_acceptance" : "pending_custody";
+}
+
+/**
+ * O sucessor pode ser ligado ao termo sem sucessor: automaticamente na designação quando o termo
+ * não tem evento; pelo termo manual também depois da guarda pela organização (o gatilho do banco
+ * aplica a mesma regra).
+ */
+export function canLinkSuccessor(
+  hasSuccessor: boolean,
+  events: readonly { kind: StoredCustodyEventKind }[],
+  mode: "automatic" | "manual",
+): boolean {
+  if (hasSuccessor) return false;
+  const last = events.at(-1)?.kind;
+  if (last === undefined) return true;
+  return mode === "manual" && last === "custody_by_organization";
 }
 
 /** Transições possíveis (o gatilho do banco aplica a mesma tabela). */
@@ -163,7 +194,7 @@ export type CustodyTransferView = {
   status: CustodyStatus;
   statusLabel: string;
   events: {
-    kind: CustodyEventKind;
+    kind: StoredCustodyEventKind;
     label: string;
     note: string | null;
     recordedAt: string;

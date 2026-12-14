@@ -6,6 +6,8 @@
  */
 import {
   allowedCustodyEvents,
+  canLinkSuccessor,
+  hasCustodySuccessor,
   custodyEventSchema,
   deriveCustodyStatus,
   inventoryDigestSource,
@@ -112,5 +114,28 @@ describe("termo manual e encerramento", () => {
       custodianNote: "Guarda pela organização, arquivo do RH.",
     });
     expect(parsed.custodianNote).toBe("Guarda pela organização, arquivo do RH.");
+  });
+});
+
+describe("sucessor ligado depois (revisão)", () => {
+  it("successor_designated dá sucessor ao termo e volta a aguardar o aceite", () => {
+    const events = [{ kind: "successor_designated" as const }];
+    expect(hasCustodySuccessor(null, events)).toBe(true);
+    expect(deriveCustodyStatus(true, events)).toBe("pending_acceptance");
+  });
+  it("liga automático só sem evento; manual também depois da guarda", () => {
+    expect(canLinkSuccessor(false, [], "automatic")).toBe(true);
+    const custody = [{ kind: "custody_by_organization" as const }];
+    expect(canLinkSuccessor(false, custody, "automatic")).toBe(false);
+    expect(canLinkSuccessor(false, custody, "manual")).toBe(true);
+    expect(canLinkSuccessor(true, [], "manual")).toBe(false);
+    expect(canLinkSuccessor(false, [{ kind: "cancelled" as const }], "manual")).toBe(
+      false,
+    );
+  });
+  it("o REST não aceita successor_designated", () => {
+    expect(custodyEventSchema.safeParse({ kind: "successor_designated" }).success).toBe(
+      false,
+    );
   });
 });
