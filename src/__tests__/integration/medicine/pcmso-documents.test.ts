@@ -201,8 +201,10 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       cycleStart: "2026-11-01",
     });
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
-    // v7 (PCMSO definitivo) mantém o plano por tipo e o cronograma da v5.
-    expect(content.schemaVersion).toBe(7);
+    // v8 (PCMSO definitivo + cronograma anual do ciclo) mantém o plano por tipo; sem ciclo
+    // cadastrado, o cronograma anual é a programação derivada da v7, com aviso.
+    expect(content.schemaVersion).toBe(8);
+    expect(content.annualActionSchedule.source).toBe("derived");
     // v7: estrutura do tenant (unidade, GES × função, previsto × ativos) e anexos por GES, sem
     // nada do outro tenant; sem PCMSO assinado, o controle de revisões só tem a prévia.
     expect(content.establishments!.items.map((u) => u.name)).toEqual(["WU A"]);

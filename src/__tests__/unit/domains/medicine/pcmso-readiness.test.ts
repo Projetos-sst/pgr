@@ -447,6 +447,39 @@ describe("checkPcmsoReadiness", () => {
     expect(texts.message).not.toMatch(/sem revisão do médico/);
   });
 
+  it("cronograma anual (F5b §8.1): sem ciclo ou em rascunho só avisa, com link; aprovado, nada", () => {
+    const missing = checkPcmsoReadiness(
+      input({ annualActionCycle: { startMonth: "2027-03-01", status: null } }),
+    );
+    expect(codes(missing, "warning")).toContain("annual_schedule_missing");
+    expect(missing.ready).toBe(true);
+    const item = missing.items.find((i) => i.code === "annual_schedule_missing")!;
+    expect(item.message).toMatch(
+      /começando em 03\/2027.*programação derivada.*Não impede a prévia/,
+    );
+    expect(item.href).toBe(`/companies/${COMPANY}/pcmso-action-schedule`);
+    const draft = checkPcmsoReadiness(
+      input({ annualActionCycle: { startMonth: "2027-03-01", status: "draft" } }),
+    );
+    expect(codes(draft, "warning")).toContain("annual_schedule_not_baselined");
+    expect(draft.ready).toBe(true);
+    expect(codes(draft, "blocking")).toEqual([]);
+    for (const status of ["baselined", "closed"] as const)
+      expect(
+        checkPcmsoReadiness(
+          input({ annualActionCycle: { startMonth: "2027-03-01", status } }),
+        )
+          .items.map((i) => i.code)
+          .filter((c) => c.startsWith("annual_schedule")),
+      ).toEqual([]);
+    // Não conferido: nenhum aviso.
+    expect(
+      checkPcmsoReadiness(input()).items.some((i) =>
+        i.code.startsWith("annual_schedule"),
+      ),
+    ).toBe(false);
+  });
+
   it("todo item traz referência", () => {
     for (const item of checkPcmsoReadiness(input({ coordinator: null })).items)
       expect(item.reference).toMatch(/NR-7|MED-|SEG-/);

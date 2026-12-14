@@ -15,7 +15,10 @@ import {
   type ScheduleFacts,
   type TargetInput,
 } from "@/shared/domains/medicine/action-schedule";
-import type { PcmsoCompositionInput } from "@/shared/domains/medicine/pcmso-composition";
+import type {
+  PcmsoActionCycleSource,
+  PcmsoCompositionInput,
+} from "@/shared/domains/medicine/pcmso-composition";
 
 export const DOC_SAMPLE_MARK = "EXEMPLO";
 
@@ -547,5 +550,17 @@ export function cycleScenario(
     facts,
     basis: status === "draft" ? null : { factsBefore: d(-1, 26), activeOn: d(-1, 25) },
     asOf: d(7, 15),
+  };
+}
+
+/** Fonte do PCMSO v8 a partir do cenário (só o que a composição recebe; sem fatos). */
+export function pcmsoCycleSource(scenario: CycleScenario): PcmsoActionCycleSource {
+  return {
+    cycle: scenario.cycle,
+    actions: scenario.actions,
+    events: scenario.events,
+    targets: scenario.targets,
+    basis: scenario.basis,
+    asOf: `${scenario.cycle.startMonth.slice(0, 7)}-01`,
   };
 }

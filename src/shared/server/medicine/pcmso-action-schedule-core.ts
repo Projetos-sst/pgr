@@ -53,6 +53,7 @@ import {
   suggestDefaultActions,
 } from "@/shared/domains/medicine/action-schedule-suggestions";
 import { buildNominalSchedule } from "@/shared/domains/medicine/nominal-schedule";
+import type { PcmsoActionCycleSource } from "@/shared/domains/medicine/pcmso-composition";
 import { medicalSourceFingerprint } from "@/shared/domains/medicine/source-fingerprint";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -616,6 +617,64 @@ export async function getActionScheduleDocument(
     companyId: data.cycle.companyId,
     view,
     pending: aggregatePending(items),
+  };
+}
+
+/**
+ * Fonte do cronograma anual do PCMSO v8 (§8.1): o ciclo cadastrado da empresa que começa no mês da
+ * data-base. Aprovado/encerrado: metas congeladas. Rascunho: metas PROVISÓRIAS, as mesmas que a
+ * aprovação congelaria na data da prévia (mesma regra de `baselineActionCycle`); sem plano de
+ * exames aprovado, sem metas. Sem ciclo → `null` (o PCMSO usa a programação derivada, com aviso).
+ */
+export async function pcmsoActionCycleSource(
+  ctx: TenantContext,
+  company: string,
+  cycleStart: string,
+  today: string,
+): Promise<PcmsoActionCycleSource | null> {
+  const data = await repo.findCycleDataByStartMonth(
+    ctx,
+    companyId(company),
+    monthStartDate(cycleStart),
+  );
+  if (!data) return null;
+  const actions = data.actions.map(actionInput);
+  let targets = data.targets.map(targetInput);
+  let basis = baselineBasis(data.events);
+  if (data.cycle.status === "draft") {
+    const nominalActions = data.actions.filter((a) => a.sourceKind === "nominal_exams");
+    const start = monthStartDate(data.cycle.startMonth);
+    const factsBefore = baselineFactsBefore(today, start);
+    const nominal = nominalActions.length
+      ? await nominalForCycle(ctx, data.cycle, { factsBefore, today: start })
+      : null;
+    if (nominal) {
+      const built = examTargetsFromNominal({
+        schedule: nominal.schedule,
+        planItems: nominal.planItems,
+        employees: nominal.sources.employees,
+        examsByEmployee: nominal.sources.examsByEmployee,
+        proceduresByEmployee: nominal.sources.proceduresByEmployee,
+        companyId: data.cycle.companyId,
+        startMonth: data.cycle.startMonth,
+        actions: nominalActions.map((a) => ({
+          id: a.id,
+          examType: a.examType as "admissional" | "periodic" | null,
+          examScope: a.examScope as "clinical" | "complementary" | null,
+        })),
+      });
+      // Ids sintéticos: as metas provisórias não existem no banco e não vão para o conteúdo.
+      targets = built.targets.map((t, i) => ({ ...t, id: `provisional-${i}` }));
+      basis = { factsBefore, activeOn: today };
+    }
+  }
+  return {
+    cycle: cycleInput(data.cycle),
+    actions,
+    events: data.events.map(eventInput),
+    targets,
+    basis,
+    asOf: today,
   };
 }
 

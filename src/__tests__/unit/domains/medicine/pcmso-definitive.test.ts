@@ -579,7 +579,7 @@ function input(overrides: Partial<PcmsoCompositionInput> = {}): PcmsoComposition
   };
 }
 
-describe("PDF do PCMSO definitivo (v7)", () => {
+describe("PDF do PCMSO definitivo (v7; conteúdo atual v8)", () => {
   const options = {
     version: 4,
     contentSha256: "c".repeat(64),
@@ -610,22 +610,24 @@ describe("PDF do PCMSO definitivo (v7)", () => {
       ">15. Condutas</h2>",
       ">16. Atividades críticas e aptidões específicas</h2>",
       ">17. Programa anual de ações de saúde</h2>",
-      ">18. Campanhas de saúde</h2>",
-      ">19. Imunização ligada a riscos ocupacionais</h2>",
-      ">20. Ações educativas</h2>",
-      ">21. Visitas e inspeções aos locais de trabalho</h2>",
-      ">22. Primeiros socorros e encaminhamentos</h2>",
-      ">23. Guarda da documentação e sigilo</h2>",
-      ">24. Responsabilidades</h2>",
-      ">25. Profissionais</h2>",
-      ">26. Cronograma nominal de exames</h2>",
-      ">27. Cronograma anual de ações</h2>",
-      ">28. Considerações finais</h2>",
-      ">29. Relatório analítico</h2>",
-      ">30. Pendências</h2>",
-      ">31. Anexos por GES</h2>",
-      ">32. Validação e assinatura do médico responsável</h2>",
-      ">33. Ciência da organização</h2>",
+      // v8 (F5b): o plano de ações do ciclo (5W1H) entra depois do programa anual.
+      ">18. Plano de ações do ciclo (5W1H)</h2>",
+      ">19. Campanhas de saúde</h2>",
+      ">20. Imunização ligada a riscos ocupacionais</h2>",
+      ">21. Ações educativas</h2>",
+      ">22. Visitas e inspeções aos locais de trabalho</h2>",
+      ">23. Primeiros socorros e encaminhamentos</h2>",
+      ">24. Guarda da documentação e sigilo</h2>",
+      ">25. Responsabilidades</h2>",
+      ">26. Profissionais</h2>",
+      ">27. Cronograma nominal de exames</h2>",
+      ">28. Cronograma anual de ações</h2>",
+      ">29. Considerações finais</h2>",
+      ">30. Relatório analítico</h2>",
+      ">31. Pendências</h2>",
+      ">32. Anexos por GES</h2>",
+      ">33. Validação e assinatura do médico responsável</h2>",
+      ">34. Ciência da organização</h2>",
     ];
     let last = -1;
     for (const marker of order) {

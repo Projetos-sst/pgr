@@ -188,7 +188,7 @@ describe("critérios de interpretação (NOB-153)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(7);
+    expect(content.schemaVersion).toBe(8);
     expect(content.interpretation.reference).toBe("NR-7 7.5.4 c");
     expect(content.interpretation.authorship).toMatch(/não gera nem sugere/);
     expect(content.interpretation.items).toEqual([
@@ -254,7 +254,7 @@ describe("texto-base, logo e citação do relatório (v4, NOB-109)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(7);
+    expect(content.schemaVersion).toBe(8);
     expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
     expect(content.textTemplate.blocks.map((b) => b.key)).toEqual(
       PCMSO_TEXT_BLOCKS.map((b) => b.key),
@@ -521,7 +521,7 @@ describe("campanhas de saúde da empresa (v6, NOB-108)", () => {
         ],
       }),
     );
-    expect(content.schemaVersion).toBe(7);
+    expect(content.schemaVersion).toBe(8);
     expect(content.healthCampaigns.items.map((c) => [c.theme, c.statusLabel])).toEqual([
       ["Cruza o início", "Realizada"],
       ["Ação própria", "Em andamento"],

@@ -34,6 +34,7 @@ import { getLatestFinalizedAnalyticalReport } from "@/shared/db/repositories/pcm
 import { isTenantCompanyLogoPath } from "@/shared/domains/pgr/company-logo";
 
 import { currentCriteria } from "./interpretation-criteria-core";
+import { pcmsoActionCycleSource } from "./pcmso-action-schedule-core";
 import { getPcmsoReadinessOn } from "./pcmso-readiness-core";
 import { healthCampaignsInCycle } from "./health-campaigns-core";
 import { currentTextBlocks } from "./pcmso-text-blocks-core";
@@ -118,6 +119,8 @@ export async function generateDocument(
     ? await getMedicoById(ctx.tenantId, plan.approvedByMedicoId)
     : null;
   const live = sources.filter((source) => !source.superseded);
+  // v8 (F5b §8.1): cronograma anual do ciclo cadastrado que começa no mês da data-base.
+  const actionCycle = await pcmsoActionCycleSource(ctx, id, cycleStart, today);
 
   const content = composePcmso({
     cycleStart,
@@ -257,6 +260,7 @@ export async function generateDocument(
       changeKind: item.changeKind,
       replaceReason: item.replaceReason,
     })),
+    actionCycle,
     pendingSections: readiness.items.filter((item) => item.severity === "not_available"),
   });
 

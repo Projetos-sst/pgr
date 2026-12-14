@@ -39,6 +39,7 @@ import {
   approvedPlannedProcedures,
   currentCriteria,
 } from "./interpretation-criteria-core";
+import { findCycleByStartMonth } from "@/shared/db/repositories/pcmso-action-schedule";
 import { healthCampaignsInCycle } from "./health-campaigns-core";
 import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
@@ -100,6 +101,7 @@ export async function getPcmsoReadinessOn(
     campaigns,
     structure,
     absenceDeclarations,
+    actionCycle,
   ] = await Promise.all([
     listCoordinatorAssignments(ctx, id),
     listEmployees(ctx.tenantId, { companyId: id, status: "active", pageSize: 1 }),
@@ -116,6 +118,8 @@ export async function getPcmsoReadinessOn(
     // Situação do inventário de riscos por GES (v7): estrutura e declarações de inexistência.
     loadPcmsoStructureSources(ctx, id),
     listRiskAbsenceDeclarations(ctx, id),
+    // Cronograma anual (F5b §8.1): o ciclo cadastrado que começa no mês da data-base.
+    findCycleByStartMonth(ctx, id, `${cycle.start.slice(0, 7)}-01`),
   ]);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const draft = plans.find((plan) => plan.status === "draft") ?? null;
@@ -186,6 +190,10 @@ export async function getPcmsoReadinessOn(
     analyticalReportCited: finalized ? { version: finalized.version } : null,
     textBlocksOnDefault: pcmsoTextBlocksOnDefault(texts),
     healthActionsTextOutdated: healthActionsTextPredatesCampaigns(texts),
+    annualActionCycle: {
+      startMonth: `${cycle.start.slice(0, 7)}-01`,
+      status: actionCycle?.status ?? null,
+    },
     healthCampaigns: {
       cycleStart: cycle.start,
       cycleEnd: cycle.end,

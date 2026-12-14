@@ -3,6 +3,18 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import type { ExamType } from "../pgr/health-exams";
+import {
+  buildActionScheduleView,
+  EMPTY_FACTS,
+  type ActionInput,
+  type CycleInput,
+  type EventInput,
+  type TargetInput,
+} from "./action-schedule";
+import {
+  pcmsoDerivedAnnualSchedule,
+  pcmsoRegisteredAnnualSchedule,
+} from "./action-schedule-documents";
 import { examPlanByType } from "./exam-plan";
 import { CLINICAL_EXAM_NOTE, isClinicalExamProcedure } from "./exam-rules";
 import {
@@ -68,6 +80,10 @@ import {
 // v7 (PCMSO definitivo; matriz dos modelos do médico, seção 6): identificação completa, unidades,
 // jornadas, efetivo por GES e função, anexos por GES, controle de revisões, guarda (240 meses),
 // cronograma anual de ações e a natureza do relatório analítico. Chaves novas, as antigas intactas.
+// v8 (NOB-110, F5b §8.1): o cronograma anual de ações vem do ciclo cadastrado da empresa que começa
+// no mês da data-base (`source: "registered_cycle"`, só o programado, com o plano 5W1H); sem ciclo,
+// a programação derivada da v7 com o aviso (`source: "derived"`). Só `annualActionSchedule` muda;
+// as prévias v1 a v7 arquivadas não são recompostas e renderizam como antes.
 /**
  * Fonte de riscos usada no PCMSO, com a origem explícita (NOB-111): "PGR interno" ou "PGR externo
  * validado". Externa sem risco validado nunca recebe o rótulo de validada.
@@ -93,7 +109,7 @@ export function riskBasisOrigin(sources: readonly PcmsoRiskSource[]): string {
   return labels.length ? labels.join(" e ") : "Nenhuma fonte com risco validado";
 }
 
-export const PCMSO_CONTENT_SCHEMA_VERSION = 7;
+export const PCMSO_CONTENT_SCHEMA_VERSION = 8;
 export const PCMSO_PREVIEW_NOTICE =
   "PRÉVIA — documento sem assinatura do médico responsável e sem validade legal (MED-12).";
 
@@ -212,10 +228,52 @@ export type PcmsoCompositionInput = {
   riskInventory?: PcmsoRiskInventorySource | null;
   /** v7: PCMSOs assinados registrados da empresa, do mais antigo ao mais recente. */
   signedRevisions?: readonly PcmsoSignedRevisionSource[] | null;
+  /**
+   * v8: ciclo cadastrado do cronograma anual de ações que começa no mês da data-base (F5b §8.1).
+   * Ausente/`null` = sem ciclo: programação derivada (v7) com o aviso.
+   */
+  actionCycle?: PcmsoActionCycleSource | null;
   pendingSections: PcmsoReadinessItem[];
 };
 
+/**
+ * Ciclo cadastrado para o PCMSO v8: as mesmas entradas da visão da F5a (`buildActionScheduleView`).
+ * Rascunho: metas provisórias (as que a aprovação congelaria na data da prévia). Só ids, datas e
+ * códigos; nenhuma meta individual vai para o conteúdo (só a contagem por mês).
+ */
+export type PcmsoActionCycleSource = {
+  cycle: CycleInput;
+  actions: readonly ActionInput[];
+  events: readonly EventInput[];
+  targets: readonly TargetInput[];
+  basis: { factsBefore: string; activeOn: string } | null;
+  /** Data da prévia (America/Sao_Paulo). */
+  asOf: string;
+};
+
 export type PcmsoContent = ReturnType<typeof composePcmso>;
+
+/** Cronograma anual do PCMSO v8: o ciclo cadastrado (só o programado) ou o derivado com aviso. */
+function annualActionScheduleV8(
+  input: PcmsoCompositionInput,
+  derived: () => ReturnType<typeof pcmsoAnnualActionSchedule>,
+) {
+  const source = input.actionCycle;
+  if (!source) return pcmsoDerivedAnnualSchedule(derived());
+  // Só o programado: os fatos não entram (EMPTY_FACTS); o realizado fica no acompanhamento e no
+  // relatório analítico.
+  return pcmsoRegisteredAnnualSchedule(
+    buildActionScheduleView({
+      cycle: source.cycle,
+      actions: source.actions,
+      events: source.events,
+      targets: source.targets,
+      facts: EMPTY_FACTS,
+      asOf: source.asOf,
+      basis: source.basis,
+    }),
+  );
+}
 
 /** Ciclo de planejamento de 12 meses a partir da data-base (MED-14), limites inclusivos. */
 export function planningCycleFor(cycleStart: string): { start: string; end: string } {
@@ -437,12 +495,14 @@ export function composePcmso(input: PcmsoCompositionInput) {
     }),
     revisionHistory: pcmsoRevisionHistory(input.signedRevisions ?? []),
     recordRetention: pcmsoRecordRetention(),
-    annualActionSchedule: pcmsoAnnualActionSchedule({
-      cycle: planningCycle,
-      scheduleRows: built ? built.rows : null,
-      campaigns,
-      lastFinalizedReportPeriodEnd: input.analyticalReport?.periodEnd ?? null,
-    }),
+    annualActionSchedule: annualActionScheduleV8(input, () =>
+      pcmsoAnnualActionSchedule({
+        cycle: planningCycle,
+        scheduleRows: built ? built.rows : null,
+        campaigns,
+        lastFinalizedReportPeriodEnd: input.analyticalReport?.periodEnd ?? null,
+      }),
+    ),
     analyticalReportOwnership: ANALYTICAL_REPORT_OWNERSHIP,
     pendingSections: input.pendingSections.map(({ code, message, reference }) => ({
       code,

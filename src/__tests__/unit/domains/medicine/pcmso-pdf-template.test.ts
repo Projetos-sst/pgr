@@ -339,7 +339,7 @@ describe("buildPcmsoPdfHtml", () => {
       }),
     ) as unknown as ArchivedPcmsoContent;
     const html = buildPcmsoPdfHtml(v5, options);
-    expect(html).toContain("esquema v7");
+    expect(html).toContain("esquema v8");
     expect(html).toContain("Planejamento dos exames");
     expect(html).toContain("Exames do plano aprovado em cada tipo de exame ocupacional");
     expect(html).toContain("A cada 12 meses");

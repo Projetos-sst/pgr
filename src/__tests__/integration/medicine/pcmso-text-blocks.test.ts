@@ -361,7 +361,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     const content = (await getDocument(staff, created.id)).content as PcmsoContent;
     // Texto-base entrou na v4; a v5 (plano por tipo e cronograma, P2), a v6 (campanhas de saúde,
     // NOB-108) e a v7 (PCMSO definitivo, com blocos novos) mantêm os blocos.
-    expect(content.schemaVersion).toBe(7);
+    expect(content.schemaVersion).toBe(8);
     expect(content.textTemplate.version).toBe(PCMSO_TEXT_TEMPLATE_VERSION);
     expect(
       content.textTemplate.blocks.find((b) => b.key === "methodology"),

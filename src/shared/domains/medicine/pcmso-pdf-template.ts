@@ -7,7 +7,8 @@ import { PCMSO_TEXT_SOURCE_LABELS, type PcmsoTextSource } from "./pcmso-text-tem
  * (imutável, com SHA-256). Puro: sem rede, sem banco; o logo chega pronto como data URI (ou não
  * chega). Aceita prévias v1–v6: campos ausentes são omitidos, nunca inventados — em especial, o
  * texto-base (v4), o plano por tipo e o cronograma nominal (v5) e as campanhas de saúde da empresa
- * (v6) só aparecem se estiverem no conteúdo arquivado. O PCMSO não tem dado clínico
+ * (v6) só aparecem se estiverem no conteúdo arquivado. v8 (F5b): o cronograma anual do ciclo
+ * cadastrado (só o programado) e o plano 5W1H; v1 a v7 saem exatamente como antes. O PCMSO não tem dado clínico
  * individual, e o template só lê os campos conhecidos do conteúdo.
  *
  * O PDF é prévia, não PCMSO assinado: faixa e marca d'água "PRÉVIA", rodapé com a faixa em toda
@@ -29,7 +30,7 @@ type ArchivedTextBlock = {
   authoredAt?: string | null;
 };
 
-/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 6). */
+/** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 8). */
 export type ArchivedPcmsoContent = {
   schemaVersion?: number;
   notice?: string;
@@ -287,13 +288,36 @@ export type ArchivedPcmsoContent = {
   };
   recordRetention?: { floorMonths?: number; reference?: string; text?: string };
   annualActionSchedule?: {
+    /** v8: ciclo cadastrado ou programação derivada (ausente nas prévias v7). */
+    source?: "registered_cycle" | "derived" | string;
+    notice?: string | null;
+    startMonth?: string;
+    endMonth?: string;
+    cycleStatus?: string;
+    cycleStatusLabel?: string;
+    baselinedAt?: string | null;
+    baselineSha256?: string | null;
+    basis?: string | null;
     months?: { key?: string; label?: string }[];
     rows?: {
+      item?: number;
+      category?: string;
       action?: string;
       responsible?: string;
       cells?: string[] | null;
       text?: string | null;
       status?: string | null;
+    }[];
+    plan5w1h?: {
+      item?: number;
+      category?: string;
+      what?: string;
+      who?: string;
+      how?: string;
+      where?: string;
+      why?: string;
+      when?: string;
+      addedAfterBaseline?: boolean;
     }[];
     legend?: string;
     overdueNote?: string | null;
@@ -1267,9 +1291,105 @@ function annualProgramSection(
   }<p class="small muted">O mês a mês das ações está no cronograma anual de ações.</p>`;
 }
 
+/** v8: o cronograma anual traz `source` (ciclo cadastrado ou derivado); v7 não traz. */
+function isV8Schedule(content: ArchivedPcmsoContent): boolean {
+  return (
+    typeof content.schemaVersion === "number" &&
+    content.schemaVersion >= 8 &&
+    typeof content.annualActionSchedule?.source === "string"
+  );
+}
+
+const monthLong = (key: string | undefined) =>
+  key && /^\d{4}-\d{2}/.test(key) ? `${key.slice(5, 7)}/${key.slice(0, 4)}` : "—";
+
+/** v8, ciclo cadastrado: só o programado (mês atual de cada slot e as marcas de reprogramação). */
+function registeredScheduleSection(
+  a: NonNullable<ArchivedPcmsoContent["annualActionSchedule"]>,
+): string {
+  const months = a.months ?? [];
+  const rows = a.rows ?? [];
+  const head = `<p class="body"><strong>Ciclo cadastrado:</strong> ${monthLong(a.startMonth)} a ${monthLong(
+    a.endMonth,
+  )} · situação: <strong>${text(a.cycleStatusLabel)}</strong>${
+    a.baselinedAt
+      ? ` · programação aprovada em ${formatDateBr(a.baselinedAt)} · SHA-256 da linha de base ${text(a.baselineSha256)}`
+      : ""
+  }.</p>`;
+  const draft = a.notice
+    ? `<div class="draft-band" role="note">Programação não aprovada</div><ul class="warn"><li>${text(a.notice)}</li></ul>`
+    : "";
+  const table = `<table class="grid annual registered"><thead><tr><th class="it">Item</th><th class="ac">Ação</th><th class="re">Responsável</th>${months
+    .map((m) => `<th class="m">${text(m.label)}</th>`)
+    .join("")}<th class="st">Programação</th></tr></thead><tbody>${rows
+    .map(
+      (r) =>
+        `<tr><td>${typeof r.item === "number" ? r.item : "—"}</td><td>${text(r.action)}${
+          r.category ? `<br><span class="small muted">${text(r.category)}</span>` : ""
+        }</td><td>${text(r.responsible)}</td>${
+          r.cells
+            ? r.cells
+                .map((c) => `<td class="m${c ? " on" : ""}">${text(c, "")}</td>`)
+                .join("")
+            : `<td class="span" colspan="${months.length}">${text(r.text)}</td>`
+        }<td>${text(r.status, "")}</td></tr>`,
+    )
+    .join("")}</tbody></table>`;
+  return `${head}${draft}${a.basis ? paragraphs(a.basis) : ""}${table}${paragraphs(a.legend)}${
+    a.overdueNote ? `<ul class="warn"><li>${text(a.overdueNote)}</li></ul>` : ""
+  }`;
+}
+
+/** v8: plano de ações do ciclo no formato 5W1H (Modelo A item 16; REQ-PC-11). */
+function plan5w1hSection(content: ArchivedPcmsoContent): string {
+  const a = content.annualActionSchedule;
+  if (!a || a.source !== "registered_cycle")
+    return NO_DATA(
+      `${text(a?.notice ?? "Cronograma anual não cadastrado.")} Sem ciclo cadastrado não há plano de ações 5W1H.`,
+    );
+  const plan = a.plan5w1h ?? [];
+  if (!plan.length) return NO_DATA("Nenhuma ação cadastrada no ciclo.");
+  return `${a.notice ? `<div class="draft-band" role="note">Programação não aprovada</div>` : ""}<table class="grid plan5w1h"><thead><tr><th class="it">Item</th><th>O quê</th><th>Quem</th><th>Como</th><th>Onde</th><th>Por quê</th><th class="wh">Quando</th></tr></thead><tbody>${plan
+    .map(
+      (r) =>
+        `<tr><td>${typeof r.item === "number" ? r.item : "—"}</td><td><strong>${text(r.what)}</strong>${
+          r.category ? `<br><span class="small muted">${text(r.category)}</span>` : ""
+        }${r.addedAfterBaseline ? `<br><span class="small muted">acrescentada após a aprovação</span>` : ""}</td><td>${text(
+          r.who,
+        )}</td><td>${text(r.how)}</td><td>${text(r.where)}</td><td>${text(r.why)}</td><td>${text(r.when)}</td></tr>`,
+    )
+    .join("")}</tbody></table>`;
+}
+
+const PLAN_5W1H_POINTER =
+  '<p class="small muted">As ações programadas no ciclo, com responsável e mês, estão no plano de ações do ciclo (5W1H) e no cronograma anual de ações.</p>';
+
+const SCHEDULE_V8_STYLE = `
+.draft-band { border: 1.5px solid #b45309; color: #7c4a03; background: #fff7ed; font-weight: 700; text-align: center; padding: 3px 6px; margin: 4px 0; font-size: 10px; }
+table.annual.registered th.it { width: 4%; }
+table.annual.registered th.ac { width: 22%; }
+table.annual.registered th.re { width: 11%; }
+table.annual.registered th.st { width: 12%; }
+table.plan5w1h { font-size: 7.5px; table-layout: fixed; }
+table.plan5w1h th.it { width: 4%; }
+table.plan5w1h th.wh { width: 13%; }
+`;
+
 function annualScheduleSection(content: ArchivedPcmsoContent): string {
   const a = content.annualActionSchedule;
   if (!a) return NO_DATA("Prévia sem cronograma anual.");
+  if (isV8Schedule(content) && a.source === "registered_cycle")
+    return registeredScheduleSection(a);
+  const derived =
+    isV8Schedule(content) && a.notice
+      ? `<ul class="warn"><li>${text(a.notice)}</li></ul>`
+      : "";
+  return `${derived}${derivedScheduleTable(a)}`;
+}
+
+function derivedScheduleTable(
+  a: NonNullable<ArchivedPcmsoContent["annualActionSchedule"]>,
+): string {
   const months = a.months ?? [];
   const rows = a.rows ?? [];
   return `<table class="grid annual"><thead><tr><th class="ac">Ação</th><th class="re">Responsável</th>${months
@@ -1478,6 +1598,9 @@ function definitiveSections(content: ArchivedPcmsoContent): Section[] {
   const block = blockRenderer(content, used);
   const orBlock = (key: string) =>
     block(key) || NO_DATA("Texto-base não disponível nesta prévia.");
+  // v8: tabela 5W1H do ciclo e os blocos de imunização, educativas e inspeções remetem a ela.
+  const v8 = isV8Schedule(content);
+  const pointer = v8 ? PLAN_5W1H_POINTER : "";
   const list: Section[] = [
     { id: "introducao", title: "Introdução", html: orBlock("introduction") },
     { id: "objetivos", title: "Objetivos", html: orBlock("objective") },
@@ -1532,6 +1655,15 @@ function definitiveSections(content: ArchivedPcmsoContent): Section[] {
       title: "Programa anual de ações de saúde",
       html: annualProgramSection(content, block),
     },
+    ...(v8
+      ? [
+          {
+            id: "plano-acoes",
+            title: "Plano de ações do ciclo (5W1H)",
+            html: plan5w1hSection(content),
+          },
+        ]
+      : []),
     {
       id: "campanhas",
       title: "Campanhas de saúde",
@@ -1540,17 +1672,17 @@ function definitiveSections(content: ArchivedPcmsoContent): Section[] {
     {
       id: "imunizacao",
       title: "Imunização ligada a riscos ocupacionais",
-      html: orBlock("immunization"),
+      html: `${orBlock("immunization")}${pointer}`,
     },
     {
       id: "acoes-educativas",
       title: "Ações educativas",
-      html: orBlock("educational_actions"),
+      html: `${orBlock("educational_actions")}${pointer}`,
     },
     {
       id: "inspecoes",
       title: "Visitas e inspeções aos locais de trabalho",
-      html: orBlock("workplace_inspections"),
+      html: `${orBlock("workplace_inspections")}${pointer}`,
     },
     {
       id: "primeiros-socorros",
@@ -1637,7 +1769,7 @@ function definitiveHtml(
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
 <title>PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
-<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}${SCHEDULE_V7_STYLE}</style></head><body>
+<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}${SCHEDULE_V7_STYLE}${isV8Schedule(content) ? SCHEDULE_V8_STYLE : ""}</style></head><body>
 <div class="watermark" aria-hidden="true">PRÉVIA</div>
 <div class="content definitive">
 <div class="cover">
