@@ -36,6 +36,7 @@ import {
   type SourceFreshness,
 } from "./risk-sources";
 import { isClinicalExamProcedure } from "./exam-rules";
+import { PCMSO_EXEMPT_ASO_NOTE } from "./pcmso-exemption";
 import {
   addMonths,
   admissionalTiming,
@@ -326,6 +327,11 @@ export type AsoFacts = {
     rqe?: string | null;
   } | null;
   coordinator: { name: string; registration: string; rqe: string | null } | null;
+  /**
+   * NOB-110 (F6c1): empresa dispensada do PCMSO hoje (NR-01 1.8.6). Só acrescenta um aviso da
+   * conferência (NR-7 7.7.3), fora do conteúdo e do hash do ASO. Ausente = não dispensada.
+   */
+  pcmsoExempt?: boolean;
   /**
    * Mais de uma designação de coordenador em vigor na data do exame (só alcançável fora do app).
    * O sistema não escolhe uma delas: a conferência bloqueia até a regularização.
@@ -1114,6 +1120,9 @@ export function asoClinicalPrerequisiteMessage(items: AsoReadinessItem[]): strin
 
 const REF = "NR-7 7.5.19.1";
 
+/** Aviso da conferência (F6c1, lacuna 1): empresa dispensada do PCMSO (NR-7 7.7.3). */
+export const PCMSO_EXEMPT_ASO_CODE = "pcmso_exempt";
+
 /** Aviso da conferência (F6a, lacuna 4): admissional feito depois da data de admissão. */
 export const ADMISSIONAL_AFTER_ADMISSION_CODE = "admissional_after_admission";
 
@@ -1412,6 +1421,10 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
       "Sem médico responsável pelo PCMSO designado na data do exame. A NR-7 pede o nome “se houver”; o Dr. Alcides pede o coordenador com RQE no ASO.",
       "NR-7 7.5.19.1 f; MED-01",
     );
+  // NOB-110 (F6c1): o aviso acima segue igual (está no conteúdo arquivado e no hash); a dispensa
+  // é outro aviso, só da conferência.
+  if (!facts.coordinatorOverlap && !facts.coordinator && facts.pcmsoExempt)
+    warn(PCMSO_EXEMPT_ASO_CODE, "f", PCMSO_EXEMPT_ASO_NOTE, "NR-7 7.7.3; NR-01 1.8.6");
 
   // NOB-110 (F2b, D3.1): sem o registro clínico do examinador, a prévia só avisa; a confirmação de
   // apto/inapto e o ASO assinado do fluxo A é que são recusados (repositório e banco, 0110).
@@ -1635,13 +1648,14 @@ export function composeAso(facts: AsoFacts) {
     // O aviso do registro clínico (F2b) é da conferência, não do documento: o ASO não fala do
     // prontuário, e registrar o atendimento depois não desatualiza a prévia já gerada.
     // O aviso do admissional depois da admissão (F6a) também é só da conferência: o conteúdo e o
-    // hash do documento não mudam.
+    // hash do documento não mudam. Idem o da dispensa do PCMSO (F6c1, NR-7 7.7.3).
     warnings: readiness
       .filter(
         (i) =>
           i.severity === "warning" &&
           i.code !== EXAMINER_CLINICAL_RECORD_MISSING_CODE &&
-          i.code !== ADMISSIONAL_AFTER_ADMISSION_CODE,
+          i.code !== ADMISSIONAL_AFTER_ADMISSION_CODE &&
+          i.code !== PCMSO_EXEMPT_ASO_CODE,
       )
       .map(({ code, message, reference }) => ({ code, message, reference })),
   };

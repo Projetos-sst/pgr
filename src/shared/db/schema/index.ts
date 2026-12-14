@@ -500,3 +500,7 @@ export {
   type MedicalRecordCustodyTransfer,
   type MedicalRecordCustodyTransferEvent,
 } from "./medical-record-custody";
+export {
+  companyPcmsoExemptionDeclarations,
+  type CompanyPcmsoExemptionDeclaration,
+} from "./pcmso-exemption";

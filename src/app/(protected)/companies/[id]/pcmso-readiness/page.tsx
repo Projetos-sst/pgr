@@ -8,8 +8,10 @@ import type {
 } from "@/shared/domains/medicine/pcmso-readiness";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getPcmsoReadinessAction } from "@/shared/server/actions/medicine/pcmso-readiness";
+import { getPcmsoExemptionAction } from "@/shared/server/actions/medicine/pcmso-exemption";
 
 import { PageHeader } from "../../../_ui/list";
+import { ExemptionSection } from "./exemption-section";
 
 export const dynamic = "force-dynamic";
 
@@ -52,7 +54,7 @@ export default async function PcmsoReadinessPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const { id } = await params;
   const company = await getCompanyAction(id);
   if (!company.ok) notFound();
@@ -67,6 +69,7 @@ export default async function PcmsoReadinessPage({
       </div>
     );
   const { items, counts, ready } = result.data;
+  const exemption = await getPcmsoExemptionAction(id);
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -116,6 +119,12 @@ export default async function PcmsoReadinessPage({
       >
         Campanhas de saúde da empresa (plano anual e realização)
       </Link>
+
+      <ExemptionSection
+        companyId={id}
+        result={exemption}
+        canManage={ctx.role === "owner"}
+      />
 
       {SECTIONS.map(({ severity, title, tone }) => {
         const rows = items.filter((item) => item.severity === severity);

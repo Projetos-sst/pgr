@@ -38,6 +38,7 @@ import { z } from "zod";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 
+import { pcmsoExemptInForce } from "./pcmso-exemption-core";
 import { loadProposalSources } from "./exam-proposal-core";
 import {
   listCompanyGesJobRoles,
@@ -103,6 +104,11 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
   const approved = plans.find((plan) => plan.status === "approved");
   const plan = approved ? await getExamPlan(ctx, approved.id) : null;
   const examiner = data.examiner;
+  // NOB-110 (F6c1): sem coordenador, a dispensa do PCMSO em vigor vira aviso da conferência.
+  const pcmsoExempt =
+    !coordinator && inForce.kind !== "overlap"
+      ? await pcmsoExemptInForce(ctx, companyId)
+      : false;
 
   return {
     exam: {
@@ -137,6 +143,7 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
         }
       : null,
     coordinatorOverlap: inForce.kind === "overlap",
+    ...(pcmsoExempt ? { pcmsoExempt: true } : {}),
     coordinator: coordinator
       ? {
           name: coordinator.medicoName,

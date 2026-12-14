@@ -38,6 +38,11 @@ export type PcmsoReadinessInput = {
     riskGrade: number | null;
   };
   activeEmployees: number;
+  /**
+   * NOB-110 (F6c1, NR-01 1.8.6): texto da dispensa do PCMSO (declarada em vigor, condição que mudou
+   * ou vencida); ausente/`null` = sem aviso. Só avisa: nunca tira nem cria bloqueio.
+   */
+  pcmsoExemptionMessage?: string | null;
   coordinator: {
     medicoName: string;
     rqe: string | null;
@@ -476,6 +481,15 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
       `O ciclo do cronograma anual de ações de ${annualMonth} está em rascunho: a prévia sai com a faixa "Programação não aprovada" e a contagem provisória dos exames. Aprove a programação para guardar a linha de base. Não impede a prévia.`,
       "NR-7 7.5.4; MED-08 (cronograma anual de ações)",
       scheduleHref,
+    );
+
+  if (input.pcmsoExemptionMessage)
+    add(
+      "pcmso_exemption",
+      "warning",
+      input.pcmsoExemptionMessage,
+      "NR-01 1.8.6; NR-01 1.8.7.1",
+      `/companies/${input.companyId}/pcmso-readiness#dispensa`,
     );
 
   const counts = { blocking: 0, warning: 0, not_available: 0 };

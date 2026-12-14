@@ -41,6 +41,8 @@ import {
 } from "./interpretation-criteria-core";
 import { findCycleByStartMonth } from "@/shared/db/repositories/pcmso-action-schedule";
 import { healthCampaignsInCycle } from "./health-campaigns-core";
+import { getPcmsoExemption } from "./pcmso-exemption-core";
+import { pcmsoExemptionReadinessMessage } from "@/shared/domains/medicine/pcmso-exemption";
 import { currentTextBlocks } from "./pcmso-text-blocks-core";
 
 /**
@@ -121,6 +123,8 @@ export async function getPcmsoReadinessOn(
     // Cronograma anual (F5b §8.1): o ciclo cadastrado que começa no mês da data-base.
     findCycleByStartMonth(ctx, id, `${cycle.start.slice(0, 7)}-01`),
   ]);
+  // NOB-110 (F6c1): dispensa do PCMSO (NR-01 1.8.6) só como aviso; a conferência segue igual.
+  const exemption = await getPcmsoExemption(ctx, id);
   const approved = plans.find((plan) => plan.status === "approved") ?? null;
   const draft = plans.find((plan) => plan.status === "draft") ?? null;
   const inForce = coordinatorInForceOn(history, referenceDay);
@@ -159,6 +163,7 @@ export async function getPcmsoReadinessOn(
       riskGrade: company.riskGrade,
     },
     activeEmployees: active.total + onLeave.total,
+    pcmsoExemptionMessage: pcmsoExemptionReadinessMessage(exemption),
     coordinator: current
       ? {
           medicoName: current.medicoName,
