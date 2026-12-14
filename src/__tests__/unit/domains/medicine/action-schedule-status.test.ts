@@ -196,10 +196,32 @@ describe("situação na visão do ciclo", () => {
     });
     for (const a of [before, after]) {
       const row = view.rows.find((r) => r.actionId === a.id)!;
-      // Referência limitada ao último mês do ciclo: o último slot fica "no mês", nunca realizado.
-      expect(row.slots.map((s) => s.status)).toEqual(["overdue_unjustified", "due"]);
+      // Ciclo encerrado (asOf depois de fev/2028): o último mês também terminou; nenhum slot é
+      // realizado pela campanha fora do ciclo, e os dois ficam vencidos (nunca "a vencer").
+      expect(row.slots.map((s) => s.status)).toEqual([
+        "overdue_unjustified",
+        "overdue_unjustified",
+      ]);
       expect(row.slots.every((s) => s.realizedOn == null)).toBe(true);
     }
+  });
+
+  it("último mês do ciclo: 'a vencer' durante o mês, vencido depois do fim do ciclo", () => {
+    const last = sampleAction({ plannedMonths: ["2028-02-01"] });
+    const at = (asOf: string) =>
+      buildActionScheduleView({
+        cycle: SAMPLE_CYCLE,
+        actions: [last],
+        events: [],
+        targets: [],
+        facts: sampleFacts(),
+        asOf,
+      });
+    expect(at("2028-02-15").rows[0].slots[0].status).toBe("due");
+    const ended = at("2028-04-10");
+    expect(ended.rows[0].slots[0].status).toBe("overdue_unjustified");
+    // O mês de referência dos rótulos continua limitado ao ciclo.
+    expect(ended.refMonth).toBe("2028-02");
   });
 
   it("sob demanda: sem mês e só contagem por mês", () => {

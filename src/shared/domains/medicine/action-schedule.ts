@@ -218,6 +218,12 @@ export function monthOf(iso: string): string {
   return iso.slice(0, 7);
 }
 
+/** Mês seguinte ("2027-12" → "2028-01"). */
+export function monthAfter(month: string): string {
+  const [y, m] = month.slice(0, 7).split("-").map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
+}
+
 /** Primeiro dia do mês ("2027-03" ou "2027-03-15" → "2027-03-01"). */
 export function monthStartDate(monthOrDate: string): string {
   return `${monthOf(monthOrDate)}-01`;
@@ -976,6 +982,10 @@ export function buildActionScheduleView(input: {
   const endKey = months[11].key;
   const asOfMonth = monthOf(input.asOf);
   const refMonth = asOfMonth > endKey ? endKey : asOfMonth;
+  // Mês da SITUAÇÃO: depois do fim do ciclo todos os meses terminaram, inclusive o último; o
+  // programado não realizado fica vencido (não "a vencer" para sempre). `refMonth` continua
+  // limitado ao ciclo para os rótulos e os recortes "até o mês de referência".
+  const statusMonth = asOfMonth > endKey ? monthAfter(endKey) : asOfMonth;
   const factLimit = input.asOf < period.end ? input.asOf : period.end;
   const inCycleFact = (d: string) => within(d, period.start, factLimit);
   const match = matchExamTargets(input.targets, facts, input.asOf);
@@ -1014,6 +1024,7 @@ export function buildActionScheduleView(input: {
         employees,
         months,
         refMonth,
+        statusMonth,
         cycle,
       );
 
@@ -1076,7 +1087,7 @@ export function buildActionScheduleView(input: {
         cancelled: !!s.cancelled,
         justified: !!s.justification,
         inProgress: inProgress.has(s.original),
-        refMonth,
+        refMonth: statusMonth,
       });
       return {
         original: s.original,
@@ -1230,6 +1241,7 @@ function examTargetsRow(
   employees: Map<string, { status: string; dismissalDate: string | null }>,
   months: { key: string }[],
   refMonth: string,
+  statusMonth: string,
   cycle: CycleInput,
 ): ScheduleRow {
   const targets = allTargets.filter((t) => t.actionId === action.id);
@@ -1265,7 +1277,7 @@ function examTargetsRow(
   else if (dueUntilRef.length === 0) status = "planned";
   else if (realizedUntilRef < dueUntilRef.length)
     status = dueUntilRef.some(
-      (t) => monthOf(t.dueMonth) < refMonth && !match.byTarget.has(t.id),
+      (t) => monthOf(t.dueMonth) < statusMonth && !match.byTarget.has(t.id),
     )
       ? "partial"
       : "due";
