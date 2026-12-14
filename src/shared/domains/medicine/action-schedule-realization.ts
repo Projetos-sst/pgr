@@ -142,6 +142,12 @@ export type BaselineExamSummary = {
   onDemand: number;
   warnings: number;
   outOfCycle: number;
+  /**
+   * Linhas do nominal com a mesma chave de meta (trabalhador, tipo, procedimento, descrição,
+   * ocorrência), por exemplo item do GES sem função e item com a função para o mesmo procedimento:
+   * vira uma meta só (a de mês mais cedo) e a sobra é contada aqui.
+   */
+  duplicates: number;
 };
 
 function lastExam(
@@ -215,8 +221,9 @@ export function examTargetsFromNominal(input: {
     onDemand: 0,
     warnings: 0,
     outOfCycle: 0,
+    duplicates: 0,
   };
-  const targets: NewExamTarget[] = [];
+  const byKey = new Map<string, NewExamTarget>();
   for (const row of input.schedule.rows) {
     if (row.kind === "to_define") summary.toDefine += 1;
     if (row.kind === "on_demand") summary.onDemand += 1;
@@ -250,8 +257,7 @@ export function examTargetsFromNominal(input: {
           : lastProcedure(input.proceduresByEmployee[employee.id], input.companyId, item);
     if (!basisDate || !row.basis) continue;
     const dueMonth = `${month(row.dueOn)}-01`;
-    const carriedOver = month(row.dueOn) < start;
-    targets.push({
+    const target: NewExamTarget = {
       actionId: action.id,
       employeeId: employee.id,
       examType,
@@ -262,11 +268,29 @@ export function examTargetsFromNominal(input: {
       dueMonth,
       basis: row.basis,
       basisDate,
-      carriedOver,
-    });
+      carriedOver: month(row.dueOn) < start,
+    };
+    // Mesma chave da unicidade no banco (uq_pcmso_schedule_exam_targets).
+    const key = [
+      target.employeeId,
+      target.examType,
+      target.procedureCode,
+      target.otherDescription ?? "",
+      target.occurrence,
+    ].join("\u0000");
+    const previous = byKey.get(key);
+    if (previous) {
+      summary.duplicates += 1;
+      if (target.dueMonth < previous.dueMonth) byKey.set(key, target);
+      continue;
+    }
+    byKey.set(key, target);
+  }
+  const targets = [...byKey.values()];
+  for (const t of targets) {
     summary.targets += 1;
-    if (carriedOver) summary.carriedOver += 1;
-    summary.byAction[action.id] = (summary.byAction[action.id] ?? 0) + 1;
+    if (t.carriedOver) summary.carriedOver += 1;
+    summary.byAction[t.actionId] = (summary.byAction[t.actionId] ?? 0) + 1;
   }
   return { targets, summary };
 }

@@ -133,4 +133,44 @@ describe("metas a partir do cronograma nominal", () => {
     expect(summary.onDemand).toBe(1);
     expect(JSON.stringify(targets)).not.toContain("EXEMPLO Um");
   });
+
+  it("item do GES sem função e item com função para o mesmo procedimento: uma meta só, registrada no resumo", () => {
+    const overlapping = [item({}), item({ jobRole: "Op", periodicityMonths: 6 })];
+    const overlapSchedule = buildNominalSchedule({
+      companyId: COMPANY,
+      today: "2027-03-01",
+      cycle: { start: "2027-03-01", end: "2028-02-29" },
+      employees,
+      lastExamsByEmployee: examsByEmployee,
+      lastProceduresByEmployee: proceduresByEmployee,
+      planItems: overlapping,
+    });
+    const { targets, summary } = examTargetsFromNominal({
+      schedule: overlapSchedule,
+      planItems: overlapping,
+      employees,
+      examsByEmployee,
+      proceduresByEmployee,
+      companyId: COMPANY,
+      startMonth: "2027-03-01",
+      actions,
+    });
+    const keys = targets.map((t) =>
+      [
+        t.employeeId,
+        t.examType,
+        t.procedureCode,
+        t.otherDescription ?? "",
+        t.occurrence,
+      ].join("|"),
+    );
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(summary.duplicates).toBeGreaterThan(0);
+    expect(summary.targets).toBe(targets.length);
+    // Mantém o mês mais cedo entre as linhas sobrepostas (periodicidade menor).
+    const first = targets.find(
+      (t) => t.employeeId === "e1" && t.procedureCode === "0295" && t.occurrence === 0,
+    )!;
+    expect(first.dueMonth).toBe("2026-08-01");
+  });
 });
