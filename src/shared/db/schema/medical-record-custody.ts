@@ -34,13 +34,21 @@ const cpfPattern = sql.raw(`'${CPF_PATTERN_SOURCE}'`);
 const optionalNote = (col: SQLWrapper) =>
   sql`${col} is null or (char_length(btrim(${col})) between 1 and 1000 and ${col} !~ ${cpfPattern})`;
 
-/** A conta da sessão é a clínica (identidade verificada) do médico anterior ou do sucessor. */
+/**
+ * A conta da sessão é a clínica (identidade verificada) do médico anterior ou do sucessor (o da
+ * designação ligada no termo ou o ligado depois por `successor_designated`).
+ */
 const actorIsTransferDoctor = (orgId: SQLWrapper, transferId: SQLWrapper) =>
-  sql`exists (select 1 from public.medical_record_custody_transfers t
+  sql`(exists (select 1 from public.medical_record_custody_transfers t
     join public.pcmso_coordinator_assignments a on a.org_id = t.org_id
       and a.id in (t.from_assignment_id, t.to_assignment_id)
     where t.id = ${transferId} and t.org_id = ${orgId}
-      and a.medico_id in (select public.actor_clinical_medico_ids(t.org_id)))`;
+      and a.medico_id in (select public.actor_clinical_medico_ids(t.org_id)))
+  or exists (select 1 from public.medical_record_custody_transfer_events e
+    join public.pcmso_coordinator_assignments a on a.org_id = e.org_id
+      and a.id = e.successor_assignment_id
+    where e.transfer_id = ${transferId} and e.org_id = ${orgId} and e.kind = 'successor_designated'
+      and a.medico_id in (select public.actor_clinical_medico_ids(e.org_id))))`;
 
 /**
  * Termo de transferência de prontuários (NOB-110, F6b, lacuna 3; NR-7 7.6.1.2). Nasce na mesma
@@ -209,8 +217,10 @@ export const medicalRecordCustodyTransferItems = pgTable(
 
 /**
  * Eventos do termo (só inclusão): aceite, aceite com ressalvas e "não recebido" pela conta clínica
- * do sucessor (`medico_id` = quem aceitou); guarda pela organização e cancelamento pelo owner.
- * Transições conferidas por gatilho (mesma tabela do domínio).
+ * do sucessor (`medico_id` = quem aceitou); guarda pela organização e cancelamento pelo owner;
+ * `successor_designated` (owner) liga o sucessor a um termo aberto sem sucessor (encerramento antes
+ * da nova designação). Transições e "o médico é o sucessor" conferidos por gatilho (a policy não
+ * consulta a própria tabela).
  */
 export const medicalRecordCustodyTransferEvents = pgTable(
   "medical_record_custody_transfer_events",
@@ -228,10 +238,12 @@ export const medicalRecordCustodyTransferEvents = pgTable(
         | "not_received"
         | "custody_by_organization"
         | "cancelled"
+        | "successor_designated"
       >()
       .notNull(),
     note: text("note"),
     medicoId: uuid("medico_id"),
+    successorAssignmentId: uuid("successor_assignment_id"),
     actorUserId: text("actor_user_id").notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -250,19 +262,32 @@ export const medicalRecordCustodyTransferEvents = pgTable(
       columns: [t.medicoId, t.orgId],
       foreignColumns: [medicos.id, medicos.orgId],
     }).onDelete("restrict"),
+    foreignKey({
+      name: "fk_custody_transfer_events_successor",
+      columns: [t.successorAssignmentId, t.orgId, t.companyId],
+      foreignColumns: [
+        pcmsoCoordinatorAssignments.id,
+        pcmsoCoordinatorAssignments.orgId,
+        pcmsoCoordinatorAssignments.companyId,
+      ],
+    }).onDelete("restrict"),
     index("idx_custody_transfer_events_transfer").on(t.orgId, t.transferId, t.recordedAt),
     check(
       "ck_custody_transfer_events_kind",
-      sql`${t.kind} in ('accepted','accepted_with_reservations','not_received','custody_by_organization','cancelled')`,
+      sql`${t.kind} in ('accepted','accepted_with_reservations','not_received','custody_by_organization','cancelled','successor_designated')`,
     ),
     check(
       "ck_custody_transfer_events_medico",
       sql`(${t.kind} in ('accepted','accepted_with_reservations','not_received')) = (${t.medicoId} is not null)`,
     ),
     check(
+      "ck_custody_transfer_events_successor",
+      sql`(${t.kind} = 'successor_designated') = (${t.successorAssignmentId} is not null)`,
+    ),
+    check(
       "ck_custody_transfer_events_note",
       sql`(${t.note} is null or (char_length(btrim(${t.note})) between 10 and 2000 and ${t.note} !~ ${cpfPattern}))
-        and (${t.kind} = 'accepted' or ${t.note} is not null)`,
+        and (${t.kind} in ('accepted','successor_designated') or ${t.note} is not null)`,
     ),
     pgPolicy("custody_transfer_events_isolation", {
       for: "all",
@@ -288,13 +313,11 @@ export const medicalRecordCustodyTransferEvents = pgTable(
       as: "restrictive",
       for: "insert",
       to: appRuntimeRole,
+      // Sucessor: a conta clínica do `medico_id`; que ele é o sucessor do termo, o gatilho confere.
       withCheck: sql`${t.actorUserId} = ${actor} and (
         (${t.kind} in ('accepted','accepted_with_reservations','not_received')
-          and exists (select 1 from public.medical_record_custody_transfers tr
-            join public.pcmso_coordinator_assignments a on a.org_id = tr.org_id and a.id = tr.to_assignment_id
-            where tr.id = ${t.transferId} and tr.org_id = ${t.orgId} and a.medico_id = ${t.medicoId}
-              and a.medico_id in (select public.actor_clinical_medico_ids(tr.org_id))))
-        or (${t.kind} in ('custody_by_organization','cancelled') and ${actorIsOwner}))`,
+          and ${t.medicoId} in (select public.actor_clinical_medico_ids(${t.orgId})))
+        or (${t.kind} in ('custody_by_organization','cancelled','successor_designated') and ${actorIsOwner}))`,
     }),
   ],
 ).enableRLS();
