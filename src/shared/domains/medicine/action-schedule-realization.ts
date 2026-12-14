@@ -316,6 +316,8 @@ export function onDemandPendings(input: {
     returnedOn: string | null;
     cancelledAt: string | Date | null;
     returnExamId: string | null;
+    /** NOB-110 (F6a): base do vínculo (`late` = cumprido com atraso). */
+    returnExamLinkBasis?: "window" | "late" | null;
   }[];
   returnExams: Readonly<Record<string, readonly ReturnExamRef[]>>;
   dismissals: readonly {
@@ -358,7 +360,8 @@ export function onDemandPendings(input: {
   }
   for (const c of input.riskChanges ?? []) {
     if (!PENDING_RISK_CHANGE_STATUSES.includes(c.status)) continue;
-    if (c.effectiveOn > input.period.end) continue;
+    // Mudança posterior à data de referência (ou ao período) fica fora da visão.
+    if (c.effectiveOn > input.period.end || c.effectiveOn > input.today) continue;
     out.push({
       kind: "change_of_function",
       employeeId: c.employeeId,

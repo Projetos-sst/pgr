@@ -21,6 +21,8 @@ import {
   type CompanyModule,
 } from "@/shared/domains/platform/company-modules";
 import { companyModuleScope } from "../schema/module-policy";
+import { currentActor } from "../session-actor";
+import { recordSystemComparisonsTx } from "./employee-assignment-changes";
 
 export type ListEmployeesParams = PageParams & {
   module?: CompanyModule;
@@ -204,14 +206,25 @@ export async function createEmployee(
   );
 }
 
+/**
+ * Atualiza o funcionário. NOB-110 (F6a, lacuna 5): a troca de GES, função ou empresa entra no
+ * histórico de lotação pelo gatilho do banco, com a data da mudança `assignmentEffectiveOn` (não
+ * futura; sem ela, hoje). Na mesma transação, a comparação de riscos do sistema é gravada quando a
+ * empresa tem o módulo de Medicina. Nada bloqueia o RH (D5.6).
+ */
 export async function updateEmployee(
   orgId: string,
   id: string,
   input: EmployeeValues,
+  options: { assignmentEffectiveOn?: string } = {},
 ): Promise<Employee | null> {
   return auditedTenantWrite(orgId, "pgr.employees.write_rejected", () =>
     withOrg(orgId, async (tx) => {
       await assertReferences(tx, orgId, input);
+      if (options.assignmentEffectiveOn)
+        await tx.execute(
+          sql`select set_config('app.assignment_effective_on', ${options.assignmentEffectiveOn}, true)`,
+        );
       const [row] = await tx
         .update(employees)
         .set({
@@ -221,6 +234,7 @@ export async function updateEmployee(
         })
         .where(and(eq(employees.orgId, orgId), eq(employees.id, id)))
         .returning();
+      if (row) await recordSystemComparisonsTx(tx, orgId, row.id, currentActor());
       return row ?? null;
     }),
   );

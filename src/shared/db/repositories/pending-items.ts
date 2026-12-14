@@ -8,6 +8,7 @@ import type { PendingItemGroups } from "@/shared/domains/platform/pending-items"
 
 import { companies, controlMeasures, epiCatalog, epiStock, pgr, risks } from "../schema";
 import { withOrg } from "../with-org";
+import { orgRiskChangePendingsTx } from "./employee-assignment-changes";
 
 const CAP = 5;
 
@@ -71,7 +72,16 @@ export async function getPendingItems(orgId: string): Promise<PendingItemGroups>
       .orderBy(sql`${epiStock.balance} asc`)
       .limit(CAP);
 
+    const riskChanges = await orgRiskChangePendingsTx(tx, orgId, today);
+
     return {
+      riskChangeExamsPending: riskChanges.slice(0, CAP).map((r) => ({
+        id: r.changeId,
+        primary: r.employeeName,
+        secondary: `${r.statusLabel}${r.deadline ? ` · prazo ${r.deadline}` : ""}`,
+        href: `/employees/${r.employeeId}`,
+      })),
+      riskChangeExamsPendingTotal: riskChanges.length,
       pgrsExpired: pgrsExpired.map((r) => ({
         id: r.id,
         primary: r.company ?? "PGR",

@@ -22,6 +22,7 @@ import type {
 } from "@/shared/domains/medicine/action-schedule";
 import type { ReturnExamRef } from "@/shared/domains/medicine/absences";
 import { onDemandPendings } from "@/shared/domains/medicine/action-schedule-realization";
+import { companyRiskChangesTx } from "./employee-assignment-changes";
 import type { RiskGrade } from "@/shared/domains/medicine/nr7-schedule-rules";
 
 import { withOrg, type TenantTransaction } from "../with-org";
@@ -208,7 +209,8 @@ export async function loadScheduleFacts(
 
 /**
  * Para as pendências (§7.2): nome, função e GES dos trabalhadores e as pendências sob demanda
- * (retorno ao trabalho com exame pendente, demissional sem exame), só com datas.
+ * (retorno ao trabalho com exame pendente, demissional sem exame, mudança de riscos sem exame),
+ * só com datas.
  */
 export async function loadPendingSources(
   ctx: TenantContext,
@@ -260,6 +262,7 @@ export async function loadPendingSources(
         returnedOn: absences.returnedOn,
         cancelledAt: absences.cancelledAt,
         returnExamId: absences.returnExamId,
+        returnExamLinkBasis: absences.returnExamLinkBasis,
       })
       .from(absences)
       .where(and(eq(absences.orgId, orgId), eq(absences.companyId, companyId)));
@@ -345,6 +348,8 @@ export async function loadPendingSources(
       period,
       today,
       absences: absenceRows,
+      // NOB-110 (F6a, lacuna 5): mudanças de lotação com exame de mudança de riscos pendente.
+      riskChanges: await companyRiskChangesTx(tx, orgId, companyId, today),
       returnExams,
       dismissals: dismissed.map((r) => ({
         employeeId: r.id,

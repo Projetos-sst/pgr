@@ -58,6 +58,7 @@ export type AbsenceRow = Pick<
   | "cancelReason"
   | "createdAt"
   | "returnExamId"
+  | "returnExamLinkBasis"
 >;
 
 const columns = {
@@ -73,6 +74,8 @@ const columns = {
   cancelReason: absences.cancelReason,
   createdAt: absences.createdAt,
   returnExamId: absences.returnExamId,
+  // NOB-110 (F6a): base do vínculo; o motivo do atraso fica só nos eventos e na tabela.
+  returnExamLinkBasis: absences.returnExamLinkBasis,
 };
 
 async function employeeTx(tx: TenantTransaction, orgId: string, employeeId: string) {
@@ -474,6 +477,8 @@ export async function linkAbsenceReturnExam(
   ctx: TenantContext,
   id: string,
   healthExamId: string | null,
+  /** NOB-110 (F6a, D6.3): exame feito depois do retorno, "cumprido com atraso", com motivo. */
+  late: { reason: string } | null = null,
 ): Promise<AbsenceRow> {
   return auditedTenantWrite(ctx.tenantId, "medicine.absences.write_rejected", () =>
     actorTx(ctx, async (tx) => {
@@ -503,10 +508,14 @@ export async function linkAbsenceReturnExam(
           .for("share");
         if (!exam)
           throw new ReferenceNotFoundError("Exame não encontrado neste escritório.");
-        const check = checkReturnExamLink(row, exam);
+        const check = checkReturnExamLink(row, exam, { late: !!late });
         if (!check.ok)
           throw new ValidationError(RETURN_EXAM_LINK_REJECTION_MESSAGES[check.reason]);
-        if (row.returnExamId === exam.id) return row;
+        if (
+          row.returnExamId === exam.id &&
+          (row.returnExamLinkBasis === "late") === !!late
+        )
+          return row;
         const [taken] = await tx
           .select({ id: absences.id })
           .from(absences)
@@ -527,6 +536,8 @@ export async function linkAbsenceReturnExam(
         .update(absences)
         .set({
           returnExamId: healthExamId,
+          returnExamLinkBasis: healthExamId ? (late ? "late" : "window") : null,
+          returnExamLateReason: healthExamId && late ? late.reason : null,
           lastChangedBy: ctx.userId,
           lastChangedAt: new Date(),
         })
@@ -537,7 +548,10 @@ export async function linkAbsenceReturnExam(
         ctx,
         updated,
         healthExamId ? "return_exam_linked" : "return_exam_unlinked",
-        { returnExamId: healthExamId ?? row.returnExamId },
+        {
+          returnExamId: healthExamId ?? row.returnExamId,
+          reason: healthExamId && late ? late.reason : null,
+        },
       );
       return updated;
     }),
