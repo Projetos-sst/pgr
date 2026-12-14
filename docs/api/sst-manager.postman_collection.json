@@ -5695,7 +5695,7 @@
       ]
     },
     {
-      "name": "Relatório analítico anual (NOB-154)",
+      "name": "Relatório analítico anual (NOB-154, NOB-110 v5)",
       "item": [
         {
           "name": "GET /companies/{id}/analytical-reports",
@@ -5798,14 +5798,14 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"periodStart\": \"2025-11-01\",\n  \"periodEnd\": \"2026-10-31\",\n  \"insufficiencyNote\": \"Texto do médico coordenador, se houver.\"\n}"
+              "raw": "{\n  \"periodStart\": \"2025-11-01\",\n  \"periodEnd\": \"2026-10-31\",\n  \"dimension\": \"ges\",\n  \"variationDiscussion\": \"Texto do médico coordenador (obrigatório com relatório anterior).\",\n  \"insufficiencyNote\": \"Texto do médico coordenador, se houver.\",\n  \"workRelatedDiseaseNote\": \"Avaliação agregada do médico, se houver.\",\n  \"forecastEstimates\": [\n    {\n      \"examType\": \"admissional\",\n      \"estimate\": 6,\n      \"note\": \"Estimativa do médico.\"\n    }\n  ]\n}"
             },
             "url": {
               "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/analytical-reports",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "companies", "{{companyId}}", "analytical-reports"]
             },
-            "description": "Elaboração pelo médico coordenador vinculado (x-dev-user = usuário vinculado); demais → 403. Período anual a partir do último relatório; com relatório anterior, variationDiscussion é obrigatória (texto do médico); simplified só se enquadrada no 7.6.6. 201."
+            "description": "Elaboração pelo médico coordenador vinculado (x-dev-user = usuário vinculado); demais → 403. Período anual a partir do último relatório; com relatório anterior, variationDiscussion é obrigatória (texto do médico); simplified só se enquadrada no 7.6.6. 201. Conteúdo v5: dimension (ges | job_role | work_unit), workRelatedDiseaseNote, forecastEstimates (sob demanda, rotuladas como estimativa do médico) e transferredRecords { status, note } — obrigatório quando houve troca de coordenador no período, recusado quando não houve."
           }
         },
         {
@@ -5835,7 +5835,113 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "analytical-reports", "{{analyticalReportId}}"]
             },
-            "description": "Versão arquivada com content e contentSha256. Imutável; só dados consolidados."
+            "description": "Original arquivado (content como gravado, inclusive v2/v3 com a regra de proteção anterior) + contentSha256 + archiveNotice. Tela e PDF usam /view. D8 pendente (Carlos): acesso ao original v2/v3. client → 403."
+          }
+        },
+        {
+          "name": "GET /analytical-reports/{id}/view",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytical-reports/{{analyticalReportId}}/view",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "analytical-reports",
+                "{{analyticalReportId}}",
+                "view"
+              ]
+            },
+            "description": "Visualização protegida (a mesma da tela e do PDF): v2/v3 com a proteção atual e legacyNotice; isLatest, supersededBy, situação de apresentação e finalizedAt. client → 403."
+          }
+        },
+        {
+          "name": "POST /analytical-reports/{id}/revisions",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytical-reports/{{analyticalReportId}}/revisions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "analytical-reports",
+                "{{analyticalReportId}}",
+                "revisions"
+              ]
+            },
+            "description": "Retificação da versão mais recente pelo coordenador vinculado: mesmo período e mesmo relatório anterior; alterados/normais só mudam em 0 ou ≥ 3 em relação à versão substituída. Motivo < 10 caracteres ou versão que não é a mais recente → 422; demais → 403. 201.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"revisionReason\": \"EXEMPLO: resultado reinterpretado depois da versão anterior.\",\n  \"variationDiscussion\": \"Texto do médico coordenador, se houver relatório anterior.\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /analytical-reports/{id}/pdf",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/analytical-reports/{{analyticalReportId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "analytical-reports", "{{analyticalReportId}}", "pdf"]
+            },
+            "description": "PDF (application/pdf, anexo) da visualização protegida, com faixa de prévia sem assinatura digital. Confere antes o SHA-256 do conteúdo arquivado (divergente → 422). Gotenberg fora → 503."
           }
         },
         {
