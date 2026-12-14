@@ -154,6 +154,19 @@ export default async function MedicinePage({
         {selected ? (
           <p className="text-sm">
             <Link
+              href={`/companies/${selected.companyId}/pcmso-action-schedule`}
+              className="underline"
+            >
+              Cronograma anual de ações de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — programado × realizado do ciclo, com reprogramações e indicadores.
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
               href={`/companies/${selected.companyId}/fatigue-program`}
               className="underline"
             >
