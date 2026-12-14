@@ -88,6 +88,7 @@ export function CustodyTransfersSection({
   items,
   loadError,
   withoutTerm,
+  withoutTermError = null,
 }: {
   companyId: string;
   items: CustodyTransferView[];
@@ -96,6 +97,8 @@ export function CustodyTransfersSection({
   withoutTerm:
     | { id: string; medicoName: string; startsOn: string; endsOn: string }[]
     | null;
+  /** Falha ao carregar as designações sem termo (o termo manual fica indisponível). */
+  withoutTermError?: string | null;
 }) {
   return (
     <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
@@ -122,6 +125,11 @@ export function CustodyTransfersSection({
           ))}
         </ul>
       )}
+      {withoutTermError ? (
+        <p role="alert" className="text-amber-900">
+          Não foi possível carregar as designações sem termo: {withoutTermError}
+        </p>
+      ) : null}
       {withoutTerm && withoutTerm.length ? (
         <ManualTermForm companyId={companyId} withoutTerm={withoutTerm} />
       ) : null}

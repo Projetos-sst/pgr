@@ -109,14 +109,23 @@ export function CommunicationEvents({
   communicationId,
   availableEvents,
   actionPlans,
+  actionPlansError = null,
 }: {
   communicationId: string;
   availableEvents: CommunicationEventKind[];
   actionPlans: { id: string; label: string }[];
+  /** Falha ao carregar os planos desta comunicação (a resposta segue possível, sem o vínculo). */
+  actionPlansError?: string | null;
 }) {
   if (!availableEvents.length) return null;
   return (
     <div className="flex flex-col gap-2">
+      {actionPlansError ? (
+        <p role="alert" className="text-sm text-amber-900">
+          Não foi possível carregar os planos de ação desta comunicação:{" "}
+          {actionPlansError}
+        </p>
+      ) : null}
       {availableEvents.map((kind) => (
         <EventForm
           key={kind}

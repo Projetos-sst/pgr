@@ -128,6 +128,7 @@ export default async function PgrCommunicationPage({
           communicationId={c.id}
           availableEvents={c.availableEvents}
           actionPlans={planOptions}
+          actionPlansError={plans && !plans.ok ? plans.error.message : null}
         />
       </section>
     </div>

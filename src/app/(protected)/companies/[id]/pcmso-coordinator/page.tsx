@@ -182,6 +182,9 @@ export default async function PcmsoCoordinatorPage({
         items={custody.ok ? custody.data : []}
         loadError={custody.ok ? null : custody.error.message}
         withoutTerm={withoutTerm?.ok ? withoutTerm.data : null}
+        withoutTermError={
+          withoutTerm && !withoutTerm.ok ? withoutTerm.error.message : null
+        }
       />
 
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
