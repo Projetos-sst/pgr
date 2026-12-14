@@ -160,7 +160,7 @@ export type MedicalCatNotice = InferSelectModel<typeof medicalCatNotices>;
  * Desfecho da indicação pela organização (só inclusão, um por indicação): `cat_registered` (com o
  * acidente do módulo de Incidentes, mesma empresa e mesmo trabalhador: gatilho), `not_issued`
  * (motivo obrigatório) ou `cancelled` (só o autor). Equipe do escritório registra os dois
- * primeiros. Sem dado clínico.
+ * primeiros, nunca o próprio médico autor (o desfecho é da organização). Sem dado clínico.
  */
 export const medicalCatNoticeEvents = pgTable(
   "medical_cat_notice_events",
@@ -231,7 +231,9 @@ export const medicalCatNoticeEvents = pgTable(
       for: "insert",
       to: appRuntimeRole,
       withCheck: sql`${t.actorUserId} = ${actor} and (
-        (${t.kind} in ('cat_registered','not_issued') and ${staffActor(t.orgId)})
+        (${t.kind} in ('cat_registered','not_issued') and ${staffActor(t.orgId)}
+          and not exists (select 1 from public.medical_cat_notices n
+            where n.id = ${t.noticeId} and n.org_id = ${t.orgId} and n.created_by = ${actor}))
         or (${t.kind} = 'cancelled' and exists (select 1 from public.medical_cat_notices n
           where n.id = ${t.noticeId} and n.org_id = ${t.orgId} and n.created_by = ${actor})))`,
     }),
