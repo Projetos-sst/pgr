@@ -92,6 +92,22 @@ export default async function MinhasTarefasPage({
         badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
+
+    // NOB-110 (F6a; NR-7 7.5.10): exame de mudança de riscos (só empresas com Medicina). Nome,
+    // situação e prazo; nada clínico.
+    items.riskChangeExamsPending.forEach((r) => {
+      allRealTasks.push({
+        id: `risk-change-${r.id}`,
+        category: "Medicina",
+        primary: `Exame de mudança de riscos: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: r.overdue ? "overdue" : "duesoon",
+        badgeColor: r.overdue
+          ? "bg-red-500/10 text-red-600 border-red-200"
+          : "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
   }
 
   if (p) {
@@ -140,10 +156,18 @@ export default async function MinhasTarefasPage({
     p.episLowStock +
     (p.episPendingReturn > 0 ? 1 : 0) +
     (p.trainingsExpired > 0 ? 1 : 0) +
-    (p.trainingsDueSoon > 0 ? 1 : 0);
+    (p.trainingsDueSoon > 0 ? 1 : 0) +
+    items.riskChangeExamsPendingTotal;
+  const riskChangeOverdue = items.riskChangeExamsOverdueTotal;
   const overdueCount =
-    p.pgrsExpired + p.controlsOverdue + (p.trainingsExpired > 0 ? 1 : 0);
-  const dueSoonCount = p.episLowStock + (p.trainingsDueSoon > 0 ? 1 : 0);
+    p.pgrsExpired +
+    p.controlsOverdue +
+    (p.trainingsExpired > 0 ? 1 : 0) +
+    riskChangeOverdue;
+  const dueSoonCount =
+    p.episLowStock +
+    (p.trainingsDueSoon > 0 ? 1 : 0) +
+    (items.riskChangeExamsPendingTotal - riskChangeOverdue);
   const onTimeCount = p.episPendingReturn > 0 ? 1 : 0;
   const completedCount = 0;
 

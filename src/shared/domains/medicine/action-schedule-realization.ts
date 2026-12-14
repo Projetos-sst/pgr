@@ -3,6 +3,8 @@ import type { OnDemandPending, ScheduleFacts, TargetInput } from "./action-sched
 import {
   assessAbsence,
   assessReturnExamLink,
+  chainContiguousAbsences,
+  nextAbsenceStarts,
   PENDING_RETURN_EXAM_STATUSES,
   type AbsenceCause,
   type ReturnExamRef,
@@ -18,6 +20,7 @@ import type {
 } from "./nominal-schedule";
 import { addDays, suggestDismissalExam, type RiskGrade } from "./nr7-schedule-rules";
 import { normalizeForSearch, OTHER_PROCEDURE_CODE } from "./procedure-catalog";
+import { PENDING_RISK_CHANGE_STATUSES, type RiskChangeView } from "./risk-change";
 
 /**
  * Realizado das metas de exame e linha de base "na abertura do ciclo" (NOB-110, F5a; §4.3 a §4.5
@@ -314,6 +317,8 @@ export function onDemandPendings(input: {
     returnedOn: string | null;
     cancelledAt: string | Date | null;
     returnExamId: string | null;
+    /** NOB-110 (F6a): base do vínculo (`late` = cumprido com atraso). */
+    returnExamLinkBasis?: "window" | "late" | null;
   }[];
   returnExams: Readonly<Record<string, readonly ReturnExamRef[]>>;
   dismissals: readonly {
@@ -323,25 +328,53 @@ export function onDemandPendings(input: {
     hasDismissalExam: boolean;
   }[];
   riskGrade: RiskGrade | null;
+  /**
+   * NOB-110 (F6a, lacuna 5): situação derivada das mudanças de lotação da empresa. Só as pendentes
+   * (`to_assess`, `required`, `overdue`) com prazo no período entram. Ausente = nenhuma.
+   */
+  riskChanges?: readonly RiskChangeView[];
 }): OnDemandPending[] {
   const out: OnDemandPending[] = [];
+  // F6a (D6.2): afastamentos contíguos da mesma causa somam; a pendência fica no último.
+  const chains = chainContiguousAbsences(input.absences);
+  const nextStarts = nextAbsenceStarts(input.absences);
   for (const a of input.absences) {
     if (a.cancelledAt) continue;
     const last = a.returnedOn ?? a.endsOn;
     if (a.startsOn > input.period.end || (last && last < input.period.start)) continue;
     const exams = input.returnExams[a.employeeId] ?? [];
+    const chain = chains.get(a.id) ?? null;
     const assessment = assessAbsence(
       a,
       exams.map((e) => e.performedAt),
       input.today,
+      chain,
     );
-    const link = assessReturnExamLink(a, assessment, exams);
+    const link = assessReturnExamLink(
+      a,
+      assessment,
+      exams,
+      chain?.continuesIn ?? null,
+      nextStarts.get(a.id) ?? null,
+    );
     if (!PENDING_RETURN_EXAM_STATUSES.includes(link.status)) continue;
     out.push({
       kind: "return_to_work",
       employeeId: a.employeeId,
-      deadline: a.returnedOn ?? a.endsOn ?? null,
+      // F6a (D6.6): prazo = dia seguinte ao último dia de ausência; sem fim, sem data.
+      deadline: link.dueOn,
       detail: link.reason,
+    });
+  }
+  for (const c of input.riskChanges ?? []) {
+    if (!PENDING_RISK_CHANGE_STATUSES.includes(c.status)) continue;
+    // Mudança posterior à data de referência (ou ao período) fica fora da visão.
+    if (c.effectiveOn > input.period.end || c.effectiveOn > input.today) continue;
+    out.push({
+      kind: "change_of_function",
+      employeeId: c.employeeId,
+      deadline: c.deadline,
+      detail: `${c.statusLabel}. ${c.reason}`,
     });
   }
   for (const d of input.dismissals) {

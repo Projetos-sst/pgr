@@ -126,8 +126,21 @@ export function samplePcmsoInput(
         },
       ],
       examsByEmployee: {
-        "emp-01": [{ performedAt: "2026-04-12", companyId: "company-exemplo" }],
-        "emp-02": [{ performedAt: "2026-06-20", companyId: "company-exemplo" }],
+        // F6a: o exame é o admissional na empresa (só ele tira a linha do admissional).
+        "emp-01": [
+          {
+            performedAt: "2026-04-12",
+            companyId: "company-exemplo",
+            examType: "admissional" as const,
+          },
+        ],
+        "emp-02": [
+          {
+            performedAt: "2026-06-20",
+            companyId: "company-exemplo",
+            examType: "admissional" as const,
+          },
+        ],
       },
       proceduresByEmployee: {
         "emp-01": [

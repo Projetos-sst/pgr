@@ -166,6 +166,11 @@ export type AbsenceAssessment = {
   };
   /** Sinalização informativa (não decide nexo, incapacidade nem CAT). */
   socialSecurityReferral: { flagged: boolean; reason: string } | null;
+  /**
+   * NOB-110 (F6a, D6.2): cadeia de afastamentos contíguos da mesma causa que termina neste. A regra
+   * dos 30 dias e a sinalização dos 15 dias contam desde o início da cadeia. `null` = sozinho.
+   */
+  chain: { startsOn: string; absences: number; days: number } | null;
 };
 
 /**
@@ -183,16 +188,26 @@ export function assessAbsence(
   },
   returnExamDates: readonly string[],
   today: string,
+  /** Cadeia contígua que termina neste afastamento (`chainContiguousAbsences`), se houver. */
+  chain?: { startsOn: string; absences: number } | null,
 ): AbsenceAssessment {
   const status = absence.cancelledAt
     ? "cancelled"
     : absence.returnedOn
       ? "returned"
       : "ongoing";
+  const ruleStart =
+    chain && chain.absences > 1 && !absence.cancelledAt
+      ? chain.startsOn
+      : absence.startsOn;
   const lastDay = lastDayOf(absence);
-  const knownDays = lastDay ? daysBetween(absence.startsOn, lastDay) + 1 : null;
+  const knownDays = lastDay ? daysBetween(ruleStart, lastDay) + 1 : null;
   const reference = lastDay && lastDay < today ? lastDay : today;
-  const elapsedDays = Math.max(0, daysBetween(absence.startsOn, reference) + 1);
+  const elapsedDays = Math.max(0, daysBetween(ruleStart, reference) + 1);
+  const chainText =
+    ruleStart !== absence.startsOn
+      ? ` Conta a cadeia de ${chain!.absences} afastamentos contíguos da mesma causa, desde ${formatIso(ruleStart)}.`
+      : "";
   const recordedOn =
     [...returnExamDates].filter((d) => d >= absence.startsOn).sort()[0] ?? null;
 
@@ -212,7 +227,7 @@ export function assessAbsence(
     };
   } else if (lastDay) {
     const s = suggestReturnToWorkExam({
-      absenceStartOn: absence.startsOn,
+      absenceStartOn: ruleStart,
       lastAbsenceDayOn: lastDay,
     });
     returnExam = {
@@ -220,22 +235,22 @@ export function assessAbsence(
       state: s.required ? "required" : "not_required",
       mustBeDoneBefore: s.required ? s.mustBeDoneBefore : null,
       reason: absence.returnedOn
-        ? s.reason
-        : `${s.reason} Fim ${absence.endsOn ? "informado" : "não informado"}; o retorno ainda não foi confirmado.`,
+        ? `${s.reason}${chainText}`
+        : `${s.reason}${chainText} Fim ${absence.endsOn ? "informado" : "não informado"}; o retorno ainda não foi confirmado.`,
     };
   } else if (elapsedDays >= RETURN_EXAM_MIN_DAYS) {
     returnExam = {
       ...base,
       state: "required",
       mustBeDoneBefore: null,
-      reason: `Afastamento em andamento que já soma ${elapsedDays} dias (≥ 30): o exame de retorno será necessário antes de reassumir as funções.`,
+      reason: `Afastamento em andamento que já soma ${elapsedDays} dias (≥ 30): o exame de retorno será necessário antes de reassumir as funções.${chainText}`,
     };
   } else {
     returnExam = {
       ...base,
       state: "monitor",
       mustBeDoneBefore: null,
-      reason: `Afastamento em andamento, sem data de fim, com ${elapsedDays} dia(s) até hoje. Se chegar a 30 dias, o exame de retorno será necessário (NR-7 7.5.9).`,
+      reason: `Afastamento em andamento, sem data de fim, com ${elapsedDays} dia(s) até hoje. Se chegar a 30 dias, o exame de retorno será necessário (NR-7 7.5.9).${chainText}`,
     };
   }
 
@@ -257,7 +272,85 @@ export function assessAbsence(
                 : "A sinalização da NR-7 7.5.19.5 c só se aplica a doença ou acidente informado como relacionado ao trabalho.",
           };
 
-  return { status, elapsedDays, knownDays, returnExam, socialSecurityReferral };
+  return {
+    status,
+    elapsedDays,
+    knownDays,
+    returnExam,
+    socialSecurityReferral,
+    chain:
+      ruleStart !== absence.startsOn
+        ? { startsOn: ruleStart, absences: chain!.absences, days: duration }
+        : null,
+  };
+}
+
+const formatIso = (iso: string) =>
+  `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+
+// ── Cadeia de afastamentos contíguos (NOB-110, F6a, D6.2) ────────────────────
+
+/** Posição do afastamento na cadeia contígua. */
+export type AbsenceChainLink = {
+  /** Início do primeiro afastamento da cadeia (ele mesmo quando sozinho). */
+  startsOn: string;
+  /** Afastamentos da cadeia até este, inclusive. */
+  absences: number;
+  /** Afastamento seguinte da mesma cadeia; `null` = este é o último (ou está sozinho). */
+  continuesIn: string | null;
+};
+
+/**
+ * Encadeia afastamentos contíguos (D6.2, padrão conservador): o seguinte começa no dia seguinte ao
+ * último dia do anterior, mesmo funcionário, mesma causa (doença ou acidente), nenhum cancelado e
+ * SEM retorno confirmado no anterior (retorno confirmado = o trabalhador voltou; a exigência do
+ * exame daquele afastamento continua). Intervalo de um dia ou mais não soma; "outro motivo" nunca
+ * encadeia. A pendência do exame de retorno fica no ÚLTIMO da cadeia, que conta a duração desde o
+ * início do primeiro.
+ */
+export function chainContiguousAbsences(
+  list: readonly {
+    id: string;
+    employeeId: string;
+    cause: AbsenceCause;
+    startsOn: string;
+    endsOn: string | null;
+    returnedOn: string | null;
+    cancelledAt: string | Date | null;
+  }[],
+): Map<string, AbsenceChainLink> {
+  const out = new Map<string, AbsenceChainLink>();
+  const valid = list
+    .filter((a) => !a.cancelledAt)
+    .sort(
+      (a, b) =>
+        a.employeeId.localeCompare(b.employeeId) ||
+        a.startsOn.localeCompare(b.startsOn) ||
+        a.id.localeCompare(b.id),
+    );
+  let previous: (typeof valid)[number] | null = null;
+  for (const a of valid) {
+    const prevLink = previous ? out.get(previous.id)! : null;
+    const prevLast = previous ? lastDayOf(previous) : null;
+    const contiguous =
+      previous !== null &&
+      previous.employeeId === a.employeeId &&
+      a.cause !== "other" &&
+      previous.cause === a.cause &&
+      previous.returnedOn === null &&
+      prevLast !== null &&
+      addDays(prevLast, 1) === a.startsOn;
+    if (contiguous && previous && prevLink) {
+      out.set(previous.id, { ...prevLink, continuesIn: a.id });
+      out.set(a.id, {
+        startsOn: prevLink.startsOn,
+        absences: prevLink.absences + 1,
+        continuesIn: null,
+      });
+    } else out.set(a.id, { startsOn: a.startsOn, absences: 1, continuesIn: null });
+    previous = a;
+  }
+  return out;
 }
 
 export const RETURN_EXAM_STATE_LABELS: Record<ReturnExamState, string> = {
@@ -280,6 +373,7 @@ export const RETURN_EXAM_LINK_WINDOW_DAYS = 15;
 export const RETURN_EXAM_LINK_STATUSES = [
   "return_exam_required",
   "linked",
+  "linked_late",
   "missing",
   "not_required",
 ] as const;
@@ -293,6 +387,7 @@ export const PENDING_RETURN_EXAM_STATUSES: readonly ReturnExamLinkStatus[] = [
 export const RETURN_EXAM_LINK_STATUS_LABELS: Record<ReturnExamLinkStatus, string> = {
   return_exam_required: "Exame de retorno exigido antes de reassumir",
   linked: "Exame de retorno vinculado",
+  linked_late: "Exame de retorno vinculado, cumprido com atraso",
   missing: "Retorno confirmado sem exame de retorno vinculado",
   not_required: "Exame de retorno não exigido pela regra",
 };
@@ -308,12 +403,23 @@ export type ReturnExamRef = {
 export type ReturnExamLinkView = {
   status: ReturnExamLinkStatus;
   reason: string;
+  /**
+   * NOB-110 (F6a, D6.6): prazo do exame de retorno quando exigido = dia seguinte ao último dia de
+   * ausência (com retorno confirmado, a data do retorno). `null` sem data de fim ("em andamento")
+   * ou quando o exame não é exigido neste afastamento.
+   */
+  dueOn: string | null;
   examId: string | null;
   examPerformedAt: string | null;
   /** Janela aceita para o vínculo; só com retorno confirmado. */
   window: { from: string; to: string } | null;
   /** Exames de retorno do funcionário que cabem na janela e estão livres. */
   candidates: { id: string; performedAt: string }[];
+  /**
+   * NOB-110 (F6a, D6.3): exames de retorno livres feitos DEPOIS do retorno confirmado, que só
+   * entram como "cumprido com atraso", com motivo.
+   */
+  lateCandidates: { id: string; performedAt: string }[];
   reference: "NR-7 7.5.9";
 };
 
@@ -334,7 +440,9 @@ export type ReturnExamLinkRejection =
   | "not_returned"
   | "other_employee"
   | "wrong_type"
-  | "out_of_window";
+  | "out_of_window"
+  | "not_late"
+  | "after_next_absence";
 
 export const RETURN_EXAM_LINK_REJECTION_MESSAGES: Record<
   ReturnExamLinkRejection,
@@ -345,10 +453,44 @@ export const RETURN_EXAM_LINK_REJECTION_MESSAGES: Record<
     "Confirme o retorno antes de vincular o exame de retorno: a janela do vínculo parte da data do retorno.",
   other_employee: "O exame é de outro funcionário.",
   wrong_type: "Só um exame do tipo retorno ao trabalho pode ser vinculado.",
-  out_of_window: `O exame precisa ter sido feito no dia do retorno ou até ${RETURN_EXAM_LINK_WINDOW_DAYS} dias antes, e não antes do início do afastamento.`,
+  out_of_window: `O exame precisa ter sido feito no dia do retorno ou até ${RETURN_EXAM_LINK_WINDOW_DAYS} dias antes, e não antes do início do afastamento. Exame feito depois do retorno: use o vínculo com atraso, com o motivo.`,
+  not_late:
+    "O vínculo com atraso é só para exame feito depois da data do retorno. Exame feito até o dia do retorno usa o vínculo normal.",
+  after_next_absence:
+    "O exame com atraso precisa ser anterior ao início do afastamento seguinte do funcionário.",
 };
 
-/** Regra fechada do vínculo: mesmo funcionário, tipo retorno ao trabalho e data na janela. */
+/**
+ * Início do afastamento seguinte de cada afastamento (mesmo funcionário, não cancelado). Limite
+ * superior do vínculo com atraso (revisão F6a, P2).
+ */
+export function nextAbsenceStarts(
+  list: readonly {
+    id: string;
+    employeeId: string;
+    startsOn: string;
+    cancelledAt: string | Date | null;
+  }[],
+): Map<string, string | null> {
+  const out = new Map<string, string | null>();
+  const valid = list.filter((a) => !a.cancelledAt);
+  for (const a of list) {
+    const next = valid
+      .filter(
+        (b) => b.employeeId === a.employeeId && b.id !== a.id && b.startsOn > a.startsOn,
+      )
+      .map((b) => b.startsOn)
+      .sort()[0];
+    out.set(a.id, next ?? null);
+  }
+  return out;
+}
+
+/**
+ * Regra fechada do vínculo: mesmo funcionário, tipo retorno ao trabalho e data na janela. Com
+ * `late` (NOB-110, F6a, D6.3), o exame é posterior ao retorno: vínculo "cumprido com atraso", que
+ * nunca vira "no prazo". O motivo é conferido no schema e no banco.
+ */
 export function checkReturnExamLink(
   absence: {
     employeeId: string;
@@ -357,6 +499,8 @@ export function checkReturnExamLink(
     cancelledAt: string | Date | null;
   },
   exam: { employeeId: string; examType: string; performedAt: string },
+  /** `nextStartsOn`: início do afastamento seguinte; o exame com atraso é anterior a ele. */
+  options: { late?: boolean; nextStartsOn?: string | null } = {},
 ): { ok: true } | { ok: false; reason: ReturnExamLinkRejection } {
   if (absence.cancelledAt) return { ok: false, reason: "cancelled" };
   const window = returnExamLinkWindow(absence);
@@ -364,6 +508,12 @@ export function checkReturnExamLink(
   if (exam.employeeId !== absence.employeeId)
     return { ok: false, reason: "other_employee" };
   if (exam.examType !== "return_to_work") return { ok: false, reason: "wrong_type" };
+  if (options.late) {
+    if (exam.performedAt <= window.to) return { ok: false, reason: "not_late" };
+    if (options.nextStartsOn && exam.performedAt >= options.nextStartsOn)
+      return { ok: false, reason: "after_next_absence" };
+    return { ok: true };
+  }
   if (exam.performedAt < window.from || exam.performedAt > window.to)
     return { ok: false, reason: "out_of_window" };
   return { ok: true };
@@ -384,12 +534,19 @@ export function assessReturnExamLink(
     id: string;
     employeeId: string;
     startsOn: string;
+    endsOn?: string | null;
     returnedOn: string | null;
     cancelledAt: string | Date | null;
     returnExamId: string | null;
+    /** NOB-110 (F6a): `late` = vínculo com atraso; nulo (legado) = janela. */
+    returnExamLinkBasis?: "window" | "late" | null;
   },
   assessment: Pick<AbsenceAssessment, "status" | "returnExam">,
   exams: readonly ReturnExamRef[],
+  /** Afastamento seguinte da cadeia contígua (D6.2): a pendência fica no último. */
+  continuesIn: string | null = null,
+  /** Início do afastamento seguinte (qualquer causa): limite do vínculo com atraso. */
+  nextStartsOn: string | null = null,
 ): ReturnExamLinkView {
   const window = absence.cancelledAt ? null : returnExamLinkWindow(absence);
   const candidates = window
@@ -403,20 +560,50 @@ export function assessReturnExamLink(
         .map((e) => ({ id: e.id, performedAt: e.performedAt }))
         .sort((a, b) => (a.performedAt < b.performedAt ? 1 : -1))
     : [];
-  const base = { window, candidates, reference: "NR-7 7.5.9" as const };
+  const returnedOn = absence.returnedOn;
+  const lateCandidates =
+    window && returnedOn
+      ? exams
+          .filter(
+            (e) =>
+              e.performedAt > returnedOn &&
+              (nextStartsOn === null || e.performedAt < nextStartsOn) &&
+              (e.linkedAbsenceId === null || e.linkedAbsenceId === absence.id),
+          )
+          .map((e) => ({ id: e.id, performedAt: e.performedAt }))
+          .sort((a, b) => (a.performedAt < b.performedAt ? -1 : 1))
+      : [];
+  const lastDay = lastDayOf({
+    endsOn: absence.endsOn ?? null,
+    returnedOn: absence.returnedOn,
+  });
+  const required = assessment.returnExam.state === "required" && !continuesIn;
+  const base = {
+    window,
+    candidates,
+    lateCandidates,
+    reference: "NR-7 7.5.9" as const,
+    dueOn: required && lastDay ? addDays(lastDay, 1) : null,
+  };
   const linked = absence.returnExamId
     ? (exams.find((e) => e.id === absence.returnExamId) ?? null)
     : null;
+  const late = absence.returnExamLinkBasis === "late";
   const linkHolds =
     !!linked &&
-    checkReturnExamLink(absence, {
-      employeeId: absence.employeeId,
-      examType: "return_to_work",
-      performedAt: linked.performedAt,
-    }).ok;
+    checkReturnExamLink(
+      absence,
+      {
+        employeeId: absence.employeeId,
+        examType: "return_to_work",
+        performedAt: linked.performedAt,
+      },
+      { late, nextStartsOn },
+    ).ok;
   if (assessment.status === "cancelled")
     return {
       ...base,
+      dueOn: null,
       status: "not_required",
       reason: "Afastamento cancelado.",
       examId: null,
@@ -425,10 +612,21 @@ export function assessReturnExamLink(
   if (linked && linkHolds)
     return {
       ...base,
-      status: "linked",
-      reason: `Exame de retorno feito em ${linked.performedAt} vinculado ao retorno de ${absence.returnedOn}.`,
+      status: late ? "linked_late" : "linked",
+      reason: late
+        ? `Exame de retorno feito em ${linked.performedAt}, depois do retorno de ${absence.returnedOn}: vinculado como cumprido com atraso (NR-7 7.5.9 pede o exame antes de reassumir).`
+        : `Exame de retorno feito em ${linked.performedAt} vinculado ao retorno de ${absence.returnedOn}.`,
       examId: linked.id,
       examPerformedAt: linked.performedAt,
+    };
+  if (continuesIn && assessment.returnExam.state !== "not_applicable")
+    return {
+      ...base,
+      status: "not_required",
+      reason:
+        "O afastamento continua no seguinte, sem dia de trabalho entre eles e pela mesma causa: o exame de retorno é avaliado no último afastamento da cadeia, que conta a duração total.",
+      examId: null,
+      examPerformedAt: null,
     };
   const staleLink = absence.returnExamId
     ? " O exame vinculado deixou de cumprir a regra do vínculo (tipo ou data alterados) e não conta."
@@ -458,20 +656,45 @@ export function assessReturnExamLink(
   };
 }
 
+export const RETURN_EXAM_LATE_REASON_MIN = 10;
+export const RETURN_EXAM_LATE_REASON_MAX = 1000;
+
 export const absenceReturnExamSchema = z
   .object({
     healthExamId: z.union([requiredUuid("Exame inválido."), z.null()], {
       error: "Informe o exame de retorno ou null para desfazer o vínculo.",
     }),
+    /**
+     * NOB-110 (F6a, D6.3): exame feito depois do retorno. Vínculo "cumprido com atraso", com o
+     * motivo administrativo (sem dado clínico).
+     */
+    late: z
+      .object({
+        reason: z
+          .string({ error: "Informe o motivo do vínculo com atraso." })
+          .trim()
+          .min(
+            RETURN_EXAM_LATE_REASON_MIN,
+            "Descreva o motivo do atraso (mínimo de 10 caracteres).",
+          )
+          .max(RETURN_EXAM_LATE_REASON_MAX, "Máximo de 1000 caracteres."),
+      })
+      .strict()
+      .optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => !(v.late && v.healthExamId === null), {
+    path: ["late"],
+    message: "O vínculo com atraso exige o exame de retorno.",
+  });
+export type AbsenceReturnExamValues = z.output<typeof absenceReturnExamSchema>;
 
 export const absenceListFilterSchema = z
   .object({
     returnExam: z
       .enum(["pending", ...RETURN_EXAM_LINK_STATUSES], {
         error:
-          "Filtro inválido (pending, return_exam_required, linked, missing, not_required).",
+          "Filtro inválido (pending, return_exam_required, linked, linked_late, missing, not_required).",
       })
       .optional(),
   })

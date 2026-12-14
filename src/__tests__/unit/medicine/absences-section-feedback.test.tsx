@@ -53,14 +53,17 @@ const ONGOING: AbsenceItem = {
       reference: "NR-7 7.5.9",
     },
     socialSecurityReferral: null,
+    chain: null,
   },
   returnExamLink: {
     status: "not_required",
+    dueOn: null,
     reason: "Duração ainda abaixo de 30 dias.",
     examId: null,
     examPerformedAt: null,
     window: null,
     candidates: [],
+    lateCandidates: [],
     reference: "NR-7 7.5.9",
   },
 };
@@ -79,11 +82,13 @@ const RETURNED_MISSING: AbsenceItem = {
   },
   returnExamLink: {
     status: "missing",
+    dueOn: "2026-11-10",
     reason: "Retorno confirmado sem exame de retorno vinculado.",
     examId: null,
     examPerformedAt: null,
     window: { from: "2026-10-26", to: "2026-11-10" },
     candidates: [{ id: EXAM, performedAt: "2026-11-08" }],
+    lateCandidates: [],
     reference: "NR-7 7.5.9",
   },
 };

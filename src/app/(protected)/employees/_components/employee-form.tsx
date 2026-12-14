@@ -37,6 +37,7 @@ import {
 } from "../../_ui/form";
 import { stepsWithError } from "../../_ui/form-steps";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { AssignmentChangeFields } from "./assignment-change-fields";
 
 function addressFrom(source?: Employee | null): AddressValue {
   return {
@@ -88,6 +89,7 @@ const STEP_FIELDS: readonly (readonly string[])[] = [
     "admissionDate",
     "dismissalDate",
     "status",
+    "assignmentEffectiveOn",
   ],
   ["rg", "badgeNumber", "badgeValidUntil", "bloodType", "photoPath"],
   ["zipCode", "street", "number", "complement", "district", "city", "state"],
@@ -192,6 +194,12 @@ export function EmployeeForm({
     setFunctionOptions([]);
   }
 
+  const assignmentChanged =
+    !!employee &&
+    (companyId !== employee.companyId ||
+      gesId !== (employee.gesId ?? "") ||
+      jobRoleId !== (employee.jobRoleId ?? ""));
+
   function selectGes(value: string) {
     setGesId(value);
     setJobRoleId("");
@@ -232,7 +240,13 @@ export function EmployeeForm({
 
     startTransition(async () => {
       const result = employee
-        ? await updateEmployeeAction(employee.id, input)
+        ? await updateEmployeeAction(employee.id, {
+            ...input,
+            // NOB-110 (F6a): data da troca de lotação (vazia = hoje no servidor).
+            assignmentEffectiveOn: assignmentChanged
+              ? value("assignmentEffectiveOn")
+              : undefined,
+          })
         : await createEmployeeAction(input);
       if (result.ok) {
         router.push("/employees");
@@ -343,6 +357,15 @@ export function EmployeeForm({
           }
           error={errors.jobRoleId}
         />
+        {employee && assignmentChanged && (
+          <AssignmentChangeFields
+            employeeId={employee.id}
+            sameCompany={companyId === employee.companyId}
+            gesId={gesId}
+            jobRoleId={jobRoleId}
+            error={errors.assignmentEffectiveOn}
+          />
+        )}
         <TextField
           label="Matrícula"
           name="registration"

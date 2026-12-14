@@ -390,6 +390,12 @@ export {
   type EmployeeAbsenceClinicalNote,
 } from "./employee-absences";
 export {
+  assignmentChangeRiskAssessments,
+  employeeAssignmentChanges,
+  type AssignmentChangeRiskAssessment,
+  type EmployeeAssignmentChange,
+} from "./employee-assignment-changes";
+export {
   identityVerifiers,
   professionalIdentityRequests,
   professionalIdentityVerifications,

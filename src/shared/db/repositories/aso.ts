@@ -217,6 +217,8 @@ export type AsoExamFacts = {
     jobRoleId: string | null;
     /** Data de desligamento (referência da exceção do Anexo II 4.1.1). */
     dismissalDate: string | null;
+    /** NOB-110 (F6a): data de admissão, só para o aviso da NR-7 7.5.8 I (fora do carimbo). */
+    admissionDate: string | null;
   };
   company: { razaoSocial: string; cnpj: string | null; logoPath: string | null };
   examiner: Medico | null;
@@ -277,6 +279,7 @@ async function examFactsTx(
       jobRole: jobRoles.title,
       jobRoleId: jobRoles.id,
       dismissalDate: employees.dismissalDate,
+      admissionDate: employees.admissionDate,
     })
     .from(employees)
     .leftJoin(ges, and(eq(ges.id, employees.gesId), eq(ges.orgId, employees.orgId)))

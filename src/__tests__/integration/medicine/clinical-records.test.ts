@@ -456,9 +456,28 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(Object.keys(forHr[0]).sort()).toEqual(
       ["authorName", "id", "kind", "recordedAt", "restriction"].sort(),
     );
+    // NOB-110 (F6a, D6.4): retorno gradativo é comunicação do médico, como a restrição; RH não grava.
+    await expect(
+      recordWorkRestriction(staff, exam.id, {
+        kind: "gradual_return",
+        restriction: "Jornada de 4 horas nas duas primeiras semanas.",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await recordWorkRestriction(examiner, exam.id, {
+      kind: "gradual_return",
+      restriction: "Jornada de 4 horas nas duas primeiras semanas.",
+    });
+    expect((await listWorkRestrictions(staff, exam.id))[0]).toMatchObject({
+      kind: "gradual_return",
+      restriction: "Jornada de 4 horas nas duas primeiras semanas.",
+    });
     await recordWorkRestriction(coordinator, exam.id, { kind: "withdrawal" });
     const history = await listWorkRestrictions(owner, exam.id);
-    expect(history.map((r) => r.kind)).toEqual(["withdrawal", "restriction"]);
+    expect(history.map((r) => r.kind)).toEqual([
+      "withdrawal",
+      "gradual_return",
+      "restriction",
+    ]);
     // REST: RH lê (200), não grava (403); cliente e outro tenant fora.
     const p = params(exam.id);
     expect((await LIST_RESTRICTIONS(req(staff), p)).status).toBe(200);

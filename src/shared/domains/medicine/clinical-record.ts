@@ -56,10 +56,37 @@ export const workRestrictionInputSchema = z.discriminatedUnion(
           }),
       })
       .strict(),
+    // NOB-110 (F6a, D6.5): retorno gradativo (NR-7 7.5.9.1) como comunicação ao RH, só texto
+    // funcional (sem diagnóstico nem CID), escrito pelo examinador ou coordenador.
+    z
+      .object({
+        kind: z.literal("gradual_return"),
+        restriction: z
+          .string({ error: "Descreva como será o retorno gradativo." })
+          .trim()
+          .min(1, "Descreva como será o retorno gradativo.")
+          .max(
+            WORK_RESTRICTION_MAX,
+            `Retorno gradativo: máximo de ${WORK_RESTRICTION_MAX.toLocaleString("pt-BR")} caracteres.`,
+          )
+          .refine((value) => !containsDiagnosisCode(value), {
+            message: DIAGNOSIS_IN_RESTRICTION_MESSAGE,
+          }),
+      })
+      .strict(),
     z.object({ kind: z.literal("withdrawal") }).strict(),
   ],
-  { error: "Informe se registra uma restrição ou a retirada das restrições." },
+  {
+    error:
+      "Informe se registra uma restrição, um retorno gradativo ou a retirada das restrições.",
+  },
 );
+
+export const WORK_RESTRICTION_KIND_LABELS = {
+  restriction: "Restrição ao trabalho",
+  gradual_return: "Retorno gradativo (NR-7 7.5.9.1)",
+  withdrawal: "Restrições retiradas",
+} as const;
 
 export type WorkRestrictionValues = z.output<typeof workRestrictionInputSchema>;
 
@@ -111,7 +138,7 @@ export type ClinicalRecordView = {
 /** Comunicação ao RH: só a restrição funcional, a autoria e a data. */
 export type WorkRestrictionView = {
   id: string;
-  kind: "restriction" | "withdrawal";
+  kind: "restriction" | "gradual_return" | "withdrawal";
   restriction: string | null;
   authorName: string | null;
   recordedAt: string;

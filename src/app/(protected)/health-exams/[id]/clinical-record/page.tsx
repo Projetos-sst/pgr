@@ -6,6 +6,7 @@ import { EXAMINER_CLINICAL_RECORD_REFERENCE } from "@/shared/domains/medicine/as
 import {
   CLINICAL_ACCESS_BASIS_LABELS,
   CLINICAL_NOTE_ORIGIN_LABELS,
+  WORK_RESTRICTION_KIND_LABELS,
 } from "@/shared/domains/medicine/clinical-record";
 import { EXAM_TYPE_LABELS } from "@/shared/domains/pgr/health-exams";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
@@ -115,16 +116,19 @@ export default async function ClinicalRecordPage({
         ) : current ? (
           <p role="status">
             Vigente:{" "}
-            {current.kind === "restriction"
-              ? current.restriction
-              : "sem restrições (retiradas)"}{" "}
+            {current.kind === "withdrawal"
+              ? "sem restrições (retiradas)"
+              : `${WORK_RESTRICTION_KIND_LABELS[current.kind]}: ${current.restriction}`}{" "}
             · {formatInstantDate(current.recordedAt)}
           </p>
         ) : (
           <p className="text-text-subtle">Nenhuma restrição comunicada.</p>
         )}
         {restrictions.ok ? (
-          <WorkRestrictionForm examId={id} hasCurrent={current?.kind === "restriction"} />
+          <WorkRestrictionForm
+            examId={id}
+            hasCurrent={!!current && current.kind !== "withdrawal"}
+          />
         ) : null}
       </section>
       {chronic.ok ? (

@@ -82,6 +82,11 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_standalone_procedures_company",
   // NOB-110 (F5a, 0114): meta nominal congelada do cronograma anual (plano aprovado do ciclo).
   "fk_pcmso_schedule_exam_targets_employee",
+  // NOB-110 (F6a, 0115): histórico de lotação e avaliação da mudança de riscos (NR-7 7.5.10) ficam
+  // sob guarda; o funcionário e a empresa não saem por cascata.
+  "fk_employee_assignment_changes_employee",
+  "fk_employee_assignment_changes_company",
+  "fk_assignment_change_risk_assessments_change",
 ];
 
 /**
@@ -354,7 +359,7 @@ export async function recordWorkRestriction(
             orgId: ctx.tenantId,
             healthExamId: access.exam.id,
             kind: input.kind,
-            restriction: input.kind === "restriction" ? input.restriction : null,
+            restriction: input.kind === "withdrawal" ? null : input.restriction,
             authoredByMedicoId: access.medicoId,
             recordedBy: ctx.userId,
           })

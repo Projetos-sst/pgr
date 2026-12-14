@@ -32,7 +32,11 @@ import {
   type SourceFreshness,
 } from "./risk-sources";
 import { isClinicalExamProcedure } from "./exam-rules";
-import { addMonths } from "./nr7-schedule-rules";
+import {
+  addMonths,
+  admissionalTiming,
+  admissionalTimingMessage,
+} from "./nr7-schedule-rules";
 import {
   asoSpecificAptitudeLines,
   missingSpecificAptitudeMessage,
@@ -289,6 +293,11 @@ export type AsoFacts = {
     gesName: string | null;
     /** Data de desligamento (referência da exceção do Anexo II 4.1.1), se houver. */
     dismissalDate?: string | null;
+    /**
+     * NOB-110 (F6a, lacuna 4): data de admissão, só para o aviso do admissional feito depois dela
+     * (NR-7 7.5.8 I). Fora do conteúdo do documento e da impressão digital.
+     */
+    admissionDate?: string | null;
   };
   company: {
     razaoSocial: string;
@@ -1095,6 +1104,9 @@ export function asoClinicalPrerequisiteMessage(items: AsoReadinessItem[]): strin
 
 const REF = "NR-7 7.5.19.1";
 
+/** Aviso da conferência (F6a, lacuna 4): admissional feito depois da data de admissão. */
+export const ADMISSIONAL_AFTER_ADMISSION_CODE = "admissional_after_admission";
+
 export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
   const items: AsoReadinessItem[] = [];
   const block = (
@@ -1362,6 +1374,22 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
       "MED-01; NR-7 7.5.19.1 e",
     );
 
+  // NOB-110 (F6a, lacuna 4, D4.1): admissional depois da admissão é aviso da conferência, nunca
+  // bloqueio (registrar o fato real não desfaz o atraso). Mesmo dia é aceito (D4.2).
+  if (facts.exam.examType === "admissional") {
+    const timing = admissionalTiming({
+      admissionDate: facts.employee.admissionDate,
+      performedAt: facts.exam.performedAt,
+    });
+    if (timing.status === "after")
+      warn(
+        ADMISSIONAL_AFTER_ADMISSION_CODE,
+        "d",
+        admissionalTimingMessage(timing)!,
+        "NR-7 7.5.8 I",
+      );
+  }
+
   if (facts.coordinatorOverlap)
     block(
       "coordinator_overlap",
@@ -1591,10 +1619,14 @@ export function composeAso(facts: AsoFacts) {
     },
     // O aviso do registro clínico (F2b) é da conferência, não do documento: o ASO não fala do
     // prontuário, e registrar o atendimento depois não desatualiza a prévia já gerada.
+    // O aviso do admissional depois da admissão (F6a) também é só da conferência: o conteúdo e o
+    // hash do documento não mudam.
     warnings: readiness
       .filter(
         (i) =>
-          i.severity === "warning" && i.code !== EXAMINER_CLINICAL_RECORD_MISSING_CODE,
+          i.severity === "warning" &&
+          i.code !== EXAMINER_CLINICAL_RECORD_MISSING_CODE &&
+          i.code !== ADMISSIONAL_AFTER_ADMISSION_CODE,
       )
       .map(({ code, message, reference }) => ({ code, message, reference })),
   };

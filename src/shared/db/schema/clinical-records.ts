@@ -122,7 +122,9 @@ export const healthExamWorkRestrictions = pgTable(
       .notNull()
       .references(() => orgs.id, { onDelete: "cascade" }),
     healthExamId: uuid("health_exam_id").notNull(),
-    kind: text("kind").$type<"restriction" | "withdrawal">().notNull(),
+    // NOB-110 (F6a, D6.5): `gradual_return` = retorno gradativo (NR-7 7.5.9.1), texto funcional
+    // do examinador ou coordenador, sem campo clínico.
+    kind: text("kind").$type<"restriction" | "gradual_return" | "withdrawal">().notNull(),
     restriction: text("restriction"),
     authoredByMedicoId: uuid("authored_by_medico_id").notNull(),
     recordedBy: text("recorded_by").notNull(),
@@ -141,7 +143,7 @@ export const healthExamWorkRestrictions = pgTable(
     ),
     check(
       "ck_health_exam_work_restrictions_kind",
-      sql`(${t.kind} = 'restriction' and ${t.restriction} is not null and btrim(${t.restriction}) <> '') or (${t.kind} = 'withdrawal' and ${t.restriction} is null)`,
+      sql`(${t.kind} in ('restriction','gradual_return') and ${t.restriction} is not null and btrim(${t.restriction}) <> '') or (${t.kind} = 'withdrawal' and ${t.restriction} is null)`,
     ),
     pgPolicy("health_exam_work_restrictions_isolation", {
       for: "all",

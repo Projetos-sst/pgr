@@ -486,6 +486,11 @@
     {
       "key": "scheduleEventId",
       "value": ""
+    },
+    {
+      "key": "assignmentChangeId",
+      "value": "",
+      "type": "string"
     }
   ],
   "item": [
@@ -8286,6 +8291,225 @@
               "path": ["api", "v1", "absences", "{{absenceId}}", "clinical-notes"]
             },
             "description": "Registro clínico do coordenador. CID só com autorização do trabalhador registrada. 201."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Mudança de lotação e riscos (NOB-110 F6a)",
+      "item": [
+        {
+          "name": "PUT /employees/{id} (troca de lotação com data)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"companyId\": \"{{companyId}}\",\n  \"fullName\": \"Funcionário Fictício\",\n  \"cpf\": \"00000000000\",\n  \"gesId\": \"{{gesId}}\",\n  \"jobRoleId\": \"{{jobRoleId}}\",\n  \"assignmentEffectiveOn\": \"2026-12-01\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}"]
+            },
+            "description": "Troca de GES, função ou empresa com a data da mudança (assignmentEffectiveOn, não futura; vazia = hoje). O gatilho grava o histórico de lotação; com Medicina na empresa, a comparação de riscos do sistema é gravada na mesma transação. Data futura → 422. Nada bloqueia o RH."
+          }
+        },
+        {
+          "name": "POST /employees/{id}/assignment-change-preview",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gesId\": \"{{gesId}}\",\n  \"jobRoleId\": \"{{jobRoleId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/assignment-change-preview",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "employees",
+                "{{employeeId}}",
+                "assignment-change-preview"
+              ]
+            },
+            "description": "Simulação (200, nada gravado) da troca de GES/função na mesma empresa: outcome changed | unchanged | unknown e examRequired (true | false | null = a avaliar). GES de outra empresa ou função fora do GES → 422; outro tenant → 404."
+          }
+        },
+        {
+          "name": "GET /employees/{id}/assignment-changes",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/assignment-changes",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "assignment-changes"]
+            },
+            "description": "Histórico de lotação (mais recente primeiro) com riskChange (status, prazo = data da mudança, exame que cumpriu) e canAssess. Sem justificativa do médico e sem dado clínico. Empresa sem Medicina: riskChange null. Cliente → 403; outro tenant → 404."
+          }
+        },
+        {
+          "name": "POST /assignment-changes/{id}/assessments",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"medical_waiver\",\n  \"justification\": \"Avaliação fictícia: a exposição não muda na prática.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/assignment-changes/{{assignmentChangeId}}/assessments",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "assignment-changes",
+                "{{assignmentChangeId}}",
+                "assessments"
+              ]
+            },
+            "description": "Avaliação do coordenador do PCMSO em vigor (conta vinculada, identidade verificada): medical_required ou medical_waiver com justificativa de 20 a 2.000 caracteres. 201 com a situação derivada; a mais recente prevalece. Owner/colaborador → 403; outro tenant → 404. Só inclusão."
+          }
+        },
+        {
+          "name": "PUT /absences/{id}/return-exam (cumprido com atraso)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"healthExamId\": \"{{healthExamId}}\",\n  \"late\": {\n    \"reason\": \"Agenda da clínica indisponível na data do retorno.\"\n  }\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/absences/{{absenceId}}/return-exam",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "absences", "{{absenceId}}", "return-exam"]
+            },
+            "description": "Vínculo de exame de retorno feito DEPOIS do retorno confirmado (NR-7 7.5.9; F6a D6.3), com motivo de 10 a 1.000 caracteres sem dado clínico. Situação linked_late (cumprido com atraso). Exame na janela com late → 422."
+          }
+        },
+        {
+          "name": "POST /health-exams/{id}/work-restrictions (retorno gradativo)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              },
+              {
+                "key": "content-type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"gradual_return\",\n  \"restriction\": \"Jornada de 4 horas nas duas primeiras semanas.\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/health-exams/{{healthExamId}}/work-restrictions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "health-exams",
+                "{{healthExamId}}",
+                "work-restrictions"
+              ]
+            },
+            "description": "Retorno gradativo (NR-7 7.5.9.1) comunicado pelo examinador ou pelo coordenador vinculado, como a restrição: texto sem diagnóstico nem CID. RH lê, não grava (403)."
           }
         }
       ]

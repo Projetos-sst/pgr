@@ -59,6 +59,13 @@ export const employeeAbsences = pgTable(
     returnRecordedBy: text("return_recorded_by"),
     returnRecordedAt: timestamp("return_recorded_at", { withTimezone: true }),
     returnExamId: uuid("return_exam_id"),
+    /**
+     * NOB-110 (F6a, D6.3): base do vínculo do exame de retorno. `window` = feito até o retorno (até
+     * 15 dias antes); `late` = feito DEPOIS do retorno, "cumprido com atraso", com motivo. Nulo no
+     * legado = janela. A guarda do banco confere a regra de cada base.
+     */
+    returnExamLinkBasis: text("return_exam_link_basis").$type<"window" | "late">(),
+    returnExamLateReason: text("return_exam_late_reason"),
     cancelledAt: timestamp("cancelled_at", { withTimezone: true }),
     cancelledBy: text("cancelled_by"),
     cancelReason: text("cancel_reason"),
@@ -97,6 +104,12 @@ export const employeeAbsences = pgTable(
       sql`${t.returnExamId} is null or (${t.returnedOn} is not null and ${t.cancelledAt} is null)`,
     ),
     index("idx_employee_absences_employee").on(t.orgId, t.employeeId, t.startsOn),
+    check(
+      "ck_employee_absences_return_link_basis",
+      sql`(${t.returnExamLinkBasis} is null or ${t.returnExamLinkBasis} in ('window','late'))
+        and ((${t.returnExamLinkBasis} is not distinct from 'late') = (${t.returnExamLateReason} is not null))
+        and (${t.returnExamLateReason} is null or char_length(btrim(${t.returnExamLateReason})) between 10 and 1000)`,
+    ),
     check(
       "ck_employee_absences_cause",
       sql`${t.cause} in ('illness','accident','other')`,

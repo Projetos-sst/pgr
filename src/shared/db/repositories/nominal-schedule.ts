@@ -22,7 +22,8 @@ import { assertCompanyModuleTx } from "./company-modules";
 
 /**
  * Fontes do cronograma nominal do PCMSO (questionário do médico, P2): trabalhadores da empresa
- * (nome, GES, função, admissão, situação) e a data do último exame de cada um NA EMPRESA (MED-07).
+ * (nome, GES, função, admissão, situação) e a data do último exame de cada um NA EMPRESA (MED-07),
+ * mais a do último admissional na empresa (F6a).
  * Só datas: nenhum resultado, aptidão ou diagnóstico sai daqui. Empresa do tenant e com o módulo
  * de Medicina (o mesmo gate do plano de exames).
  */
@@ -92,10 +93,38 @@ export async function loadNominalScheduleSources(
           )
           .groupBy(healthExams.employeeId)
       : [];
+    // NOB-110 (F6a, lacuna 4): o último exame ADMISSIONAL (não anulado) na empresa. Só ele tira a
+    // linha do admissional do cronograma; um periódico não a apaga (NR-7 7.5.8 I).
+    const admissionals = ids.length
+      ? await tx
+          .select({
+            employeeId: healthExams.employeeId,
+            performedAt: max(healthExams.performedAt),
+          })
+          .from(healthExams)
+          .where(
+            and(
+              eq(healthExams.orgId, ctx.tenantId),
+              eq(healthExams.companyId, companyId),
+              inArray(healthExams.employeeId, ids),
+              eq(healthExams.examType, "admissional"),
+              activeHealthExam(),
+              before(healthExams.performedAt),
+            ),
+          )
+          .groupBy(healthExams.employeeId)
+      : [];
     const examsByEmployee: Record<string, NominalScheduleExam[]> = {};
     for (const exam of exams)
       if (exam.performedAt)
         examsByEmployee[exam.employeeId] = [{ performedAt: exam.performedAt, companyId }];
+    for (const exam of admissionals)
+      if (exam.performedAt)
+        (examsByEmployee[exam.employeeId] ??= []).push({
+          performedAt: exam.performedAt,
+          companyId,
+          examType: "admissional",
+        });
     // Último de cada procedimento complementar por trabalhador NA EMPRESA (código e, no 9999, a
     // descrição): o periódico do complementar parte dele. Só datas; a situação do resultado não
     // importa e o resultado nunca é lido.

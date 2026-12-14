@@ -60,7 +60,9 @@ function build(overrides: Partial<NominalScheduleInput> = {}) {
 
 /** Último exame clínico e audiometria (0281) no mesmo dia, na empresa. */
 const sameDay = (performedAt: string, companyId = COMPANY) => ({
-  lastExamsByEmployee: { e1: [{ performedAt, companyId }] },
+  lastExamsByEmployee: {
+    e1: [{ performedAt, companyId, examType: "admissional" as const }],
+  },
   lastProceduresByEmployee: {
     e1: [{ procedureCode: "0281", otherDescription: null, performedAt, companyId }],
   },
@@ -114,7 +116,15 @@ describe("buildNominalSchedule", () => {
         item({ jobRole: "Soldador", procedureCode: "1057" }),
         item({ jobRole: "", procedureCode: "0295" }),
       ],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastExamsByEmployee: {
+        e1: [
+          {
+            performedAt: "2026-06-01",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
+      },
     });
     expect(planned(schedule).map((r) => r.procedureCode)).toEqual(["0295"]);
   });
@@ -136,11 +146,22 @@ describe("buildNominalSchedule", () => {
     expect(schedule.summary.overdue).toBe(2);
   });
 
-  it("admissional só para quem não tem exame na empresa", () => {
+  it("admissional só para quem não tem exame ADMISSIONAL na empresa (F6a, NR-7 7.5.8 I)", () => {
     const schedule = build({
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-01-20", companyId: COMPANY }] },
+      lastExamsByEmployee: {
+        e1: [{ performedAt: "2026-01-20", companyId: COMPANY, examType: "admissional" }],
+      },
     });
     expect(planned(schedule).map((r) => r.typeLabel)).toEqual(["Periódico"]);
+    const periodicOnly = build({
+      lastExamsByEmployee: {
+        e1: [{ performedAt: "2026-01-20", companyId: COMPANY, examType: "periodic" }],
+      },
+    });
+    expect(planned(periodicOnly).map((r) => r.typeLabel)).toEqual([
+      "Admissional",
+      "Periódico",
+    ]);
   });
 
   it("vencimento depois do ciclo fica fora do ciclo", () => {
@@ -216,7 +237,15 @@ describe("buildNominalSchedule", () => {
   it("complementar conta do último do MESMO procedimento: audiometria 2024 + clínico 2026 → atrasada", () => {
     const schedule = build({
       planItems: [item(), item({ procedureCode: "0295", examTypes: ["periodic"] })],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastExamsByEmployee: {
+        e1: [
+          {
+            performedAt: "2026-06-01",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
+      },
       lastProceduresByEmployee: {
         e1: [
           {
@@ -248,7 +277,15 @@ describe("buildNominalSchedule", () => {
     // O retorno de 2026-11 entra como último exame na empresa: renova o clínico, não a audiometria.
     const schedule = build({
       planItems: [item(), item({ procedureCode: "0295", examTypes: ["periodic"] })],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-11-20", companyId: COMPANY }] },
+      lastExamsByEmployee: {
+        e1: [
+          {
+            performedAt: "2026-11-20",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
+      },
       lastProceduresByEmployee: {
         e1: [
           {
@@ -269,7 +306,15 @@ describe("buildNominalSchedule", () => {
     const other = item({ procedureCode: "9999", otherDescription: "Ácido hipúrico" });
     const schedule = build({
       planItems: [other],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastExamsByEmployee: {
+        e1: [
+          {
+            performedAt: "2026-06-01",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
+      },
       lastProceduresByEmployee: {
         e1: [
           {
@@ -287,7 +332,15 @@ describe("buildNominalSchedule", () => {
     });
     const matched = build({
       planItems: [other],
-      lastExamsByEmployee: { e1: [{ performedAt: "2026-06-01", companyId: COMPANY }] },
+      lastExamsByEmployee: {
+        e1: [
+          {
+            performedAt: "2026-06-01",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
+      },
       lastProceduresByEmployee: {
         e1: [
           {
@@ -340,7 +393,15 @@ describe("buildNominalSchedule", () => {
   it("não expõe dado clínico: só as colunas do cronograma", () => {
     const frozen = freezeNominalSchedule(
       build({
-        lastExamsByEmployee: { e1: [{ performedAt: "2026-04-15", companyId: COMPANY }] },
+        lastExamsByEmployee: {
+          e1: [
+            {
+              performedAt: "2026-04-15",
+              companyId: COMPANY,
+              examType: "admissional" as const,
+            },
+          ],
+        },
       }),
     );
     expect(Object.keys(frozen.rows[0]).sort()).toEqual(
@@ -388,8 +449,20 @@ describe("filtros e CSV", () => {
         }),
       ],
       lastExamsByEmployee: {
-        e1: [{ performedAt: "2026-02-01", companyId: COMPANY }],
-        e2: [{ performedAt: "2026-08-01", companyId: COMPANY }],
+        e1: [
+          {
+            performedAt: "2026-02-01",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
+        e2: [
+          {
+            performedAt: "2026-08-01",
+            companyId: COMPANY,
+            examType: "admissional" as const,
+          },
+        ],
       },
     });
     const byMonth = sortNominalSchedule(multi.rows, "month");

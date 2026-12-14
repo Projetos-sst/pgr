@@ -4,8 +4,13 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
 import {
+  admissionalTimingMessage,
+  type AdmissionalTiming,
+} from "@/shared/domains/medicine/nr7-schedule-rules";
+import {
   CLINICAL_ACCESS_ACTION_LABELS,
   CLINICAL_ACCESS_BASIS_LABELS,
+  WORK_RESTRICTION_KIND_LABELS,
 } from "@/shared/domains/medicine/clinical-record";
 import {
   getEmployeeAction,
@@ -28,6 +33,27 @@ import { HealthExamForm } from "../../_components/health-exam-form";
 import { HealthExamIcon } from "../../_components/health-exam-icon";
 import { AnnulHealthExam } from "../../_components/annul-health-exam";
 import { AnnulledExamBanner } from "../../_components/annulled-exam-banner";
+
+/**
+ * Momento do admissional em relação à admissão (NOB-110, F6a; NR-7 7.5.8 I). Aviso, nunca
+ * bloqueio; antes da admissão não aparece nada.
+ */
+function AdmissionalTimingNotice({ timing }: { timing: AdmissionalTiming | null }) {
+  const message = timing ? admissionalTimingMessage(timing) : null;
+  if (!message) return null;
+  return (
+    <p
+      role="status"
+      className={`rounded-lg border px-3 py-2 text-sm ${
+        timing?.status === "after"
+          ? "border-amber-200 bg-amber-50 text-amber-900"
+          : "border-slate-200 bg-slate-50 text-slate-700"
+      }`}
+    >
+      {message}
+    </p>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -103,6 +129,7 @@ export default async function EditHealthExamPage({
         }
       />
       <AnnulledExamBanner annulledAt={exam.annulledAt} reason={exam.annulmentReason} />
+      <AdmissionalTimingNotice timing={exam.admissionalTiming} />
       <div className="flex justify-end">
         <AnnulHealthExam
           id={exam.id}
@@ -135,8 +162,9 @@ export default async function EditHealthExamPage({
             what="as restrições comunicadas"
             retryHref={`/health-exams/${exam.id}/edit`}
           />
-        ) : currentRestriction?.kind === "restriction" ? (
+        ) : currentRestriction && currentRestriction.kind !== "withdrawal" ? (
           <p role="status">
+            {WORK_RESTRICTION_KIND_LABELS[currentRestriction.kind]}:{" "}
             {currentRestriction.restriction} · comunicada em{" "}
             {formatInstantDate(currentRestriction.recordedAt)}
             {currentRestriction.authorName ? ` por ${currentRestriction.authorName}` : ""}
