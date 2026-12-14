@@ -14,6 +14,13 @@ import {
   COMPANY_STATUSES,
   COMPANY_STATUS_LABELS,
 } from "@/shared/domains/pgr/companies";
+import {
+  CAEPF_CHECK_DIGIT_NOT_VERIFIED,
+  COMPANY_REGISTRATION_TYPES,
+  COMPANY_REGISTRATION_TYPE_OPTION_LABELS,
+  EMPLOYER_CPF_HINT,
+  type CompanyRegistrationType,
+} from "@/shared/domains/pgr/company-registration";
 import { useCnpjLookup } from "@/shared/integrations/client/use-cnpj-lookup";
 
 import {
@@ -31,6 +38,11 @@ import { AddressFields, type AddressValue } from "../../_ui/address-fields";
 const RISK_GRADE_OPTIONS = [1, 2, 3, 4].map((n) => ({
   value: String(n),
   label: `Grau ${n}`,
+}));
+
+const REGISTRATION_TYPE_OPTIONS = COMPANY_REGISTRATION_TYPES.map((t) => ({
+  value: t,
+  label: COMPANY_REGISTRATION_TYPE_OPTION_LABELS[t],
 }));
 
 const STATUS_OPTIONS = COMPANY_STATUSES.map((s) => ({
@@ -103,6 +115,10 @@ export function CompanyForm({
   const [pending, startTransition] = useTransition();
   const [fields, setFields] = useState<CnpjFields>(cnpjFieldsFrom(company));
   const [address, setAddress] = useState<AddressValue>(addressFrom(company));
+  // NOB-110 (F6c1): inscrição da alínea a do ASO (CNPJ ou CAEPF), escolhida no cadastro.
+  const [registrationType, setRegistrationType] = useState<CompanyRegistrationType>(
+    company?.registrationType === "caepf" ? "caepf" : "cnpj",
+  );
   const [logoPath, setLogoPath] = useState(company?.logoPath ?? "");
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(logoUrl);
   const [logoUploading, setLogoUploading] = useState(false);
@@ -162,6 +178,9 @@ export function CompanyForm({
     const value = (key: string) => String(fd.get(key) ?? "");
     const input: CompanyInput = {
       cnpj: fields.cnpj,
+      registrationType,
+      caepf: value("caepf"),
+      employerCpf: registrationType === "caepf" ? value("employerCpf") : "",
       razaoSocial: fields.razaoSocial,
       nomeFantasia: fields.nomeFantasia,
       phone: value("phone"),
@@ -217,6 +236,43 @@ export function CompanyForm({
           />
           <CnpjStatus status={cnpjLookup.status} />
         </div>
+        <SelectField
+          label="Inscrição no ASO (NR-7 7.5.19.1 a)"
+          name="registrationType"
+          value={registrationType}
+          onChange={(value) => setRegistrationType(value === "caepf" ? "caepf" : "cnpj")}
+          options={REGISTRATION_TYPE_OPTIONS}
+          error={errors.registrationType}
+        />
+        <div>
+          <TextField
+            label="CAEPF"
+            name="caepf"
+            isMono
+            required={registrationType === "caepf"}
+            placeholder="14 dígitos"
+            defaultValue={company?.caepf}
+            error={errors.caepf}
+          />
+          <span className="text-text-subtle mt-1 block text-xs">
+            {CAEPF_CHECK_DIGIT_NOT_VERIFIED}
+          </span>
+        </div>
+        {registrationType === "caepf" ? (
+          <div>
+            <TextField
+              label="CPF do empregador"
+              name="employerCpf"
+              isMono
+              placeholder="000.000.000-00"
+              defaultValue={company?.employerCpf}
+              error={errors.employerCpf}
+            />
+            <span className="text-text-subtle mt-1 block text-xs">
+              {EMPLOYER_CPF_HINT}
+            </span>
+          </div>
+        ) : null}
         <TextField
           label="Nome fantasia"
           name="nomeFantasia"

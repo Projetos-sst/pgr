@@ -435,6 +435,14 @@ export const asoSignedDocuments = pgTable(
     docWorkerName: text("doc_worker_name"),
     docWorkerCpf: text("doc_worker_cpf"),
     docCompanyCnpj: text("doc_company_cnpj"),
+    /**
+     * NOB-110 (F6c1, 0120): tipo da inscrição da empresa conferida no documento externo (`cnpj` ou
+     * `caepf`, a escolhida no cadastro). `doc_company_cnpj` guarda o número desse tipo. Legado nulo =
+     * `cnpj`. Só com os campos do documento.
+     */
+    docCompanyRegistrationType: text("doc_company_registration_type").$type<
+      "cnpj" | "caepf"
+    >(),
     docExamType: text("doc_exam_type"),
     docExamDate: date("doc_exam_date"),
     // Fluxo B (NOB-110, NR-7 7.5.19.2): aptidões para atividades específicas como impressas no
@@ -535,6 +543,10 @@ export const asoSignedDocuments = pgTable(
         and (${t.docWorkerCpf} is null or ${t.docWorkerCpf} ~ '^[0-9]{11}$')
         and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[0-9]{14}$')
         and (${t.docExamType} is null or ${t.docExamType} in ('admissional','periodic','change_of_function','return_to_work','dismissal'))`,
+    ),
+    check(
+      "ck_aso_signed_doc_registration_type",
+      sql`${t.docCompanyRegistrationType} is null or (${t.docCompanyRegistrationType} in ('cnpj', 'caepf') and ${t.docWorkerName} is not null)`,
     ),
     check(
       "ck_aso_signed_fingerprint_version",

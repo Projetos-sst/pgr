@@ -170,7 +170,11 @@ export default async function CompaniesPage({
                       </span>
                     </span>
                   </Cell>
-                  <Cell className="text-text-muted">{formatCnpj(row.cnpj)}</Cell>
+                  <Cell className="text-text-muted">
+                    {row.registrationType === "caepf"
+                      ? `CAEPF ${row.caepf ?? ""}`
+                      : formatCnpj(row.cnpj)}
+                  </Cell>
                   <Cell>{[row.city, row.state].filter(Boolean).join(" / ") || "—"}</Cell>
                   <Cell className={row.employeeCount ? undefined : "text-text-subtle"}>
                     {row.employeeCount}

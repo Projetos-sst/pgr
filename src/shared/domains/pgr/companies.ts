@@ -1,6 +1,12 @@
 import { z } from "zod";
 
 import { normalizeCnpj } from "./cnpj";
+import {
+  COMPANY_REGISTRATION_TYPES,
+  isCaepfFormat,
+  normalizeCaepf,
+} from "./company-registration";
+import { isValidCpf } from "./cpf";
 
 import { cnpjSchema, riskGradeSchema } from "./validation";
 import { optionalString, optionalUrl, requiredString } from "./form-fields";
@@ -38,27 +44,74 @@ const riskGradeInput = z.coerce
   .number({ error: "Grau de risco é obrigatório (1 a 4)" })
   .pipe(riskGradeSchema);
 
-export const companyInputSchema = z.object({
-  cnpj: cnpjOptional,
-  razaoSocial: requiredString("Razão social é obrigatória"),
-  nomeFantasia: optionalString,
-  phone: optionalString,
-  email: optionalString,
-  cnae: optionalString,
-  mainActivity: optionalString,
-  riskGrade: riskGradeInput,
-  logoPath: optionalString,
-  website: optionalUrl,
-  status: companyStatusSchema.default("active"),
-  taxClassification: optionalString,
-  zipCode: optionalString,
-  street: optionalString,
-  number: optionalString,
-  complement: optionalString,
-  district: optionalString,
-  city: optionalString,
-  state: optionalString,
-});
+const blankToUndefined = (value: unknown) =>
+  typeof value === "string" && value.trim() === "" ? undefined : value;
+
+/** NOB-110 (F6c1): CAEPF só com o formato (14 dígitos); o DV fica a conferir (D2.1). */
+const caepfOptional = z.preprocess(
+  blankToUndefined,
+  z
+    .string({ error: "CAEPF inválido" })
+    .transform(normalizeCaepf)
+    .refine(isCaepfFormat, { message: "CAEPF deve ter 14 dígitos" })
+    .optional(),
+);
+
+/** CPF do empregador pessoa física (D2.2), com DV de CPF. */
+const employerCpfOptional = z.preprocess(
+  blankToUndefined,
+  z
+    .string({ error: "CPF do empregador inválido" })
+    .transform((value) => value.replace(/\D/g, ""))
+    .refine(isValidCpf, { message: "CPF do empregador inválido (dígito verificador)" })
+    .optional(),
+);
+
+export const companyInputSchema = z
+  .object({
+    cnpj: cnpjOptional,
+    /** NOB-110 (F6c1): documento da alínea a do ASO (CNPJ ou CAEPF). Ausente = CNPJ. */
+    registrationType: z
+      .enum(COMPANY_REGISTRATION_TYPES, {
+        error: "Tipo de inscrição inválido (CNPJ ou CAEPF)",
+      })
+      .default("cnpj"),
+    caepf: caepfOptional,
+    employerCpf: employerCpfOptional,
+    razaoSocial: requiredString("Razão social é obrigatória"),
+    nomeFantasia: optionalString,
+    phone: optionalString,
+    email: optionalString,
+    cnae: optionalString,
+    mainActivity: optionalString,
+    riskGrade: riskGradeInput,
+    logoPath: optionalString,
+    website: optionalUrl,
+    status: companyStatusSchema.default("active"),
+    taxClassification: optionalString,
+    zipCode: optionalString,
+    street: optionalString,
+    number: optionalString,
+    complement: optionalString,
+    district: optionalString,
+    city: optionalString,
+    state: optionalString,
+  })
+  .superRefine((value, ctx) => {
+    if (value.registrationType === "caepf" && !value.caepf)
+      ctx.addIssue({
+        code: "custom",
+        path: ["caepf"],
+        message: "Informe o CAEPF (inscrição escolhida para o ASO).",
+      });
+    // Minimização: o CPF do empregador só existe com CAEPF (S-2220 do empregador pessoa física).
+    if (value.registrationType !== "caepf" && value.employerCpf)
+      ctx.addIssue({
+        code: "custom",
+        path: ["employerCpf"],
+        message: "O CPF do empregador só é informado com a inscrição por CAEPF.",
+      });
+  });
 
 export type CompanyInput = z.input<typeof companyInputSchema>;
 export type CompanyValues = z.output<typeof companyInputSchema>;
@@ -69,6 +122,9 @@ export type CompanyListItem = {
   id: string;
   razaoSocial: string;
   cnpj: string | null;
+  /** NOB-110 (F6c1): inscrição escolhida para o ASO e o CAEPF, quando houver. */
+  registrationType: "cnpj" | "caepf";
+  caepf: string | null;
   city: string | null;
   state: string | null;
   status: CompanyStatus;

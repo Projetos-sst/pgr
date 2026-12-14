@@ -41,6 +41,9 @@ export type CompanyDependents = {
 function toCompanyColumns(input: CompanyValues) {
   return {
     cnpj: input.cnpj ?? null,
+    registrationType: input.registrationType,
+    caepf: input.caepf ?? null,
+    employerCpf: input.registrationType === "caepf" ? (input.employerCpf ?? null) : null,
     razaoSocial: input.razaoSocial,
     nomeFantasia: input.nomeFantasia ?? null,
     phone: input.phone ?? null,
@@ -74,7 +77,13 @@ export async function listCompanies(
     filters.push(companyModuleScope(companies.orgId, companies.id, selectedModule));
   if (search) {
     const term = `%${search}%`;
-    filters.push(or(ilike(companies.razaoSocial, term), ilike(companies.cnpj, term))!);
+    filters.push(
+      or(
+        ilike(companies.razaoSocial, term),
+        ilike(companies.cnpj, term),
+        ilike(companies.caepf, term),
+      )!,
+    );
   }
   if (params.state) filters.push(eq(companies.state, params.state));
   if (params.status) filters.push(eq(companies.status, params.status));
@@ -101,6 +110,8 @@ export async function listCompanies(
         pgrEnabled: companyModuleScope(companies.orgId, companies.id, "pgr"),
         medicineEnabled: companyModuleScope(companies.orgId, companies.id, "medicine"),
         cnpj: companies.cnpj,
+        registrationType: companies.registrationType,
+        caepf: companies.caepf,
         city: companies.city,
         state: companies.state,
         status: companies.status,
