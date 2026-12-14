@@ -195,6 +195,36 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     );
   });
 
+  it("colaborador: 403 antes de conferir (inclusive com condição não atendida e corpo inválido)", async () => {
+    await admin`update companies set risk_grade = 3 where id = ${I.companyA}`;
+    expect((await POST(req(staff, "POST", DECLARATION), params(I.companyA))).status).toBe(
+      403,
+    );
+    expect((await POST(req(staff, "POST", {}), params(I.companyA))).status).toBe(403);
+    expect(
+      (await REVOKE(req(staff, "POST", { reason: "curto" }), params(I.companyA))).status,
+    ).toBe(403);
+  });
+
+  it("banco: declared_at forjado no futuro é trocado por now(); a revogação segue valendo", async () => {
+    await declarePcmsoExemption(owner, I.companyA, DECLARATION);
+    const [forged] = await asRuntime(
+      "owner",
+      (tx) =>
+        tx`insert into company_pcmso_exemption_declarations (org_id, company_id, kind, reason, valid_from, declared_by, declared_at)
+          values ('org_a', ${I.companyA}, 'revoked', 'Revogação com data forjada fictícia.', '2030-01-01', 'owner', '2030-01-01T12:00:00Z')
+          returning declared_at, valid_from::text`,
+    );
+    expect(new Date(forged.declared_at).getUTCFullYear()).toBeLessThan(2030);
+    expect(forged.valid_from).toBe(todayInSaoPaulo());
+    await declarePcmsoExemption(owner, I.companyA, DECLARATION);
+    expect((await getPcmsoExemption(staff, I.companyA)).status).toBe("in_force");
+    await revokePcmsoExemption(owner, I.companyA, {
+      reason: "Revogação fictícia final.",
+    });
+    expect((await getPcmsoExemption(staff, I.companyA)).status).toBe("revoked");
+  });
+
   it("condição não atendida → 422 com a lista (GR 3; risco químico validado); nada gravado", async () => {
     await admin`update companies set risk_grade = 3 where id = ${I.companyA}`;
     const res = await POST(req(owner, "POST", DECLARATION), params(I.companyA));

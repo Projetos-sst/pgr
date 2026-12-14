@@ -43,7 +43,7 @@ CREATE POLICY "pcmso_exemption_owner_insert" ON "company_pcmso_exemption_declara
 GRANT SELECT, INSERT ON public.company_pcmso_exemption_declarations TO app_runtime;--> statement-breakpoint
 REVOKE UPDATE, DELETE, TRUNCATE ON public.company_pcmso_exemption_declarations FROM app_runtime;--> statement-breakpoint
 -- Guarda da declaração de dispensa do PCMSO (NOB-110, F6c1): o GR no ato é o do cadastro da
--- empresa, a vigência é calculada pelo banco (do dia da gravação em America/Sao_Paulo, 12 meses) e
+-- empresa, a data do evento e a vigência são do banco (do dia da gravação em America/Sao_Paulo, 12 meses) e
 -- a revogação só encerra uma declaração em vigor. Eventos da mesma empresa são serializados por trava de transação.
 CREATE OR REPLACE FUNCTION public.company_pcmso_exemption_guard()
 RETURNS trigger
@@ -53,6 +53,8 @@ DECLARE
   v_last text;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtext('pcmso_exemption:' || NEW.org_id || ':' || NEW.company_id::text));
+  -- A data do evento é a do banco: data forjada deslocaria a vigência e a ordem do histórico.
+  NEW.declared_at := now();
   NEW.valid_from := (NEW.declared_at AT TIME ZONE 'America/Sao_Paulo')::date;
   IF NEW.kind = 'declared' THEN
     NEW.valid_until := (NEW.valid_from + interval '12 months' - interval '1 day')::date;
