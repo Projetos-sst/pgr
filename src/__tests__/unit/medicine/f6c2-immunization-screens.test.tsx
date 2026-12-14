@@ -46,6 +46,14 @@ jest.mock("@/shared/server/actions/medicine/annex-i", () => ({
   searchAnnexIAction: (...a: unknown[]) => annexSearch(...a),
 }));
 
+const gesDependents = jest.fn();
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  deleteGesAction: jest.fn(),
+  getGesDependentsAction: (...a: unknown[]) => gesDependents(...a),
+}));
+
+import { fireEvent } from "@testing-library/react";
+import { DeleteGes } from "@/app/(protected)/ges/_components/delete-ges";
 import AnnexIPage from "@/app/(protected)/medicine/annex-i/page";
 import CompanyImmunizationPage from "@/app/(protected)/companies/[id]/immunization/page";
 import { ImmunizationSection } from "@/app/(protected)/employees/[id]/_components/immunization-section";
@@ -386,5 +394,36 @@ describe("/medicine/annex-i (lacuna 7)", () => {
     await renderPage();
     expect(screen.getByText("Não foi possível carregar o Anexo I")).toBeInTheDocument();
     expect(screen.queryByText("Catálogo não importado")).toBeNull();
+  });
+});
+
+describe("exclusão do GES (revisão P2)", () => {
+  it("conta os registros de imunização e avisa quando a Medicina está desligada", async () => {
+    gesDependents.mockResolvedValue({
+      ok: true,
+      data: {
+        jobRoleLinks: 0,
+        employees: 1,
+        immunizationRequirements: 1,
+        immunizationRecords: 2,
+        healthRecordsMayBeHidden: 1,
+      },
+    });
+    render(<DeleteGes id="g1" />);
+    fireEvent.click(screen.getByRole("button", { name: "Excluir GES" }));
+    expect(
+      await screen.findByText(
+        "Registros de imunização dos lotados (impedem a exclusão): 2",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Requisitos de imunização do PCMSO (removidos com o GES): 1"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /Medicina desligada nesta empresa: podem existir registros de saúde/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/healthRecordsMayBeHidden/)).toBeNull();
   });
 });
