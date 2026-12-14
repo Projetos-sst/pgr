@@ -80,6 +80,8 @@ const CLINICAL_FK_CONSTRAINTS = [
   // resultado) não sai por cascata com o funcionário nem com a empresa.
   "fk_standalone_procedures_employee",
   "fk_standalone_procedures_company",
+  // NOB-110 (F5a, 0114): meta nominal congelada do cronograma anual (plano aprovado do ciclo).
+  "fk_pcmso_schedule_exam_targets_employee",
 ];
 
 /**

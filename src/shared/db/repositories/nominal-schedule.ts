@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, inArray, isNull, max } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, lt, max, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type {
@@ -29,11 +29,18 @@ import { assertCompanyModuleTx } from "./company-modules";
 export async function loadNominalScheduleSources(
   ctx: TenantContext,
   companyId: string,
+  /**
+   * NOB-110 (F5a, §4.3): só fatos ANTES desta data (a linha de base do cronograma anual é
+   * calculada "na abertura do ciclo"). Sem ela, todos os fatos.
+   */
+  options: { factsBefore?: string } = {},
 ): Promise<{
   employees: NominalScheduleEmployee[];
   examsByEmployee: Record<string, NominalScheduleExam[]>;
   proceduresByEmployee: Record<string, NominalScheduleProcedure[]>;
 }> {
+  const before = (column: Parameters<typeof lt>[0]) =>
+    options.factsBefore ? lt(column, options.factsBefore) : sql`true`;
   return withOrg(ctx.tenantId, async (tx) => {
     const [company] = await tx
       .select({ id: companies.id })
@@ -80,6 +87,7 @@ export async function loadNominalScheduleSources(
               eq(healthExams.companyId, companyId),
               inArray(healthExams.employeeId, ids),
               activeHealthExam(),
+              before(healthExams.performedAt),
             ),
           )
           .groupBy(healthExams.employeeId)
@@ -114,6 +122,7 @@ export async function loadNominalScheduleSources(
               eq(healthExamProcedures.companyId, companyId),
               inArray(healthExams.employeeId, ids),
               activeHealthExam(),
+              before(healthExamProcedures.performedAt),
             ),
           )
           .groupBy(
@@ -140,6 +149,7 @@ export async function loadNominalScheduleSources(
               eq(standalone.companyId, companyId),
               inArray(standalone.employeeId, ids),
               isNull(standalone.annulledAt),
+              before(standalone.performedAt),
             ),
           )
           .groupBy(
