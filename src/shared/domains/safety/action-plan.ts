@@ -100,11 +100,14 @@ export const ACTION_PLAN_DUE_SOON_DAYS = 30;
 
 // ── Campos 5W2H ────────────────────────────────────────────────────────────────
 
-const MAX_5W2H = 2000;
-const w = (label: string) =>
+/** Limite dos campos 5W (O quê, Por quê, Quem, Onde, Como), comum ao 5W1H do cronograma anual. */
+export const MAX_5W2H = 2000;
+/** Campo 5W obrigatório (1 a 2.000 caracteres), reusado pelo cronograma anual do PCMSO. */
+export const fiveWField = (label: string) =>
   requiredString(`${label} é obrigatório`).pipe(
     z.string().max(MAX_5W2H, `${label} deve ter no máximo ${MAX_5W2H} caracteres`),
   );
+const w = fiveWField;
 
 const optionalMoney = z.coerce.number().min(0, "Custo não pode ser negativo").optional();
 

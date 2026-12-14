@@ -441,6 +441,15 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
         </span>
       </p>
       <p className="text-sm">
+        <Link href={`/companies/${id}/pcmso-action-schedule`} className="underline">
+          Cronograma anual de ações
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — programado × realizado das ações de saúde no ciclo (qualquer mês inicial), com
+          reprogramações registradas e indicadores.
+        </span>
+      </p>
+      <p className="text-sm">
         <Link href={`/companies/${id}/health-campaigns`} className="underline">
           Campanhas de saúde
         </Link>{" "}

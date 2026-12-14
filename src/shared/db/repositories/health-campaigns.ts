@@ -15,6 +15,7 @@ import {
 } from "@/shared/domains/medicine/health-campaigns";
 import { toDomainRole } from "@/shared/tenant/roles";
 import { DuplicateError } from "@/shared/errors/duplicate-error";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
@@ -29,6 +30,7 @@ import {
   type HealthCampaignEventType,
 } from "../schema/health-campaigns";
 import { orgMemberships } from "../schema/org-memberships";
+import { pcmsoScheduleActions } from "../schema/pcmso-action-schedule";
 import { assertCompanyModuleTx } from "./company-modules";
 import { auditedTenantWrite } from "./audited-write";
 
@@ -415,6 +417,9 @@ export async function recordHealthCampaignExecution(
   );
 }
 
+export const HEALTH_CAMPAIGN_IN_SCHEDULE_MESSAGE =
+  "Campanha vinculada a uma ação do cronograma anual do PCMSO não é excluída. Cancele a campanha ou exclua a ação (ciclo em rascunho).";
+
 /** Exclui só campanha planejada (a RLS repete); as demais são canceladas, não excluídas. */
 export async function deleteHealthCampaign(
   ctx: TenantContext,
@@ -430,6 +435,18 @@ export async function deleteHealthCampaign(
         const before = await findTx(tx, ctx.tenantId, companyId, id, { lock: true });
         if (before.status !== "planned")
           throw new ValidationError(HEALTH_CAMPAIGN_DELETE_ONLY_PLANNED_MESSAGE);
+        // NOB-110 (F5a): campanha ligada a uma ação do cronograma anual fica (a FK também barra).
+        const [linked] = await tx
+          .select({ id: pcmsoScheduleActions.id })
+          .from(pcmsoScheduleActions)
+          .where(
+            and(
+              eq(pcmsoScheduleActions.orgId, ctx.tenantId),
+              eq(pcmsoScheduleActions.healthCampaignId, id),
+            ),
+          )
+          .limit(1);
+        if (linked) throw new EntityInUseError(HEALTH_CAMPAIGN_IN_SCHEDULE_MESSAGE);
         const deleted = await tx
           .delete(campaigns)
           .where(and(eq(campaigns.orgId, ctx.tenantId), eq(campaigns.id, id)))

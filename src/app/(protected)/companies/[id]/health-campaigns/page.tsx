@@ -77,6 +77,15 @@ export default async function HealthCampaignsPage({
       <p role="note" className="text-text-subtle text-xs">
         {HEALTH_CAMPAIGN_NO_CLINICAL_DATA_NOTICE}
       </p>
+      <p className="text-sm">
+        <Link href={`/companies/${id}/pcmso-action-schedule`} className="underline">
+          Cronograma anual de ações do PCMSO
+        </Link>{" "}
+        <span className="text-text-subtle">
+          — vincule as campanhas às ações do ciclo para acompanhar o programado ×
+          realizado.
+        </span>
+      </p>
 
       <nav aria-label="Filtros" className="flex flex-wrap items-center gap-3 text-sm">
         <Link href={href(year - 1, status)} className="underline">

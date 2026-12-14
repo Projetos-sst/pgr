@@ -474,6 +474,18 @@
     {
       "key": "resultReceiptId",
       "value": ""
+    },
+    {
+      "key": "actionCycleId",
+      "value": ""
+    },
+    {
+      "key": "scheduleActionId",
+      "value": ""
+    },
+    {
+      "key": "scheduleEventId",
+      "value": ""
     }
   ],
   "item": [
@@ -5689,6 +5701,743 @@
                 "health-campaigns",
                 "{{healthCampaignId}}"
               ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Cronograma anual (PCMSO)",
+      "description": "Cronograma anual de ações de saúde do PCMSO (NOB-110 F5a): ciclo de 12 meses com qualquer mês inicial, ações 5W1H, aprovação da programação (metas nominais congeladas na abertura do ciclo), reprogramação como registro (o original nunca muda), realizado de fatos do sistema ou registro manual com evidência, pendências (JSON e CSV) e indicadores com denominador. Sem dado clínico. O PDF fica para a F5b.",
+      "item": [
+        {
+          "name": "GET /companies/{id}/pcmso-action-cycles (list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-action-cycles",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-action-cycles"]
+            }
+          }
+        },
+        {
+          "name": "POST /companies/{id}/pcmso-action-cycles (create, início em março)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-action-cycles",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-action-cycles"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startMonth\": \"2027-03\",\n  \"note\": \"Ciclo de vigência do PCMSO (exemplo)\"\n}"
+            },
+            "description": "Qualquer mês inicial (12 meses). Sobreposição com outro ciclo → 422; mesmo mês → 409."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('actionCycleId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}"]
+            }
+          }
+        },
+        {
+          "name": "PUT /pcmso-action-cycles/{cycleId} (startMonth só em rascunho)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"startMonth\": \"2027-04\",\n  \"note\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}/dependents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/dependents",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-action-cycles",
+                "{{actionCycleId}}",
+                "dependents"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /pcmso-action-cycles/{cycleId}/suggestions (ações padrão)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/suggestions",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-action-cycles",
+                "{{actionCycleId}}",
+                "suggestions"
+              ]
+            },
+            "description": "201 com as ações criadas; 200 com created: [] quando nada é novo. Nunca inventa mês: sem fonte, a ação fica \"a definir\"."
+          }
+        },
+        {
+          "name": "POST /pcmso-action-cycles/{cycleId}/actions (ação manual 5W1H)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/actions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}", "actions"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"educational\",\n  \"sourceKind\": \"manual\",\n  \"what\": \"Palestra sobre ergonomia (exemplo)\",\n  \"who\": \"Técnica de segurança (exemplo)\",\n  \"how\": \"Palestra presencial de 30 minutos\",\n  \"where\": \"Refeitório da unidade (exemplo)\",\n  \"why\": \"Ação educativa prevista no PCMSO (texto de exemplo).\",\n  \"plannedMonths\": [\n    \"2027-05\"\n  ],\n  \"notes\": null\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('scheduleActionId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}/actions (list)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/actions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}", "actions"]
+            }
+          }
+        },
+        {
+          "name": "GET /pcmso-schedule-actions/{actionId}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-schedule-actions", "{{scheduleActionId}}"]
+            }
+          }
+        },
+        {
+          "name": "PUT /pcmso-schedule-actions/{actionId} (textos; meses só em rascunho)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-schedule-actions", "{{scheduleActionId}}"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"what\": \"Palestra sobre ergonomia (exemplo)\",\n  \"who\": \"Técnica de segurança (exemplo)\",\n  \"how\": \"Palestra presencial de 40 minutos\",\n  \"where\": \"Refeitório da unidade (exemplo)\",\n  \"why\": \"Ação educativa prevista no PCMSO (texto de exemplo).\",\n  \"responsibleUserId\": null,\n  \"notes\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /pcmso-schedule-actions/{actionId} (204 em rascunho; 422 depois)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-schedule-actions", "{{scheduleActionId}}"]
+            }
+          }
+        },
+        {
+          "name": "POST /pcmso-action-cycles/{cycleId}/baseline (aprovar programação)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/baseline",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-action-cycles",
+                "{{actionCycleId}}",
+                "baseline"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"confirm\": true\n}"
+            },
+            "description": "Congela as metas nominais na abertura do ciclo; grava o retrato e o hash. Já aprovado → 422."
+          }
+        },
+        {
+          "name": "POST /pcmso-schedule-actions/{actionId}/events (reprogramar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-schedule-actions",
+                "{{scheduleActionId}}",
+                "events"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"rescheduled\",\n  \"slotMonth\": \"2027-05\",\n  \"toMonth\": \"2027-06\",\n  \"reason\": \"Feriado prolongado na unidade (exemplo)\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) pm.collectionVariables.set('scheduleEventId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /pcmso-schedule-actions/{actionId}/events (registrar realização manual)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-schedule-actions",
+                "{{scheduleActionId}}",
+                "events"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"performed\",\n  \"slotMonth\": \"2027-05\",\n  \"performedOn\": \"2027-06-10\",\n  \"evidenceReference\": \"Lista de presença nº 12 (exemplo)\"\n}"
+            },
+            "description": "Só fonte manual; data não futura; evidência obrigatória. Fonte automática → 422."
+          }
+        },
+        {
+          "name": "POST /pcmso-schedule-actions/{actionId}/events (justificar atraso)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-schedule-actions",
+                "{{scheduleActionId}}",
+                "events"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"justified\",\n  \"slotMonth\": \"2027-05\",\n  \"reason\": \"Reforma do refeitório adiou a palestra (exemplo)\"\n}"
+            }
+          }
+        },
+        {
+          "name": "GET /pcmso-schedule-actions/{actionId}/events",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-actions/{{scheduleActionId}}/events",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-schedule-actions",
+                "{{scheduleActionId}}",
+                "events"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /pcmso-schedule-events/{eventId}/void (anular registro)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-schedule-events/{{scheduleEventId}}/void",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-schedule-events",
+                "{{scheduleEventId}}",
+                "void"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Registro feito por engano (exemplo)\"\n}"
+            },
+            "description": "Segunda anulação do mesmo registro → 409."
+          }
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}/view (mês a mês e indicadores)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/view?asOf=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}", "view"],
+              "query": [
+                {
+                  "key": "asOf",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}/pending (JSON)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/pending?asOf=&kind=",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-action-cycles",
+                "{{actionCycleId}}",
+                "pending"
+              ],
+              "query": [
+                {
+                  "key": "asOf",
+                  "value": ""
+                },
+                {
+                  "key": "kind",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}/pending (CSV)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/pending?format=csv",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "pcmso-action-cycles",
+                "{{actionCycleId}}",
+                "pending"
+              ],
+              "query": [
+                {
+                  "key": "format",
+                  "value": "csv"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /pcmso-action-cycles/{cycleId}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/history",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}", "history"]
+            }
+          }
+        },
+        {
+          "name": "POST /pcmso-action-cycles/{cycleId}/close (encerrar)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}/close",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}", "close"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"note\": null\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /pcmso-action-cycles/{cycleId} (204 em rascunho; 422 fora)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pcmso-action-cycles/{{actionCycleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pcmso-action-cycles", "{{actionCycleId}}"]
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-schedule?cycleId= (nominal no ciclo)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-schedule?cycleId={{actionCycleId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-schedule"],
+              "query": [
+                {
+                  "key": "cycleId",
+                  "value": "{{actionCycleId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /companies/{id}/pcmso-action-cycles (client → 403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "client"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pcmso-action-cycles",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies", "{{companyId}}", "pcmso-action-cycles"]
             }
           }
         }

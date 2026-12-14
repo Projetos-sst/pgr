@@ -11,6 +11,7 @@ import {
   pgTable,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -80,6 +81,9 @@ export const companyHealthCampaigns = pgTable(
       columns: [t.companyId, t.orgId],
       foreignColumns: [companies.id, companies.orgId],
     }).onDelete("cascade"),
+    // Alvo da FK composta do cronograma anual (NOB-110, F5a, 0114): ação ligada à campanha da
+    // MESMA empresa e do mesmo escritório.
+    unique("uq_company_health_campaigns_identity").on(t.id, t.orgId, t.companyId),
     // Sugestão do catálogo idempotente por (empresa, código, ano); NULL (campanha própria) não colide.
     uniqueIndex("uq_company_health_campaigns_catalog_year").on(
       t.orgId,

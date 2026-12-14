@@ -465,3 +465,13 @@ export {
   type StandaloneComplementaryProcedure,
   type ComplementaryResultReceipt,
 } from "./standalone-procedures";
+export {
+  pcmsoActionCycles,
+  pcmsoScheduleActions,
+  pcmsoScheduleEvents,
+  pcmsoScheduleExamTargets,
+  type PcmsoActionCycle,
+  type PcmsoScheduleAction,
+  type PcmsoScheduleEvent,
+  type PcmsoScheduleExamTarget,
+} from "./pcmso-action-schedule";
