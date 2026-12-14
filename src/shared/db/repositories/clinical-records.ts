@@ -354,7 +354,7 @@ export async function recordWorkRestriction(
             orgId: ctx.tenantId,
             healthExamId: access.exam.id,
             kind: input.kind,
-            restriction: input.kind === "restriction" ? input.restriction : null,
+            restriction: input.kind === "withdrawal" ? null : input.restriction,
             authoredByMedicoId: access.medicoId,
             recordedBy: ctx.userId,
           })
