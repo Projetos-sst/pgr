@@ -61,6 +61,7 @@ const useRun = () => useActionFeedback({ describe: describeAbsencePath });
 
 const LINK_TONE: Record<ReturnExamLinkView["status"], string> = {
   linked: "bg-emerald-50 text-emerald-900",
+  linked_late: "bg-amber-50 text-amber-900",
   not_required: "bg-slate-50 text-slate-800",
   return_exam_required: "bg-amber-50 text-amber-900",
   missing: "bg-red-50 text-red-900",

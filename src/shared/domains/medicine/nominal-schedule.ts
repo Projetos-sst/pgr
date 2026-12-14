@@ -16,7 +16,9 @@ import { procedureLabel } from "./interpretation-criteria";
  * - item sem função vale para todo o GES; com função, só para quem tem a mesma função (pelo nome);
  * - periódico: último exame do trabalhador NA MESMA EMPRESA (MED-07) + meses do item; sem exame,
  *   data de admissão + meses; sem nenhuma das duas, mês "a definir";
- * - admissional: só para quem não tem nenhum exame na empresa (mês da admissão);
+ * - admissional: só para quem não tem exame ADMISSIONAL (não anulado) na empresa, no mês da
+ *   admissão. Um periódico, retorno ou mudança de riscos não apaga a linha (NOB-110, F6a, lacuna 4;
+ *   NR-7 7.5.8 I): na dúvida, o admissional segue previsto;
  * - retorno, mudança de riscos e demissional: sob demanda (sem mês), uma linha por GES/função e
  *   exame, com a contagem de trabalhadores;
  * - item sem tipos (plano aprovado antes do cronograma por tipo): linha "a definir";
@@ -47,7 +49,15 @@ export type NominalScheduleEmployee = {
   admissionDate: string | null;
 };
 
-export type NominalScheduleExam = { performedAt: string; companyId: string | null };
+export type NominalScheduleExam = {
+  performedAt: string;
+  companyId: string | null;
+  /**
+   * Tipo do exame. Só um exame `admissional` tira a linha do admissional (F6a); sem tipo, o exame
+   * conta para o último exame do periódico, mas não para o admissional (nada é inferido).
+   */
+  examType?: ExamType;
+};
 
 /** Procedimento complementar realizado (só código e data; nunca o resultado). */
 export type NominalScheduleProcedure = {
@@ -276,6 +286,9 @@ export function buildNominalSchedule(input: NominalScheduleInput): NominalSchedu
       continue;
     }
     const lastExam = lastCompanyExam(input.lastExamsByEmployee[employee.id], companyId);
+    const hasAdmissional = (input.lastExamsByEmployee[employee.id] ?? []).some(
+      (exam) => exam.companyId === companyId && exam.examType === "admissional",
+    );
     for (const { item, index, by } of matched) {
       if (by === "name") byName.add(item.exposureGroup);
       const types = sortExamTypes(item.examTypes ?? []);
@@ -306,7 +319,7 @@ export function buildNominalSchedule(input: NominalScheduleInput): NominalSchedu
         });
         continue;
       }
-      if (types.includes("admissional") && lastExam === null) {
+      if (types.includes("admissional") && !hasAdmissional) {
         const dueOn = employee.admissionDate;
         rows.push({
           ...base,

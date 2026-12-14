@@ -206,7 +206,7 @@ export const ACTION_SCHEDULE_NO_CLINICAL_DATA_NOTICE =
   "O cronograma anual guarda só ações, meses, responsáveis e referências de evidência. Nenhum resultado, aptidão ou diagnóstico é registrado aqui.";
 
 export const CHANGE_OF_FUNCTION_NOTE =
-  "Mudança de riscos ocupacionais: sob demanda, sem pendência automática (o sistema não guarda o histórico de lotação).";
+  "Mudança de riscos ocupacionais: sob demanda. Cada troca de GES, função ou empresa fica no histórico de lotação; quando os riscos mudam (ou não há como comparar), o exame de mudança de riscos entra nas pendências com prazo até a data da mudança (NR-7 7.5.10).";
 
 export const SCHEDULE_LEGEND =
   "Programado: P = programado no mês; P* = reprogramado para este mês; →MM/AA = saiu deste mês para o mês indicado; número = metas de exame previstas no mês. Realizado: R = realizado; R! = realizado com atraso; A = atrasado; E = em andamento; C = cancelado; número = metas do mês já realizadas (linhas de exames) ou exames registrados (sob demanda). Sem cor como único sinal.";
@@ -537,7 +537,7 @@ export const PENDING_KIND_LABELS: Record<PendingKind, string> = {
   overdue: "Ações atrasadas",
   unjustified: "Atrasos sem justificativa",
   exam_targets: "Metas de exame vencidas",
-  on_demand: "Retornos e demissionais com prazo",
+  on_demand: "Retornos, mudanças de riscos e demissionais com prazo",
 };
 
 export const scheduleViewQuerySchema = z
@@ -917,7 +917,12 @@ export type Indicator = {
 };
 
 export type PendingItem = {
-  kind: "overdue_slot" | "exam_target" | "return_to_work" | "dismissal";
+  kind:
+    | "overdue_slot"
+    | "exam_target"
+    | "return_to_work"
+    | "dismissal"
+    | "change_of_function";
   deadline: string | null;
   deadlineLabel: string;
   actionItem: number | null;
@@ -1633,7 +1638,7 @@ function notBaselined(key: string, label: string, denominatorLabel: string): Ind
 export type PendingPerson = { name: string; functionAndGes: string };
 
 export type OnDemandPending = {
-  kind: "return_to_work" | "dismissal";
+  kind: "return_to_work" | "dismissal" | "change_of_function";
   employeeId: string;
   deadline: string | null;
   detail: string;
@@ -1715,7 +1720,9 @@ export function buildPending(input: {
         what:
           p.kind === "return_to_work"
             ? "Exame de retorno ao trabalho"
-            : "Exame demissional",
+            : p.kind === "change_of_function"
+              ? "Exame de mudança de riscos ocupacionais"
+              : "Exame demissional",
         employeeId: p.employeeId,
         worker: person?.name ?? "Trabalhador",
         functionAndGes: person?.functionAndGes ?? null,
@@ -1737,6 +1744,7 @@ export const PENDING_KIND_ITEM_LABELS: Record<PendingItem["kind"], string> = {
   exam_target: "Meta de exame vencida",
   return_to_work: "Retorno ao trabalho",
   dismissal: "Demissional",
+  change_of_function: "Mudança de riscos",
 };
 
 /** Célula de CSV com a mesma proteção de fórmula do cronograma nominal. */

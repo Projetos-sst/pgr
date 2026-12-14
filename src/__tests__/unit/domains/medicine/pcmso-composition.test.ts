@@ -408,7 +408,9 @@ describe("plano por tipo e cronograma nominal (v5)", () => {
               admissionDate: "2024-01-10",
             },
           ],
-          examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+          examsByEmployee: {
+            e1: [{ performedAt: "2026-02-20", companyId: "c1", examType: "admissional" }],
+          },
           proceduresByEmployee: {
             e1: [
               {
@@ -462,7 +464,11 @@ describe("plano por tipo e cronograma nominal (v5)", () => {
                   admissionDate: "2024-01-10",
                 },
               ],
-              examsByEmployee: { e1: [{ performedAt: "2026-02-20", companyId: "c1" }] },
+              examsByEmployee: {
+                e1: [
+                  { performedAt: "2026-02-20", companyId: "c1", examType: "admissional" },
+                ],
+              },
               proceduresByEmployee: {
                 e1: [
                   {
