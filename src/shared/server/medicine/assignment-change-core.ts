@@ -19,7 +19,7 @@ const changeUuid = (id: string) => requiredUuid("Mudança de lotação inválida
  */
 
 /** Histórico de lotação do funcionário com a situação do exame de mudança de riscos. */
-export function listAssignmentChanges(ctx: TenantContext, employeeId: string) {
+export async function listAssignmentChanges(ctx: TenantContext, employeeId: string) {
   return repo.listEmployeeAssignmentChanges(
     ctx,
     employeeUuid(employeeId),
@@ -63,7 +63,7 @@ export async function previewAssignmentRiskChange(
 }
 
 /** Avaliação do coordenador em vigor (exige ou dispensa, com justificativa). */
-export function recordRiskChangeAssessment(
+export async function recordRiskChangeAssessment(
   ctx: TenantContext,
   changeId: string,
   input: unknown,

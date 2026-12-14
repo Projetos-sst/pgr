@@ -57,4 +57,6 @@ BEGIN
     END IF;
   END IF;
   RETURN NEW;
-END $$;
+END $$;--> statement-breakpoint
+-- Custom: o app_runtime grava a base e o motivo do vínculo (mesmo padrão de coluna da 0070/0103).
+GRANT UPDATE (return_exam_link_basis, return_exam_late_reason) ON public.employee_absences TO app_runtime;

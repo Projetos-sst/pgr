@@ -245,6 +245,11 @@ describe("cadeia de afastamentos contíguos (D6.2)", () => {
     expect(chainContiguousAbsences([first, other]).get("a2")?.absences).toBe(1);
     const cancelled = { ...first, cancelledAt: "2026-04-01T00:00:00Z" };
     expect(chainContiguousAbsences([cancelled, second]).get("a2")?.absences).toBe(1);
+    // Retorno confirmado no anterior: o trabalhador voltou; não encadeia (o exame dele segue).
+    const returned = { ...first, returnedOn: "2026-03-21" };
+    const chains = chainContiguousAbsences([returned, second]);
+    expect(chains.get("a1")?.continuesIn).toBeNull();
+    expect(chains.get("a2")?.absences).toBe(1);
   });
 
   it("sinalização do INSS (> 15 dias) também conta a cadeia", () => {

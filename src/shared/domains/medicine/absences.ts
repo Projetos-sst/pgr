@@ -302,9 +302,11 @@ export type AbsenceChainLink = {
 
 /**
  * Encadeia afastamentos contíguos (D6.2, padrão conservador): o seguinte começa no dia seguinte ao
- * último dia do anterior, mesmo funcionário, mesma causa (doença ou acidente), nenhum cancelado.
- * Intervalo de um dia ou mais não soma; "outro motivo" nunca encadeia. A pendência do exame de
- * retorno fica no ÚLTIMO da cadeia, que conta a duração desde o início do primeiro.
+ * último dia do anterior, mesmo funcionário, mesma causa (doença ou acidente), nenhum cancelado e
+ * SEM retorno confirmado no anterior (retorno confirmado = o trabalhador voltou; a exigência do
+ * exame daquele afastamento continua). Intervalo de um dia ou mais não soma; "outro motivo" nunca
+ * encadeia. A pendência do exame de retorno fica no ÚLTIMO da cadeia, que conta a duração desde o
+ * início do primeiro.
  */
 export function chainContiguousAbsences(
   list: readonly {
@@ -335,6 +337,7 @@ export function chainContiguousAbsences(
       previous.employeeId === a.employeeId &&
       a.cause !== "other" &&
       previous.cause === a.cause &&
+      previous.returnedOn === null &&
       prevLast !== null &&
       addDays(prevLast, 1) === a.startsOn;
     if (contiguous && previous && prevLink) {
