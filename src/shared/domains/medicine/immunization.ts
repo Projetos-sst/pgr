@@ -83,6 +83,7 @@ export const IMMUNIZATION_STATUSES = [
   "no_record",
   "booster_due",
   "not_administered",
+  "to_review",
 ] as const;
 export type ImmunizationStatus = (typeof IMMUNIZATION_STATUSES)[number];
 
@@ -106,6 +107,8 @@ const BUCKET_OF: Record<ImmunizationStatus, ImmunizationBucket> = {
   no_record: "pending",
   booster_due: "overdue",
   not_administered: "not_administered",
+  // Rótulos incoerentes com o esquema: pendente "a conferir", nunca "em dia".
+  to_review: "pending",
 };
 
 /** Avisos fixos das telas e do REST (sem interpretação clínica). */
@@ -291,7 +294,7 @@ export type ImmunizationSituation = {
   status: ImmunizationStatus;
   bucket: ImmunizationBucket;
   label: string;
-  /** Doses do esquema primário registradas (rótulos distintos, sem reforço). */
+  /** Doses do esquema primário que contam: rótulos distintos de 1 a N (ou a dose única). */
   primaryDoses: number;
   requiredDoses: number;
   lastDoseOn: string | null;
@@ -307,9 +310,14 @@ const br = (iso: string) => iso.split("-").reverse().join("/");
  * a função filtra a vacina e as anulações). Regras:
  * 1. o evento mais recente que vale é "não aplicada" → `not_administered` (só a categoria);
  * 2. nenhuma dose → `no_record` (pendente: falta de dado nunca vira "em dia");
- * 3. doses do esquema primário (rótulos distintos, sem reforço) abaixo do exigido → `incomplete`;
- * 4. com reforço definido, a última dose + o reforço (meses) já chegou → `booster_due` (atrasada);
- * 5. senão, `up_to_date`.
+ * 3. rótulos incoerentes com o esquema — dose única junto com doses numeradas, ou dose única num
+ *    esquema de mais de uma dose → `to_review` (pendente "a conferir"; na dúvida, nunca em dia);
+ * 4. esquema primário: contam só os rótulos distintos de 1 até `requiredDoses` (os rótulos não se
+ *    somam: "4" num esquema de 3 não conta); a dose única só fecha o esquema de dose única.
+ *    Abaixo do exigido → `incomplete`;
+ * 5. com reforço definido, o reforço vence na última dose + N meses; vencido ANTES de hoje →
+ *    `booster_due` (atrasada; no dia do vencimento ainda vale, convenção do projeto);
+ * 6. senão, `up_to_date`.
  * Sem intervalo entre doses no esquema (D8.4), o esquema incompleto é "pendente", nunca "atrasado".
  */
 export function deriveImmunizationSituation(
@@ -322,9 +330,17 @@ export function deriveImmunizationSituation(
     .filter((r) => normalizeVaccineName(r.vaccineName) === key)
     .sort((a, b) => a.recordedAt.localeCompare(b.recordedAt));
   const doses = own.filter((r) => r.kind === "dose" && r.administeredOn);
-  const primaryDoses = new Set(
-    doses.flatMap((r) => (r.doseLabel && r.doseLabel !== "booster" ? [r.doseLabel] : [])),
-  ).size;
+  const hasSingle = doses.some((r) => r.doseLabel === "single");
+  const numbered = doses.flatMap((r) =>
+    r.doseLabel && /^\d+$/.test(r.doseLabel) ? [Number(r.doseLabel)] : [],
+  );
+  const incoherent =
+    hasSingle && (numbered.length > 0 || requirement.requiredDoses !== 1);
+  const primaryDoses = hasSingle
+    ? incoherent
+      ? 0
+      : 1
+    : new Set(numbered.filter((n) => n >= 1 && n <= requirement.requiredDoses)).size;
   const lastDoseOn = doses.reduce<string | null>(
     (acc, r) => (acc === null || r.administeredOn! > acc ? r.administeredOn! : acc),
     null,
@@ -356,6 +372,13 @@ export function deriveImmunizationSituation(
       { notAdministeredReason: last.notAdministeredReason },
     );
   if (!doses.length) return situation("no_record", "Pendente: sem registro de dose");
+  if (incoherent)
+    return situation(
+      "to_review",
+      requirement.requiredDoses === 1 || numbered.length > 0
+        ? "A conferir: dose única registrada junto com doses numeradas"
+        : `A conferir: dose única registrada num esquema de ${requirement.requiredDoses} doses`,
+    );
   if (primaryDoses < requirement.requiredDoses)
     return situation(
       "incomplete",
@@ -363,7 +386,7 @@ export function deriveImmunizationSituation(
     );
   if (requirement.boosterMonths && lastDoseOn) {
     const nextDueOn = addMonths(lastDoseOn, requirement.boosterMonths);
-    if (nextDueOn <= today)
+    if (nextDueOn < today)
       return situation("booster_due", `Atrasada: reforço vencido em ${br(nextDueOn)}`, {
         nextDueOn,
       });

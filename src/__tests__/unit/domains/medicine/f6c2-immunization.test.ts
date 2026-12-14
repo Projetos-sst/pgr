@@ -162,14 +162,89 @@ describe("F6c2 · imunização ocupacional (lacuna 8)", () => {
         TODAY,
       ),
     ).toMatchObject({ status: "up_to_date", nextDueOn: "2036-03-01" });
-    // Vence no próprio dia → atrasada.
+    // Venceu ontem → atrasada (no próprio dia ainda vale; ver o teste da revisão).
     expect(
       deriveImmunizationSituation(
         { ...req, requiredDoses: 1, boosterMonths: 12 },
-        [rec({ doseLabel: "single", administeredOn: "2025-12-14" })],
+        [rec({ doseLabel: "single", administeredOn: "2025-12-13" })],
         TODAY,
       ).bucket,
     ).toBe("overdue");
+  });
+
+  it("revisão P2: rótulos não se somam; só 1..N distintos contam; dose única à parte", () => {
+    const two = { ...req, requiredDoses: 2 };
+    // "Dose única" + "1ª dose" num esquema de 2 doses: mistura incoerente → a conferir.
+    const mixed = deriveImmunizationSituation(
+      two,
+      [rec({ doseLabel: "single" }), rec({ doseLabel: "1" })],
+      TODAY,
+    );
+    expect(mixed).toMatchObject({ status: "to_review", bucket: "pending" });
+    expect(mixed.label).toMatch(/^A conferir/);
+    // "1", "2", "4" num esquema de 3: a 4ª não conta; faltam doses.
+    expect(
+      deriveImmunizationSituation(
+        req,
+        [rec({ doseLabel: "1" }), rec({ doseLabel: "2" }), rec({ doseLabel: "4" })],
+        TODAY,
+      ),
+    ).toMatchObject({ status: "incomplete", primaryDoses: 2 });
+    // Dose única só completa o esquema de dose única.
+    expect(
+      deriveImmunizationSituation(
+        { ...req, requiredDoses: 1 },
+        [rec({ doseLabel: "single" })],
+        TODAY,
+      ),
+    ).toMatchObject({ status: "up_to_date", primaryDoses: 1 });
+    expect(
+      deriveImmunizationSituation(two, [rec({ doseLabel: "single" })], TODAY),
+    ).toMatchObject({ status: "to_review", bucket: "pending" });
+    // Esquema de dose única com "1ª dose" também fecha; com "single" + "1" é a conferir.
+    expect(
+      deriveImmunizationSituation(
+        { ...req, requiredDoses: 1 },
+        [rec({ doseLabel: "1" })],
+        TODAY,
+      ),
+    ).toMatchObject({ status: "up_to_date" });
+    expect(
+      deriveImmunizationSituation(
+        { ...req, requiredDoses: 1 },
+        [rec({ doseLabel: "single" }), rec({ doseLabel: "1" })],
+        TODAY,
+      ).status,
+    ).toBe("to_review");
+    // Anulada a dose incoerente, volta a valer a regra normal.
+    const wrong = rec({ doseLabel: "single" });
+    expect(
+      deriveImmunizationSituation(
+        two,
+        [
+          wrong,
+          rec({ doseLabel: "1" }),
+          rec({ doseLabel: "2" }),
+          rec({
+            kind: "voided",
+            doseLabel: null,
+            administeredOn: null,
+            voidsId: wrong.id,
+          }),
+        ],
+        TODAY,
+      ).status,
+    ).toBe("up_to_date");
+  });
+
+  it("revisão nit: reforço que vence hoje ainda vale (atrasada só depois)", () => {
+    const one = { ...req, requiredDoses: 1, boosterMonths: 12 };
+    expect(
+      deriveImmunizationSituation(one, [rec({ administeredOn: "2025-12-14" })], TODAY),
+    ).toMatchObject({ status: "up_to_date", nextDueOn: TODAY });
+    expect(
+      deriveImmunizationSituation(one, [rec({ administeredOn: "2025-12-13" })], TODAY),
+    ).toMatchObject({ status: "booster_due", nextDueOn: "2026-12-13" });
   });
 
   it("recusa ou motivo médico mais recente → não aplicada (só a categoria)", () => {
