@@ -3,6 +3,7 @@ import "server-only";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { getCompanyModules } from "@/shared/db/repositories/company-modules";
 import {
+  assertPcmsoExemptionOwner,
   companyRiskGradeForExemption,
   insertPcmsoExemptionDeclaration,
   insertPcmsoExemptionRevocation,
@@ -108,6 +109,8 @@ export async function declarePcmsoExemption(
   companyId: string,
   raw: unknown,
 ): Promise<PcmsoExemptionEvent> {
+  // Papel antes de tudo: quem não pode declarar recebe 403, não a lista das condições.
+  assertPcmsoExemptionOwner(ctx);
   const id = companyUuid.parse(companyId);
   const values = pcmsoExemptionDeclareSchema.parse(raw);
   await listPcmsoExemptionEvents(ctx, id);
@@ -138,6 +141,7 @@ export async function revokePcmsoExemption(
   companyId: string,
   raw: unknown,
 ): Promise<PcmsoExemptionEvent> {
+  assertPcmsoExemptionOwner(ctx);
   const id = companyUuid.parse(companyId);
   const values = pcmsoExemptionRevokeSchema.parse(raw);
   const history = await listPcmsoExemptionEvents(ctx, id);

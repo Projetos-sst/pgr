@@ -33,7 +33,7 @@ async function actorTx<T>(ctx: TenantContext, fn: (tx: TenantTransaction) => Pro
   });
 }
 
-function assertOwner(ctx: TenantContext) {
+export function assertPcmsoExemptionOwner(ctx: TenantContext) {
   if (ctx.role !== "owner")
     throw new ForbiddenError(
       "Somente o responsável pelo escritório declara ou revoga a dispensa do PCMSO (ato do empregador).",
@@ -120,7 +120,7 @@ export async function insertPcmsoExemptionDeclaration(
     validUntil: string;
   },
 ): Promise<PcmsoExemptionEvent> {
-  assertOwner(ctx);
+  assertPcmsoExemptionOwner(ctx);
   return auditedTenantWrite(
     ctx.tenantId,
     "medicine.pcmso_exemption.declare_rejected",
@@ -155,7 +155,7 @@ export async function insertPcmsoExemptionRevocation(
   companyId: string,
   input: { reason: string; validFrom: string },
 ): Promise<PcmsoExemptionEvent> {
-  assertOwner(ctx);
+  assertPcmsoExemptionOwner(ctx);
   return auditedTenantWrite(
     ctx.tenantId,
     "medicine.pcmso_exemption.revoke_rejected",
