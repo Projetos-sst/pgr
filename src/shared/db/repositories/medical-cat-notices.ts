@@ -22,6 +22,7 @@ import { accidents } from "../schema/accidents";
 import { companies } from "../schema/companies";
 import { employeeAbsences } from "../schema/employee-absences";
 import { employees } from "../schema/employees";
+import { healthExams } from "../schema/health-exams";
 import {
   medicalCatNoticeEvents as events,
   medicalCatNotices as notices,
@@ -30,9 +31,11 @@ import {
 import { medicos } from "../schema/medicos";
 import type { TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
+import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { actorTx, requireClinicalAccessTx } from "./clinical-records";
 import { assertCompanyModuleTx } from "./company-modules";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
+import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
 
 /**
  * Indicação de CAT pelo médico (NOB-110, F6b, lacuna 10; NR-7 7.5.19.5 a–c, 7.5.19.6). Lembra a
@@ -90,6 +93,40 @@ async function viewsTx(
     );
   const nameOf = new Map(names.map((n) => [n.id, n.name]));
   const authorOf = new Map(authors.map((a) => [a.id, a.name]));
+  // Nota livre (pode descrever o quadro): só para os clínicos da indicação — o médico autor, o
+  // examinador do exame ligado e o coordenador em vigor da empresa da indicação, pela conta
+  // vinculada. A equipe não clínica vê só a indicação, a data e o desfecho.
+  const clinical = await actorClinicalMedicoIdsTx(tx, orgId);
+  const clinicianOf = new Map<string, boolean>();
+  if (clinical.length) {
+    const examIds = [
+      ...new Set(rows.flatMap((r) => (r.healthExamId ? [r.healthExamId] : []))),
+    ];
+    const exams = examIds.length
+      ? await tx
+          .select({ id: healthExams.id, doctorId: healthExams.doctorId })
+          .from(healthExams)
+          .where(and(eq(healthExams.orgId, orgId), inArray(healthExams.id, examIds)))
+      : [];
+    const doctorOf = new Map(exams.map((e) => [e.id, e.doctorId]));
+    const coordinatorOf = new Map<string, string | null>();
+    for (const companyId of new Set(rows.map((r) => r.companyId)))
+      coordinatorOf.set(
+        companyId,
+        (await assignmentInForceTodayTx(tx, orgId, companyId))?.medicoId ?? null,
+      );
+    for (const row of rows) {
+      const candidates = [
+        row.authoredByMedicoId,
+        row.healthExamId ? doctorOf.get(row.healthExamId) : null,
+        coordinatorOf.get(row.companyId),
+      ];
+      clinicianOf.set(
+        row.id,
+        candidates.some((m) => !!m && clinical.includes(m)),
+      );
+    }
+  }
   return rows.map((row) => {
     const own = evs.filter((e) => e.noticeId === row.id);
     const status = deriveCatNoticeStatus(own);
@@ -106,7 +143,7 @@ async function viewsTx(
       eventOn: row.eventOn,
       leaveRecommended: row.leaveRecommended,
       socialSecurityReferralRecommended: row.socialSecurityReferralRecommended,
-      note: row.note,
+      note: row.createdBy === ctx.userId || clinicianOf.get(row.id) ? row.note : null,
       authorName: authorOf.get(row.authoredByMedicoId) ?? null,
       createdAt: row.createdAt.toISOString(),
       status,
@@ -140,8 +177,9 @@ export async function listEmployeeCatNotices(
   employeeId: string,
 ): Promise<CatNoticeView[]> {
   return actorTx(ctx, async (tx) => {
-    const employee = await employeeTx(tx, ctx.tenantId, employeeId);
-    await assertCompanyModuleTx(tx, ctx.tenantId, employee.companyId, "medicine");
+    await employeeTx(tx, ctx.tenantId, employeeId);
+    // Pela empresa da INDICAÇÃO (a RLS de módulo vale para cada linha): o trabalhador que mudou
+    // para empresa sem Medicina continua com a indicação e o desfecho alcançáveis.
     const rows = await tx
       .select()
       .from(notices)
