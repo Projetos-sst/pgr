@@ -532,9 +532,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(await deleteJobRole("org_a", ROLE_M)).toBe(true);
     expect(await deleteGes("org_a", GES_M1)).toBe(true);
     const history = await listAssignmentChanges(owner, EMP_M);
-    expect(
-      history.map((h) => (h as unknown as { origin: string }).origin).sort(),
-    ).toEqual(["ges_deleted", "job_role_deleted"]);
+    expect(history.map((h) => h.origin).sort()).toEqual([
+      "ges_deleted",
+      "job_role_deleted",
+    ]);
     expect(history.every((h) => h.riskChange?.status === "to_assess")).toBe(true);
     await expect(deleteEmployee("org_a", EMP_M)).rejects.toMatchObject({
       code: "IN_USE",

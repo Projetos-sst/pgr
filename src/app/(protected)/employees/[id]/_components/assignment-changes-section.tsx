@@ -22,6 +22,8 @@ export type AssignmentChangeItem = {
   newGesName: string | null;
   newJobRoleTitle: string | null;
   effectiveOn: string;
+  /** Origem da troca (revisão F6a, P1); ausente = cadastro. */
+  origin?: "employee_update" | "ges_deleted" | "job_role_deleted";
   riskChange: {
     status: RiskChangeStatus;
     statusLabel: string;
@@ -96,6 +98,12 @@ function Assess({ changeId }: { changeId: string }) {
   );
 }
 
+const ORIGIN_NOTE = {
+  employee_update: "",
+  ges_deleted: "GES excluído: a exposição passou a ser desconhecida. ",
+  job_role_deleted: "Função excluída: a exposição passou a ser desconhecida. ",
+} as const;
+
 const scope = (ges: string | null, role: string | null) =>
   [ges ?? "sem GES", role ?? "sem função"].join(" · ");
 
@@ -135,6 +143,7 @@ export function AssignmentChangesSection({
                 {item.previousCompanyId && item.previousCompanyId !== item.companyId
                   ? "Troca de empresa. "
                   : ""}
+                {ORIGIN_NOTE[item.origin ?? "employee_update"]}
                 De {scope(item.previousGesName, item.previousJobRoleTitle)} para{" "}
                 {scope(item.newGesName, item.newJobRoleTitle)}
               </p>
@@ -161,7 +170,8 @@ export function AssignmentChangesSection({
             </li>
           ))}
         </ul>
-      ) : (
+      ) : loadError ? null : (
+        // Revisão F6a (P2): com erro de carga, nada de "em dia".
         <p className="text-text-subtle">Nenhuma troca de lotação registrada.</p>
       )}
     </section>

@@ -199,7 +199,11 @@ function LateReturnExamLink({ item }: { item: AbsenceItem }) {
 function ReturnCorrection({ item }: { item: AbsenceItem }) {
   const { pending, feedback, run } = useRun();
   if (!item.returnedOn || item.cancelledAt) return null;
-  if (item.returnExamLink.status === "linked")
+  // Revisão F6a (P2): com vínculo com atraso o gatilho também recusa a correção.
+  if (
+    item.returnExamLink.status === "linked" ||
+    item.returnExamLink.status === "linked_late"
+  )
     return (
       <p className="text-text-subtle mt-1 text-xs">
         Para corrigir a data do retorno, desfaça antes o vínculo do exame de retorno.
