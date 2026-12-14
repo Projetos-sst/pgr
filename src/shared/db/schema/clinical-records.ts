@@ -27,7 +27,11 @@ const actorIsOwner = sql`exists (select 1 from public.org_memberships m where m.
  * realizado (MED-07). Papel no escritório (owner, colaborador) não substitui o vínculo. Com
  * `medico`, exige também que o médico registrado na linha seja o da conta.
  */
-function clinicianFor(orgId: SQLWrapper, examId: SQLWrapper, medico?: SQLWrapper): SQL {
+export function clinicianFor(
+  orgId: SQLWrapper,
+  examId: SQLWrapper,
+  medico?: SQLWrapper,
+): SQL {
   const sameMedico = medico ? sql` and c.medico_id = ${medico}` : sql``;
   // NOB-158: só profissional com identidade verificada (função central), nunca o vínculo sozinho.
   return sql`exists (select 1 from public.health_exams h

@@ -487,3 +487,9 @@ export {
   type MedicalPgrCommunication,
   type MedicalPgrCommunicationEvent,
 } from "./medical-pgr-communications";
+export {
+  medicalCatNotices,
+  medicalCatNoticeEvents,
+  type MedicalCatNotice,
+  type MedicalCatNoticeEvent,
+} from "./medical-cat-notices";

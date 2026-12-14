@@ -8,6 +8,7 @@ import {
   date,
   timestamp,
   index,
+  unique,
   uniqueIndex,
   pgPolicy,
   pgEnum,
@@ -114,6 +115,8 @@ export const accidents = pgTable(
     index("idx_accidents_company").on(table.orgId, table.companyId),
     index("idx_accidents_occurred").on(table.orgId, table.occurredAt),
     uniqueIndex("uq_accidents_org_id_number").on(table.orgId, table.number),
+    // NOB-110 (F6b, 0118): alvo da FK composta da indicação de CAT (acidente do mesmo escritório).
+    unique("uq_accidents_id_org").on(table.id, table.orgId),
     pgPolicy("accidents_isolation", {
       for: "all",
       to: appRuntimeRole,
