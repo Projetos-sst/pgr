@@ -24,10 +24,24 @@ import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { annulHealthExam } from "@/shared/db/repositories/health-exams";
 import { linkByInvitation as link } from "../_helpers/professional-link";
+import { NextRequest } from "next/server";
 import {
   generateReport,
   getReport,
+  getReportView,
+  reviseReport,
 } from "@/shared/server/medicine/analytical-report-core";
+import { renderAnalyticalReportPdf } from "@/shared/server/medicine/analytical-report-pdf-core";
+import {
+  getAnalyticalReportViewAction,
+  reviseAnalyticalReportAction,
+} from "@/shared/server/actions/medicine/analytical-reports";
+import { analyticalReportHash } from "@/shared/domains/medicine/analytical-report";
+import type { AnalyticalReportV5Content } from "@/shared/domains/medicine/analytical-report-v5";
+import { GET as SHOW } from "@/app/api/v1/analytical-reports/[id]/route";
+import { GET as VIEW } from "@/app/api/v1/analytical-reports/[id]/view/route";
+import { GET as PDF } from "@/app/api/v1/analytical-reports/[id]/pdf/route";
+import { POST as REVISE } from "@/app/api/v1/analytical-reports/[id]/revisions/route";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
@@ -47,6 +61,20 @@ const WORK_UNIT_2 = "cccccccc-0000-4000-8000-000000000f43";
 const GES_2 = "cccccccc-0000-4000-8000-000000000f44";
 const FIRST = { periodStart: "2025-11-01", periodEnd: "2026-10-31" };
 const REASON = "Anulação fictícia para o teste do relatório.";
+const REVISION = "Exame registrado depois da versão anterior (fictício).";
+
+const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
+  new NextRequest("http://localhost/api", {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: {
+      "content-type": "application/json",
+      "x-dev-tenant": ctx.tenantId,
+      "x-dev-user": ctx.userId,
+      "x-dev-role": ctx.role,
+    },
+  });
+const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 type ArchivedB = {
   items: {
@@ -171,6 +199,189 @@ type ArchivedB = {
       // Um só 0281: o aproveitado conta uma vez, na data e no exame de origem.
       expect(b.byProcedure.map((p) => [p.procedureCode, p.count])).toEqual([["0281", 1]]);
       expect(b.total).toBe(1);
+    });
+  });
+  describe("visualização, retificação, PDF e acesso", () => {
+    const originalGotenberg = process.env.GOTENBERG_URL;
+    beforeEach(() => {
+      process.env.APP_ENV = "local";
+      process.env.DEV_API_AUTH_BYPASS = "true";
+      process.env.GOTENBERG_URL = originalGotenberg;
+    });
+
+    async function seedPeriod() {
+      const a = await exam(I.employeeA, "2026-03-10");
+      await procedure(a, "0281", "2026-03-08");
+      const b = await exam(EMPLOYEE_2, "2026-04-10");
+      await procedure(b, "0281", "2026-04-08");
+      return { a, b };
+    }
+
+    it("conteúdo v5 só agregado: sem id, nome ou CPF; efetivo com divergência sinalizada", async () => {
+      const { a, b } = await seedPeriod();
+      const created = await generateReport(doctor, I.companyA, FIRST);
+      const raw = await getReport(staff, created.id);
+      const content = raw.content as AnalyticalReportV5Content;
+      expect(content.schemaVersion).toBe(5);
+      const text = JSON.stringify(content);
+      for (const secret of [
+        I.employeeA,
+        EMPLOYEE_2,
+        a,
+        b,
+        MEDICO,
+        I.gesA,
+        I.jobRoleA,
+        I.workUnitA,
+        "Func Dois",
+        "11122233344",
+      ])
+        expect(text).not.toContain(secret);
+      // Nenhum UUID no conteúdo (o único id permitido é o de relatório na comparação/retificação).
+      expect(
+        text.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g) ?? [],
+      ).toEqual([]);
+      // Estrutura do PGR prevê 3 no GES × função; o cadastro tem 2: divergência mostrada, sem ajuste.
+      expect(content.workforce.divergences.join(" ")).toMatch(
+        /Efetivo previsto na estrutura do PGR: 3; empregados no cadastro de trabalhadores: 2/,
+      );
+      expect(raw.archiveNotice).toMatch(/Arquivo original/);
+      expect(raw.contentSha256).toBe(analyticalReportHash(raw.content));
+    });
+
+    it("visualização protegida de uma versão v3 arquivada: hash e arquivo intactos", async () => {
+      const v3 = {
+        schemaVersion: 3,
+        period: { start: "2024-11-01", end: "2025-10-31" },
+        items: {
+          c: {
+            status: "partial",
+            altered: "*",
+            normal: 9,
+            withoutInterpretation: 0,
+            resultPending: 0,
+            byProcedure: [
+              {
+                procedureCode: "0281",
+                description: "Audiometria",
+                performed: 10,
+                altered: "<3",
+                normal: "*",
+                withoutInterpretation: 0,
+                resultPending: 0,
+              },
+            ],
+          },
+        },
+      };
+      const hash = analyticalReportHash(v3);
+      const [row] =
+        await admin`insert into pcmso_analytical_reports (org_id, company_id, version, period_start, period_end, content, content_sha256, authored_by_medico_id, generated_by)
+          values ('org_a', ${I.companyA}, 1, '2024-11-01', '2025-10-31', ${admin.json(v3)}, ${hash}, ${MEDICO}, 'doctor') returning id, schema_version`;
+      expect(row.schema_version).toBe(3);
+      const view = await getReportView(staff, row.id);
+      expect(view.legacyNotice).toMatch(/v3/);
+      expect((view.content as typeof v3).items.c).toMatchObject({
+        normal: "*",
+        altered: "*",
+      });
+      const original = await getReport(staff, row.id);
+      expect(original.content).toEqual(v3);
+      expect(original.contentSha256).toBe(hash);
+      const action = await getAnalyticalReportViewAction(row.id);
+      expect(action.ok).toBe(true);
+    });
+
+    it("retificação: só da versão mais recente, mesmo período, com motivo; trigger confere", async () => {
+      await seedPeriod();
+      const first = await generateReport(doctor, I.companyA, FIRST);
+      // Motivo curto: Zod no core (VALIDATION/422 pela Server Action e pela REST).
+      await expect(
+        reviseReport(doctor, first.id, { revisionReason: "curto" }),
+      ).rejects.toThrow(/mínimo de 10 caracteres/);
+      await expect(
+        reviseReport(staff, first.id, { revisionReason: REVISION }),
+      ).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      const second = await reviseReport(doctor, first.id, { revisionReason: REVISION });
+      expect(second).toMatchObject({
+        version: 2,
+        periodStart: FIRST.periodStart,
+        periodEnd: FIRST.periodEnd,
+        supersedesReportId: first.id,
+        revisionReason: REVISION,
+        schemaVersion: 5,
+      });
+      const content = (await getReport(staff, second.id))
+        .content as AnalyticalReportV5Content;
+      expect(content.revision).toMatchObject({ supersedesVersion: 1, reason: REVISION });
+      // A substituída não é mais a mais recente.
+      await expect(
+        reviseReport(doctor, first.id, { revisionReason: REVISION }),
+      ).rejects.toMatchObject({
+        code: "VALIDATION",
+      });
+      const view = await getReportView(staff, first.id);
+      expect(view.supersededBy).toEqual({ id: second.id, version: 2 });
+      expect(view.isLatest).toBe(false);
+      // Backstop no banco: retificação de período diferente é recusada pelo trigger (23514).
+      await expect(
+        runtime.begin(async (tx) => {
+          await tx`select set_config('app.current_org', 'org_a', true), set_config('app.current_actor', 'doctor', true)`;
+          return tx`insert into pcmso_analytical_reports (org_id, company_id, version, period_start, period_end, supersedes_report_id, revision_reason, content, content_sha256, authored_by_medico_id, generated_by)
+            values ('org_a', ${I.companyA}, 3, '2025-11-02', '2026-10-31', ${second.id}, ${REVISION}, '{}', ${"b".repeat(64)}, ${MEDICO}, 'doctor')`;
+        }),
+      ).rejects.toMatchObject({ code: "23514" });
+      // REST: 201 na retificação da mais recente; Server Action com auditoria.
+      const res = await REVISE(
+        req(doctor, "POST", { revisionReason: REVISION }),
+        params(second.id),
+      );
+      expect(res.status).toBe(201);
+      const third = await res.json();
+      (requireOfficeStaff as jest.Mock).mockResolvedValue(doctor);
+      const viaAction = await reviseAnalyticalReportAction(I.companyA, third.id, {
+        revisionReason: REVISION,
+      });
+      expect(viaAction).toMatchObject({ ok: true, data: { version: 4 } });
+    });
+
+    it("PDF: gera da visualização protegida; hash divergente 422; Gotenberg fora 503", async () => {
+      await seedPeriod();
+      const created = await generateReport(doctor, I.companyA, FIRST);
+      const { pdf, fileName } = await renderAnalyticalReportPdf(staff, created.id);
+      expect(fileName).toBe("relatorio-analitico-v1.pdf");
+      expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+      const ok = await PDF(req(staff), params(created.id));
+      expect(ok.status).toBe(200);
+      expect(ok.headers.get("content-type")).toBe("application/pdf");
+      process.env.GOTENBERG_URL = "http://127.0.0.1:9";
+      expect((await PDF(req(staff), params(created.id))).status).toBe(503);
+      process.env.GOTENBERG_URL = originalGotenberg;
+      // Conteúdo adulterado por fora (owner do banco): o PDF não sai.
+      await admin`update pcmso_analytical_reports set content = jsonb_set(content, '{generatedOn}', '"2000-01-01"') where id = ${created.id}`;
+      await expect(renderAnalyticalReportPdf(staff, created.id)).rejects.toMatchObject({
+        code: "VALIDATION",
+      });
+      expect((await PDF(req(staff), params(created.id))).status).toBe(422);
+    });
+
+    it("cliente não lê nada: original, visualização, PDF nem retificação", async () => {
+      await seedPeriod();
+      const created = await generateReport(doctor, I.companyA, FIRST);
+      const client: TenantContext = { ...owner, userId: "owner", role: "client" };
+      for (const res of [
+        await SHOW(req(client), params(created.id)),
+        await VIEW(req(client), params(created.id)),
+        await PDF(req(client), params(created.id)),
+        await REVISE(
+          req(client, "POST", { revisionReason: REVISION }),
+          params(created.id),
+        ),
+      ])
+        expect(res.status).toBe(403);
+      expect((await VIEW(req(staff), params(created.id))).status).toBe(200);
     });
   });
 });

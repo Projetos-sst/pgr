@@ -13,7 +13,10 @@ import {
   periodIssues,
 } from "@/shared/domains/medicine/analytical-report";
 import { analyticalReportView } from "@/shared/domains/medicine/analytical-report-legacy-view";
-import { summarizeReportPresentation } from "@/shared/domains/medicine/analytical-report-presentation";
+import {
+  effectiveReportEventIds,
+  summarizeReportPresentation,
+} from "@/shared/domains/medicine/analytical-report-presentation";
 import {
   analyticalReportRevisionSchema,
   analyticalReportV5InputSchema,
@@ -165,6 +168,16 @@ export async function getReportView(ctx: TenantContext, id: string) {
       ? { id: supersededBy.id, version: supersededBy.version }
       : null,
     presentation: summarizeReportPresentation(own, report.id),
+    finalizedAt: (() => {
+      const ids = effectiveReportEventIds(own);
+      return (
+        own
+          .filter((e) => e.kind === "finalized" && ids.has(e.id))
+          .map((e) => e.recordedAt)
+          .sort()
+          .at(-1) ?? null
+      );
+    })(),
     events: own,
   };
 }
