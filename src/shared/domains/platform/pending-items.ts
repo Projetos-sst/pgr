@@ -25,4 +25,10 @@ export type PendingItemGroups = {
    */
   medicalCommunicationsOpen: PendingItem[];
   medicalCommunicationsOpenTotal: number;
+  /**
+   * NOB-110 (F6b, lacuna 10): CAT indicada pelo médico, sem desfecho da organização (NR-7
+   * 7.5.19.5). Nome, natureza e data do evento; sem CID nem diagnóstico.
+   */
+  catNoticesPending: PendingItem[];
+  catNoticesPendingTotal: number;
 };

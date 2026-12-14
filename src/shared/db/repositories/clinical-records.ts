@@ -89,6 +89,9 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_assignment_change_risk_assessments_change",
   // NOB-110 (F6b, 0117): comunicação da Medicina ao PGR fica sob guarda com a empresa.
   "fk_medical_pgr_communications_company",
+  // NOB-110 (F6b, 0118): indicação de CAT fica sob guarda com o trabalhador e a empresa.
+  "fk_medical_cat_notices_employee",
+  "fk_medical_cat_notices_company",
 ];
 
 /**

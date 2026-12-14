@@ -17,6 +17,7 @@ import {
   validateIncidentTransition,
   type IncidentStatus,
 } from "@/shared/domains/safety/incident-lifecycle";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { resolvePageParams, type Paginated } from "@/shared/pagination";
@@ -237,15 +238,36 @@ export async function updateAccident(
 }
 
 export async function deleteAccident(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, WRITE_EVENT, () =>
-    withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(accidents)
-        .where(and(eq(accidents.orgId, orgId), eq(accidents.id, id)))
-        .returning({ id: accidents.id });
-      return rows.length > 0;
-    }),
-  );
+  return auditedTenantWrite(orgId, WRITE_EVENT, async () => {
+    try {
+      return await withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .delete(accidents)
+          .where(and(eq(accidents.orgId, orgId), eq(accidents.id, id)))
+          .returning({ id: accidents.id });
+        return rows.length > 0;
+      });
+    } catch (error) {
+      // NOB-110 (F6b, 0118): acidente ligado à indicação de CAT do médico fica (FK RESTRICT).
+      if (isFkViolation(error, "fk_medical_cat_notice_events_accident"))
+        throw new EntityInUseError(
+          "Acidente ligado a uma indicação de CAT do médico: não pode ser excluído.",
+        );
+      throw error;
+    }
+  });
+}
+
+function isFkViolation(error: unknown, constraint: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    if (typeof current === "object" && current !== null && "code" in current) {
+      const pg = current as { code: unknown; constraint_name?: unknown };
+      if (pg.code === "23503" && pg.constraint_name === constraint) return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 /**
