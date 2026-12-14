@@ -38,12 +38,26 @@ export type CompanyDependents = {
   employees: number;
 };
 
-function toCompanyColumns(input: CompanyValues) {
+/**
+ * Inscrição (NOB-110 F6c1): com o tipo informado, grava tipo, CAEPF e CPF do empregador (este só
+ * com CAEPF). Sem o tipo: na criação, CNPJ; na edição, nada muda (mantém a inscrição atual).
+ */
+function registrationColumns(input: CompanyValues, mode: "create" | "update") {
+  if (input.registrationType === undefined)
+    return mode === "create"
+      ? { registrationType: "cnpj" as const, caepf: null, employerCpf: null }
+      : {};
   return {
-    cnpj: input.cnpj ?? null,
     registrationType: input.registrationType,
     caepf: input.caepf ?? null,
     employerCpf: input.registrationType === "caepf" ? (input.employerCpf ?? null) : null,
+  };
+}
+
+function toCompanyColumns(input: CompanyValues, mode: "create" | "update") {
+  return {
+    cnpj: input.cnpj ?? null,
+    ...registrationColumns(input, mode),
     razaoSocial: input.razaoSocial,
     nomeFantasia: input.nomeFantasia ?? null,
     phone: input.phone ?? null,
@@ -193,7 +207,7 @@ export async function createCompany(
     withOrg(orgId, async (tx) => {
       const [row] = await tx
         .insert(companies)
-        .values({ orgId, ...toCompanyColumns(input) })
+        .values({ orgId, ...toCompanyColumns(input, "create") })
         .returning();
       return row;
     }),
@@ -209,7 +223,7 @@ export async function updateCompany(
     withOrg(orgId, async (tx) => {
       const [row] = await tx
         .update(companies)
-        .set({ ...toCompanyColumns(input), updatedAt: new Date() })
+        .set({ ...toCompanyColumns(input, "update"), updatedAt: new Date() })
         .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
         .returning();
       return row ?? null;

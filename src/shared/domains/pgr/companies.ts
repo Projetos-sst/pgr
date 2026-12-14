@@ -70,12 +70,16 @@ const employerCpfOptional = z.preprocess(
 export const companyInputSchema = z
   .object({
     cnpj: cnpjOptional,
-    /** NOB-110 (F6c1): documento da alínea a do ASO (CNPJ ou CAEPF). Ausente = CNPJ. */
+    /**
+     * NOB-110 (F6c1): documento da alínea a do ASO (CNPJ ou CAEPF). Ausente: na criação = CNPJ; na
+     * edição, a inscrição atual (tipo, CAEPF e CPF do empregador) fica como está — clientes que só
+     * mandam o CNPJ não rebaixam a empresa com CAEPF.
+     */
     registrationType: z
       .enum(COMPANY_REGISTRATION_TYPES, {
         error: "Tipo de inscrição inválido (CNPJ ou CAEPF)",
       })
-      .default("cnpj"),
+      .optional(),
     caepf: caepfOptional,
     employerCpf: employerCpfOptional,
     razaoSocial: requiredString("Razão social é obrigatória"),
@@ -98,6 +102,13 @@ export const companyInputSchema = z
     state: optionalString,
   })
   .superRefine((value, ctx) => {
+    // CAEPF ou CPF do empregador sem o tipo: recusa (nunca ignorados em silêncio).
+    if (value.registrationType === undefined && (value.caepf || value.employerCpf))
+      ctx.addIssue({
+        code: "custom",
+        path: ["registrationType"],
+        message: "Informe o tipo de inscrição (CNPJ ou CAEPF) junto com o CAEPF.",
+      });
     if (value.registrationType === "caepf" && !value.caepf)
       ctx.addIssue({
         code: "custom",
@@ -105,7 +116,7 @@ export const companyInputSchema = z
         message: "Informe o CAEPF (inscrição escolhida para o ASO).",
       });
     // Minimização: o CPF do empregador só existe com CAEPF (S-2220 do empregador pessoa física).
-    if (value.registrationType !== "caepf" && value.employerCpf)
+    if (value.registrationType === "cnpj" && value.employerCpf)
       ctx.addIssue({
         code: "custom",
         path: ["employerCpf"],

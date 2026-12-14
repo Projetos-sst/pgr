@@ -201,12 +201,44 @@ const externalDoc = (docCompanyCnpj: string) => ({
         )
       ).status,
     ).toBe(201);
+    // PUT sem `registrationType` (cliente antigo, só CNPJ): a inscrição atual fica como está.
+    const legacy = await PUT_ID(
+      req(owner, "PUT", {
+        razaoSocial: "Produtor Rural Fictício (renomeado)",
+        riskGrade: 2,
+        cnpj: "11.444.777/0001-61",
+      }),
+      params(company.id),
+    );
+    expect(legacy.status).toBe(200);
+    expect(await legacy.json()).toMatchObject({
+      razaoSocial: "Produtor Rural Fictício (renomeado)",
+      cnpj: "11444777000161",
+      registrationType: "caepf",
+      caepf: CAEPF,
+      employerCpf: EMPLOYER_CPF,
+    });
+    // CAEPF ou CPF do empregador sem o tipo: 422 (nunca ignorados em silêncio).
+    for (const extra of [{ caepf: CAEPF }, { employerCpf: EMPLOYER_CPF }])
+      expect(
+        (
+          await PUT_ID(
+            req(owner, "PUT", {
+              razaoSocial: "Produtor Rural Fictício",
+              riskGrade: 2,
+              ...extra,
+            }),
+            params(company.id),
+          )
+        ).status,
+      ).toBe(422);
     // PUT de volta para CNPJ: o CPF do empregador sai (minimização), o CAEPF fica guardado.
     const back = await PUT_ID(
       req(owner, "PUT", {
         razaoSocial: "Produtor Rural Fictício",
         riskGrade: 2,
         cnpj: "11.444.777/0001-61",
+        registrationType: "cnpj",
         caepf: CAEPF,
       }),
       params(company.id),

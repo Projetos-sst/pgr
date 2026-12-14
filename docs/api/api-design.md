@@ -696,7 +696,9 @@ Só o formato do CAEPF é conferido (o DV do CAEPF não tem algoritmo conferido:
 CAEPF escolhido sem número, formato inválido, `employerCpf` com CNPJ → `422`; CAEPF repetido no
 escritório → `409 DUPLICATE` com `fields.caepf` (`uq_companies_org_caepf`); CHECK
 `ck_companies_registration` no banco. Voltar para CNPJ apaga o `employerCpf` (minimização) e
-mantém o CAEPF guardado. CNO fica fora (decisão pendente). Migration `0120_empresa_inscricao_caepf`.
+mantém o CAEPF guardado. `registrationType` omitido: no POST vale CNPJ; no **PUT a inscrição atual
+fica como está** (tipo, CAEPF e CPF do empregador) — cliente que só manda o CNPJ não rebaixa a
+empresa com CAEPF. `caepf` ou `employerCpf` sem `registrationType` → `422` (nunca ignorados). CNO fica fora (decisão pendente). Migration `0120_empresa_inscricao_caepf`.
 
 **Cadastros comuns (NOB-99):** PGR e Medicina reutilizam a mesma empresa e os
 mesmos funcionários do tenant. `GET /api/v1/companies?module=pgr|medicine` e

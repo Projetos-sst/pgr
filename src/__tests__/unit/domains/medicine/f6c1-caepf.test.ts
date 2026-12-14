@@ -155,7 +155,8 @@ describe("inscrição da empresa (company-registration)", () => {
       caepf: CAEPF,
       employerCpf: EMPLOYER_CPF,
     });
-    expect(companyInputSchema.parse(base).registrationType).toBe("cnpj");
+    // Sem o tipo: o repositório decide (criação = CNPJ; edição mantém a inscrição atual).
+    expect(companyInputSchema.parse(base).registrationType).toBeUndefined();
     const issues = (input: Record<string, unknown>) => {
       const r = companyInputSchema.safeParse({ ...base, ...input });
       return r.success ? [] : r.error.issues.map((i) => i.path.join("."));
@@ -165,7 +166,12 @@ describe("inscrição da empresa (company-registration)", () => {
     expect(
       issues({ registrationType: "caepf", caepf: CAEPF, employerCpf: "11111111111" }),
     ).toEqual(["employerCpf"]);
-    expect(issues({ employerCpf: EMPLOYER_CPF })).toEqual(["employerCpf"]);
+    expect(issues({ registrationType: "cnpj", employerCpf: EMPLOYER_CPF })).toEqual([
+      "employerCpf",
+    ]);
+    // CAEPF ou CPF do empregador sem o tipo: recusa no tipo (nunca ignorados).
+    expect(issues({ employerCpf: EMPLOYER_CPF })).toEqual(["registrationType"]);
+    expect(issues({ caepf: CAEPF })).toEqual(["registrationType"]);
     expect(issues({ registrationType: "cnae" })).toEqual(["registrationType"]);
   });
 });
