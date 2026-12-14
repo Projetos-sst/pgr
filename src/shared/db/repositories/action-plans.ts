@@ -181,6 +181,7 @@ export async function loadOriginSnapshots(
       id: r.id,
       title: `${r.subject} — ${r.scopeLabel}`,
       company: r.companyName,
+      companyId: r.companyId,
       removed: false,
     });
   }

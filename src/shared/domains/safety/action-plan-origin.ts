@@ -49,5 +49,24 @@ export type OriginSnapshot = {
   id: string;
   title: string | null;
   company: string | null; // empresa derivada (risco→GES→empresa / incidente→empresa)
+  /** Empresa da origem quando a rota depende dela (comunicação da Medicina, NOB-110 F6b). */
+  companyId?: string | null;
   removed: boolean;
 };
+
+/** Rota da origem do plano de ação; `null` quando a origem foi removida ou não tem rota. */
+export function actionPlanOriginHref(
+  origin: Pick<OriginSnapshot, "type" | "id" | "removed" | "companyId">,
+): string | null {
+  if (origin.removed) return null;
+  switch (origin.type) {
+    case "risk":
+      return `/risks/${origin.id}`;
+    case "medical_communication":
+      return origin.companyId
+        ? `/companies/${origin.companyId}/pgr-communications/${origin.id}`
+        : null;
+    default:
+      return `/incidents/${origin.id}`;
+  }
+}

@@ -513,12 +513,19 @@ export async function communicationOriginTx(
   orgId: string,
   ids: string[],
 ): Promise<
-  { id: string; subject: string; scopeLabel: string; companyName: string | null }[]
+  {
+    id: string;
+    companyId: string;
+    subject: string;
+    scopeLabel: string;
+    companyName: string | null;
+  }[]
 > {
   if (!ids.length) return [];
   return tx
     .select({
       id: communications.id,
+      companyId: communications.companyId,
       subject: communications.subject,
       scopeLabel: communications.scopeLabel,
       companyName: companies.razaoSocial,
