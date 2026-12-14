@@ -7,7 +7,7 @@ import { TRANSFERRED_RECORDS_LABELS } from "./analytical-report-v5";
  * arquivado (v2/v3 já com a proteção atual), nunca recomposto dos dados atuais. Prévia sem
  * assinatura digital (MED-12, D13): faixa no topo e no rodapé. Todo número leva o rótulo em texto
  * (situação, denominador, "informação insuficiente"), nunca só cor. Conteúdos v1–v4 saem com as
- * seções que existirem neles.
+ * seções que existirem neles. v6 (F5b): anexo do cronograma anual no fim; v1–v5 saem como antes.
  */
 export const ANALYTICAL_PDF_PREVIEW_BANNER =
   "PRÉVIA — relatório analítico sem assinatura digital";
@@ -361,6 +361,115 @@ function sectionTransferred(tr: Rec) {
   }${note(tr.basis)}`;
 }
 
+const monthYear = (v: unknown) => {
+  const key = typeof v === "string" ? v : "";
+  return /^\d{4}-\d{2}/.test(key) ? `${key.slice(5, 7)}/${key.slice(0, 4)}` : "—";
+};
+
+const ANNEX_STYLE = `<style>
+h2.annex { break-before: page; page-break-before: always; }
+table.annex { table-layout: fixed; font-size: 7.5px; }
+table.annex th, table.annex td { padding: 2px 2px; }
+table.annex th.it { width: 4%; } table.annex th.ac { width: 21%; } table.annex th.re { width: 12%; } table.annex th.ln { width: 8%; } table.annex th.st { width: 11%; }
+table.annex th.m, table.annex td.m { text-align: center; }
+table.annex td.m.p { background: #e0e7ff; font-weight: 700; } table.annex td.m.r { background: #dcfce7; font-weight: 700; } table.annex td.m.late { background: #fee2e2; font-weight: 700; }
+table.annex tr.prog td { border-top: 1.5px solid #64748b; }
+</style>`;
+
+/**
+ * v6 (NOB-110, F5b §8.2): anexo programado × realizado do cronograma anual, no formato do Anexo IV
+ * do modelo anual (cada ação em duas linhas), meses recortados ao período, um bloco por ciclo.
+ * Rótulos em texto (a cor é só reforço). Conteúdos v1–v5 (`not_included` ou sem o campo) → "".
+ */
+function sectionScheduleAnnex(sc: Rec) {
+  const head = `<h2 class="annex" id="anexo-cronograma">Anexo — Cronograma anual: programado × realizado</h2>`;
+  if (sc.status === "not_registered" || sc.status === "not_baselined")
+    return `${head}<p class="status">Situação: <strong>${
+      sc.status === "not_registered" ? "ciclo não cadastrado" : "programação não aprovada"
+    }</strong></p>${note(sc.note)}${ref(sc.reference)}`;
+  if (sc.status !== "included") return "";
+  const blocks = arr(sc.cycles)
+    .map((cy) => {
+      const months = arr(cy.months);
+      const rows = arr(cy.rows);
+      const body = rows
+        .map((r) => {
+          const programmed = (
+            Array.isArray(r.programmed) ? r.programmed : []
+          ) as unknown[];
+          const realized = (
+            Array.isArray(r.realizedCells) ? r.realizedCells : []
+          ) as unknown[];
+          const pCells = months
+            .map((_, i) => {
+              const v = String(programmed[i] ?? "");
+              return `<td class="m${v ? " p" : ""}">${escapeHtml(v)}</td>`;
+            })
+            .join("");
+          const rCells = months
+            .map((_, i) => {
+              const v = String(realized[i] ?? "");
+              const cls = /A/.test(v) ? " late" : /R|E/.test(v) ? " r" : "";
+              return `<td class="m${cls}">${escapeHtml(v)}</td>`;
+            })
+            .join("");
+          return `<tr class="prog"><td rowspan="2">${t(r.item)}</td><td rowspan="2">${t(r.what)}${
+            r.addedAfterBaseline
+              ? `<br><span class="legend">acrescentada após a aprovação</span>`
+              : ""
+          }</td><td rowspan="2">${t(r.who)}</td><td>Programado</td>${pCells}<td rowspan="2"><strong>${t(
+            r.statusLabel,
+          )}</strong><br><span class="legend">${t(r.realized)}</span></td></tr><tr><td>Realizado</td>${rCells}</tr>`;
+        })
+        .join("");
+      const grid = `<table class="annex"><thead><tr><th class="it">Item</th><th class="ac">Ação macro</th><th class="re">Responsável</th><th class="ln">Status</th>${months
+        .map((m) => `<th class="m">${t(m.label)}</th>`)
+        .join(
+          "",
+        )}<th class="st">Situação no ciclo</th></tr></thead><tbody>${body}</tbody></table>`;
+      const delays = rows.flatMap((r) =>
+        arr(r.reschedules).map(
+          (x) =>
+            `<li>Item ${t(r.item)} (${t(r.what)}): ${t(x.from)} → ${t(x.to)}. Motivo: ${t(x.reason)}</li>`,
+        ),
+      );
+      const indicators = table(
+        [
+          "Indicador",
+          "Resultado (numerador ÷ denominador, sobre o denominador)",
+          "À parte",
+        ],
+        arr(cy.indicators).map((i) => [
+          `${t(i.key)} · ${t(i.label)}`,
+          `${t(i.text)}${
+            arr(i.breakdown).length
+              ? `<br>${arr(i.breakdown)
+                  .map((b) => `${t(b.label)}: ${t(b.text)}`)
+                  .join("<br>")}`
+              : ""
+          }`,
+          (Array.isArray(i.apart) ? (i.apart as unknown[]) : [])
+            .map((a) => t(a))
+            .join("<br>") || "—",
+        ]),
+        `Indicadores do ciclo até ${monthYear(cy.referenceMonth)} (denominador sempre escrito)`,
+      );
+      return `<h3>Ciclo ${monthYear(cy.startMonth)} a ${monthYear(cy.endMonth)} · ${t(cy.statusLabel)}${
+        has(cy.baselinedAt)
+          ? ` · programação aprovada em ${formatDateBr(String(cy.baselinedAt))}`
+          : ""
+      }</h3>${has(cy.baselineSha256) ? `<p class="ref">SHA-256 da linha de base: <code>${t(cy.baselineSha256)}</code></p>` : ""}${note(cy.basis)}${grid}<h4>Observação de adiamentos (reprogramações com motivo)</h4>${
+        delays.length
+          ? `<ul>${delays.join("")}</ul>`
+          : "<p>Nenhuma reprogramação no ciclo.</p>"
+      }${indicators}`;
+    })
+    .join("");
+  return `${ANNEX_STYLE}${head}<p>Data de referência: <strong>${t(sc.referenceLabel)}</strong>. ${t(sc.basis, "")}</p>${
+    has(sc.draftNote) ? `<p class="warn">${t(sc.draftNote)}</p>` : ""
+  }${blocks}<p class="legend"><strong>Legenda (texto, nunca só cor):</strong> ${t(sc.legend)}</p>${ref(sc.reference)}`;
+}
+
 export function buildAnalyticalReportPdfHtml(
   content: unknown,
   options: AnalyticalReportPdfOptions,
@@ -451,7 +560,7 @@ ${
       )}${note(pcmso.note)}`
     : ""
 }
-<h2 id="apresentacao">Apresentação e discussão (NR-7 7.6.5)</h2><p>${t(presentation.note)}</p>
+<h2 id="apresentacao">Apresentação e discussão (NR-7 7.6.5)</h2><p>${t(presentation.note)}</p>${sectionScheduleAnnex(obj(c.schedule))}
 </body></html>`;
 }
 

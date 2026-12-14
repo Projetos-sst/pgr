@@ -24,6 +24,77 @@ const s = (v: unknown, fallback = "—") => (has(v) ? String(v) : fallback);
 const value = (v: unknown) =>
   v === null || v === undefined ? "informação insuficiente" : String(v);
 const pct = (v: unknown) => (has(v) ? formatPercentage(v as Percentage) : "—");
+const monthYear = (v: unknown) =>
+  typeof v === "string" && /^\d{4}-\d{2}/.test(v)
+    ? `${v.slice(5, 7)}/${v.slice(0, 4)}`
+    : "—";
+
+/**
+ * Anexo do cronograma anual (conteúdo v6, F5b §8.2): situação e, por ciclo, os indicadores com o
+ * denominador e os adiamentos com motivo. A grade mês a mês fica no PDF. Só agregado. Conteúdo
+ * v1 a v5 (`not_included` ou ausente): nada.
+ */
+function ScheduleAnnex({ schedule }: { schedule: Rec }) {
+  const status = schedule.status;
+  if (status !== "included" && status !== "not_registered" && status !== "not_baselined")
+    return null;
+  return (
+    <section className="flex flex-col gap-2" aria-label="Anexo do cronograma anual">
+      <h3 className="text-text font-semibold">
+        Anexo — Cronograma anual: programado × realizado
+      </h3>
+      {status !== "included" ? (
+        <p className="text-text-subtle">
+          Situação:{" "}
+          {status === "not_registered"
+            ? "ciclo não cadastrado"
+            : "programação não aprovada"}
+          . {s(schedule.note, "")}
+        </p>
+      ) : (
+        <>
+          <p className="text-text-subtle text-xs">
+            Data de referência: {s(schedule.referenceLabel)}. {s(schedule.basis, "")}
+          </p>
+          {has(schedule.draftNote) ? (
+            <p className="text-text-subtle text-xs">{s(schedule.draftNote)}</p>
+          ) : null}
+          {arr(schedule.cycles).map((cy) => (
+            <div key={String(cy.startMonth)} className="flex flex-col gap-1">
+              <p className="text-text font-semibold">
+                Ciclo {monthYear(cy.startMonth)} a {monthYear(cy.endMonth)} ·{" "}
+                {s(cy.statusLabel)}
+              </p>
+              <Table
+                caption={`Indicadores até ${monthYear(cy.referenceMonth)}`}
+                headers={["Indicador", "Resultado (numerador ÷ denominador)"]}
+                rows={arr(cy.indicators).map((i) => [
+                  `${s(i.key)} ${s(i.label)}`,
+                  s(i.text),
+                ])}
+              />
+              <Table
+                caption="Observação de adiamentos"
+                headers={["Ação", "De", "Para", "Motivo"]}
+                rows={arr(cy.rows).flatMap((r) =>
+                  arr(r.reschedules).map((x) => [
+                    `${s(r.item)}. ${s(r.what)}`,
+                    s(x.from),
+                    s(x.to),
+                    s(x.reason),
+                  ]),
+                )}
+              />
+            </div>
+          ))}
+          <p className="text-text-subtle text-xs">
+            Mês a mês (programado × realizado, formato do Anexo IV): no PDF do relatório.
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
 
 export const ITEM_STATUS = {
   available: "Disponível",
@@ -514,6 +585,8 @@ export function ReportView({ view }: { view: AnalyticalReportView }) {
           <p className="text-text-subtle text-xs">{s(forecast.note, "")}</p>
         </section>
       ) : null}
+
+      <ScheduleAnnex schedule={obj(c.schedule)} />
 
       <section
         className="text-text-subtle flex flex-col gap-1 text-xs"

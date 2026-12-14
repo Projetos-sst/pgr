@@ -21,7 +21,6 @@ import {
 import {
   analyticalReportRevisionSchema,
   analyticalReportV5InputSchema,
-  composeAnalyticalReportV5,
   forecastNextPeriod,
   isAnalyticalDimension,
   NO_ALLOCATION_LABEL,
@@ -35,6 +34,7 @@ import {
   type CoordinatorChange,
   type ExposureSummary,
 } from "@/shared/domains/medicine/analytical-report-v5";
+import { composeAnalyticalReportV6 } from "@/shared/domains/medicine/analytical-report-v6";
 import { formatDateBr } from "@/shared/domains/medicine/aso-pdf-template";
 import {
   pcmsoEstablishments,
@@ -50,6 +50,7 @@ import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { loadProposalSources } from "./exam-proposal-core";
 import { getNominalScheduleForCycle } from "./nominal-schedule-core";
+import { analyticalScheduleAnnexFor } from "./pcmso-action-schedule-core";
 
 const companyUuid = (id: string) => requiredUuid("Empresa inválida.").parse(id);
 const reportUuid = (id: string) => requiredUuid("Relatório inválido.").parse(id);
@@ -293,7 +294,10 @@ type ComposeArgs = {
   } | null;
 };
 
-/** Monta o conteúdo v5 com os dados reais (mesma regra para versão nova e retificação). */
+/**
+ * Monta o conteúdo v6 com os dados reais (mesma regra para versão nova e retificação): o v5 inteiro
+ * mais o anexo do cronograma anual (F5b).
+ */
 async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
   const { companyId: id, period, values } = args;
   const data = await repo.loadAnalyticalReportData(ctx, id, period, values.dimension);
@@ -334,7 +338,7 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
       "Sem troca de médico responsável no período: não há prontuários transferidos a declarar.",
     );
   const groupOf = new Map(data.employees.map((e) => [e.id, e.group]));
-  const schedule = await getNominalScheduleForCycle(
+  const nextCycle = await getNominalScheduleForCycle(
     ctx,
     id,
     nextPeriodOf(period.periodEnd),
@@ -353,99 +357,104 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
     },
   });
   const previousView = args.previous ? analyticalReportView(args.previous.content) : null;
-  return composeAnalyticalReportV5({
-    period,
-    generatedOn: today,
-    company: {
-      razaoSocial: company.razaoSocial,
-      cnpj: company.cnpj,
-      nomeFantasia: identification.nomeFantasia,
-      cnae: company.cnae ?? null,
-      mainActivity: company.mainActivity ?? null,
-      riskGrade: company.riskGrade ?? null,
-      address: identification.address,
-      phone: identification.phone,
-    },
-    establishments: pcmsoEstablishments(structure).items,
-    author: {
-      name: args.coordinator.name,
-      registration: formatProfessionalRegistration(args.coordinator),
-    },
-    simplified: values.simplified,
-    dimension: values.dimension,
-    // Sem o id: o conteúdo nunca guarda identificador de pessoa.
-    employees: data.employees.map((e) => ({
-      status: e.status,
-      admissionDate: e.admissionDate,
-      dismissalDate: e.dismissalDate,
-      group: e.group,
-    })),
-    headcount: {
-      basis:
-        planned === null
-          ? "A estrutura do PGR não traz GES × função com o número de trabalhadores."
-          : "Efetivo previsto pela estrutura do PGR (soma dos trabalhadores por GES × função).",
-      divergences: workforceDivergences({
-        headcount,
-        generatedOn: today,
-        atGeneration: workforce.atGeneration,
-        periodEnd: { date: period.periodEnd, value: workforce.periodEnd },
-      }),
-      plannedPgr: planned,
-    },
-    clinicalRows: data.clinicalRows,
-    unverifiedOrigin: data.unverifiedOrigin,
-    procedureRows: data.procedureRows,
-    clinicalCodeIgnored: data.clinicalCodeIgnored,
-    cats: countCats(data.catRows, data.catsWithoutIssueDate),
-    previous:
-      args.previous && previousView
+  // v6 (F5b §8.2): anexo programado × realizado dos ciclos que cruzam o período (só agregado).
+  const schedule = await analyticalScheduleAnnexFor(ctx, id, period, today);
+  return composeAnalyticalReportV6(
+    {
+      period,
+      generatedOn: today,
+      company: {
+        razaoSocial: company.razaoSocial,
+        cnpj: company.cnpj,
+        nomeFantasia: identification.nomeFantasia,
+        cnae: company.cnae ?? null,
+        mainActivity: company.mainActivity ?? null,
+        riskGrade: company.riskGrade ?? null,
+        address: identification.address,
+        phone: identification.phone,
+      },
+      establishments: pcmsoEstablishments(structure).items,
+      author: {
+        name: args.coordinator.name,
+        registration: formatProfessionalRegistration(args.coordinator),
+      },
+      simplified: values.simplified,
+      dimension: values.dimension,
+      // Sem o id: o conteúdo nunca guarda identificador de pessoa.
+      employees: data.employees.map((e) => ({
+        status: e.status,
+        admissionDate: e.admissionDate,
+        dismissalDate: e.dismissalDate,
+        group: e.group,
+      })),
+      headcount: {
+        basis:
+          planned === null
+            ? "A estrutura do PGR não traz GES × função com o número de trabalhadores."
+            : "Efetivo previsto pela estrutura do PGR (soma dos trabalhadores por GES × função).",
+        divergences: workforceDivergences({
+          headcount,
+          generatedOn: today,
+          atGeneration: workforce.atGeneration,
+          periodEnd: { date: period.periodEnd, value: workforce.periodEnd },
+        }),
+        plannedPgr: planned,
+      },
+      clinicalRows: data.clinicalRows,
+      unverifiedOrigin: data.unverifiedOrigin,
+      procedureRows: data.procedureRows,
+      clinicalCodeIgnored: data.clinicalCodeIgnored,
+      cats: countCats(data.catRows, data.catsWithoutIssueDate),
+      previous:
+        args.previous && previousView
+          ? {
+              id: args.previous.id,
+              version: args.previous.version,
+              periodStart: args.previous.periodStart,
+              periodEnd: args.previous.periodEnd,
+              content: previousView.content,
+              notice: args.previous.finalized
+                ? null
+                : `O relatório anterior (versão ${args.previous.version}) não foi finalizado pelo médico responsável: a comparação usa a versão mais recente daquele período.`,
+            }
+          : null,
+      revision: args.revision
         ? {
-            id: args.previous.id,
-            version: args.previous.version,
-            periodStart: args.previous.periodStart,
-            periodEnd: args.previous.periodEnd,
-            content: previousView.content,
-            notice: args.previous.finalized
-              ? null
-              : `O relatório anterior (versão ${args.previous.version}) não foi finalizado pelo médico responsável: a comparação usa a versão mais recente daquele período.`,
+            supersedes: {
+              id: args.revision.supersedes.id,
+              version: args.revision.supersedes.version,
+              snapshot: protectedSnapshotOf(
+                analyticalReportView(args.revision.supersedes.content).content,
+              ),
+              earlier: args.revision.earlier.map((content) =>
+                protectedSnapshotOf(analyticalReportView(content).content),
+              ),
+            },
+            reason: args.revision.reason,
           }
         : null,
-    revision: args.revision
-      ? {
-          supersedes: {
-            id: args.revision.supersedes.id,
-            version: args.revision.supersedes.version,
-            snapshot: protectedSnapshotOf(
-              analyticalReportView(args.revision.supersedes.content).content,
-            ),
-            earlier: args.revision.earlier.map((content) =>
-              protectedSnapshotOf(analyticalReportView(content).content),
-            ),
-          },
-          reason: args.revision.reason,
-        }
-      : null,
-    variationDiscussion: values.variationDiscussion ?? null,
-    insufficiencyNote: values.insufficiencyNote ?? null,
-    coordinatorChange: change,
-    transferredRecords: values.transferredRecords ?? null,
-    workRelatedDiseaseNote: values.workRelatedDiseaseNote ?? null,
-    forecast: forecastNextPeriod(
-      schedule,
-      (employeeId) => groupOf.get(employeeId) ?? NO_ALLOCATION_LABEL,
-      values.forecastEstimates ?? [],
-    ),
-    pcmsoVersions: data.pcmsoVersions,
-    exposures,
-  });
+      variationDiscussion: values.variationDiscussion ?? null,
+      insufficiencyNote: values.insufficiencyNote ?? null,
+      coordinatorChange: change,
+      transferredRecords: values.transferredRecords ?? null,
+      workRelatedDiseaseNote: values.workRelatedDiseaseNote ?? null,
+      forecast: forecastNextPeriod(
+        nextCycle,
+        (employeeId) => groupOf.get(employeeId) ?? NO_ALLOCATION_LABEL,
+        values.forecastEstimates ?? [],
+      ),
+      pcmsoVersions: data.pcmsoVersions,
+      exposures,
+    },
+    schedule,
+  );
 }
 
 /**
  * Elaboração pelo médico coordenador (7.6.2): só a conta vinculada à designação em vigor hoje e
  * com acesso à empresa inteira. Período contíguo ao último relatório; simplificação só se
  * enquadrada (7.6.6); com relatório anterior, a discussão das variações é obrigatória (texto do
- * médico). Arquiva uma prévia imutável (conteúdo v5).
+ * médico). Arquiva uma prévia imutável (conteúdo v6).
  */
 export async function generateReport(
   ctx: TenantContext,

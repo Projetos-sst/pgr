@@ -7,7 +7,10 @@ import { render, screen } from "@testing-library/react";
 import AnalyticalReportPage from "@/app/(protected)/companies/[id]/analytical-report/page";
 import AnalyticalReportVersionPage from "@/app/(protected)/companies/[id]/analytical-report/[reportId]/page";
 import { analyticalReportView } from "@/shared/domains/medicine/analytical-report-legacy-view";
+import { buildActionScheduleView } from "@/shared/domains/medicine/action-schedule";
+import { analyticalScheduleAnnex } from "@/shared/domains/medicine/action-schedule-documents";
 import { composeAnalyticalReportV5 } from "@/shared/domains/medicine/analytical-report-v5";
+import { composeAnalyticalReportV6 } from "@/shared/domains/medicine/analytical-report-v6";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
   getAnalyticalReportContextAction,
@@ -15,6 +18,7 @@ import {
   listAnalyticalReportsAction,
   listReportPresentationAction,
 } from "@/shared/server/actions/medicine/analytical-reports";
+import { cycleScenario } from "../../fixtures/action-schedule-documents";
 import {
   multiSectorFixture,
   withHistoryFixture,
@@ -370,6 +374,51 @@ describe("AnalyticalReportVersionPage", () => {
       screen.getByLabelText(/Motivo da retificação da versão 1 .* \*$/),
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Gerar retificação" })).toBeInTheDocument();
+  });
+
+  it("conteúdo v6 (F5b): anexo do cronograma com indicadores e adiamentos; v5 sem anexo", async () => {
+    const scenario = cycleScenario("2026-07");
+    const annex = analyticalScheduleAnnex({
+      period: { periodStart: "2025-11-01", periodEnd: "2026-10-31" },
+      referenceDate: "2026-10-31",
+      views: [buildActionScheduleView({ ...scenario, asOf: "2026-10-31" })],
+      draftCycles: [],
+    });
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(composeAnalyticalReportV6(multiSectorFixture(), annex)),
+    );
+    await render2();
+    const section = screen.getByRole("region", { name: "Anexo do cronograma anual" });
+    expect(section).toHaveTextContent("Ciclo 07/2026 a 06/2027");
+    expect(
+      screen.getByRole("table", { name: "Indicadores até 10/2026" }),
+    ).toHaveTextContent(/I1 .*\(\d+ ÷ \d+, sobre /);
+    expect(
+      screen.getByRole("table", { name: "Observação de adiamentos" }),
+    ).toHaveTextContent("Fornecedor EXEMPLO remarcou o material da campanha.");
+    expect(section).not.toHaveTextContent(/emp-\d/);
+  });
+
+  it("conteúdo v6 sem ciclo cadastrado: situação por extenso; conteúdo v5: sem a seção", async () => {
+    const annex = analyticalScheduleAnnex({
+      period: { periodStart: "2025-11-01", periodEnd: "2026-10-31" },
+      referenceDate: "2026-10-31",
+      views: [],
+      draftCycles: [],
+    });
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(composeAnalyticalReportV6(multiSectorFixture(), annex)),
+    );
+    const first = await render2();
+    expect(
+      screen.getByRole("region", { name: "Anexo do cronograma anual" }),
+    ).toHaveTextContent("Situação: ciclo não cadastrado.");
+    first.unmount();
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(viewOf(content));
+    await render2();
+    expect(
+      screen.queryByRole("region", { name: "Anexo do cronograma anual" }),
+    ).not.toBeInTheDocument();
   });
 
   it("versão mais recente para quem não é o coordenador: sem o formulário de retificação", async () => {
