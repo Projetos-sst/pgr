@@ -195,8 +195,9 @@ const req = (
       ["0281", 1],
       ["0693", 1],
     ]);
-    // v5 (NOB-110, F4): proteção hierárquica; a regra da v4 vale por linha (C-06).
-    expect(content.schemaVersion).toBe(5);
+    // v6 (NOB-110, F5b) = v5 (F4: proteção hierárquica; a regra da v4 vale por linha, C-06) + o
+    // anexo do cronograma anual (sem ciclo cadastrado: not_registered).
+    expect(content.schemaVersion).toBe(6);
     // 2 procedimentos realizados no período (< 3): as quatro células "<3", nos procedimentos e nos
     // totais (A4: sem interpretação e pendente também, para nada se deduzir por subtração).
     expect(content.items.c).toMatchObject({
