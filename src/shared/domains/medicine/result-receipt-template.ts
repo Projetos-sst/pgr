@@ -23,7 +23,13 @@ export type ResultReceiptPdfOptions = {
 /** Conteúdo como lido do banco (campos ausentes viram "—", nunca são inventados). */
 export type ArchivedResultReceiptContent = Partial<{
   worker: Partial<ResultReceiptContent["worker"]>;
-  company: Partial<ResultReceiptContent["company"]>;
+  /** v1: `cnpj`; v2 (F6c1): `registrationType` + `registration` (CNPJ ou CAEPF). */
+  company: Partial<{
+    razaoSocial: string;
+    cnpj: string | null;
+    registrationType: string;
+    registration: string | null;
+  }>;
   procedure: Partial<ResultReceiptContent["procedure"]>;
   delivery: Partial<ResultReceiptContent["delivery"]>;
   statement: string;
@@ -33,6 +39,16 @@ export type ArchivedResultReceiptContent = Partial<{
 function text(value: string | null | undefined, fallback = "—"): string {
   const trimmed = typeof value === "string" ? value.trim() : "";
   return trimmed ? escapeHtml(trimmed) : fallback;
+}
+
+/** Inscrição da empresa por versão: v1 imprime "CNPJ" exatamente como antes; v2, pelo tipo. */
+function companyRegistrationRow(
+  company: NonNullable<ArchivedResultReceiptContent["company"]>,
+): string {
+  if (company.registrationType === "caepf")
+    return `<tr><td class="k">CAEPF</td><td>${text(company.registration?.replace(/\D/g, ""))}</td></tr>`;
+  const cnpj = company.registrationType ? company.registration : company.cnpj;
+  return `<tr><td class="k">CNPJ</td><td>${formatCnpj(cnpj ?? undefined)}</td></tr>`;
 }
 
 function formatCpf(value: string | null | undefined): string {
@@ -99,7 +115,7 @@ table.def td.k { width: 160px; color: #555; font-weight: 600; }
 <section><h2>Empresa</h2>
 <table class="def"><tbody>
 <tr><td class="k">Razão social</td><td>${text(company.razaoSocial)}</td></tr>
-<tr><td class="k">CNPJ</td><td>${formatCnpj(company.cnpj ?? undefined)}</td></tr>
+${companyRegistrationRow(company)}
 </tbody></table></section>
 <section><h2>Trabalhador</h2>
 <table class="def"><tbody>

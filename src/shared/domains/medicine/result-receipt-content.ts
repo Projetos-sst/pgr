@@ -1,5 +1,10 @@
 import { createHash } from "node:crypto";
 
+import {
+  companyAsoDocument,
+  type CompanyRegistrationType,
+} from "@/shared/domains/pgr/company-registration";
+
 import { procedureLabel } from "./aso";
 import { stableStringify } from "./pcmso-composition";
 import {
@@ -16,14 +21,21 @@ import {
  * canal, na cópia digital), quem entregou, a declaração de recebimento e a referência normativa.
  * Nunca resultado, interpretação, aptidão ou CID (CEM art. 73 e 76).
  */
-export const RESULT_RECEIPT_CONTENT_SCHEMA_VERSION = 1;
+// v2 (NOB-110, F6c1): a empresa sai com o tipo e o número da inscrição escolhida no cadastro (CNPJ
+// ou CAEPF), no lugar de `cnpj`. Recibos v1 arquivados não mudam (mesmo hash e mesmo PDF).
+export const RESULT_RECEIPT_CONTENT_SCHEMA_VERSION = 2;
 export const RESULT_RECEIPT_STATEMENT = "Recebi o resultado do exame acima.";
 export const RESULT_RECEIPT_REFERENCE = "NR-7, item 7.5.19.3";
 
 export type ResultReceiptContent = {
   schemaVersion: typeof RESULT_RECEIPT_CONTENT_SCHEMA_VERSION;
   worker: { fullName: string; cpf: string | null };
-  company: { razaoSocial: string; cnpj: string | null };
+  company: {
+    razaoSocial: string;
+    registrationType: CompanyRegistrationType;
+    /** Número da inscrição escolhida; `null` sem o número desse tipo. */
+    registration: string | null;
+  };
   procedure: { code: string; name: string; performedAt: string };
   delivery: {
     occurredAt: string;
@@ -40,7 +52,12 @@ export type ResultReceiptContent = {
 
 export type ResultReceiptContentInput = {
   worker: { fullName: string; cpf: string | null };
-  company: { razaoSocial: string | null; cnpj: string | null };
+  company: {
+    razaoSocial: string | null;
+    cnpj: string | null;
+    registrationType?: CompanyRegistrationType | null;
+    caepf?: string | null;
+  };
   procedure: { code: string; otherDescription: string | null; performedAt: string };
   delivery: {
     occurredAt: Date;
@@ -56,10 +73,15 @@ export function buildResultReceiptContent(
   input: ResultReceiptContentInput,
 ): ResultReceiptContent {
   const { worker, company, procedure, delivery } = input;
+  const document = companyAsoDocument(company);
   return {
     schemaVersion: RESULT_RECEIPT_CONTENT_SCHEMA_VERSION,
     worker: { fullName: worker.fullName, cpf: worker.cpf ?? null },
-    company: { razaoSocial: company.razaoSocial ?? "", cnpj: company.cnpj ?? null },
+    company: {
+      razaoSocial: company.razaoSocial ?? "",
+      registrationType: document.type,
+      registration: document.ok ? document.number : null,
+    },
     procedure: {
       code: procedure.code,
       name: procedureLabel(procedure.code, procedure.otherDescription),

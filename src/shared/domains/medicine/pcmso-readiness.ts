@@ -1,3 +1,8 @@
+import {
+  companyAsoDocument,
+  type CompanyRegistrationType,
+} from "../pgr/company-registration";
+
 import type { ExamProposal } from "./exam-proposal";
 import type { GesRiskStatus } from "./pcmso-definitive";
 
@@ -25,6 +30,9 @@ export type PcmsoReadinessInput = {
   company: {
     razaoSocial: string | null;
     cnpj: string | null;
+    /** NOB-110 (F6c1): inscrição escolhida (ausente = CNPJ) e o CAEPF, quando houver. */
+    registrationType?: CompanyRegistrationType | null;
+    caepf?: string | null;
     cnae: string | null;
     mainActivity: string | null;
     riskGrade: number | null;
@@ -135,11 +143,17 @@ export function checkPcmsoReadiness(input: PcmsoReadinessInput): PcmsoReadiness 
   const proposal = `/companies/${input.companyId}/exam-proposal`;
   const { company: c, proposal: p } = input;
 
-  if (!c.razaoSocial?.trim() || !c.cnpj?.trim())
+  // NOB-110 (F6c1, FIN-01): CNPJ ou CAEPF, o escolhido no cadastro da empresa.
+  const document = companyAsoDocument({
+    registrationType: c.registrationType,
+    cnpj: c.cnpj?.trim() ? c.cnpj : null,
+    caepf: c.caepf,
+  });
+  if (!c.razaoSocial?.trim() || !document.ok)
     add(
       "company_identity",
       "blocking",
-      "Informe a razão social e o CNPJ da empresa.",
+      `Informe a razão social e o ${document.label} da empresa.`,
       "MED-08",
       company,
     );

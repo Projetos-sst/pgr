@@ -832,7 +832,7 @@ describe("conteúdo v4", () => {
       }),
     );
     expect(content.schemaVersion).toBe(ASO_CONTENT_SCHEMA_VERSION);
-    expect(ASO_CONTENT_SCHEMA_VERSION).toBe(5);
+    expect(ASO_CONTENT_SCHEMA_VERSION).toBe(6);
     // Só o caminho: os bytes do logo (storage) não entram no conteúdo nem no hash.
     expect(content.company.logo).toEqual({ path: "org_a/logos/x.png" });
     expect(content.examiner.rqe).toBe("123");

@@ -123,6 +123,8 @@ async function loadFacts(ctx: TenantContext, examId: string): Promise<AsoFacts> 
     company: {
       razaoSocial: data.company.razaoSocial,
       cnpj: data.company.cnpj,
+      registrationType: data.company.registrationType,
+      caepf: data.company.caepf,
       logo: logoReference(ctx, data.company.logoPath),
     },
     examiner: examiner

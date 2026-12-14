@@ -11,6 +11,10 @@ import {
   type ExamType,
 } from "../pgr/health-exams";
 import {
+  companyAsoDocument,
+  type CompanyRegistrationType,
+} from "../pgr/company-registration";
+import {
   EXAMINER_CLINICAL_RECORD_MISSING_CODE,
   EXAMINER_CLINICAL_RECORD_REFERENCE,
   EXAMINER_CLINICAL_RECORD_WARNING,
@@ -70,7 +74,10 @@ import {
 // v5 (NOB-110, NR-7 7.5.19.2): aptidões para atividades específicas (`specificAptitudes`: altura,
 // espaço confinado, radiação ionizante) registradas pelo examinador, com a referência normativa.
 // Prévias v1–v4 arquivadas não mudam (nem o PDF delas).
-export const ASO_CONTENT_SCHEMA_VERSION = 5;
+// v6 (NOB-110, F6c1, NR-7 7.5.19.1 a): a empresa sai com o tipo e o número da inscrição escolhida no
+// cadastro (`registrationType` + `registration`: CNPJ ou CAEPF) no lugar de `cnpj`. Prévias v1–v5
+// arquivadas não mudam (mesmo hash e mesmo PDF); o leitor do PDF trata cada versão.
+export const ASO_CONTENT_SCHEMA_VERSION = 6;
 export const ASO_PREVIEW_NOTICE =
   "PRÉVIA — sem assinatura do médico examinador; não é ASO emitido e não tem validade legal (MED-12).";
 
@@ -302,6 +309,9 @@ export type AsoFacts = {
   company: {
     razaoSocial: string;
     cnpj: string | null;
+    /** NOB-110 (F6c1): inscrição escolhida (ausente = CNPJ) e o CAEPF, quando houver. */
+    registrationType?: CompanyRegistrationType | null;
+    caepf?: string | null;
     /**
      * Logo cadastrado (v4): só o caminho no storage. Os bytes não entram no conteúdo nem no hash:
      * a composição não depende do storage; o PDF lê o arquivo ao imprimir.
@@ -1146,12 +1156,10 @@ export function asoReadiness(facts: AsoFacts): AsoReadinessItem[] {
 
   if (!facts.company.razaoSocial.trim())
     block("company_name", "a", "Empresa sem razão social.");
-  if (!facts.company.cnpj?.trim())
-    block(
-      "company_document",
-      "a",
-      "Empresa sem CNPJ cadastrado. O CAEPF ainda não é aceito pelo sistema.",
-    );
+  // NOB-110 (F6c1): CNPJ ou CAEPF, o escolhido no cadastro (7.5.19.1 a). Sem o número do tipo
+  // escolhido, bloqueia (o outro número, se houver, não substitui a escolha).
+  const companyDocument = companyAsoDocument(facts.company);
+  if (!companyDocument.ok) block("company_document", "a", companyDocument.message);
 
   if (!facts.employee.fullName.trim())
     block("employee_name", "b", "Funcionário sem nome.");
@@ -1556,6 +1564,17 @@ function asoComplementaryLines(facts: AsoFacts) {
   );
 }
 
+/** v6: a inscrição escolhida (tipo + número). Sem documento, o número sai vazio (há bloqueio). */
+function asoCompany(company: AsoFacts["company"]) {
+  const document = companyAsoDocument(company);
+  return {
+    razaoSocial: company.razaoSocial,
+    registrationType: document.type,
+    registration: document.ok ? document.number : "",
+    logo: company.logo ?? null,
+  };
+}
+
 export function composeAso(facts: AsoFacts) {
   const readiness = asoReadiness(facts);
   return {
@@ -1564,11 +1583,7 @@ export function composeAso(facts: AsoFacts) {
     notice: ASO_PREVIEW_NOTICE,
     reference: REF,
     examType: { code: facts.exam.examType, label: EXAM_TYPE_LABELS[facts.exam.examType] },
-    company: {
-      razaoSocial: facts.company.razaoSocial,
-      cnpj: facts.company.cnpj ?? "",
-      logo: facts.company.logo ?? null,
-    },
+    company: asoCompany(facts.company),
     employee: {
       fullName: facts.employee.fullName,
       cpf: facts.employee.cpf,

@@ -1,6 +1,11 @@
 import { z } from "zod";
 
 import {
+  COMPANY_REGISTRATION_TYPE_LABELS,
+  type CompanyRegistrationType,
+} from "@/shared/domains/pgr/company-registration";
+
+import {
   EXAM_APTITUDE_LABELS,
   EXAM_TYPE_LABELS,
   EXAM_TYPES,
@@ -61,7 +66,7 @@ export type ExternalAsoField = (typeof EXTERNAL_ASO_FIELDS)[number];
 export const EXTERNAL_ASO_FIELD_LABELS: Record<ExternalAsoField, string> = {
   workerName: "Nome do trabalhador",
   workerCpf: "CPF do trabalhador",
-  companyCnpj: "CNPJ da empresa",
+  companyCnpj: "CNPJ ou CAEPF da empresa",
   examType: "Tipo de exame",
   examDate: "Data do exame",
   examiner: "Médico examinador (CRM/UF)",
@@ -115,7 +120,13 @@ export type ExternalDocSpecificAptitude = {
 export type ExternalAsoExamFacts = {
   workerName: string;
   workerCpf: string;
+  /**
+   * NOB-110 (F6c1): número da inscrição escolhida no cadastro da empresa (CNPJ ou CAEPF, conforme
+   * `companyRegistrationType`); `null` sem o número desse tipo.
+   */
   companyCnpj: string | null;
+  /** Ausente = `cnpj` (comportamento anterior à 0120). */
+  companyRegistrationType?: CompanyRegistrationType;
   examType: ExamType;
   performedAt: string;
   aptitude: ExamAptitude;
@@ -165,6 +176,8 @@ export type ExternalConferenceExamView = {
   workerName: string;
   workerCpfMasked: string;
   companyCnpj: string | null;
+  /** NOB-110 (F6c1): rótulo da inscrição escolhida (CNPJ ou CAEPF). */
+  companyRegistrationLabel?: string;
   examType: ExamType;
   examTypeLabel: string;
   examDate: string;
@@ -229,16 +242,25 @@ export function externalAsoDivergences(
   if (onlyDigits(doc.workerCpf) !== examCpf || examCpf === "")
     registration("workerCpf", maskCpf(exam.workerCpf), maskCpf(doc.workerCpf));
 
+  // NOB-110 (F6c1): a inscrição escolhida no cadastro (CNPJ ou CAEPF), pelo tipo.
+  const registrationType = exam.companyRegistrationType ?? "cnpj";
+  const label = COMPANY_REGISTRATION_TYPE_LABELS[registrationType];
+  const formatRegistration = (value: string | null | undefined) =>
+    registrationType === "caepf" ? onlyDigits(value) : formatCnpj(value);
   const examCnpj = onlyDigits(exam.companyCnpj);
   if (examCnpj === "")
     registration(
       "companyCnpj",
-      "empresa do exame sem CNPJ cadastrado",
-      formatCnpj(doc.companyCnpj),
-      "Cadastre o CNPJ da empresa antes de registrar o ASO externo.",
+      `empresa do exame sem ${label} cadastrado`,
+      formatRegistration(doc.companyCnpj),
+      `Cadastre o ${label} da empresa (inscrição escolhida no cadastro) antes de registrar o ASO externo.`,
     );
   else if (onlyDigits(doc.companyCnpj) !== examCnpj)
-    registration("companyCnpj", formatCnpj(examCnpj), formatCnpj(doc.companyCnpj));
+    registration(
+      "companyCnpj",
+      formatRegistration(examCnpj),
+      formatRegistration(doc.companyCnpj),
+    );
 
   if (doc.examType !== exam.examType)
     registration(
@@ -652,7 +674,10 @@ export const externalDocFieldsSchema = z.object({
     .trim()
     .optional()
     .transform((v) => (v ? v.replace(/\D/g, "") : null))
-    .refine((v) => v === null || v.length === 14, "CNPJ do documento: 14 dígitos."),
+    .refine(
+      (v) => v === null || v.length === 14,
+      "CNPJ ou CAEPF do documento: 14 dígitos.",
+    ),
   docExamType: z
     .string()
     .optional()
@@ -717,7 +742,7 @@ export const EXTERNAL_DOC_FIELD_LABELS: Record<
 > = {
   docWorkerName: "Nome do trabalhador no documento",
   docWorkerCpf: "CPF do trabalhador no documento",
-  docCompanyCnpj: "CNPJ da empresa no documento",
+  docCompanyCnpj: "CNPJ ou CAEPF da empresa no documento",
   docExamType: "Tipo de exame no documento",
   docExamDate: "Data do exame no documento",
 };

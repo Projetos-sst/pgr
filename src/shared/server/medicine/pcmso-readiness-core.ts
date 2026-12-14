@@ -152,6 +152,8 @@ export async function getPcmsoReadinessOn(
     company: {
       razaoSocial: company.razaoSocial,
       cnpj: company.cnpj,
+      registrationType: company.registrationType,
+      caepf: company.caepf,
       cnae: company.cnae,
       mainActivity: company.mainActivity,
       riskGrade: company.riskGrade,

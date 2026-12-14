@@ -50,6 +50,12 @@ export type ArchivedPcmsoContent = {
   company?: {
     razaoSocial?: string;
     cnpj?: string;
+    /**
+     * NOB-110 (F6c1): só presentes quando a empresa escolheu o CAEPF (empregador pessoa física).
+     * Ausentes = CNPJ, exatamente como antes (conteúdo e PDF de empresa com CNPJ não mudam).
+     */
+    registrationType?: string;
+    registration?: string;
     cnae?: string;
     mainActivity?: string;
     riskGrade?: number;
@@ -395,13 +401,23 @@ function textBlock(block: ArchivedTextBlock, withTitle: boolean): string {
 
 type Section = { id: string; title: string; html: string };
 
+/** Rótulo e número da inscrição: CAEPF só quando registrado no conteúdo; senão o CNPJ de antes. */
+function companyRegistration(c: ArchivedPcmsoContent["company"] | undefined): {
+  label: string;
+  value: string;
+} {
+  if (c?.registrationType === "caepf")
+    return { label: "CAEPF", value: text(c.registration?.replace(/\D/g, "")) };
+  return { label: "CNPJ", value: formatCnpj(c?.cnpj) };
+}
+
 function companySection(content: ArchivedPcmsoContent): string {
   const c = content.company;
   if (!c) return "";
   const grade = typeof c.riskGrade === "number" && c.riskGrade > 0 ? c.riskGrade : null;
   return `<table class="def"><tbody>
 <tr><td class="k">Razão social</td><td>${text(c.razaoSocial)}</td></tr>
-<tr><td class="k">CNPJ</td><td>${formatCnpj(c.cnpj)}</td></tr>
+<tr><td class="k">${companyRegistration(c).label}</td><td>${companyRegistration(c).value}</td></tr>
 <tr><td class="k">CNAE</td><td>${text(c.cnae)}</td></tr>
 <tr><td class="k">Atividade principal</td><td>${text(c.mainActivity)}</td></tr>
 <tr><td class="k">Grau de risco</td><td>${grade ?? "—"}</td></tr>
@@ -916,7 +932,7 @@ function identificationTable(content: ArchivedPcmsoContent): string {
   return `<table class="def"><tbody>
 <tr><td class="k">Razão social</td><td>${text(c.razaoSocial)}</td></tr>
 <tr><td class="k">Nome fantasia</td><td>${text(id.nomeFantasia, SEM_DADO)}</td></tr>
-<tr><td class="k">CNPJ</td><td>${formatCnpj(c.cnpj)}</td></tr>
+<tr><td class="k">${companyRegistration(c).label}</td><td>${companyRegistration(c).value}</td></tr>
 <tr><td class="k">Endereço</td><td>${text(id.address, SEM_DADO)}</td></tr>
 <tr><td class="k">Telefone</td><td>${text(id.phone, SEM_DADO)}</td></tr>
 </tbody></table>`;
@@ -1779,7 +1795,7 @@ function definitiveHtml(
   <p class="subtitle">Programa de Controle Médico de Saúde Ocupacional (NR-7)</p>
   <p class="company">${text(company.razaoSocial)}</p>
   <table class="def"><tbody>
-    <tr><td class="k">CNPJ</td><td>${formatCnpj(company.cnpj)}</td></tr>
+    <tr><td class="k">${companyRegistration(company).label}</td><td>${companyRegistration(company).value}</td></tr>
     <tr><td class="k">Médico responsável</td><td>${text(coordinator?.name)} · ${registration(coordinator)}${
       coordinator?.rqe?.trim() ? ` · RQE ${escapeHtml(coordinator.rqe.trim())}` : ""
     }</td></tr>
@@ -1846,7 +1862,7 @@ body { margin: 0; }
 <div class="header"><div class="bar"><span class="left">PCMSO · NR-7</span><span class="mid">${text(
     content.company?.razaoSocial,
     "",
-  )} · CNPJ ${formatCnpj(content.company?.cnpj)} · prévia v${options.version} · emitida em ${formatDateBr(
+  )} · ${companyRegistration(content.company).label} ${companyRegistration(content.company).value} · prévia v${options.version} · emitida em ${formatDateBr(
     options.generatedAt,
   )}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div></div>
 </body></html>`;
@@ -2035,7 +2051,7 @@ export function buildPcmsoPdfHtml(
   <p class="subtitle">Programa de Controle Médico de Saúde Ocupacional (NR-7)</p>
   <p class="company">${text(company.razaoSocial)}</p>
   <table class="def"><tbody>
-    <tr><td class="k">CNPJ</td><td>${formatCnpj(company.cnpj)}</td></tr>
+    <tr><td class="k">${companyRegistration(company).label}</td><td>${companyRegistration(company).value}</td></tr>
     <tr><td class="k">Médico responsável</td><td>${text(coordinator?.name)} · ${registration(coordinator)}${
       coordinator?.rqe?.trim() ? ` · RQE ${escapeHtml(coordinator.rqe.trim())}` : ""
     }</td></tr>
@@ -2081,7 +2097,7 @@ function scheduleOnlyHtml(
 <div class="schedule-head">
   ${logo ? `<img src="${logo}" alt="Logo da empresa" style="max-height:12mm;max-width:40mm;object-fit:contain">` : ""}
   <h1>Cronograma nominal de exames — PCMSO</h1>
-  <p><strong>${text(company.razaoSocial)}</strong> · CNPJ ${formatCnpj(company.cnpj)}</p>
+  <p><strong>${text(company.razaoSocial)}</strong> · ${companyRegistration(company).label} ${companyRegistration(company).value}</p>
   <p>Médico responsável: ${text(coordinator?.name)} · ${registration(coordinator)} · ciclo de planejamento ${formatDateBr(
     cycle?.start ?? null,
   )} a ${formatDateBr(cycle?.end ?? null)} · prévia v${options.version}</p>

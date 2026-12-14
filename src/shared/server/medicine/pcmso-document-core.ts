@@ -127,6 +127,10 @@ export async function generateDocument(
     company: {
       razaoSocial: company.razaoSocial,
       cnpj: company.cnpj ?? "",
+      // NOB-110 (F6c1): CAEPF só entra quando escolhido (empresa com CNPJ: conteúdo inalterado).
+      ...(company.registrationType === "caepf" && company.caepf
+        ? { registrationType: "caepf" as const, registration: company.caepf }
+        : {}),
       cnae: company.cnae ?? "",
       mainActivity: company.mainActivity ?? "",
       riskGrade: company.riskGrade ?? 0,

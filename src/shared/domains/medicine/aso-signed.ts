@@ -230,6 +230,8 @@ export type AsoSignedItem = {
     workerName: string;
     workerCpfMasked: string;
     companyCnpj: string;
+    /** NOB-110 (F6c1): tipo da inscrição conferida (legado nulo = CNPJ). */
+    companyRegistrationType?: "cnpj" | "caepf";
     examType: string;
     examDate: string;
     /** Aptidões específicas impressas no documento; `null` = não informadas (antes da 0104). */
@@ -281,11 +283,17 @@ export type AsoSignedItem = {
   } | null;
 };
 
-/** Conteúdo arquivado de qualquer versão (1 a 5): só os campos estáveis são lidos. */
+/** Conteúdo arquivado de qualquer versão (1 a 6): só os campos estáveis são lidos. */
 type ArchivedAsoFacts = {
   schemaVersion?: number;
   examType?: { code?: string };
-  company?: { razaoSocial?: string; cnpj?: string };
+  /** v1–v5: `cnpj`; v6 (F6c1): `registrationType` + `registration`. */
+  company?: {
+    razaoSocial?: string;
+    cnpj?: string;
+    registrationType?: string;
+    registration?: string;
+  };
   employee?: { fullName?: string; cpf?: string };
   risks?: { description?: string; agentType?: string }[];
   procedures?: {
@@ -319,7 +327,19 @@ export function asoStableFacts(content: unknown) {
   const sortedSet = (values: string[]) => [...new Set(values)].sort();
   return {
     employee: [text(c.employee?.fullName), text(c.employee?.cpf)],
-    company: [text(c.company?.razaoSocial), text(c.company?.cnpj)],
+    // F6c1: v1–v5 só tinham o CNPJ; v6 traz o tipo e o número. A mesma inscrição por CNPJ em v5 e
+    // em v6 é o mesmo fato (sem desatualizar o ASO assinado só pela troca de versão); trocar o
+    // documento (CNPJ → CAEPF) muda o fato.
+    company: [
+      text(c.company?.razaoSocial),
+      c.company?.registrationType === "caepf" ? "caepf" : "cnpj",
+      (c.company?.registrationType
+        ? text(c.company?.registration)
+        : text(c.company?.cnpj)
+      )
+        .replace(/[.\/\-\s]/g, "")
+        .toUpperCase(),
+    ],
     examType: text(c.examType?.code),
     examDate: text(c.procedures?.clinical?.performedAt ?? c.examiner?.examDate),
     examinerRegistration: text(c.examiner?.registration),
@@ -496,7 +516,13 @@ export type AsoExamStampFacts = {
     jobRoleId: string | null;
     dismissalDate: string | null;
   };
-  company: { razaoSocial: string; cnpj: string | null };
+  /** F6c1: inscrição escolhida e CAEPF; ausentes/CNPJ = carimbo idêntico ao anterior. */
+  company: {
+    razaoSocial: string;
+    cnpj: string | null;
+    registrationType?: string | null;
+    caepf?: string | null;
+  };
   examiner: {
     id: string;
     name: string;
@@ -549,7 +575,11 @@ export function asoExamFactsStamp(facts: AsoExamStampFacts): string {
       employee.jobRoleId,
       employee.dismissalDate,
     ],
-    [company.razaoSocial, company.cnpj],
+    // F6c1: empresa com CNPJ mantém exatamente o carimbo anterior (rascunhos do S-2220 com o
+    // carimbo v1 continuam comparáveis); com CAEPF, o tipo e o número entram.
+    company.registrationType === "caepf"
+      ? [company.razaoSocial, company.cnpj, "caepf", company.caepf ?? null]
+      : [company.razaoSocial, company.cnpj],
     examiner ? [examiner.id, examiner.name, examiner.crm, examiner.registrationUf] : null,
     byId(facts.procedures).map(procedure),
     byId(facts.priorProcedures).map(procedure),

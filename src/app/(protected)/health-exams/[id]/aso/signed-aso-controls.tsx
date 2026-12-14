@@ -64,7 +64,7 @@ const describeSignedAsoPath = pathDescriber({
     replaceReason: "Motivo da substituição",
     docWorkerName: "Nome do trabalhador no documento",
     docWorkerCpf: "CPF do trabalhador no documento",
-    docCompanyCnpj: "CNPJ da empresa no documento",
+    docCompanyCnpj: "CNPJ ou CAEPF da empresa no documento",
     docExamType: "Tipo de exame no documento",
     docExamDate: "Data do exame no documento",
   },
@@ -379,14 +379,20 @@ export function SignedAsoForm({
           />
           {examFacts ? <ExamValue value={examFacts.workerCpfMasked} /> : null}
           <TextField
-            label="CNPJ da empresa (no documento)"
+            label="CNPJ ou CAEPF da empresa (no documento)"
             name="docCompanyCnpj"
             required
             isMono
             error={fields.docCompanyCnpj ?? check.feedback.fields.docCompanyCnpj}
           />
           {examFacts ? (
-            <ExamValue value={examFacts.companyCnpj ?? "empresa sem CNPJ cadastrado"} />
+            <ExamValue
+              value={
+                examFacts.companyCnpj
+                  ? `${examFacts.companyRegistrationLabel ?? "CNPJ"} ${examFacts.companyCnpj}`
+                  : "empresa sem a inscrição escolhida (CNPJ ou CAEPF) cadastrada"
+              }
+            />
           ) : null}
           <SelectField
             label="Tipo de exame (no documento)"

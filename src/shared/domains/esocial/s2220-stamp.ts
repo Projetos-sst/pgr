@@ -27,7 +27,7 @@ export const S2220_INPUT_STAMP_PREFIX = "s2220-v2:";
 
 export type S2220StampFacts = {
   environment: S2220Source["environment"];
-  employer: { cnpj: string | null };
+  employer: S2220Source["employer"];
   employee: { cpf: string; registration: string | null };
   exam: S2220Source["exam"];
   signedAso: S2220Source["signedAso"];
@@ -58,7 +58,11 @@ export function s2220InputStamp(facts: S2220StampFacts): string {
       : [facts.coordinator.kind];
   const canonical = JSON.stringify([
     facts.environment,
-    digits(facts.employer.cnpj).slice(0, 8),
+    // F6c1: empregador por CNPJ mantém exatamente o carimbo anterior (raiz); o empregador pessoa
+    // física (CAEPF) entra como tpInsc 2 + CPF, que nunca coincide com uma raiz de 8 dígitos.
+    facts.employer.registrationType === "caepf"
+      ? `2:${digits(facts.employer.employerCpf)}`
+      : digits(facts.employer.cnpj).slice(0, 8),
     digits(facts.employee.cpf),
     text(facts.employee.registration),
     facts.exam.examType,

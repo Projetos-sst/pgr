@@ -130,6 +130,12 @@ export type PcmsoCompositionInput = {
   company: {
     razaoSocial: string;
     cnpj: string;
+    /**
+     * NOB-110 (F6c1): só com a inscrição por CAEPF escolhida no cadastro (empregador pessoa física).
+     * Ausentes na empresa com CNPJ: o conteúdo e o hash dela não mudam (nenhuma versão nova).
+     */
+    registrationType?: "caepf";
+    registration?: string;
     cnae: string;
     mainActivity: string;
     riskGrade: number;

@@ -267,7 +267,7 @@ describe("bloqueio da prévia e da conclusão (NR-7 7.5.19.2)", () => {
       }),
     );
     expect(content.schemaVersion).toBe(ASO_CONTENT_SCHEMA_VERSION);
-    expect(ASO_CONTENT_SCHEMA_VERSION).toBe(5);
+    expect(ASO_CONTENT_SCHEMA_VERSION).toBe(6);
     expect(content.specificAptitudes.map((a) => a.activityCode)).toEqual([
       "height_work",
       "ionizing_radiation",

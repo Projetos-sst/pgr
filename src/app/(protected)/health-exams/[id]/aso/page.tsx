@@ -175,6 +175,12 @@ function Preview({
   const modalityLabel = (
     content.procedures.clinical as Partial<AsoContent["procedures"]["clinical"]>
   ).modalityLabel;
+  // v6 (F6c1): CNPJ ou CAEPF da inscrição escolhida; prévias v1–v5 só têm o CNPJ.
+  const company = content.company as Partial<AsoContent["company"]> & { cnpj?: string };
+  const companyRegistration =
+    company.registrationType === "caepf"
+      ? `CAEPF ${company.registration ?? ""}`
+      : `CNPJ ${company.registrationType ? (company.registration ?? "") : (company.cnpj ?? "")}`;
   return (
     <article className="glass-card flex flex-col gap-4 rounded-xl p-5 text-sm">
       <p role="note" className="rounded-lg bg-amber-50 p-3 font-semibold text-amber-900">
@@ -190,7 +196,7 @@ function Preview({
         <div>
           <dt className="text-text font-semibold">a) Organização</dt>
           <dd>
-            {content.company.razaoSocial} · CNPJ {content.company.cnpj}
+            {content.company.razaoSocial} · {companyRegistration}
           </dd>
         </div>
         <div>
@@ -821,8 +827,11 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 {doc.docFacts ? (
                   <span className="text-xs">
                     No documento: {doc.docFacts.workerName} · CPF{" "}
-                    {doc.docFacts.workerCpfMasked} · CNPJ{" "}
-                    {formatCnpj(doc.docFacts.companyCnpj)} ·{" "}
+                    {doc.docFacts.workerCpfMasked} ·{" "}
+                    {doc.docFacts.companyRegistrationType === "caepf"
+                      ? `CAEPF ${doc.docFacts.companyCnpj}`
+                      : `CNPJ ${formatCnpj(doc.docFacts.companyCnpj)}`}{" "}
+                    ·{" "}
                     {EXAM_TYPE_LABELS[
                       doc.docFacts.examType as keyof typeof EXAM_TYPE_LABELS
                     ] ?? doc.docFacts.examType}{" "}

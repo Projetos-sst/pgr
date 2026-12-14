@@ -164,7 +164,11 @@ export async function s2220InputStampTx(
   return s2220InputStamp({
     // Sem configuração salva vale o padrão da tabela (homologação), como na geração.
     environment: config?.environment ?? "homologation",
-    employer: { cnpj: facts.company.cnpj },
+    employer: {
+      cnpj: facts.company.cnpj,
+      registrationType: facts.company.registrationType,
+      employerCpf: facts.company.employerCpf,
+    },
     employee: { cpf: facts.employee.cpf, registration: employee?.registration ?? null },
     exam: { examType: facts.exam.examType, performedAt: facts.exam.performedAt },
     signedAso: {
