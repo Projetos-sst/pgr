@@ -1,0 +1,19 @@
+{
+  "source": "NR-7 (Portaria MTP nº 567/2022), Anexo I: Quadro 1 (IBE/EE) e Quadro 2 (IBE/SC)",
+  "url": "https://www.gov.br/trabalho-e-emprego/pt-br/acesso-a-informacao/participacao-social/conselhos-e-orgaos-colegiados/comissao-tripartite-partitaria-permanente/normas-regulamentadora/normas-regulamentadoras-vigentes/nr-07-atualizada-2022-1.pdf",
+  "sha256": "f27b63bbe7cc1532810911d9fa5a56409ec955ab41e0d8eb66cd7869be938b63",
+  "importedOn": "2026-12-14",
+  "status": "not_imported",
+  "note": "Catálogo não importado: a extração automática do PDF oficial não foi confiável (ver problemas). Nenhuma linha foi gravada nem digitada à mão; o importador falha fechado. Próximo passo: curadoria (D7.1/D7.2) ou outra fonte oficial legível.",
+  "problems": [
+    "Quadro 1: número CAS partido na extração (\"58484-9\").",
+    "Quadro 1: número CAS partido na extração (\"9108-7\").",
+    "Quadro 1: número CAS partido na extração (\"9547-6\").",
+    "Quadro 1: número CAS partido na extração (\"10642-3\").",
+    "Quadro 1: número CAS partido na extração (\"10838-3\").",
+    "Quadro 1: número CAS com dígito verificador inválido (\"109-49-6\").",
+    "Quadro 1: número CAS com dígito verificador inválido (\"1330-27-7\")."
+  ],
+  "count": 0,
+  "entries": []
+}

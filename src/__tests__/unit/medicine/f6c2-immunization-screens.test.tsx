@@ -41,6 +41,12 @@ jest.mock("@/shared/server/actions/platform/team", () => ({
   listTeamMembers: async () => ({ ok: true, data: { total: 1 } }),
 }));
 
+const annexSearch = jest.fn();
+jest.mock("@/shared/server/actions/medicine/annex-i", () => ({
+  searchAnnexIAction: (...a: unknown[]) => annexSearch(...a),
+}));
+
+import AnnexIPage from "@/app/(protected)/medicine/annex-i/page";
 import CompanyImmunizationPage from "@/app/(protected)/companies/[id]/immunization/page";
 import { ImmunizationSection } from "@/app/(protected)/employees/[id]/_components/immunization-section";
 import PendingItemsPage from "@/app/(protected)/pending-items/page";
@@ -110,7 +116,9 @@ describe("/companies/[id]/immunization", () => {
       screen.getByText(/Referência: Recomendação fictícia do Ministério da Saúde/),
     ).toBeInTheDocument();
     expect(screen.getByRole("cell", { name: "GES Fictício" })).toBeInTheDocument();
-    expect(screen.getByRole("table")).not.toHaveTextContent(/Fulano|trabalhador fictício/i);
+    expect(screen.getByRole("table")).not.toHaveTextContent(
+      /Fulano|trabalhador fictício/i,
+    );
   });
 
   it("equipe não coordenadora não vê as ações", async () => {
@@ -279,5 +287,72 @@ describe("/pending-items — imunização por GES", () => {
       screen.getByText("Imunização pendente: Empresa Fictícia · GES Fictício"),
     ).toBeInTheDocument();
     expect(screen.getByText("Vencidas (1)")).toBeInTheDocument();
+  });
+});
+
+describe("/medicine/annex-i (lacuna 7)", () => {
+  const source = {
+    source: "NR-7, Anexo I (fonte fictícia)",
+    url: "https://www.gov.br/exemplo.pdf",
+    sha256: "a".repeat(64),
+    importedOn: "2026-12-14",
+    note: "Catálogo não importado: extração não confiável.",
+    problems: ['Quadro 1: número CAS partido na extração ("1234-5").'],
+    count: 0,
+  };
+  const row = {
+    id: "q1-001",
+    quadro: 1,
+    agent: "Substância Fictícia",
+    cas: "7732-18-5",
+    indicator: "Indicador fictício",
+    material: null,
+    collectionMoment: "FJ",
+    referenceValueText: "10 u/L (texto)",
+    notes: null,
+    verification: "unverified",
+    unverifiedReason: "sem conferência",
+    verifiedBy: null,
+    verifiedOn: null,
+    selectable: false,
+    verificationLabel: "Não conferido",
+  };
+  const renderPage = async () =>
+    render(await AnnexIPage({ searchParams: Promise.resolve({}) }));
+
+  it("não importado: diz 'catálogo não importado', com fonte e SHA-256 (nunca lista vazia)", async () => {
+    annexSearch.mockResolvedValue({
+      ok: true,
+      data: { rows: [], total: 0, source: { ...source, status: "not_imported" } },
+    });
+    await renderPage();
+    expect(screen.getByText("Catálogo não importado")).toBeInTheDocument();
+    expect(screen.getByText(/CAS partido/)).toBeInTheDocument();
+    expect(screen.getByText(new RegExp(source.sha256))).toBeInTheDocument();
+    expect(screen.queryByText(/Nenhuma linha encontrada/)).toBeNull();
+  });
+
+  it("importado: linha com selo 'Não conferido' e valor só como texto", async () => {
+    annexSearch.mockResolvedValue({
+      ok: true,
+      data: {
+        rows: [row],
+        total: 1,
+        source: { ...source, status: "imported", count: 1 },
+      },
+    });
+    await renderPage();
+    expect(screen.getByText("Não conferido")).toBeInTheDocument();
+    expect(screen.getByText("10 u/L (texto)")).toBeInTheDocument();
+  });
+
+  it("erro é erro, nunca catálogo vazio", async () => {
+    annexSearch.mockResolvedValue({
+      ok: false,
+      error: { code: "UNEXPECTED", message: "falhou" },
+    });
+    await renderPage();
+    expect(screen.getByText("Não foi possível carregar o Anexo I")).toBeInTheDocument();
+    expect(screen.queryByText("Catálogo não importado")).toBeNull();
   });
 });

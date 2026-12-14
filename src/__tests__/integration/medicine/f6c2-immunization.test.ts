@@ -39,6 +39,9 @@ import {
 } from "@/app/api/v1/employees/[id]/immunization-records/route";
 import { POST as VOID } from "@/app/api/v1/immunization-records/[id]/voids/route";
 import { GET as PENDENCIES } from "@/app/api/v1/companies/[id]/immunization-pendencies/route";
+import { GET as ANNEX_I } from "@/app/api/v1/medicine/annex-i/route";
+import { GET as ANNEX_I_ENTRY } from "@/app/api/v1/medicine/annex-i/[id]/route";
+import annexIFile from "@/shared/domains/medicine/nr7-annex-i/annex-i.json";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { MEDICINE_IDS as M, seedMedicine } from "../_helpers/medicine-seed";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -517,5 +520,42 @@ const dose = (label: string, on: string) => ({
     const view = await getEmployeeImmunization(staff, I.employeeA);
     expect(view).toMatchObject({ situations: [], canRecord: false });
     expect(view.records).toHaveLength(1);
+  });
+
+  it("Anexo I da NR-7 (lacuna 7): REST só leitura com fonte e SHA-256; cliente 403; id inexistente 404", async () => {
+    const at = (path: string, ctx: TenantContext) =>
+      new NextRequest(`http://localhost${path}`, {
+        headers: {
+          "x-dev-tenant": ctx.tenantId,
+          "x-dev-user": ctx.userId,
+          "x-dev-role": ctx.role,
+        },
+      });
+    const list = await ANNEX_I(at("/api/v1/medicine/annex-i?quadro=1&page=1", staff));
+    expect(list.status).toBe(200);
+    const body = await list.json();
+    expect(body.source).toMatchObject({
+      sha256: annexIFile.sha256,
+      url: annexIFile.url,
+      status: annexIFile.status,
+      count: annexIFile.count,
+    });
+    expect(body.total).toBe(
+      annexIFile.entries.filter((e: { quadro: number }) => e.quadro === 1).length,
+    );
+    for (const row of body.rows)
+      expect(row.selectable).toBe(row.verification === "verified");
+    expect((await ANNEX_I(at("/api/v1/medicine/annex-i?quadro=3", staff))).status).toBe(
+      422,
+    );
+    expect((await ANNEX_I(at("/api/v1/medicine/annex-i", client))).status).toBe(403);
+    expect(
+      (
+        await ANNEX_I_ENTRY(
+          at("/api/v1/medicine/annex-i/q9-999", staff),
+          params("q9-999"),
+        )
+      ).status,
+    ).toBe(404);
   });
 });
