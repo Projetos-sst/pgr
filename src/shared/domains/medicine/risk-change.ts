@@ -470,6 +470,20 @@ export const assignmentEffectiveOnSchema = z.preprocess(
     .optional(),
 );
 
+/** Campo `assignmentEffectiveOn` do PUT do funcionário (o resto do corpo é o cadastro). */
+export const employeeAssignmentDateSchema = z.object({
+  assignmentEffectiveOn: assignmentEffectiveOnSchema,
+});
+
+/** Lê a data da mudança do corpo do PUT/Server Action do funcionário (não futura; vazio = hoje). */
+export function parseAssignmentEffectiveOn(input: unknown): string | undefined {
+  const body = input && typeof input === "object" ? input : {};
+  return employeeAssignmentDateSchema.parse({
+    assignmentEffectiveOn: (body as { assignmentEffectiveOn?: unknown })
+      .assignmentEffectiveOn,
+  }).assignmentEffectiveOn;
+}
+
 const optionalUuid = (message: string) =>
   z.preprocess(
     (v) => (v === "" ? null : v),

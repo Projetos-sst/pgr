@@ -24,6 +24,10 @@ import {
   type HealthExamValues,
 } from "@/shared/domains/pgr/health-exams";
 import type { LatestExam } from "@/shared/domains/medicine/employees";
+import {
+  admissionalTiming,
+  type AdmissionalTiming,
+} from "@/shared/domains/medicine/nr7-schedule-rules";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
@@ -255,17 +259,38 @@ export async function listLatestHealthExamsByEmployee(
   );
 }
 
+/** Exame com o momento do admissional em relação à admissão (NOB-110, F6a; NR-7 7.5.8 I). */
+export type HealthExamDetail = HealthExamRecord & {
+  /** Só no exame admissional; `null` nos demais tipos. Aviso, nunca bloqueio. */
+  admissionalTiming: AdmissionalTiming | null;
+};
+
 export async function getHealthExamById(
   orgId: string,
   id: string,
-): Promise<HealthExamRecord | null> {
+): Promise<HealthExamDetail | null> {
   return withOrg(orgId, async (tx) => {
     const [row] = await tx
-      .select(examColumns)
+      .select({ ...examColumns, admissionDate: employees.admissionDate })
       .from(healthExams)
+      .leftJoin(
+        employees,
+        and(
+          eq(employees.id, healthExams.employeeId),
+          eq(employees.orgId, healthExams.orgId),
+        ),
+      )
       .where(and(eq(healthExams.orgId, orgId), eq(healthExams.id, id)))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    const { admissionDate, ...exam } = row;
+    return {
+      ...exam,
+      admissionalTiming:
+        exam.examType === "admissional"
+          ? admissionalTiming({ admissionDate, performedAt: exam.performedAt })
+          : null,
+    };
   });
 }
 
