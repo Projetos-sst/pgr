@@ -108,6 +108,20 @@ export default async function MinhasTarefasPage({
           : "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
+
+    // NOB-110 (F6b; NR-7 7.5.5, 7.5.19.4, 7.5.19.5 d): comunicação da Medicina ao PGR em aberto.
+    // Empresa, situação e assunto; sem trabalhador e sem dado clínico.
+    items.medicalCommunicationsOpen.forEach((r) => {
+      allRealTasks.push({
+        id: `medical-communication-${r.id}`,
+        category: "Medicina → PGR",
+        primary: `Comunicação da Medicina ao PGR: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
   }
 
   if (p) {
@@ -157,7 +171,8 @@ export default async function MinhasTarefasPage({
     (p.episPendingReturn > 0 ? 1 : 0) +
     (p.trainingsExpired > 0 ? 1 : 0) +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
-    items.riskChangeExamsPendingTotal;
+    items.riskChangeExamsPendingTotal +
+    items.medicalCommunicationsOpenTotal;
   const riskChangeOverdue = items.riskChangeExamsOverdueTotal;
   const overdueCount =
     p.pgrsExpired +
@@ -167,7 +182,8 @@ export default async function MinhasTarefasPage({
   const dueSoonCount =
     p.episLowStock +
     (p.trainingsDueSoon > 0 ? 1 : 0) +
-    (items.riskChangeExamsPendingTotal - riskChangeOverdue);
+    (items.riskChangeExamsPendingTotal - riskChangeOverdue) +
+    items.medicalCommunicationsOpenTotal;
   const onTimeCount = p.episPendingReturn > 0 ? 1 : 0;
   const completedCount = 0;
 

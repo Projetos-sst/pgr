@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
@@ -101,6 +102,24 @@ export default async function ClinicalRecordPage({
         )}
         <ClinicalNoteForm examId={id} />
       </section>
+      {record.data.basis === "coordinator" && exam.data.companyId ? (
+        // NOB-110 (F6b, D9.6): atalho do coordenador, sem nada inferido nem preenchido a partir
+        // deste exame. A comunicação é sobre o grupo, nunca sobre o trabalhador.
+        <p role="note" className="glass-card rounded-xl p-5 text-sm">
+          <Link
+            href={`/companies/${exam.data.companyId}/pgr-communications/new`}
+            className="underline"
+          >
+            Comunicar ao PGR
+          </Link>{" "}
+          <span className="text-text-subtle">
+            — se este e outros resultados indicam inconsistência no inventário de riscos,
+            possível exposição excessiva ou necessidade de reavaliar o PGR (NR-7 7.5.5,
+            7.5.19.4, 7.5.19.5 d). Escreva sobre o grupo e o risco, sem dado deste
+            trabalhador.
+          </span>
+        </p>
+      ) : null}
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">
           Restrição necessária ao trabalho (comunicação ao RH)
