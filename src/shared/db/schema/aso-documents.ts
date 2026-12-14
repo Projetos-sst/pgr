@@ -438,7 +438,10 @@ export const asoSignedDocuments = pgTable(
     /**
      * NOB-110 (F6c1, 0120): tipo da inscrição da empresa conferida no documento externo (`cnpj` ou
      * `caepf`, a escolhida no cadastro). `doc_company_cnpj` guarda o número desse tipo. Legado nulo =
-     * `cnpj`. Só com os campos do documento.
+     * `cnpj`. Só com os campos do documento. **Registro histórico**: diz em que inscrição o número
+     * impresso foi conferido e rotula o documento na tela ("CAEPF"/"CNPJ" do documento). A
+     * reconferência (desatualização, S-2220) usa a inscrição ATUAL da empresa, como na troca de
+     * número: mudou a identidade da empresa, o documento é reconferido e fica desatualizado.
      */
     docCompanyRegistrationType: text("doc_company_registration_type").$type<
       "cnpj" | "caepf"

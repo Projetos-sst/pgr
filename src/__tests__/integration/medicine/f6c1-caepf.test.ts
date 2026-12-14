@@ -34,7 +34,12 @@ import { asoContentHash, type AsoContent } from "@/shared/domains/medicine/aso";
 import { putSignedAsoObject } from "@/shared/integrations/storage/documents-storage";
 import { generateS2220FromSignedAso } from "@/shared/server/esocial/s2220-core";
 import { getAsoReadiness, getDocument } from "@/shared/server/medicine/aso-core";
-import { registerSignedAso } from "@/shared/server/medicine/aso-signed-core";
+import {
+  listSignedAsos,
+  previewExternalConference,
+  registerSignedAso,
+} from "@/shared/server/medicine/aso-signed-core";
+import { describeDivergence } from "@/shared/domains/medicine/aso-external-conference";
 import { getPcmsoReadiness } from "@/shared/server/medicine/pcmso-readiness-core";
 import { GET, POST } from "@/app/api/v1/companies/route";
 import { GET as GET_ID, PUT as PUT_ID } from "@/app/api/v1/companies/[id]/route";
@@ -302,6 +307,40 @@ const externalDoc = (docCompanyCnpj: string) => ({
     const [event] =
       await admin`select status from esocial_events where reference_id = ${signed.id}`;
     expect(event.status).toBe("draft");
+  });
+
+  it("troca CNPJ → CAEPF depois do registro: o ASO externo fica desatualizado e a reconferência diz por quê", async () => {
+    const e = await exam();
+    const signed = await registerSignedAso(
+      staff,
+      e.id,
+      externalDoc("11.222.333/0001-81"),
+      pdf(),
+    );
+    const [row] =
+      await admin`select doc_company_registration_type from aso_signed_documents where id = ${signed.id}`;
+    // Registro histórico: o tipo de inscrição em que o documento foi conferido.
+    expect(row.doc_company_registration_type).toBe("cnpj");
+    const current = async () =>
+      (await listSignedAsos(staff, e.id)).find((i) => i.id === signed.id);
+    expect((await current())?.outdated).toBe(false);
+    await toCaepf();
+    // A conferência usa a inscrição ATUAL da empresa (como na troca de número de CNPJ).
+    expect((await current())?.outdated).toBe(true);
+    await expect(
+      generateS2220FromSignedAso(staff, e.id, signed.id, {}),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+    });
+    const preview = await previewExternalConference(
+      staff,
+      e.id,
+      externalDoc("11.222.333/0001-81"),
+    );
+    expect(preview.canRegister).toBe(false);
+    expect(preview.divergences.map(describeDivergence)).toContain(
+      'CAEPF da empresa: no exame "12345678901234"; no documento "11222333000181".',
+    );
   });
 
   it("S-2220 de empresa com CAEPF sem o CPF do empregador: pendência bloqueante, nada gravado", async () => {
