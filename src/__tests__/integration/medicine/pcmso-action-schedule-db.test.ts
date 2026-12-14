@@ -189,7 +189,7 @@ const FIVE_W = `'O quê (EXEMPLO)','Quem','Como','Onde','Por quê'`;
       ).toBe("23514");
       const [last] = (await as("staff", (tx) =>
         reschedule(tx, "2027-06-01", "2027-07-01"),
-      )) as {
+      )) as unknown as {
         id: string;
       }[];
       const [first] =
