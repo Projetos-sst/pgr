@@ -93,3 +93,19 @@ describe("CustodyEvents", () => {
     expect(screen.queryByText("Guarda pela organização")).toBeNull();
   });
 });
+
+// Revisão independente (P2/nit): falha ao carregar as designações sem termo aparece como erro.
+describe("CustodyTransfersSection: falha nas designações sem termo", () => {
+  it("mostra o erro", () => {
+    render(
+      <CustodyTransfersSection
+        companyId="c1"
+        items={[term]}
+        loadError={null}
+        withoutTerm={null}
+        withoutTermError="falha nas designações"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("falha nas designações");
+  });
+});

@@ -128,3 +128,18 @@ describe("eventos e formulário (F6b)", () => {
     expect(screen.getByRole("option", { name: /PGR externo/ })).toBeTruthy();
   });
 });
+
+// Revisão independente (P2/nit): falha ao carregar os planos aparece como erro, não como vazio.
+describe("eventos: falha ao carregar os planos de ação", () => {
+  it("mostra o erro em vez de esconder a ligação do plano", () => {
+    render(
+      <CommunicationEvents
+        communicationId={ITEM.id}
+        availableEvents={["responded"]}
+        actionPlans={[]}
+        actionPlansError="banco fora do ar"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("banco fora do ar");
+  });
+});
