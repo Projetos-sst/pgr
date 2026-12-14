@@ -109,6 +109,13 @@ export default async function ActionCyclePage({
         >
           Cronograma nominal neste ciclo
         </Link>
+        {/* PDF de acompanhamento (F5b): binário do REST, sem nomes de trabalhadores. */}
+        <a
+          href={`/api/v1/pcmso-action-cycles/${cycleId}/pdf`}
+          className="text-sm underline"
+        >
+          Baixar PDF de acompanhamento
+        </a>
       </div>
       <p role="note" className="text-text-subtle text-xs">
         {ACTION_SCHEDULE_NO_CLINICAL_DATA_NOTICE}
