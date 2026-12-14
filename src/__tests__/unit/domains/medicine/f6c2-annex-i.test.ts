@@ -200,7 +200,11 @@ describe("F6c2 · Anexo I da NR-7 (lacuna 7)", () => {
           .split("\n")
           .forEach((line, i) => {
             if (!line.includes("referenceValueText")) return;
-            if (/\s[<>]=?\s|parseFloat|parseInt|Number\(|localeCompare|===|!==|\.match\(/.test(line))
+            if (
+              /\s[<>]=?\s|parseFloat|parseInt|Number\(|localeCompare|===|!==|\.match\(/.test(
+                line,
+              )
+            )
               offenders.push(`${path}:${i + 1}`);
           });
       }

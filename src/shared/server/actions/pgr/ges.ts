@@ -91,9 +91,7 @@ export async function deleteGesAction(id: string): Promise<ActionResult<{ id: st
   );
 }
 
-export async function getGesDependentsAction(
-  id: string,
-): Promise<
+export async function getGesDependentsAction(id: string): Promise<
   ActionResult<{
     jobRoleLinks: number;
     employees: number;
