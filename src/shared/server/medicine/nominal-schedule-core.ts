@@ -77,13 +77,18 @@ export async function getNominalScheduleForCycle(
 export async function getLiveNominalSchedule(
   ctx: TenantContext,
   companyId: string,
+  /**
+   * NOB-110 (F5a): meses de um ciclo do cronograma anual cadastrado (mesma empresa). Sem ele, 12
+   * meses a partir de hoje.
+   */
+  options: { cycle?: { start: string; end: string } } = {},
 ): Promise<{
   plan: { id: string; version: number; approvedAt: Date | null } | null;
   schedule: NominalSchedule;
 }> {
   const id = companyUuid(companyId);
   const today = todayInSaoPaulo();
-  const cycle = { start: today, end: addDays(addMonths(today, 12), -1) };
+  const cycle = options.cycle ?? { start: today, end: addDays(addMonths(today, 12), -1) };
   const [plans, sources] = await Promise.all([
     listExamPlans(ctx, id),
     loadNominalScheduleSources(ctx, id),

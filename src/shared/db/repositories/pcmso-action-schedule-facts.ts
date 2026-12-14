@@ -360,3 +360,60 @@ export async function loadPendingSources(
     return { people, onDemand };
   });
 }
+
+/**
+ * Para as ações padrão (§5.5): última assinatura arquivada do PCMSO, fim do período do último
+ * relatório analítico finalizado (finalização não anulada) e as campanhas da empresa. Só datas e
+ * textos de cadastro.
+ */
+export async function loadSuggestionSources(ctx: TenantContext, companyId: string) {
+  return actorTx(ctx, async (tx) => {
+    const orgId = ctx.tenantId;
+    const [signed] = await tx
+      .select({ on: max(pcmsoSignedDocuments.signedOn) })
+      .from(pcmsoSignedDocuments)
+      .where(
+        and(
+          eq(pcmsoSignedDocuments.orgId, orgId),
+          eq(pcmsoSignedDocuments.companyId, companyId),
+        ),
+      );
+    const voided = tx
+      .select({ id: reportEvents.voidsId })
+      .from(reportEvents)
+      .where(and(eq(reportEvents.orgId, orgId), isNotNull(reportEvents.voidsId)));
+    const [report] = await tx
+      .select({ end: max(reports.periodEnd) })
+      .from(reports)
+      .innerJoin(
+        reportEvents,
+        and(eq(reportEvents.reportId, reports.id), eq(reportEvents.orgId, reports.orgId)),
+      )
+      .where(
+        and(
+          eq(reports.orgId, orgId),
+          eq(reports.companyId, companyId),
+          eq(reportEvents.kind, "finalized"),
+          sql`${reportEvents.id} not in (${voided})`,
+        ),
+      );
+    const campaignRows = await tx
+      .select({
+        id: campaigns.id,
+        theme: campaigns.theme,
+        catalogCode: campaigns.catalogCode,
+        periodStart: campaigns.periodStart,
+        periodEnd: campaigns.periodEnd,
+        status: campaigns.status,
+        responsibleName: campaigns.responsibleName,
+        targetAudience: campaigns.targetAudience,
+      })
+      .from(campaigns)
+      .where(and(eq(campaigns.orgId, orgId), eq(campaigns.companyId, companyId)));
+    return {
+      lastSignedPcmsoOn: signed?.on ?? null,
+      lastFinalizedReportPeriodEnd: report?.end ?? null,
+      campaigns: campaignRows,
+    };
+  });
+}
