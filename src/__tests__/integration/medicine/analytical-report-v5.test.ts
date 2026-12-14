@@ -286,6 +286,10 @@ type ArchivedB = {
         performedOn: "2026-06-18",
         evidenceReference: "Lista de presença EXEMPLO nº 3",
       });
+      // A visão só enxerga o que estava registrado no fim do período (31/10/2026): os registros
+      // acima são de "agora" (depois dele) e ficariam de fora. Deslocados para junho, na mesma ordem,
+      // como se feitos na época (só o owner consegue; o app_runtime não altera eventos).
+      await admin`update pcmso_schedule_events set recorded_at = recorded_at - (now() - timestamptz '2026-06-20 12:00:00+00') where cycle_id = ${cycle.id}`;
       const created = await generateReport(doctor, I.companyA, FIRST);
       const content = (await getReport(staff, created.id))
         .content as AnalyticalReportV6Content;

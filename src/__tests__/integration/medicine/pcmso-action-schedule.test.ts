@@ -283,7 +283,9 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
       performedOn: "2026-07-10",
       evidenceReference: "Lista de presença EXEMPLO nº 12",
     });
-    const view = await getActionScheduleView(staff, c.id, { asOf: "2026-12-01" });
+    // Referência = hoje (padrão): a visão só enxerga registros gravados até a referência, e estes
+    // foram gravados agora.
+    const view = await getActionScheduleView(staff, c.id, {});
     const line = view.rows.find((r) => r.actionId === action.id)!;
     expect(line.slots[0]).toMatchObject({ original: "2026-05", current: "2026-06" });
     expect(line.status).toBe("done_late");
@@ -596,6 +598,15 @@ const eventP = (eventId: string) => ({ params: Promise.resolve({ eventId }) });
       expect((await PDF(req(ownerB), cycleP(c.id))).status).toBe(404);
       expect((await PDF(req(client), cycleP(c.id))).status).toBe(403);
       expect((await PDF(req(staff), cycleP("not-a-uuid"))).status).toBe(422);
+      // Referência futura: meses que ainda não chegaram não podem aparecer como atrasados.
+      for (const route of [PDF, VIEW, PENDING]) {
+        const future = await route(
+          req(staff, "GET", undefined, "?asOf=2999-01-01"),
+          cycleP(c.id),
+        );
+        expect(future.status).toBe(422);
+        expect(JSON.stringify(await future.json())).toMatch(/futura/);
+      }
     });
   });
 
