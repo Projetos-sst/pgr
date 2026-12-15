@@ -10,6 +10,11 @@ import type {
 } from "@/shared/db/repositories/success-trail";
 import { ACCESS_AREAS, allowedAreas } from "@/shared/domains/platform/access-scopes";
 import {
+  companyDocumentStates,
+  trackStatesOf,
+  type CompanyDocumentStates,
+} from "@/shared/domains/platform/company-hub";
+import {
   deriveOnboardingProgress,
   officeTrailViewer,
   type OnboardingProgress,
@@ -24,6 +29,7 @@ import {
   companyTrailFacts,
   deriveCompanyTracks,
   PGR_REF,
+  withApprovalVersion as verifiedApproval,
   type TrailTrackBrief,
   type TrailTrackView,
 } from "@/shared/domains/platform/trail-tracks";
@@ -100,6 +106,11 @@ export type CompanyTrail = {
    */
   pgrId: string | null;
   tracks: TrailTrackView[];
+  /**
+   * F8 · P5 (hub da empresa): estado do PGR e do PCMSO — só existência e estado (§7.2), e só
+   * dos serviços ativos para quem pede (`null` nos outros).
+   */
+  documents: CompanyDocumentStates;
 };
 
 type FactsResult = CompanyTrailFactsResult<object>;
@@ -109,7 +120,7 @@ function companyTrailOf(
   row: CompanyTrailFactsRow,
   result: FactsResult,
   optional: boolean,
-): { tracks: TrailTrackView[]; pgrId: string | null } {
+): { tracks: TrailTrackView[]; pgrId: string | null; documents: CompanyDocumentStates } {
   const role = toDomainRole(ctx.role);
   const own = result.scopes?.get(row.id) ?? [];
   // Escopo do colaborador por empresa: sem nenhuma linha de escopo, ele não é restrito.
@@ -133,6 +144,7 @@ function companyTrailOf(
   return {
     tracks,
     pgrId: pgrActive ? (facts.refs?.[PGR_REF] ?? null) : null,
+    documents: companyDocumentStates(verifiedApproval(withAccess), trackStatesOf(tracks)),
   };
 }
 
