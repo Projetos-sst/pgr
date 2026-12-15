@@ -161,7 +161,13 @@ export default async function CompaniesPage({
                     <span className="flex items-center gap-3">
                       <AvatarBadge name={row.razaoSocial} />
                       <span className="flex flex-col">
-                        <span className="text-text font-semibold">{row.razaoSocial}</span>
+                        {/* O nome abre o hub da empresa (F8 · P5, D-6); editar é ação da linha. */}
+                        <Link
+                          href={`/companies/${row.id}`}
+                          className="text-text hover:text-primary font-semibold underline-offset-2 hover:underline"
+                        >
+                          {row.razaoSocial}
+                        </Link>
                         <span className="mt-1 flex flex-wrap items-center gap-1.5">
                           <CompanyServicesSummary
                             pgrEnabled={row.pgrEnabled}
