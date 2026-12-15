@@ -93,22 +93,20 @@ describe("Trilha de Sucesso — dicas coerentes com os schemas zod", () => {
     expect(undeclared).toEqual([]);
   });
 
-  it("os campos obrigatórios de cada formulário da cadeia essencial aparecem numa dica", () => {
-    // Regressão de U-04: CPF e Grau de Risco eram obrigatórios e a dica dizia o contrário.
-    const required = new Set(
-      claims.filter((c) => c.kind === "requires").map((c) => c.ref as string),
-    );
-    for (const ref of [
-      "companies.razaoSocial",
-      "companies.riskGrade",
-      "employees.cpf",
-      "ges.workUnitId",
-      "risks.gesId",
-      "pgr.declarationAccepted",
-    ]) {
-      expect(required).toContain(ref);
-    }
-  });
+  it.each(ONBOARDING_STEP_DEFS.map((step) => [step.form, step] as const))(
+    "%s: todo campo que o schema exige aparece no `requires` de alguma dica do passo",
+    (form, step) => {
+      // Derivado do schema (não de uma lista fixa): um campo obrigatório novo no
+      // formulário faz este teste falhar até a dica do passo citá-lo (regressão de
+      // U-04, em que CPF e Grau de Risco eram obrigatórios e a dica dizia o contrário).
+      const requiredBySchema = [...new Set(issuePaths(SCHEMAS[form], {}))].sort();
+      const declared = new Set(
+        step.tips.flatMap((tip) => tip.requires ?? []).map((ref) => splitRef(ref).field),
+      );
+      expect(requiredBySchema.length).toBeGreaterThan(0);
+      expect(requiredBySchema.filter((field) => !declared.has(field))).toEqual([]);
+    },
+  );
 
   it("a forma pública continua a mesma: dicas como texto, na mesma ordem", () => {
     expect(ONBOARDING_STEPS.map((s) => s.key)).toEqual(
