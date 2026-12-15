@@ -206,6 +206,8 @@ type RefPgrRow = {
   createdBy: string | null;
   linked: number;
   signatureStatus: string | null;
+  /** A última solicitação está `pending` e ainda não expirou. */
+  signaturePending: boolean | null;
 };
 
 /**
@@ -237,10 +239,14 @@ async function readPgr(tx: FactTx, orgId: string, ids: string[]) {
             (ref.published_at is not null) as "published", ref.created_by as "createdBy",
             (select count(*)::int from public.pgr_ges pg
               where pg.org_id = ${orgId} and pg.pgr_id = ref.id) as "linked",
-            (select sr.status::text from public.signature_requests sr
-              where sr.org_id = ${orgId} and sr.target_type = 'pgr' and sr.target_id = ref.id
-              order by sr.created_at desc, sr.id desc limit 1) as "signatureStatus"
+            last_sr.status as "signatureStatus",
+            (last_sr.status = 'pending' and last_sr.expires_at > now()) as "signaturePending"
           from ref
+          left join lateral (
+            select sr.status::text as status, sr.expires_at from public.signature_requests sr
+            where sr.org_id = ${orgId} and sr.target_type = 'pgr' and sr.target_id = ref.id
+            order by sr.created_at desc, sr.id desc limit 1
+          ) last_sr on true
         `),
       ]);
       const byCompany = new Map<string, Counts>();
@@ -252,6 +258,7 @@ async function readPgr(tx: FactTx, orgId: string, ids: string[]) {
           ...byCompany.get(row.companyId),
           refLinkedGes: row.linked,
           refSigned: row.signatureStatus === "signed" ? 1 : 0,
+          refSignaturePending: row.signaturePending ? 1 : 0,
           refPublished: row.published ? 1 : 0,
         });
       }
@@ -412,6 +419,52 @@ async function readSafety(tx: FactTx, orgId: string, ids: string[]) {
   );
 }
 
+/**
+ * Estado do PCMSO por empresa (F8 · P5, hub da empresa — só no detalhe): prévias e assinados
+ * vigentes (não substituídos), mesmo critério de `currentSignedPcmsoWhere` do recorte Escritório.
+ * Só contagens: nenhum conteúdo do documento sai daqui.
+ */
+async function readDocuments(tx: FactTx, orgId: string, ids: string[]) {
+  return readFactGroup(
+    tx,
+    "documents",
+    async (sp) => {
+      const inIds = idList(ids);
+      const [previews, current] = await Promise.all([
+        sp.execute(sql`
+          select d.company_id as "companyId", count(*)::int as "n"
+          from public.pcmso_documents d
+          where d.org_id = ${orgId} and d.company_id in (${inIds})
+          group by d.company_id
+        `),
+        sp.execute(sql`
+          select s.company_id as "companyId", count(*)::int as "n"
+          from public.pcmso_signed_documents s
+          where s.org_id = ${orgId} and s.company_id in (${inIds})
+            and not exists (
+              select 1 from public.pcmso_signed_documents r
+              where r.org_id = s.org_id and r.replaces_id = s.id
+            )
+          group by s.company_id
+        `),
+      ]);
+      const byCompany = new Map<string, Counts>();
+      grouped(
+        previews as unknown as { companyId: string; n: number }[],
+        "pcmsoPreviews",
+        byCompany,
+      );
+      grouped(
+        current as unknown as { companyId: string; n: number }[],
+        "pcmsoCurrentSigned",
+        byCompany,
+      );
+      return byCompany;
+    },
+    OPERATION,
+  );
+}
+
 async function readScopes(tx: FactTx, orgId: string, memberUserId: string | undefined) {
   if (!memberUserId) return null;
   return readFactGroup(
@@ -474,7 +527,10 @@ async function readCompanyFacts(
     push("pgr", pgrRead);
     push("approval", { ok: false });
   }
-  if (options.optional) push("safety", await readSafety(tx, orgId, ids));
+  if (options.optional) {
+    push("safety", await readSafety(tx, orgId, ids));
+    push("documents", await readDocuments(tx, orgId, ids));
+  }
   return state;
 }
 

@@ -108,7 +108,13 @@ function companyTrail(
 ): CompanyTrail {
   const tracks = tracksOf(id, counts, opts, true);
   const pgrActive = tracks[0]!.state === "active";
-  return { companyId: id, name, pgrId: pgrActive && counts.pgrs ? PGR_A : null, tracks };
+  return {
+    companyId: id,
+    name,
+    pgrId: pgrActive && counts.pgrs ? PGR_A : null,
+    tracks,
+    documents: { pgr: null, pcmso: null },
+  };
 }
 
 function summary(

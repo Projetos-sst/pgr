@@ -350,5 +350,10 @@ describe("Listagem de empresas — serviços", () => {
       "href",
       `/companies/${COMPANY}/services`,
     );
+    // F8 · P5 (D-6): o nome abre o hub da empresa; editar continua como ação da linha.
+    expect(screen.getByRole("link", { name: "Casa Fictícia Ltda" })).toHaveAttribute(
+      "href",
+      `/companies/${COMPANY}`,
+    );
   });
 });

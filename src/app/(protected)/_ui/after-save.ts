@@ -5,7 +5,7 @@ import { safeReturnTo } from "./safe-return-to";
  *
  * - **Edição** volta para onde já voltava (ou para o detalhe, quando ele existe); nunca
  *   segue o fluxo de criação.
- * - **Criação** continua o trabalho: a empresa abre os Serviços dela, o GES abre as
+ * - **Criação** continua o trabalho: a empresa abre o hub dela (na Trilha, os Serviços), o GES abre as
  *   funções, o funcionário, o risco e a OS abrem o detalhe.
  * - **Trilha de Sucesso** (`?onboarding=1`): quando a próxima etapa é do próprio registro
  *   salvo (serviço da empresa, GES da unidade, funções do GES), o destino é essa etapa e o
@@ -28,10 +28,17 @@ export function withOnboarding(path: string, onboarding: boolean): string {
 
 type Created = { mode: SaveMode; id: string; onboarding?: boolean };
 
-/** Empresa nova → Serviços dela (o owner habilita; o colaborador vê "Solicite ao administrador"). */
+/**
+ * Empresa nova (G-08/U-05):
+ * - na Trilha (`?onboarding=1`): a próxima etapa é habilitar um serviço, então abre os Serviços
+ *   dela mantendo a Trilha (o owner habilita; o colaborador vê "Solicite ao administrador");
+ * - fora da Trilha: abre o hub da empresa (F8 · P5), a porta de entrada dela.
+ */
 export function companyAfterSave({ mode, id, onboarding = false }: Created): string {
   if (mode === "update") return "/companies";
-  return withOnboarding(`/companies/${id}/services`, onboarding);
+  return onboarding
+    ? withOnboarding(`/companies/${id}/services`, true)
+    : `/companies/${id}`;
 }
 
 /**

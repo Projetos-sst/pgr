@@ -119,10 +119,11 @@ async function submit(container: HTMLElement) {
 
 describe("Empresa", () => {
   it.each([
-    [false, `/companies/${NEW_ID}/services`],
+    // Fora da Trilha, o hub da empresa (F8 · P5); na Trilha, a próxima etapa (Serviços).
+    [false, `/companies/${NEW_ID}`],
     [true, `/companies/${NEW_ID}/services?onboarding=1`],
   ])(
-    "criada (Trilha: %s): abre os Serviços da empresa nova",
+    "criada (Trilha: %s): abre o hub ou, na Trilha, os Serviços da empresa nova",
     async (onboarding, href) => {
       (createCompanyAction as jest.Mock).mockResolvedValue({
         ok: true,

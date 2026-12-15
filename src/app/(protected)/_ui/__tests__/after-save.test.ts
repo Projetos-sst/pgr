@@ -27,10 +27,8 @@ describe("withOnboarding", () => {
 });
 
 describe("destino por formulário — criação", () => {
-  it("empresa → Serviços da empresa; na Trilha, mantém onboarding=1", () => {
-    expect(companyAfterSave({ mode: "create", id: ID })).toBe(
-      `/companies/${ID}/services`,
-    );
+  it("empresa → hub da empresa (P5); na Trilha, Serviços com onboarding=1", () => {
+    expect(companyAfterSave({ mode: "create", id: ID })).toBe(`/companies/${ID}`);
     expect(companyAfterSave({ mode: "create", id: ID, onboarding: true })).toBe(
       `/companies/${ID}/services?onboarding=1`,
     );

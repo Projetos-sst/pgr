@@ -199,6 +199,11 @@ export type CompanyTrailCounts = {
   refSigned: number;
   /** 1 quando o PGR de referência tem `published_at`. */
   refPublished: number;
+  /**
+   * 1 quando a última solicitação de assinatura do PGR de referência está em aberto (`pending`
+   * e não expirada). Só o estado do documento no hub usa (F8 · P5).
+   */
+  refSignaturePending: number;
   /** 1 quando a aprovação do revisor é exigida no PGR de referência. */
   approvalRequired: number;
   /** 1 quando há revisor designado em vigor. */
@@ -224,6 +229,10 @@ export type CompanyTrailCounts = {
   serviceOrders: number;
   trainings: number;
   inspections: number;
+  /** Prévias do PCMSO da empresa (`pcmso_documents`). Só no detalhe (hub, F8 · P5). */
+  pcmsoPreviews: number;
+  /** PCMSO assinado vigente (não substituído) da empresa. Só no detalhe (hub, F8 · P5). */
+  pcmsoCurrentSigned: number;
 };
 
 /** Grupos de fatos da empresa, cada um lido num savepoint próprio. */
@@ -236,6 +245,8 @@ export type CompanyTrailFactGroup =
   /** Conferência da aprovação contra a versão atual do PGR (só no detalhe da empresa). */
   | "approval_version"
   | "safety"
+  /** Estado do PCMSO da empresa (só no detalhe da empresa: o hub, F8 · P5). */
+  | "documents"
   | "access";
 
 /** Ref do PGR de referência em `TrailFacts.refs` (só para montar o link). */
@@ -319,7 +330,7 @@ const SAFETY_STEPS: TrackStepDef[] = [
 const closed = (facts: TrailFacts) =>
   count(facts, "refSigned") > 0 || count(facts, "refPublished") > 0;
 
-type ApprovalSituation = "unassigned" | "assigned" | "rejected" | "stale";
+export type ApprovalSituation = "unassigned" | "assigned" | "rejected" | "stale";
 
 /** Situação da aprovação exigida que decide quem age na P10a (revisão da P4: P1 e P2-2). */
 function approvalSituation(facts: TrailFacts): ApprovalSituation {
@@ -364,12 +375,35 @@ const APPROVAL_STEP: Record<
   },
 };
 
+export type PgrApprovalStep = {
+  situation: ApprovalSituation;
+  description: string;
+  actor: TrailActor;
+  suffix: string;
+  ctaLabel: string;
+};
+
+/**
+ * Quem age na aprovação exigida do PGR de referência, e com que texto (P10a). Fonte única da
+ * etapa `pgr.approval` da trilha e do estado do PGR no hub da empresa (F8 · P5): o badge e o
+ * próximo passo nunca se contradizem.
+ */
+export function pgrApprovalStep(facts: TrailFacts): PgrApprovalStep {
+  const situation = approvalSituation(facts);
+  // PGR sem elaborador registrado (dado antigo): qualquer pessoa da equipe corrige.
+  const step =
+    situation === "rejected" && count(facts, "refHasAuthor") === 0
+      ? { ...APPROVAL_STEP.rejected, actor: "office" as const }
+      : APPROVAL_STEP[situation];
+  return { situation, ...step };
+}
+
 /**
  * Parecer favorável que ninguém conferiu contra a versão atual (a lista de empresas não monta
  * o snapshot do PGR, ou a conferência falhou no detalhe): a P10a fica "não verificada" — nunca
  * concluída. Com o PGR assinado ou publicado, a conferência não importa mais.
  */
-function withApprovalVersion(facts: TrailFacts): TrailFacts {
+export function withApprovalVersion(facts: TrailFacts): TrailFacts {
   const unverified =
     count(facts, "approvalDecidedApproved") > 0 &&
     count(facts, "approvalApproved") === 0 &&
@@ -386,12 +420,7 @@ function withApprovalVersion(facts: TrailFacts): TrailFacts {
  * ou o revisor designado (dar o parecer).
  */
 export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
-  const situation = approvalSituation(facts);
-  // PGR sem elaborador registrado (dado antigo): qualquer pessoa da equipe corrige.
-  const approval =
-    situation === "rejected" && count(facts, "refHasAuthor") === 0
-      ? { ...APPROVAL_STEP.rejected, actor: "office" as const }
-      : APPROVAL_STEP[situation];
+  const approval = pgrApprovalStep(facts);
   const step = (
     def: Omit<TrackStepDef, "track" | "area" | "actor" | "group"> &
       Partial<Pick<TrackStepDef, "actor" | "group">>,
