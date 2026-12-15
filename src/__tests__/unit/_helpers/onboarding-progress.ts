@@ -24,6 +24,10 @@ export function trailCounts(overrides: Partial<OnboardingCounts> = {}): Onboardi
     pgrs: 0,
     epiCatalogItems: 0,
     serviceOrders: 0,
+    publishedPgrs: 0,
+    currentSignedPcmsos: 0,
+    members: 1,
+    teamAvailable: 0,
     ...overrides,
   };
 }

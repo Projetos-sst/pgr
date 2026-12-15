@@ -28,13 +28,22 @@ const REGISTRATION_OPTIONS = [
 
 type WorkUnitOption = { id: string; name: string };
 
-export function PgrForm({ companies, pgr }: { companies: CompanyOption[]; pgr?: Pgr }) {
+export function PgrForm({
+  companies,
+  pgr,
+  initialCompanyId,
+}: {
+  companies: CompanyOption[];
+  pgr?: Pgr;
+  /** Empresa pré-selecionada num PGR novo (já conferida contra a lista da sessão). */
+  initialCompanyId?: string;
+}) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const [companyId, setCompanyId] = useState(pgr?.companyId ?? "");
+  const [companyId, setCompanyId] = useState(pgr?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(pgr?.workUnitId ?? "");
   const [workUnitOptions, setWorkUnitOptions] = useState<WorkUnitOption[]>([]);
 

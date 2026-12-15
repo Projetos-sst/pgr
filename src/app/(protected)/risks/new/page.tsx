@@ -12,7 +12,7 @@ import { RiskForm, type RiskFormInitial } from "../_components/risk-form";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ from?: string; onboarding?: string }>;
+type SearchParams = Promise<{ companyId?: string; from?: string; onboarding?: string }>;
 
 /**
  * Reutilização por prefill: com `?from=<id>`, lê o risco de origem (mesmo tenant) e o
@@ -49,12 +49,19 @@ export default async function NewRiskPage({
   const sp = await searchParams;
   // Mesmo tenant e mesma sessão: as habilitadas para PGR (seletor) e todas as do escritório
   // (para explicar as que não aparecem — G-07/U-02).
-  const [companyOptions, allCompanies, initial] = await Promise.all([
+  const [companyOptions, allCompanies, prefill] = await Promise.all([
     listCompanyOptionsAction("pgr"),
     listCompanyOptionsAction(),
     sp.from ? buildPrefill(sp.from) : Promise.resolve(undefined),
   ]);
   const companies = companyOptions.ok ? companyOptions.data : [];
+  // `?companyId=` (da Trilha de Sucesso) só pré-seleciona empresa habilitada que a sessão já
+  // enxerga; a reutilização (`?from=`) tem precedência.
+  const initial =
+    prefill ??
+    (companies.some((c) => c.id === sp.companyId)
+      ? { companyId: sp.companyId }
+      : undefined);
   const availability = pgrCompanyAvailability(
     allCompanies.ok ? allCompanies.data : null,
     companyOptions.ok ? companyOptions.data : null,
@@ -66,7 +73,7 @@ export default async function NewRiskPage({
         backHref="/risks"
         title="Novo risco"
         description={
-          initial
+          prefill
             ? "Reutilizando um risco existente — ajuste o GES de destino e os campos conforme necessário."
             : "Cadastro de risco de um Grupo de Exposição Similar (NR-01/GRO / eSocial S-2240)."
         }

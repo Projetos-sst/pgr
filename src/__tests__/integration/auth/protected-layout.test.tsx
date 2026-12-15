@@ -55,8 +55,9 @@ jest.mock("@/shared/auth/require-tenant-context", () => ({
 jest.mock("@/shared/server/actions/platform/onboarding", () => ({
   getOnboardingProgressAction: jest.fn(async () => ({
     ok: true,
-    data: { allDone: true },
+    data: { allDone: true, tracks: [] },
   })),
+  getOfficeTrailBadgeAction: jest.fn(async () => ({ ok: true, data: { show: false } })),
 }));
 
 jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
@@ -64,6 +65,10 @@ jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
 }));
 
 import { getOwnAccessAreasAction } from "@/shared/server/actions/platform/access-scopes";
+import {
+  getOfficeTrailBadgeAction,
+  getOnboardingProgressAction,
+} from "@/shared/server/actions/platform/onboarding";
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";
 import { NoTenantContextError, UnauthorizedError } from "@/shared/auth/errors";
 import ProtectedLayout from "@/app/(protected)/layout";
@@ -117,6 +122,33 @@ describe("ProtectedLayout (gate Modelo B via requireTenantContext)", () => {
     expect(screen.queryByTestId("org-switcher")).toBeNull();
     expect(mockedRedirect).not.toHaveBeenCalled();
   });
+
+  // Revisão P4 · P2-5: o layout roda em toda navegação; o badge só lê se há documento
+  // disponível (uma consulta), nunca o progresso inteiro da Trilha.
+  it.each([
+    [{ ok: true, data: { show: true } }, 1],
+    [{ ok: true, data: { show: false } }, 0],
+    [{ ok: false, error: { code: "FORBIDDEN", message: "cliente" } }, 0],
+  ] as const)(
+    "(f) badge do header só pela leitura do documento: %j",
+    async (result, badges) => {
+      mockedRequire.mockResolvedValue({
+        userId: "user_1",
+        tenantId: "tenant_1",
+        plan: "free",
+        role: "owner",
+      });
+      jest.mocked(getOfficeTrailBadgeAction).mockResolvedValue(result as never);
+      jest.mocked(getOnboardingProgressAction).mockClear();
+
+      await renderLayout();
+      expect(getOfficeTrailBadgeAction).toHaveBeenCalled();
+      expect(getOnboardingProgressAction).not.toHaveBeenCalled();
+      expect(screen.queryAllByLabelText("Trilha de Sucesso pendente")).toHaveLength(
+        badges,
+      );
+    },
+  );
 
   it("(d) menu reflete as áreas permitidas do usuário (NOB-175)", async () => {
     mockedRequire.mockResolvedValue({

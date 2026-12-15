@@ -8842,7 +8842,66 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "onboarding"]
             },
-            "description": "Progresso de primeiros-passos derivado dos dados do tenant (sem tabela; read-only). 200 { steps, bonusSteps, completed, total, percent, allDone, next }; cada passo traz key, group, title, description, tips (texto) e href, e (F8 · P2, só acréscimo) done, status (done|todo|blocked|waiting|not_applicable|restricted|error), actor (office|owner|...), waitingFor, blockedBy, cta ({href,label} só em todo; null nos demais) e reason. Passos essenciais: companies, service_enabled (actor owner: o colaborador vê waiting, sem cta), workUnits, employees, ges, risks, pgrs. Falha de leitura de um grupo de fatos vira status error só nos passos dele (os outros seguem). Passo fora da área do colaborador vem restricted e sai de total (completed/total/percent dependem do papel e da área). Risco e PGR exigem o serviço PGR: sem ele, blocked com reason. Etapa anterior não verificada deixa a seguinte em error. Só owner/collaborator: client -> 403. Para ver o waiting, troque devRole para collaborator."
+            "description": "Progresso de primeiros-passos derivado dos dados do tenant (sem tabela; read-only). 200 { steps, bonusSteps, completed, total, percent, allDone, next }; cada passo traz key, group, title, description, tips (texto) e href, e (F8 · P2, só acréscimo) done, status (done|todo|blocked|waiting|not_applicable|restricted|error), actor (office|owner|...), waitingFor, blockedBy, cta ({href,label} só em todo; null nos demais) e reason. Passos essenciais: companies, service_enabled (actor owner: o colaborador vê waiting, sem cta), workUnits, employees, ges, risks, pgrs. Falha de leitura de um grupo de fatos vira status error só nos passos dele (os outros seguem). Passo fora da área do colaborador vem restricted e sai de total (completed/total/percent dependem do papel e da área). Risco e PGR exigem o serviço PGR: sem ele, blocked com reason. Etapa anterior não verificada deixa a seguinte em error. Só owner/collaborator: client -> 403. Para ver o waiting, troque devRole para collaborator. F8 · P4 (só acréscimo): tracks = [recorte Escritório] com os passos company, service_enabled (owner), first_document (PGR publicado ou PCMSO assinado vigente; PGR em rascunho ou só assinado não conta) e team (opcional; not_applicable no Free), cada um com status/actor/cta/reason, e summary/next. O badge do header some quando first_document está done."
+          }
+        },
+        {
+          "name": "GET /onboarding/companies (empresas com o resumo da trilha por serviço)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/onboarding/companies?page=1&pageSize=20&search=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "onboarding", "companies"],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "pageSize",
+                  "value": "20"
+                },
+                {
+                  "key": "search",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "F8 · P4. Empresas VISÍVEIS (RLS: tenant da sessão + escopo do colaborador), paginadas (page, pageSize até 100, search por razão social ou CNPJ). 200 { rows, total }; cada linha { companyId, name, tracks } com tracks[] SEM steps: key (pgr|medicine), title, state (active|not_enabled|restricted|error), summary ({completed,total,percent,allDone} das essenciais; null fora de active e sempre null na Medicina) e next (próximo passo com status/actor/cta). Fatos agrupados por empresa numa consulta com GROUP BY company_id por grupo (sem N+1); a lista não lê as etapas opcionais. A lista não confere a versão do PGR: parecer favorável ainda não assinado fica com pgr.approval em error (não verificado), nunca concluído. Só existência, estado e contagem. Só owner/collaborator: client -> 403."
+          }
+        },
+        {
+          "name": "GET /onboarding/companies/{id} (trilha completa de uma empresa)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/onboarding/companies/{{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "onboarding", "companies", "{{companyId}}"]
+            },
+            "description": "F8 · P4. Trilha da empresa: 200 { companyId, name, pgrId, tracks }. Trilha pgr com as etapas P1-P16 em steps: pgr.enable (owner), pgr.work_unit, pgr.ges, pgr.ges_roles, pgr.employees, pgr.risks, pgr.measures (opcional), pgr.draft, pgr.ges_linked, pgr.approval (P10a: not_applicable sem aprovação exigida; actor owner para designar ou reviewer para o parecer; parecer favorável conferido contra a versão atual do PGR, o mesmo critério do gate da assinatura: aprovado e depois editado -> não concluída, 'Aprovação desatualizada', actor reviewer; parecer rejeitado -> actor author, o elaborador corrige), pgr.signed, pgr.published (fim: só o PGR publicado conclui; rascunho e só assinado não) e as opcionais safety.action_plan, safety.epi, safety.service_order, safety.training, safety.inspection. Serviço desabilitado: state not_enabled e só a etapa de habilitar; Medicina mostra só med.enable. pgrId = PGR de referência (publicado mais recente, senão o mais recente), para a conferência de preenchimento. Empresa de outro tenant, fora do escopo do colaborador ou id inválido -> 404. Falha de leitura de um grupo de fatos vira status error só nas etapas dele; fora da área do colaborador -> state restricted, sem etapas."
           }
         }
       ]

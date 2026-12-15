@@ -12,6 +12,11 @@ import {
   type TrailStepView,
   type TrailViewer,
 } from "./success-trail";
+import {
+  deriveOfficeTrack,
+  type OfficeTrackCounts,
+  type TrailTrackView,
+} from "./trail-tracks";
 
 /**
  * Contagens usadas pela Trilha de Sucesso: os KPIs núcleo do dashboard, as empresas com
@@ -24,13 +29,19 @@ export type OnboardingCounts = DashboardKpis & {
   pgrEnabledCompanies: number;
   epiCatalogItems: number;
   serviceOrders: number;
-};
+} & Omit<OfficeTrackCounts, "companies" | "enabledServices">;
 
 /**
  * Grupos de fatos do recorte Escritório, lidos de forma independente: a falha de um
  * não zera os outros (§3.3, regra 1). `access` é o escopo de área do colaborador.
  */
-export type OnboardingFactGroup = "registry" | "services" | "modules" | "access";
+export type OnboardingFactGroup =
+  | "registry"
+  | "services"
+  | "modules"
+  | "documents"
+  | "team"
+  | "access";
 
 export type OnboardingFacts = {
   /** Contagem ausente = grupo não lido (falhou); nunca é tratada como 0. */
@@ -425,6 +436,12 @@ export type OnboardingProgress = {
   allDone: boolean;
   /** Chave do próximo passo (regra do §3.3); `null` quando não há essencial pendente. */
   next: OnboardingStepKey | null;
+  /**
+   * F8 · P4 (só acréscimo): recortes da Trilha. Aqui, só o Escritório (primeira empresa →
+   * serviço habilitado → primeiro documento disponível; equipe opcional). As trilhas por
+   * empresa e serviço vêm de `/api/v1/onboarding/companies`.
+   */
+  tracks: TrailTrackView[];
 };
 
 /** Viewer do recorte Escritório: papel e áreas da sessão; sem vínculo de médico. */
@@ -474,7 +491,19 @@ export function deriveOnboardingProgress(
     bonusSteps,
     ...summarizeTrail(steps),
     next: nextTrailStep(steps)?.key ?? null,
+    tracks: [deriveOfficeTrack(facts, viewer)],
   };
+}
+
+/**
+ * Badge do header (D-11): aparece até o escritório ter o primeiro documento disponível (PGR
+ * publicado ou PCMSO assinado vigente). Etapa em erro não esconde o badge.
+ */
+export function showOfficeTrailBadge(progress: OnboardingProgress): boolean {
+  const office = progress.tracks.find((track) => track.key === "office");
+  // Sem a trilha do Escritório (ou sem a etapa), não há o que apontar: sem badge.
+  const firstDocument = office?.steps.find((step) => step.key === "first_document");
+  return firstDocument !== undefined && firstDocument.status !== "done";
 }
 
 /**

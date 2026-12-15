@@ -1,147 +1,55 @@
-import Link from "next/link";
-
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import { loadOnboardingProgress } from "@/shared/server/platform/onboarding-progress";
+import type { TrailTrackView } from "@/shared/domains/platform/trail-tracks";
+import { PAGE_SIZE_DEFAULT } from "@/shared/pagination";
+import {
+  loadCompanyTrail,
+  loadOnboardingProgress,
+  loadTrailCompanies,
+} from "@/shared/server/platform/onboarding-progress";
 import { getTenantSwitcher } from "@/shared/tenant/switcher";
-import type {
-  OnboardingProgress,
-  OnboardingStepView,
-} from "@/shared/domains/platform/onboarding";
 
 import { ListErrorState } from "../_ui/list-error-state";
+import { CompanyTrailView, TrailCompanyList } from "./_components/company-trail";
+import { TrailProgressBar, TrailStepList } from "./_components/trail-step-card";
 
 export const dynamic = "force-dynamic";
 
-function stepTitles(keys: readonly string[], all: readonly OnboardingStepView[]): string {
-  return keys.map((key) => all.find((s) => s.key === key)?.title ?? key).join(", ");
-}
+type SearchParams = Promise<{ company?: string; page?: string }>;
 
 /**
- * Ação (ou motivo de não haver ação) de um passo pendente. Só `todo` tem link para o
- * formulário: quem não pode concluir o passo vê "Aguardando…", sem botão (princípio 5);
- * passo bloqueado mostra o pré-requisito; falha de leitura mostra "Tentar novamente".
+ * Trilha de Sucesso (F8 · P4) em três recortes:
+ * - Escritório (topo): primeira empresa → serviço habilitado → primeiro documento disponível;
+ * - Empresas: lista das empresas visíveis com o resumo de cada serviço;
+ * - Empresa aberta (`?company=<id>`): a trilha de cada serviço (PGR P1–P16, Medicina).
+ *
+ * Cada recorte é uma leitura própria (uma transação cada) e falha sozinho: o erro de um
+ * nunca vira vazio nem "concluído" no outro. A empresa da URL é só um filtro: outro tenant
+ * ou fora do escopo → "não encontrada".
  */
-function StepAction({
-  step,
-  all,
+export default async function PrimeirosPassosPage({
+  searchParams,
 }: {
-  step: OnboardingStepView;
-  all: readonly OnboardingStepView[];
+  searchParams: SearchParams;
 }) {
-  const pill =
-    "self-start rounded-full border px-3.5 py-1 text-xs font-bold sm:self-auto sm:text-right";
-  switch (step.status) {
-    case "done":
-      return (
-        <span className={`${pill} border-[#5b63f5]/30 bg-[#5b63f5]/10 text-[#5b63f5]`}>
-          ✓ Concluído
-        </span>
-      );
-    case "todo":
-      return step.cta ? (
-        <Link
-          href={step.cta.href}
-          aria-label={`${step.cta.label}: ${step.title}`}
-          className="self-start rounded-xl bg-[#5b63f5] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#5b63f5]/30 transition-all hover:scale-[1.02] hover:bg-[#4a52e3] sm:self-auto"
-        >
-          {step.cta.label} →
-        </Link>
-      ) : null;
-    case "waiting":
-      return (
-        <span className={`${pill} border-amber-300 bg-amber-50 text-amber-800`}>
-          {step.reason}
-        </span>
-      );
-    case "blocked":
-      return (
-        <span className={`${pill} text-text-muted border-black/10 bg-black/5`}>
-          {step.reason ?? `Depende de: ${stepTitles(step.blockedBy ?? [], all)}`}
-        </span>
-      );
-    case "not_applicable":
-      return (
-        <span className={`${pill} text-text-muted border-black/10 bg-black/5`}>
-          Não se aplica{step.reason ? ` — ${step.reason}` : ""}
-        </span>
-      );
-    case "error":
-      return (
-        <span
-          role="alert"
-          className="flex flex-col items-start gap-1 text-xs sm:items-end"
-        >
-          <span className="font-semibold text-red-800">{step.reason}</span>
-          <Link href="/getting-started" className="font-bold text-red-800 underline">
-            Tentar novamente
-          </Link>
-        </span>
-      );
-    case "restricted":
-      return null;
-  }
-}
-
-/** `number` é a posição na Trilha visível: os opcionais continuam a contagem dos essenciais. */
-function StepCard({
-  step,
-  number,
-  all,
-}: {
-  step: OnboardingStepView;
-  number: number;
-  all: readonly OnboardingStepView[];
-}) {
-  return (
-    <div
-      data-testid={`trail-step-${step.key}`}
-      data-status={step.status}
-      className={`glass-panel flex flex-col gap-3 rounded-2xl border p-5 shadow-md transition-all sm:flex-row sm:items-center sm:justify-between ${
-        step.done ? "border-[#5b63f5]/20 bg-[#5b63f5]/5" : "border-white/60"
-      }`}
-    >
-      <div className="flex items-start gap-4">
-        <span
-          data-testid="trail-step-number"
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
-            step.done
-              ? "bg-[#5b63f5] text-white shadow-md shadow-[#5b63f5]/30"
-              : "bg-[#5b63f5]/15 text-[#5b63f5]"
-          }`}
-        >
-          {step.done ? "✓" : number}
-        </span>
-        <div>
-          <h3 className="text-base font-bold text-[#1b1f2e]">{step.title}</h3>
-          <p className="mt-0.5 text-xs font-medium text-[#7a7f97]">{step.description}</p>
-          {!step.done ? (
-            <ul className="mt-2.5 flex flex-col gap-1.5">
-              {step.tips.map((tip) => (
-                <li key={tip} className="flex items-start gap-2 text-xs text-[#52576e]">
-                  <span className="mt-1 h-1 w-1 shrink-0 rounded-full bg-[#5b63f5]/60" />
-                  {tip}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </div>
-      </div>
-
-      <StepAction step={step} all={all} />
-    </div>
-  );
-}
-
-export default async function PrimeirosPassosPage() {
   await requireOfficeStaffPage();
+  const sp = await searchParams;
   const switcher = await getTenantSwitcher();
   const activeOrg = switcher?.options.find((o) => o.isActive);
   const orgName = activeOrg?.name ?? "sua organização";
-  const result = await loadOnboardingProgress();
+  const pageNumber = Math.max(1, Math.trunc(Number(sp.page)) || 1);
+
+  const progress = await loadOnboardingProgress();
+  const companies = await loadTrailCompanies(pageNumber);
+  // Com uma empresa só, a trilha dela já abre; com várias, a pessoa escolhe na lista.
+  const selectedId =
+    sp.company ??
+    (companies.ok && companies.data.total === 1
+      ? companies.data.rows[0]?.companyId
+      : undefined);
+  const trail = selectedId ? await loadCompanyTrail(selectedId) : null;
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
-      {/* Top Header Banner com o Indigo principal (#5b63f5) */}
       <div className="flex items-center gap-3.5">
         <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#5b63f5]/15 text-[#5b63f5] shadow-xs">
           <svg
@@ -163,106 +71,107 @@ export default async function PrimeirosPassosPage() {
             Trilha de Sucesso — {orgName}
           </h1>
           <p className="text-xs font-medium text-[#7a7f97]">
-            Acompanhe o progresso real de configuração e implantação dos módulos.
+            Acompanhe o progresso real do escritório e de cada empresa, por serviço.
           </p>
         </div>
       </div>
 
-      {result.ok ? (
-        <TrailProgress progress={result.data} />
+      {progress.ok ? (
+        <OfficeTrack
+          track={progress.data.tracks.find((t) => t.key === "office") ?? null}
+        />
       ) : (
         <ListErrorState
-          code={result.error.code}
+          code={progress.error.code}
           title="Não foi possível carregar a Trilha de Sucesso"
           description="Isso não significa que nenhum passo foi concluído. Tente novamente."
           retryHref="/getting-started"
         />
       )}
+
+      <section
+        id="empresas"
+        aria-labelledby="empresas-title"
+        className="flex flex-col gap-3"
+      >
+        <h2
+          id="empresas-title"
+          className="text-xl font-extrabold tracking-tight text-[#1b1f2e]"
+        >
+          Empresas
+        </h2>
+        {companies.ok ? (
+          <TrailCompanyList
+            page={companies.data}
+            selectedId={selectedId}
+            pageNumber={pageNumber}
+            pageSize={PAGE_SIZE_DEFAULT}
+          />
+        ) : (
+          <ListErrorState
+            code={companies.error.code}
+            title="Não foi possível carregar as empresas da Trilha"
+            description="Isso não significa que não há empresas. Tente novamente."
+            retryHref="/getting-started#empresas"
+          />
+        )}
+      </section>
+
+      {trail ? (
+        <section id="trilha-da-empresa" aria-label="Trilha da empresa">
+          {trail.ok ? (
+            <CompanyTrailView trail={trail.data} />
+          ) : trail.error.code === "NOT_FOUND" ? (
+            <ListErrorState
+              code={trail.error.code}
+              title="Empresa não encontrada ou fora do seu acesso"
+              description="Escolha uma empresa da lista acima."
+            />
+          ) : (
+            <ListErrorState
+              code={trail.error.code}
+              title="Não foi possível carregar a trilha da empresa"
+              description="Isso não significa que as etapas estão pendentes. Tente novamente."
+              retryHref={`/getting-started?company=${encodeURIComponent(selectedId ?? "")}`}
+            />
+          )}
+        </section>
+      ) : null}
     </div>
   );
 }
 
-function TrailProgress({ progress }: { progress: OnboardingProgress }) {
-  const all = [...progress.steps, ...progress.bonusSteps];
-  // Passo fora da área de acesso do colaborador não aparece (§3.3, regra 6).
-  const steps = progress.steps.filter((s) => s.status !== "restricted");
-  const bonusSteps = progress.bonusSteps.filter((s) => s.status !== "restricted");
-  const restricted = all.length - steps.length - bonusSteps.length;
-  const bonusDone = bonusSteps.filter((s) => s.done).length;
-
+function OfficeTrack({ track }: { track: TrailTrackView | null }) {
+  if (!track?.summary)
+    return (
+      <ListErrorState
+        title="Não foi possível carregar a Trilha do escritório"
+        description="Isso não significa que nenhum passo foi concluído. Tente novamente."
+        retryHref="/getting-started"
+      />
+    );
   return (
-    <>
-      {progress.allDone ? (
+    <section aria-labelledby="escritorio-title" className="flex flex-col gap-3">
+      <h2
+        id="escritorio-title"
+        className="text-xl font-extrabold tracking-tight text-[#1b1f2e]"
+      >
+        Escritório
+      </h2>
+      {track.summary.allDone ? (
         <div className="glass-panel flex items-center gap-4 rounded-2xl border border-[#10b981]/30 bg-[#10b981]/10 p-5 shadow-lg">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#10b981] text-lg font-bold text-white shadow-md shadow-[#10b981]/30">
             ✓
           </span>
-          <div>
-            <h2 className="text-base font-bold text-[#0e9f6e]">
-              Tudo pronto! Os passos essenciais estão concluídos.
-            </h2>
-            <p className="mt-0.5 text-xs font-medium text-[#3d4258]">
-              {restricted > 0
-                ? "Os passos essenciais dentro do seu acesso estão concluídos."
-                : "Sua organização já tem a cadeia completa do PGR cadastrada."}{" "}
-              {bonusDone < bonusSteps.length
-                ? "Os passos opcionais abaixo cobrem outros módulos de alto uso."
-                : "Você também concluiu os passos opcionais — bom trabalho."}
-            </p>
-          </div>
+          <p className="text-sm font-bold text-[#0e9f6e]">
+            O escritório já tem o primeiro documento disponível. Acompanhe abaixo a trilha
+            de cada empresa.
+          </p>
         </div>
       ) : (
-        <div className="glass-panel overflow-hidden rounded-2xl border border-white/60 p-5 shadow-lg">
-          <div className="flex items-center justify-between text-xs font-bold text-[#52576e]">
-            <span>
-              {progress.completed} de {progress.total} passos concluídos
-            </span>
-            <span className="font-extrabold text-[#5b63f5]">{progress.percent}%</span>
-          </div>
-          <div className="mt-2.5 h-2.5 w-full overflow-hidden rounded-full bg-black/5">
-            <div
-              className="h-full rounded-full bg-[#5b63f5] shadow-sm shadow-[#5b63f5]/40 transition-all duration-500"
-              style={{ width: `${progress.percent}%` }}
-            />
-          </div>
-        </div>
+        <TrailProgressBar {...track.summary} />
       )}
-
-      {/* Passos essenciais — cadeia núcleo do PGR */}
-      <div className="flex flex-col gap-3">
-        <span className="text-text-muted text-[11px] font-extrabold tracking-wider uppercase">
-          Essenciais
-        </span>
-        {steps.map((step, idx) => (
-          <StepCard key={step.key} step={step} number={idx + 1} all={all} />
-        ))}
-      </div>
-
-      {/* Passos opcionais — módulos de alto uso fora da cadeia núcleo */}
-      {bonusSteps.length > 0 ? (
-        <div className="flex flex-col gap-3">
-          <span className="text-text-muted text-[11px] font-extrabold tracking-wider uppercase">
-            Opcionais — {bonusDone} de {bonusSteps.length} concluídos
-          </span>
-          {bonusSteps.map((step, idx) => (
-            <StepCard
-              key={step.key}
-              step={step}
-              number={steps.length + idx + 1}
-              all={all}
-            />
-          ))}
-        </div>
-      ) : null}
-
-      {restricted > 0 ? (
-        <p className="text-text-muted text-xs font-medium">
-          {restricted === 1
-            ? "1 passo da Trilha está fora do seu acesso."
-            : `${restricted} passos da Trilha estão fora do seu acesso.`}{" "}
-          Se precisar deles, fale com o administrador do escritório.
-        </p>
-      ) : null}
-    </>
+      <TrailStepList steps={track.steps} retryHref="/getting-started" />
+    </section>
   );
 }

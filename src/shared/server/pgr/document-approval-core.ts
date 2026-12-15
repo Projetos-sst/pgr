@@ -249,13 +249,27 @@ export async function getDocumentApproval(ctx: TenantContext, pgrId: string) {
   });
 }
 
+/**
+ * Estado da aprovação do PGR conferido contra a versão ATUAL do documento — o mesmo critério do
+ * gate da assinatura e da emissão (`assertPgrApprovalCurrent`). `null` quando o PGR não tem
+ * nenhum evento de aprovação. A Trilha (F8 · P4) usa este estado no detalhe da empresa, para
+ * nunca mostrar como concluída uma aprovação que o gate recusaria (`stale`).
+ */
+export async function currentPgrApprovalState(
+  orgId: string,
+  pgrId: string,
+): Promise<ApprovalState | null> {
+  const events = await repo.listApprovalEvents(orgId, pgrId);
+  if (events.length === 0) return null;
+  return deriveApprovalState(events, await currentVersion(orgId, pgrId));
+}
+
 export async function assertPgrApprovalCurrent(
   orgId: string,
   pgrId: string,
 ): Promise<void> {
-  const events = await repo.listApprovalEvents(orgId, pgrId);
-  if (events.length === 0) return;
-  const state = deriveApprovalState(events, await currentVersion(orgId, pgrId));
+  const state = await currentPgrApprovalState(orgId, pgrId);
+  if (!state) return;
   const block = finalIssueBlock(state);
   if (block) throw new ValidationError(block);
 }

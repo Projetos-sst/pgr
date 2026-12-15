@@ -8,7 +8,7 @@ import { EmployeeIcon } from "../_components/employee-icon";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ onboarding?: string }>;
+type SearchParams = Promise<{ companyId?: string; onboarding?: string }>;
 
 export default async function NewEmployeePage({
   searchParams,
@@ -18,6 +18,10 @@ export default async function NewEmployeePage({
   await requireOfficeStaffPage();
   const [result, sp] = await Promise.all([listCompanyOptionsAction(), searchParams]);
   const companies = result.ok ? result.data : [];
+  // `?companyId=` (da Trilha de Sucesso) só pré-seleciona empresa que a sessão já enxerga.
+  const initialCompanyId = companies.some((c) => c.id === sp.companyId)
+    ? sp.companyId
+    : undefined;
   return (
     <div className="animate-fade-slide-up mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-5 py-7 sm:px-[30px] sm:pb-10">
       <PageHeader
@@ -28,7 +32,11 @@ export default async function NewEmployeePage({
         backLabel="Voltar para funcionários"
       />
       <OnboardingTip stepKey="employees" show={sp.onboarding === "1"} />
-      <EmployeeForm companies={companies} onboarding={sp.onboarding === "1"} />
+      <EmployeeForm
+        companies={companies}
+        initialCompanyId={initialCompanyId}
+        onboarding={sp.onboarding === "1"}
+      />
     </div>
   );
 }
