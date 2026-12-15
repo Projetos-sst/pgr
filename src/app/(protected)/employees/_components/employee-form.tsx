@@ -21,6 +21,7 @@ import type { EmployeeInput, Employee } from "@/shared/domains/pgr/employees";
 import { maskCpfInput } from "@/shared/domains/pgr/employees";
 import type { JobRoleOption } from "@/shared/domains/pgr/ges";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
+import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 
 import {
   CancelLink,
@@ -29,6 +30,7 @@ import {
   FormError,
   FormSection,
   FormSteps,
+  RequiredFields,
   SelectField,
   StepBackButton,
   StepNextButton,
@@ -95,7 +97,7 @@ const STEP_FIELDS: readonly (readonly string[])[] = [
   ["zipCode", "street", "number", "complement", "district", "city", "state"],
 ];
 
-export function EmployeeForm({
+function EmployeeFormFields({
   companies,
   employee,
   photoUrl = null,
@@ -283,13 +285,12 @@ export function EmployeeForm({
         invalidSteps={stepsWithError(STEP_FIELDS, errors)}
       />
 
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Dados pessoais" hidden={step !== 0}>
         <TextField
           label="Nome completo"
           name="fullName"
-          required
           isFullWidth
           placeholder="Ex.: João Ferreira da Silva"
           defaultValue={employee?.fullName}
@@ -298,7 +299,6 @@ export function EmployeeForm({
         <TextField
           label="CPF"
           name="cpf"
-          required
           isMono
           placeholder="000.000.000-00"
           value={cpf}
@@ -344,7 +344,6 @@ export function EmployeeForm({
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
@@ -500,5 +499,14 @@ export function EmployeeForm({
         )}
       </FormActions>
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function EmployeeForm(props: Parameters<typeof EmployeeFormFields>[0]) {
+  return (
+    <RequiredFields schema={employeeInputSchema}>
+      <EmployeeFormFields {...props} />
+    </RequiredFields>
   );
 }

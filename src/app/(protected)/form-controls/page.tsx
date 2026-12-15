@@ -23,7 +23,8 @@ import {
   ToolbarSelect,
 } from "../_ui/data-list";
 import { DocumentStatusBadge } from "../_ui/document-status-badge";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteFormControl } from "./_components/delete-form-control";
 import { FormControlIcon } from "./_components/form-control-icon";
 
@@ -83,13 +84,26 @@ export default async function FormControlsPage({
           <ToolbarButton href="/form-controls/new">Novo Controle</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os controles de formulário"
+              description="A leitura falhou; isso não quer dizer que não haja controles cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/form-controls", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
                 sp.search
                   ? "Nenhum controle encontrado para a busca."
                   : "Nenhum controle de formulário cadastrado."
+              }
+              action={
+                <EmptyStateLink href="/form-controls/new">Novo Controle</EmptyStateLink>
               }
             />
           </div>

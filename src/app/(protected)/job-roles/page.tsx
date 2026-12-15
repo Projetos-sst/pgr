@@ -19,7 +19,8 @@ import {
   ToolbarSearch,
   ToolbarSelect,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteJobRole } from "./_components/delete-job-role";
 import { JobRoleIcon } from "./_components/job-role-icon";
 
@@ -83,7 +84,17 @@ export default async function JobRolesPage({
           <ToolbarButton href="/job-roles/new">Nova Função</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as funções"
+              description="A leitura falhou; isso não quer dizer que não haja funções cadastradas."
+              code={result.error.code}
+              retryHref={hrefWithParams("/job-roles", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
@@ -91,6 +102,7 @@ export default async function JobRolesPage({
                   ? "Nenhuma função encontrada para os filtros."
                   : "Nenhuma função cadastrada."
               }
+              action={<EmptyStateLink href="/job-roles/new">Nova Função</EmptyStateLink>}
             />
           </div>
         ) : (

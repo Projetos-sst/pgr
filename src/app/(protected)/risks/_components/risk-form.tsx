@@ -26,12 +26,14 @@ import {
   type RiskDraftField,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
+import { riskInputSchema } from "@/shared/domains/pgr/risk";
 
 import {
   FieldError,
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -71,7 +73,7 @@ export type RiskFormInitial = {
   concentrationIntensity?: string | null;
 };
 
-export function RiskForm({
+function RiskFormFields({
   companies,
   riskId,
   initial,
@@ -256,13 +258,12 @@ export function RiskForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-[22px]">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Localização do risco" columns={3}>
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
@@ -282,7 +283,6 @@ export function RiskForm({
         <SelectField
           label="GES"
           name="gesId"
-          required
           value={gesId}
           onChange={setGesId}
           options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
@@ -308,7 +308,6 @@ export function RiskForm({
           <SelectField
             label="Grupo do agente"
             name="agentType"
-            required
             value={draft.agentType}
             onChange={(v) => editField("agentType", v)}
             options={AGENT_TYPE_OPTIONS}
@@ -343,7 +342,6 @@ export function RiskForm({
           <TextField
             label="Descrição"
             name="description"
-            required
             value={draft.description}
             onChange={(v) => editField("description", v)}
             error={errors.description}
@@ -424,5 +422,14 @@ export function RiskForm({
         onCancel={() => setPendingInput(null)}
       />
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function RiskForm(props: Parameters<typeof RiskFormFields>[0]) {
+  return (
+    <RequiredFields schema={riskInputSchema}>
+      <RiskFormFields {...props} />
+    </RequiredFields>
   );
 }

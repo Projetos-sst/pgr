@@ -2,13 +2,21 @@ import Link from "next/link";
 
 import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
 import { PAGE_SIZE_MAX } from "@/shared/pagination";
+import { SectionLoadError } from "../../../_ui/section-load-error";
 
 /**
  * Lista os funcionários vinculados a este GES — expostos aos riscos já
  * cadastrados — cada um com um atalho para emitir a Ordem de Serviço
  * correspondente (issue #18).
  */
-export async function ExposedEmployeesSection({ gesId }: { gesId: string }) {
+export async function ExposedEmployeesSection({
+  gesId,
+  retryHref,
+}: {
+  gesId: string;
+  /** URL da página, para "Tentar novamente" quando a leitura falha. */
+  retryHref: string;
+}) {
   const result = await listEmployeesAction({ gesId, pageSize: PAGE_SIZE_MAX });
   const employees = result.ok ? result.data.rows : [];
 
@@ -24,7 +32,9 @@ export async function ExposedEmployeesSection({ gesId }: { gesId: string }) {
         </p>
       </header>
 
-      {employees.length === 0 ? (
+      {!result.ok ? (
+        <SectionLoadError what="os funcionários deste GES" retryHref={retryHref} />
+      ) : employees.length === 0 ? (
         <p className="text-text-subtle text-sm">
           Nenhum funcionário vinculado a este GES ainda.
         </p>

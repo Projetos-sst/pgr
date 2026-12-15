@@ -11,7 +11,8 @@ import { listTeamMembers } from "@/shared/server/actions/platform/team";
 
 import Link from "next/link";
 
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -118,7 +119,11 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
       <PageHeader
         icon={<ShieldIcon />}
         title="PGR"
-        description={`Programas de Gerenciamento de Riscos (NR-01/GRO) — ${total} documento(s).`}
+        description={
+          listResult.ok
+            ? `Programas de Gerenciamento de Riscos (NR-01/GRO) — ${total} documento(s).`
+            : "Programas de Gerenciamento de Riscos (NR-01/GRO) — total: —"
+        }
         action={
           <button
             type="button"
@@ -150,7 +155,17 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
           <ToolbarButton href="/pgr/new">Novo</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!listResult.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os PGRs"
+              description="A leitura falhou; isso não quer dizer que não haja PGRs cadastrados."
+              code={listResult.error.code}
+              retryHref={hrefWithParams("/pgr", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               isFlat
@@ -159,6 +174,7 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
                   ? "Nenhum PGR encontrado para os filtros."
                   : "Nenhum PGR cadastrado ainda. Clique em “Novo” para criar o primeiro."
               }
+              action={<EmptyStateLink href="/pgr/new">Novo PGR</EmptyStateLink>}
             />
           </div>
         ) : (

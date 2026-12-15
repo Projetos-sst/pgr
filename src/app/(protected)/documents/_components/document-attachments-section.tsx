@@ -5,6 +5,7 @@ import type { DocumentRelatedEntityType } from "@/shared/domains/documents/valid
 
 import { formatBytes, formatIsoDateBr } from "./format";
 import { ValidityBadge } from "../../_ui/validity-badge";
+import { SectionLoadError } from "../../_ui/section-load-error";
 
 const ATTACHMENTS_PAGE_SIZE = 5;
 
@@ -52,7 +53,10 @@ export async function DocumentAttachmentsSection({
         </Link>
       </header>
 
-      {documents.length === 0 ? (
+      {!result.ok ? (
+        // Seção reutilizada em várias páginas: sem URL própria, pede para recarregar.
+        <SectionLoadError what="os documentos vinculados" />
+      ) : documents.length === 0 ? (
         <p className="text-text-subtle text-sm">Nenhum documento vinculado ainda.</p>
       ) : (
         <ul className="flex flex-col gap-2">

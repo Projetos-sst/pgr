@@ -10,12 +10,14 @@ import { roofLabel, type GesInput, type Ges } from "@/shared/domains/pgr/ges";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 
 import { GES_FIELD_HINTS } from "@/shared/domains/pgr/field-hints";
+import { gesInputSchema } from "@/shared/domains/pgr/ges";
 
 import {
   FieldError,
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -57,7 +59,7 @@ function newWorkUnitHref(companyId: string, ges: Ges | undefined, onboarding: bo
   );
 }
 
-export function GesForm({
+function GesFormFields({
   companies,
   ges,
   exposedWorkers,
@@ -163,13 +165,12 @@ export function GesForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação">
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
@@ -178,7 +179,6 @@ export function GesForm({
         <SelectField
           label="Unidade de obra"
           name="workUnitId"
-          required
           value={workUnitId}
           onChange={setWorkUnitId}
           options={workUnits.map((w) => ({ value: w.id, label: w.name }))}
@@ -215,7 +215,6 @@ export function GesForm({
         <TextField
           label="Nome do GES"
           name="name"
-          required
           defaultValue={ges?.name}
           error={errors.name}
           isFullWidth
@@ -289,5 +288,14 @@ export function GesForm({
         />
       </FormActions>
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function GesForm(props: Parameters<typeof GesFormFields>[0]) {
+  return (
+    <RequiredFields schema={gesInputSchema}>
+      <GesFormFields {...props} />
+    </RequiredFields>
   );
 }

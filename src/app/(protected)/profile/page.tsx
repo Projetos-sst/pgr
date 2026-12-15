@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getProfile } from "@/shared/server/actions/platform/profile";
 
-import { EmptyState, PageHeader } from "../_ui/list";
+import { ListErrorState } from "../_ui/list-error-state";
+import { PageHeader } from "../_ui/list";
 import { AvatarField } from "./_components/avatar-field";
 import { ProfileForm } from "./_components/profile-form";
 
@@ -41,7 +42,13 @@ export default async function PerfilPage({
     return (
       <div className="flex flex-col gap-6 px-6 py-8">
         <PageHeader title="Meu perfil" />
-        <EmptyState message="Não foi possível carregar o perfil." />
+        {/* G-33: falha de leitura com "Tentar novamente", não um estado vazio. */}
+        <ListErrorState
+          title="Não foi possível carregar o perfil"
+          description="A leitura falhou. Seus dados continuam guardados; tente novamente em instantes."
+          code={result.error.code}
+          retryHref={activeTab === "security" ? "/profile?tab=security" : "/profile"}
+        />
       </div>
     );
   }

@@ -25,7 +25,8 @@ import {
   ToolbarButton,
   ToolbarSearch,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteEpiCatalog } from "./_components/delete-epi-catalog";
 import { EpiIcon } from "./_components/epi-icon";
 
@@ -117,7 +118,17 @@ export default async function EpiCatalogPage({
           <ToolbarButton href="/epi-catalog/new">Novo Item</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar o catálogo de EPI"
+              description="A leitura falhou; isso não quer dizer que não haja itens cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/epi-catalog", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
@@ -125,6 +136,7 @@ export default async function EpiCatalogPage({
                   ? "Nenhum item encontrado para a busca/filtro."
                   : "Nenhum item no catálogo ainda. Cadastre o primeiro item de EPI ou equipamento."
               }
+              action={<EmptyStateLink href="/epi-catalog/new">Novo Item</EmptyStateLink>}
             />
           </div>
         ) : (

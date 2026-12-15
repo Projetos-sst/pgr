@@ -11,6 +11,7 @@ import {
   type RiskClassification,
 } from "@/shared/domains/pgr/risk-assessment";
 
+import { hrefWithParams, ListErrorState } from "../../../_ui/list-error-state";
 import {
   EmptyState,
   PageHeader,
@@ -70,7 +71,14 @@ export default async function RiskAssessmentsPage({
         }
       />
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as avaliações"
+          description="A leitura falhou; isso não quer dizer que não haja avaliações registradas."
+          code={result.error.code}
+          retryHref={hrefWithParams(`/risks/${riskId}/assessments`, sp)}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState message="Nenhuma avaliação registrada. Crie a primeira avaliação deste risco." />
       ) : (
         <Table

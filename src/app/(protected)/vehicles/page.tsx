@@ -9,7 +9,8 @@ import {
   listVehiclesAction,
 } from "@/shared/server/actions/inspections/vehicles";
 
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -93,7 +94,17 @@ export default async function VeiculosPage({
           <ToolbarButton href="/vehicles/new">Novo Veículo</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os veículos"
+              description="A leitura falhou; isso não quer dizer que não haja veículos cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/vehicles", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               isFlat
@@ -102,6 +113,7 @@ export default async function VeiculosPage({
                   ? "Nenhum veículo encontrado para o filtro."
                   : "Nenhum veículo cadastrado."
               }
+              action={<EmptyStateLink href="/vehicles/new">Novo Veículo</EmptyStateLink>}
             />
           </div>
         ) : (

@@ -14,6 +14,7 @@ import {
   listRiskAuditsAction,
 } from "@/shared/server/actions/safety/risk-audits";
 
+import { ListErrorState } from "../_ui/list-error-state";
 import { PageHeader } from "../_ui/list";
 import { CreateRiskAudit } from "./_components/create-risk-audit";
 import { RiskAuditTransition } from "./_components/risk-audit-transition";
@@ -76,28 +77,38 @@ export default async function RiskAuditsPage() {
 
       <CreateRiskAudit riskOptions={riskOptions} incidentOptions={incidentOptions} />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-        {RISK_AUDIT_STATUSES.map((status) => {
-          const column = byStatus(status);
-          return (
-            <section key={status} className="flex flex-col gap-3">
-              <h2 className="text-text-muted text-sm font-semibold">
-                {RISK_AUDIT_STATUS_LABELS[status]}{" "}
-                <span className="text-text-subtle">({column.length})</span>
-              </h2>
-              <div className="flex flex-col gap-3">
-                {column.length === 0 ? (
-                  <p className="glass-card text-text-subtle rounded-card px-4 py-6 text-center text-xs">
-                    Nenhuma auditoria.
-                  </p>
-                ) : (
-                  column.map((audit) => <AuditCard key={audit.id} audit={audit} />)
-                )}
-              </div>
-            </section>
-          );
-        })}
-      </div>
+      {!auditsResult.ok ? (
+        // Erro ≠ vazio: sem isto o kanban mostrava três colunas "(0)".
+        <ListErrorState
+          title="Não foi possível carregar as auditorias"
+          description="A leitura falhou; isso não quer dizer que não haja auditorias registradas."
+          code={auditsResult.error.code}
+          retryHref="/risk-audits"
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+          {RISK_AUDIT_STATUSES.map((status) => {
+            const column = byStatus(status);
+            return (
+              <section key={status} className="flex flex-col gap-3">
+                <h2 className="text-text-muted text-sm font-semibold">
+                  {RISK_AUDIT_STATUS_LABELS[status]}{" "}
+                  <span className="text-text-subtle">({column.length})</span>
+                </h2>
+                <div className="flex flex-col gap-3">
+                  {column.length === 0 ? (
+                    <p className="glass-card text-text-subtle rounded-card px-4 py-6 text-center text-xs">
+                      Nenhuma auditoria.
+                    </p>
+                  ) : (
+                    column.map((audit) => <AuditCard key={audit.id} audit={audit} />)
+                  )}
+                </div>
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
