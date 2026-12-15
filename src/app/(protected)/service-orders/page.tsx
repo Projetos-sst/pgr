@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import type { ServiceOrderSignatureState } from "@/shared/domains/safety/service-order-signature";
+import { serviceOrderLifecycle } from "@/shared/domains/documents/lifecycle";
 import { resolvePageParams } from "@/shared/pagination";
 import { listServiceOrdersAction } from "@/shared/server/actions/safety/service-orders";
 
@@ -21,6 +21,7 @@ import {
   ToolbarSearch,
   type StatusTone,
 } from "../_ui/data-list";
+import { DocumentStatusBadge } from "../_ui/document-status-badge";
 import { EmptyState, PageHeader } from "../_ui/list";
 import { DeleteServiceOrder } from "./_components/delete-service-order";
 import { ServiceOrderIcon } from "./_components/service-order-icon";
@@ -36,15 +37,6 @@ function daysOpenTone(days: number): StatusTone {
   if (days <= 20) return "amber";
   return "red";
 }
-
-// Status de assinatura → tom (mockup: Pendente âmbar, Enviada azul, Assinada verde).
-const SIGNATURE_TONE: Record<ServiceOrderSignatureState, StatusTone> = {
-  none: "amber",
-  pending: "indigo",
-  signed: "green",
-  expired: "amber",
-  cancelled: "amber",
-};
 
 type SearchParams = Promise<{ page?: string; search?: string; tab?: string }>;
 
@@ -142,9 +134,12 @@ export default async function ServiceOrdersPage({
                     </StatusBadge>
                   </Cell>
                   <Cell>
-                    <StatusBadge tone={SIGNATURE_TONE[row.signatureState] ?? "neutral"}>
-                      {row.signatureLabel}
-                    </StatusBadge>
+                    {/* Estado do vocabulário único (§7.3): "Pendente" deixa de cobrir sem
+                        pedido, expirado e cancelado. */}
+                    <DocumentStatusBadge
+                      {...serviceOrderLifecycle(row.signatureState)}
+                      subject="documento da OS"
+                    />
                   </Cell>
                   <Cell align="right">
                     <RowActions>
