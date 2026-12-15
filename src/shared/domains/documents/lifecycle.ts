@@ -202,27 +202,29 @@ export function validityAriaLabel(status: DocumentValidityStatus): string {
 type SignatureRequestState = "none" | SignatureStatusView;
 
 /**
- * PGR pelo painel de assinatura: publicado → Disponível; assinado sem publicação → Assinado
- * (D-1); pedido aberto → Aguardando assinatura; sem pedido, ou pedido expirado/cancelado (não há
- * pedido em aberto) → Rascunho. Aprovação e conferência ficam com `pgrDocumentState` (hub).
+ * PGR pelo estado da assinatura (painel e cabeçalho do editor): publicado → Disponível; assinado
+ * sem publicação → Assinado (D-1); pedido aberto → Aguardando assinatura. Sem pedido em aberto
+ * (nenhum, expirado ou cancelado) → `null`: o editor não tem os fatos da aprovação, e o PGR pode
+ * estar aguardando aprovação ou em conferência — só o hub (`pgrDocumentState`, regra de
+ * `pgrApprovalStep`) decide entre Rascunho, Aguardando aprovação e Em conferência. Nunca
+ * "Rascunho" por falta de dado (revisão P2-3).
  */
 export function pgrSignatureLifecycle(
   signature: SignatureRequestState,
   isPublished: boolean,
-): DocumentLifecycle {
+): DocumentLifecycle | null {
   if (signature === "signed") return { state: isPublished ? "available" : "signed" };
   if (signature === "pending") return { state: "awaiting_signature" };
+  return null;
+}
+
+/** Aviso visível do painel do PGR quando o último pedido expirou ou foi cancelado. */
+export function pgrSignatureNotice(signature: SignatureRequestState): string | null {
   if (signature === "expired")
-    return {
-      state: "draft",
-      detail: "O último pedido de assinatura expirou; gere outro para assinar.",
-    };
+    return "O último pedido de assinatura expirou; gere outro para assinar.";
   if (signature === "cancelled")
-    return {
-      state: "draft",
-      detail: "O último pedido de assinatura foi cancelado; gere outro para assinar.",
-    };
-  return { state: "draft" };
+    return "O último pedido de assinatura foi cancelado; gere outro para assinar.";
+  return null;
 }
 
 /**

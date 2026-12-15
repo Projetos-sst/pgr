@@ -16,6 +16,7 @@ import {
   pgrFinalIssueLifecycle,
   pgrRevisionLifecycle,
   pgrSignatureLifecycle,
+  pgrSignatureNotice,
   serviceOrderLifecycle,
   signatureRequestLifecycle,
   validityAriaLabel,
@@ -115,24 +116,27 @@ describe("validade (D-5): outro eixo", () => {
 
 describe("mapeamento por entidade (§7.3)", () => {
   describe("PGR", () => {
+    // Revisão P2-3: sem pedido em aberto, o painel e o cabeçalho não sabem se o PGR aguarda
+    // aprovação (a regra do hub, `pgrApprovalStep`, precisa de fatos que eles não têm). Então
+    // não há estado a mostrar — nunca "Rascunho" para um PGR que pode estar aguardando aprovação.
     it.each([
-      ["none", false, "Rascunho"],
+      ["none", false, null],
       ["pending", false, "Aguardando assinatura"],
       ["signed", false, "Assinado"],
       ["signed", true, "Disponível"],
-      ["expired", false, "Rascunho"],
-      ["cancelled", false, "Rascunho"],
+      ["expired", false, null],
+      ["cancelled", false, null],
+      ["none", true, null],
     ] as const)("assinatura %s, publicado %s → %s", (signature, published, text) => {
       expect(label(pgrSignatureLifecycle(signature, published))).toBe(text);
     });
 
-    it("pedido expirado ou cancelado explica a situação sem inventar estado", () => {
-      expect(pgrSignatureLifecycle("expired", false).detail).toMatch(/expirou/);
-      expect(pgrSignatureLifecycle("cancelled", false).detail).toMatch(/cancelado/);
-    });
-
-    it("publicado sem assinatura não vira Disponível pelo painel", () => {
-      expect(label(pgrSignatureLifecycle("none", true))).toBe("Rascunho");
+    it("pedido expirado ou cancelado vira aviso, sem inventar estado", () => {
+      expect(pgrSignatureNotice("expired")).toMatch(/expirou/);
+      expect(pgrSignatureNotice("cancelled")).toMatch(/cancelado/);
+      expect(pgrSignatureNotice("none")).toBeNull();
+      expect(pgrSignatureNotice("pending")).toBeNull();
+      expect(pgrSignatureNotice("signed")).toBeNull();
     });
 
     it.each([

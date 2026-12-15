@@ -138,6 +138,7 @@ export function PgrEditorTabs({
   const stepGesDone = gesLinks.length > 0;
   const stepRisksDone = totalRisks > 0;
   const stepSignatureDone = liveSignature?.state === "signed";
+  const headerState = pgrSignatureLifecycle(liveSignature?.state ?? "none", isPublished);
 
   // Regras de liberação gradual:
   // 1. Identificação -> sempre liberada
@@ -313,13 +314,16 @@ export function PgrEditorTabs({
               <h1 className="text-text text-xl font-extrabold tracking-tight sm:text-2xl">
                 PGR — {companyName}
               </h1>
-              {/* Mesmo estado do painel de assinatura (§7.2): publicado → Disponível;
-                  assinado → Assinado; pedido aberto → Aguardando assinatura; senão Rascunho. */}
-              <DocumentStatusBadge
-                {...pgrSignatureLifecycle(liveSignature?.state ?? "none", isPublished)}
-                subject="PGR"
-                data-testid="pgr-header-state"
-              />
+              {/* Mesmo estado do painel de assinatura: só nos estados de assinatura
+                  (Aguardando assinatura, Assinado, Disponível). Sem pedido em aberto o editor
+                  não sabe se o PGR aguarda aprovação: nenhum badge (nunca "Rascunho"). */}
+              {headerState ? (
+                <DocumentStatusBadge
+                  {...headerState}
+                  subject="PGR"
+                  data-testid="pgr-header-state"
+                />
+              ) : null}
             </div>
             <div className="text-text-subtle mt-1 font-mono text-xs">
               Doc. {pgr.id.slice(0, 8).toUpperCase()} ·{" "}

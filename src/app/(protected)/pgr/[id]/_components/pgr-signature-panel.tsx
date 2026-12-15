@@ -7,7 +7,10 @@ import {
   createPgrSignatureRequestAction,
   getPgrSignatureViewAction,
 } from "@/shared/server/actions/pgr/pgr-signature";
-import { pgrSignatureLifecycle } from "@/shared/domains/documents/lifecycle";
+import {
+  pgrSignatureLifecycle,
+  pgrSignatureNotice,
+} from "@/shared/domains/documents/lifecycle";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
@@ -115,6 +118,9 @@ export function PgrSignaturePanel({
   }
 
   const isSigned = state === "signed";
+  // Só os estados de assinatura têm badge; sem pedido em aberto, aviso (expirado/cancelado).
+  const lifecycle = pgrSignatureLifecycle(state, isPublished);
+  const notice = pgrSignatureNotice(state);
 
   return (
     <section className="glass-card flex flex-col gap-6 p-6">
@@ -128,13 +134,20 @@ export function PgrSignaturePanel({
             documento
           </p>
         </div>
-        <DocumentStatusBadge
-          {...pgrSignatureLifecycle(state, isPublished)}
-          subject="PGR"
-          showDetail
-          data-testid="pgr-signature-state"
-        />
+        {lifecycle ? (
+          <DocumentStatusBadge
+            {...lifecycle}
+            subject="PGR"
+            data-testid="pgr-signature-state"
+          />
+        ) : null}
       </div>
+
+      {notice ? (
+        <p role="status" className="text-text-muted text-xs font-medium">
+          {notice}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap gap-3">
         {!isSigned ? (
