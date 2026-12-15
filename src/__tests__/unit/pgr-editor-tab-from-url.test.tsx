@@ -202,6 +202,16 @@ describe("PgrEditorTabs × ?tab=", () => {
     rerender(editor("basic", true));
     expect(screen.getByText("aba identificação")).toBeInTheDocument();
   });
+
+  it("URL sem ?tab= (ex.: link de pendência para /pgr/{id}) volta à Identificação (revisão P2-2)", () => {
+    mockSearch = new URLSearchParams("tab=revisions");
+    const { rerender } = renderEditor("revisions", true);
+    expect(screen.getByText("aba revisões")).toBeInTheDocument();
+
+    mockSearch = new URLSearchParams();
+    rerender(editor("revisions", true));
+    expect(screen.getByText("aba identificação")).toBeInTheDocument();
+  });
 });
 
 describe("Inventário → nova medida", () => {

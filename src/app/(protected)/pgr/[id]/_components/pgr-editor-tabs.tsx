@@ -115,13 +115,14 @@ export function PgrEditorTabs({
   // `history.replaceState` — integrado ao roteador do Next (`useSearchParams` acompanha), sem
   // nova renderização no servidor, sem rolar a página e sem empilhar entradas: o "voltar" do
   // navegador sai do editor em vez de passear pelas abas. Se a URL mudar por fora (link com
-  // `?tab=`, voltar/avançar), a aba acompanha.
+  // `?tab=`, voltar/avançar), a aba acompanha; URL sem `?tab=` (ex.: link de pendência para
+  // `/pgr/{id}`) é a Identificação, como no servidor (revisão P2-2).
   const urlTab = searchParams?.get("tab") ?? null;
   const [requested, setRequested] = useState<TabKey>(initialTab);
   const [seenUrlTab, setSeenUrlTab] = useState(urlTab);
   if (urlTab !== seenUrlTab) {
     setSeenUrlTab(urlTab);
-    if (urlTab !== null) setRequested(parsePgrEditorTab(urlTab));
+    setRequested(parsePgrEditorTab(urlTab));
   }
   const [lockNotice, setLockNotice] = useState<string | null>(null);
   const [liveSignature, setLiveSignature] = useState<PgrSignatureView | undefined>(

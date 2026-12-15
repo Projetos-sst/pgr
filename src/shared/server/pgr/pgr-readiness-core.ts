@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
+import { getPgrById } from "@/shared/db/repositories/pgr";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { checkPgrReadiness } from "@/shared/domains/pgr/pgr-readiness";
 import { pgrDocxTextsSha256 } from "@/shared/domains/pgr/pgr-docx/texts-hash";
@@ -21,13 +22,18 @@ export function pgrSnapshotHash(
 }
 export async function getPgrReadiness(orgId: string, pgrId: string) {
   const id = requiredUuid("PGR inválido.").parse(pgrId);
-  const snapshot = await getPgrGenerationSnapshot(orgId, id);
+  const [snapshot, head] = await Promise.all([
+    getPgrGenerationSnapshot(orgId, id),
+    // Só para os links das pendências de cadastro da empresa (leitura já existente, `withOrg`).
+    getPgrById(orgId, id),
+  ]);
   if (!snapshot) throw new NotFoundError();
   return {
     ...checkPgrReadiness(
       snapshot.consolidated,
       snapshot.extras,
       snapshot.methodology.classificationBands,
+      { companyId: head?.companyId ?? null },
     ),
     sourceSha256: pgrSnapshotHash(snapshot),
   };

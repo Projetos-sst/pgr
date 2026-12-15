@@ -29,13 +29,21 @@ export function withOnboarding(path: string, onboarding: boolean): string {
 type Created = { mode: SaveMode; id: string; onboarding?: boolean };
 
 /**
+ * Empresa editada: volta para quem pediu (`returnTo` seguro — ex.: a pendência de CNPJ do PGR
+ * volta à Identificação dele, revisão P2-3); senão, a lista.
+ *
  * Empresa nova (G-08/U-05):
  * - na Trilha (`?onboarding=1`): a próxima etapa é habilitar um serviço, então abre os Serviços
  *   dela mantendo a Trilha (o owner habilita; o colaborador vê "Solicite ao administrador");
  * - fora da Trilha: abre o hub da empresa (F8 · P5), a porta de entrada dela.
  */
-export function companyAfterSave({ mode, id, onboarding = false }: Created): string {
-  if (mode === "update") return "/companies";
+export function companyAfterSave({
+  mode,
+  id,
+  onboarding = false,
+  returnTo,
+}: Created & { returnTo?: unknown }): string {
+  if (mode === "update") return safeReturnTo(returnTo) ?? "/companies";
   return onboarding
     ? withOnboarding(`/companies/${id}/services`, true)
     : `/companies/${id}`;
