@@ -36,8 +36,13 @@ Atualizado conforme o código em `src/shared/server/actions/` e `src/app/api/`.
 4. **Org ativa** — definida pelo cookie **`tenant_active_org`** e reconciliada por
    `reconcileActiveOrg` (Inv-2: a lista/seleção de tenant é dirigida pelos nossos vínculos, não
    pelo Clerk). Não há endpoint dedicado de troca nesta fatia.
-5. **Onboarding** (`/(protected)/onboarding`) — usa componentes Clerk
-   (`<CreateOrganization>` / `<OrganizationList>`) para o caminho de organização Clerk (multi-org/PRO).
+5. **Primeiros passos** — a antiga rota `/(protected)/onboarding` (componentes Clerk
+   `<CreateOrganization>` / `<OrganizationList>`) está **aposentada**: hoje só redireciona para
+   `/welcome`, porque todo usuário já ganha o tenant pessoal no cadastro (passo 2). O cadastro
+   termina em `/welcome` (e quem abre `/sign-up` já logado também vai para lá). Para a staff, a
+   `/welcome` mostra o progresso e o próximo passo da **Trilha de Sucesso** (`/getting-started`),
+   que é derivada dos dados do tenant, sem tabela: Server Action `getOnboardingProgressAction` e
+   REST `GET /api/v1/onboarding` (ver "Sumário" e o Postman, pasta "Trilha de Sucesso").
 
 ### Endpoints HTTP de verdade (Route Handlers)
 
@@ -505,6 +510,7 @@ APP_ENV=production         # DEV_API_AUTH_BYPASS é IGNORADO; /api/v1 exige sess
 | Equipe (plataforma)           | `actions/platform/team.ts`                   | listTeamMembers, inviteMember, changeMemberRole, removeMember + REST `/api/v1/team/**` (multiusuário **PRO** via Clerk Org; owner-only; protege o último owner)                                                                                                                                                                                                                        |
 | Escopos de acesso (NOB-175)   | `actions/platform/access-scopes.ts`          | listAccessScopesAction, getOwnAccessAreasAction, grantAccessScopeAction, revokeAccessScopeAction + REST `/api/v1/team/{userId}/access-scopes(/{scopeId})` (core `server/platform/access-scope-core.ts`; concessão e revogação só owner)                                                                                                                                                |
 | Dashboard (plataforma)        | `actions/platform/dashboard.ts`              | getDashboardSummaryAction + REST `GET /api/v1/dashboard/summary` (read-model agregado por tenant; sem tabelas novas)                                                                                                                                                                                                                                                                   |
+| Trilha de Sucesso             | `actions/platform/onboarding.ts`             | getOnboardingProgressAction + REST `GET /api/v1/onboarding` (progresso de primeiros-passos derivado das contagens do tenant; `steps`/`bonusSteps` com `tips` em texto, `completed`, `total`, `percent`, `allDone`; sem tabela; read-only)                                                                                                                                              |
 | EPI × risco (vínculo)         | `actions/pgr/epi-risk.ts`                    | list, available (busca nome/CA), add, update (neutralização), remove + REST `/api/v1/risks/{id}/epis/**`                                                                                                                                                                                                                                                                               |
 | EPI × risco (IA pgr-e)        | `actions/pgr/ai-epi-risk-fill.ts`            | fill (não persiste), acceptFill + REST `/api/v1/risks/{id}/epi-fill(/accept)`                                                                                                                                                                                                                                                                                                          |
 | Avaliação de risco (5×5)      | `actions/pgr/risk-assessments.ts`            | list, get, getCurrent, create, update, delete + REST `/api/v1/risks/{id}/assessments` · `/risk-assessments/{id}` (histórico 1:N; snapshot de `result`; sem 409)                                                                                                                                                                                                                        |

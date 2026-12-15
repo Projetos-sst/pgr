@@ -8821,6 +8821,33 @@
       ]
     },
     {
+      "name": "Trilha de Sucesso (onboarding)",
+      "item": [
+        {
+          "name": "GET /onboarding (progresso da Trilha de Sucesso)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/onboarding",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "onboarding"]
+            },
+            "description": "Progresso de primeiros-passos derivado das contagens do tenant (sem tabela; read-only). 200 { steps, bonusSteps, completed, total, percent, allDone }; cada passo traz key, group, title, description, tips (texto) e href. Só owner/collaborator: client -> 403."
+          }
+        }
+      ]
+    },
+    {
       "name": "Veiculos (inspecoes)",
       "item": [
         {

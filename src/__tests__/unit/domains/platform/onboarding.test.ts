@@ -1,6 +1,7 @@
 import {
   ONBOARDING_STEPS,
   deriveOnboardingProgress,
+  nextOnboardingStep,
   type OnboardingCounts,
 } from "@/shared/domains/platform/onboarding";
 
@@ -54,5 +55,23 @@ describe("deriveOnboardingProgress", () => {
     expect(p.completed).toBe(0);
     expect(p.allDone).toBe(false);
     expect(p.bonusSteps.filter((s) => s.done)).toHaveLength(BONUS_COUNT);
+  });
+});
+
+describe("nextOnboardingStep", () => {
+  it("organização vazia → o primeiro passo essencial (empresa)", () => {
+    expect(nextOnboardingStep(deriveOnboardingProgress(counts()))?.key).toBe("companies");
+  });
+
+  it("pula os concluídos e respeita a ordem da cadeia", () => {
+    const p = deriveOnboardingProgress(counts({ companies: 1, employees: 1, risks: 1 }));
+    expect(nextOnboardingStep(p)?.key).toBe("ges");
+  });
+
+  it("essenciais concluídos → null, mesmo com opcionais pendentes", () => {
+    const p = deriveOnboardingProgress(
+      counts({ companies: 1, employees: 1, ges: 1, risks: 1, pgrs: 1 }),
+    );
+    expect(nextOnboardingStep(p)).toBeNull();
   });
 });

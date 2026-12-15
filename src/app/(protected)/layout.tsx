@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { NoTenantContextError, UnauthorizedError } from "@/shared/auth/errors";
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";
 import { getOwnAccessAreasAction } from "@/shared/server/actions/platform/access-scopes";
-import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+import { loadOnboardingProgress } from "@/shared/server/platform/onboarding-progress";
 
 import { TenantSwitcher } from "../_components/tenant-switcher";
 import { UserProfilePill } from "./_components/user-profile-pill";
@@ -39,7 +39,7 @@ export default async function ProtectedLayout({
 
   // Badge da Trilha de Sucesso: some sozinha quando os passos reais forem
   // concluídos (sem flag persistida — `client` role recebe `ok:false`, sem badge).
-  const onboarding = await getOnboardingProgressAction();
+  const onboarding = await loadOnboardingProgress();
   const showOnboardingBadge = onboarding.ok && !onboarding.data.allDone;
   const accessAreas = await getOwnAccessAreasAction();
   const areas = accessAreas.ok ? accessAreas.data : [];
