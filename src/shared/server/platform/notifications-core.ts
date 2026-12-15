@@ -1,12 +1,20 @@
 import "server-only";
 
-import * as dashboardRepo from "@/shared/db/repositories/dashboard";
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
   buildNotifications,
   type AppNotification,
 } from "@/shared/domains/platform/notifications";
 
-export async function getNotifications(orgId: string): Promise<AppNotification[]> {
-  const summary = await dashboardRepo.getDashboardSummary(orgId);
-  return buildNotifications(summary.pending);
+import { getPendingOverview } from "./pending-items-core";
+
+export { getNotificationsBadge, type NotificationsBadge } from "./pending-items-core";
+
+/**
+ * Notificações da sessão (F8 · P9, G-36): a MESMA fonte das Pendências (`getPendingOverview`),
+ * com o mesmo escopo por papel, área e empresa. Núcleo comum da Server Action e da REST.
+ */
+export async function getNotifications(ctx: TenantContext): Promise<AppNotification[]> {
+  const { providers } = await getPendingOverview(ctx);
+  return buildNotifications(providers);
 }

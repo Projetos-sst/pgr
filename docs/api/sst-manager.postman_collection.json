@@ -8907,6 +8907,115 @@
       ]
     },
     {
+      "name": "Pendências e Notificações (F8 · P9)",
+      "item": [
+        {
+          "name": "GET /pending-items (grupos legados + providers[])",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pending-items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pending-items"]
+            },
+            "description": "Pendências da sessão. 200 { pgrsExpired, controlsOverdue, episLowStock (top 5 cada, como antes), providers[] }. Cada provider: key, audience (mine = atos que só o usuário da sessão faz; org = prazos do tenant no escopo dele), title, description, status (ok|error), count e overdue (null em erro, nunca 0), label, severity (high|medium, só com count > 0), href. Provedores: pgr_reviews_assigned (mine), companies_without_service (mine, só owner), pgr_validity (último PGR publicado por empresa e obra, vencido ou a vencer em 30 dias), controls_overdue, trainings_validity, epi_low_stock, epi_ca_validity, pgr_signatures_pending, service_order_signatures_pending. Um provedor com falha vem status error sem derrubar os outros. A aba Minhas depende de x-dev-user (revisão designada a esse usuário). Troque devRole para collaborator para ver o escopo do colaborador (sem companies_without_service)."
+          }
+        },
+        {
+          "name": "GET /pending-items como client (403)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "client"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pending-items",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pending-items"]
+            },
+            "description": "O papel client não acessa as Pendências: 403 FORBIDDEN, sem ler nada."
+          }
+        },
+        {
+          "name": "GET /notifications (mesma fonte das Pendências)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "notifications"]
+            },
+            "description": "Um aviso por provider visível com count > 0: key (a do provider), type, title, description, href, severity e, só acréscimo (F8 · P9), status (ok|error), audience e count. Provider com falha vira aviso status error (key {key}:error), nunca some. client: 403."
+          }
+        },
+        {
+          "name": "GET /notifications/badge (sino: leitura mínima)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/notifications/badge",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "notifications", "badge"]
+            },
+            "description": "Leitura do sino do header: 200 { keys, failed }. keys = chaves dos providers visíveis com pendência (um único select exists, sem contagens). failed = true quando não foi possível verificar (o sino mostra !, nunca sem avisos). client: 403."
+          }
+        }
+      ]
+    },
+    {
       "name": "Veiculos (inspecoes)",
       "item": [
         {
