@@ -55,6 +55,25 @@ describe("destino por formulário — criação", () => {
     ).toBe(back);
   });
 
+  it("unidade salva noutra empresa → o GES volta com a empresa salva, não a antiga", () => {
+    const OTHER = "33333333-3333-4333-8333-333333333333";
+    expect(
+      workUnitAfterSave({
+        mode: "create",
+        companyId: OTHER,
+        returnTo: `/ges/new?companyId=${COMPANY}&onboarding=1`,
+      }),
+    ).toBe(`/ges/new?companyId=${OTHER}&onboarding=1`);
+    // Mesma empresa: o returnTo fica como veio.
+    expect(
+      workUnitAfterSave({
+        mode: "create",
+        companyId: COMPANY,
+        returnTo: `/ges/new?companyId=${COMPANY}`,
+      }),
+    ).toBe(`/ges/new?companyId=${COMPANY}`);
+  });
+
   it("GES → funções do GES; na Trilha, mantém onboarding=1 antes da âncora", () => {
     expect(gesAfterSave({ mode: "create", id: ID })).toBe(`/ges/${ID}/edit#funcoes`);
     expect(gesAfterSave({ mode: "create", id: ID, onboarding: true })).toBe(

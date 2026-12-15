@@ -34,6 +34,19 @@ export function companyAfterSave({ mode, id, onboarding = false }: Created): str
   return withOnboarding(`/companies/${id}/services`, onboarding);
 }
 
+/**
+ * O `returnTo` do GES leva a empresa escolhida lá (`?companyId=`). Se a unidade foi salva
+ * noutra empresa, a volta usa a empresa salva — senão o GES abriria na empresa antiga,
+ * que continua sem unidade.
+ */
+function withSavedCompany(path: string, companyId: string): string {
+  const url = new URL(path, "http://after-save.invalid");
+  const requested = url.searchParams.get("companyId");
+  if (requested === null || requested === companyId) return path;
+  url.searchParams.set("companyId", companyId);
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 /** Unidade nova → de volta ao GES que pediu (`returnTo`) ou, na Trilha, ao Novo GES da empresa. */
 export function workUnitAfterSave({
   mode,
@@ -47,7 +60,7 @@ export function workUnitAfterSave({
   returnTo?: unknown;
 }): string {
   const back = safeReturnTo(returnTo);
-  if (back) return back;
+  if (back) return withSavedCompany(back, companyId);
   if (mode === "create" && onboarding) {
     return withOnboarding(`/ges/new?companyId=${encodeURIComponent(companyId)}`, true);
   }
