@@ -10,8 +10,8 @@ import {
 import type { JobRoleInput, JobRole } from "@/shared/domains/pgr/job-roles";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 
-/** Opção de GES para o select (id + nome) — evita importar o repositório no client. */
-type GesOption = { id: string; name: string };
+/** Opção de GES para o select — evita importar o repositório no client. */
+type GesOption = { id: string; name: string; companyId: string };
 
 import {
   CancelLink,
@@ -48,20 +48,37 @@ export function JobRoleForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [companyId, setCompanyId] = useState(
+    jobRole?.companyId ?? initialCompanyId ?? "",
+  );
+  const [gesId, setGesId] = useState(() =>
+    !jobRole &&
+    gesOptions.some((g) => g.id === initialGesId && g.companyId === initialCompanyId)
+      ? (initialGesId ?? "")
+      : "",
+  );
+  // Função e GES têm de ser da mesma empresa (o servidor recusa o contrário): o seletor só
+  // lista os GES da empresa escolhida, e trocar a empresa limpa o GES escolhido.
+  const companyGes = gesOptions.filter((g) => g.companyId === companyId);
+
+  function selectCompany(value: string) {
+    setCompanyId(value);
+    setGesId("");
+  }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fd = new FormData(event.currentTarget);
     const value = (key: string) => String(fd.get(key) ?? "");
     const input: JobRoleInput = {
-      companyId: value("companyId"),
+      companyId,
       title: value("title"),
       cbo: value("cbo"),
       sector: value("sector"),
       workSchedule: value("workSchedule"),
       description: value("description"),
       isActive: value("isActive"),
-      gesId: value("gesId") || undefined,
+      gesId: gesId || undefined,
     };
 
     startTransition(async () => {
@@ -87,7 +104,8 @@ export function JobRoleForm({
           label="Empresa"
           name="companyId"
           required
-          defaultValue={jobRole?.companyId ?? initialCompanyId}
+          value={companyId}
+          onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
           error={errors.companyId}
         />
@@ -116,8 +134,9 @@ export function JobRoleForm({
         <SelectField
           label="GES (vincular)"
           name="gesId"
-          defaultValue={jobRole ? undefined : initialGesId}
-          options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
+          value={gesId}
+          onChange={setGesId}
+          options={companyGes.map((g) => ({ value: g.id, label: g.name }))}
           emptyLabel="— nenhum —"
           error={errors.gesId}
         />

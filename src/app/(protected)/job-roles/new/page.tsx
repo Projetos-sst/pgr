@@ -24,11 +24,15 @@ export default async function NewJobRolePage({
   const companies = result.ok ? result.data : [];
   const gesOptions = gesResult.ok ? gesResult.data : [];
   // Vindo da gestão de funções do GES: pré-seleciona empresa e GES só se a sessão já os
-  // enxerga — o GES pré-selecionado faz a função nova já nascer vinculada a ele.
+  // enxerga e o GES é da empresa — a função nova já nasce vinculada a ele.
   const initialCompanyId = companies.some((c) => c.id === sp.companyId)
     ? sp.companyId
     : undefined;
-  const initialGesId = gesOptions.some((g) => g.id === sp.gesId) ? sp.gesId : undefined;
+  const initialGesId = gesOptions.some(
+    (g) => g.id === sp.gesId && g.companyId === initialCompanyId,
+  )
+    ? sp.gesId
+    : undefined;
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader

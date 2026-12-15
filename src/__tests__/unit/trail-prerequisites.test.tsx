@@ -9,6 +9,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import NewRiskPage from "@/app/(protected)/risks/new/page";
 import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
 import { ManageFunctions } from "@/app/(protected)/ges/[id]/_components/manage-functions";
+import { JobRoleForm } from "@/app/(protected)/job-roles/_components/job-role-form";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 import {
@@ -34,6 +35,10 @@ jest.mock("@/shared/server/actions/pgr/ges", () => ({
   addGesJobRoleAction: jest.fn(),
   updateGesJobRoleAction: jest.fn(),
   removeGesJobRoleAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/job-roles", () => ({
+  createJobRoleAction: jest.fn(),
+  updateJobRoleAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/work-units", () => ({
   listWorkUnitsAction: jest.fn(),
@@ -263,5 +268,66 @@ describe("GES — funções vinculadas", () => {
 
     expect(screen.getByRole("option", { name: "Pedreiro" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
+  });
+
+  it("revisão Nit-2: falha só na lista vinculada → nunca 'ainda não tem funções'", async () => {
+    mockedLinked.mockResolvedValue({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "x" },
+    });
+    mockedAvailable.mockResolvedValue({ ok: true, data: [] });
+    await renderSection();
+
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    expect(screen.queryByText(/ainda não tem funções cadastradas/)).toBeNull();
+    expect(screen.queryByText(/já estão vinculadas/)).toBeNull();
+    expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
+  });
+});
+
+describe("Nova função — GES da mesma empresa (revisão P2-3)", () => {
+  const GES = [
+    { id: "g-a", name: "GES da Alfa", companyId: A.id },
+    { id: "g-b", name: "GES da Beta", companyId: B.id },
+  ];
+  const gesSelect = () => screen.getByRole("combobox", { name: /^GES/ });
+  const gesNames = () =>
+    within(gesSelect())
+      .getAllByRole("option")
+      .map((o) => o.textContent)
+      .filter((t) => t !== "— nenhum —");
+
+  it("o seletor de GES só lista os GES da empresa escolhida", () => {
+    render(
+      <JobRoleForm
+        companies={[A, B]}
+        gesOptions={GES}
+        initialCompanyId={A.id}
+        initialGesId="g-a"
+      />,
+    );
+    expect(gesNames()).toEqual(["GES da Alfa"]);
+    expect(gesSelect()).toHaveValue("g-a");
+  });
+
+  it("trocar a empresa limpa o GES pré-selecionado", () => {
+    render(
+      <JobRoleForm
+        companies={[A, B]}
+        gesOptions={GES}
+        initialCompanyId={A.id}
+        initialGesId="g-a"
+      />,
+    );
+    fireEvent.change(screen.getByRole("combobox", { name: /^Empresa/ }), {
+      target: { value: B.id },
+    });
+    expect(gesSelect()).toHaveValue("");
+    expect(gesNames()).toEqual(["GES da Beta"]);
+  });
+
+  it("sem empresa escolhida: nenhum GES para escolher", () => {
+    render(<JobRoleForm companies={[A, B]} gesOptions={GES} />);
+    expect(gesNames()).toEqual([]);
   });
 });

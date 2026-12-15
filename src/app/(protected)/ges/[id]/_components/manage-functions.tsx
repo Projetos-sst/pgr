@@ -64,7 +64,10 @@ export function ManageFunctions({
   const available = availableState.status === "ok" ? availableState.rows : [];
   const exposedWorkers = linked.reduce((sum, item) => sum + item.workerCount, 0);
   const loadFailed = linkedState.status === "error" || availableState.status === "error";
-  const noneAvailable = availableState.status === "ok" && available.length === 0;
+  // Só afirma "sem funções" com as duas leituras em mãos: com erro em qualquer uma, o
+  // alerta basta (erro ≠ vazio).
+  const noneAvailable =
+    !loadFailed && availableState.status === "ok" && available.length === 0;
   // A função nova já nasce vinculada a este GES (o formulário de função aceita o GES).
   const newJobRoleHref = `/job-roles/new?companyId=${encodeURIComponent(
     companyId,
