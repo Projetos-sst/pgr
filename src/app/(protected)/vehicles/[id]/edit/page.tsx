@@ -13,6 +13,7 @@ import {
 import { PageHeader } from "../../../_ui/list";
 import { VehicleForm } from "../../_components/vehicle-form";
 import { VehicleIcon } from "../../_components/vehicle-icon";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,13 @@ export default async function EditVehiclePage({
         icon={<VehicleIcon />}
         title="Editar veículo"
         description={`Placa ${formatPlate(v.plate)}`}
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesRes],
+          ["as unidades", workUnitsRes],
+          ["os planos de inspeção", plansRes],
+        ]}
       />
       <VehicleForm
         id={v.id}

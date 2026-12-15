@@ -6,6 +6,7 @@ import { PageHeader } from "../../_ui/list";
 import { safeReturnTo } from "../../_ui/safe-return-to";
 import { JobRoleForm } from "../_components/job-role-form";
 import { JobRoleIcon } from "../_components/job-role-icon";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,12 @@ export default async function NewJobRolePage({
         icon={<JobRoleIcon />}
         title="Nova função"
         description="Cargo ocupacional sob uma empresa"
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", result],
+          ["os GES", gesResult],
+        ]}
       />
       <JobRoleForm
         companies={companies}

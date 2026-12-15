@@ -12,6 +12,7 @@ import { ManageFunctions } from "../_components/manage-functions";
 import { SuggestRisksSection } from "../_components/suggest-risks-section";
 import { ExposedEmployeesSection } from "../_components/exposed-employees-section";
 import { GesDocumentsSection } from "../_components/ges-documents-section";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export default async function EditGesPage({
       />
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
       <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
       <ManageFunctions
         gesId={gesRow.id}

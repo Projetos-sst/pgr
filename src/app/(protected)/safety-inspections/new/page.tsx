@@ -5,6 +5,7 @@ import { listSafetyCompanyOptionsAction } from "@/shared/server/actions/inspecti
 
 import { PageHeader } from "../../_ui/list";
 import { HeaderForm } from "../_components/header-form";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -33,6 +34,7 @@ export default async function NovaInspecaoSegurancaPage({
         title="Nova inspeção de segurança"
         description="Passo 1 de 2 — cabeçalho (categoria, área, empresa)."
       />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <HeaderForm companies={companies} initialCompanyId={initialCompanyId} />
       <Link
         href="/safety-inspections"

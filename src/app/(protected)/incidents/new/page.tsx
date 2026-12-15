@@ -6,6 +6,7 @@ import {
 
 import { PageHeader } from "../../_ui/list";
 import { IncidentForm } from "../_components/incident-form";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,12 @@ export default async function NewIncidentPage() {
         backHref="/incidents"
         title="Novo incidente/acidente"
         description="Registro interno. Dado de saúde é restrito à equipe do escritório."
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesResult],
+          ["os funcionários", employeesResult],
+        ]}
       />
       <IncidentForm
         companies={companies}

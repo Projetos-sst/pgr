@@ -18,6 +18,7 @@ import { ListErrorState } from "../_ui/list-error-state";
 import { PageHeader } from "../_ui/list";
 import { CreateRiskAudit } from "./_components/create-risk-audit";
 import { RiskAuditTransition } from "./_components/risk-audit-transition";
+import { OptionsLoadError } from "../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -75,6 +76,12 @@ export default async function RiskAuditsPage() {
         description="Kanban de análise por origem (risco ou incidente). Transições são sempre explícitas."
       />
 
+      <OptionsLoadError
+        results={[
+          ["os riscos", riskOptionsResult],
+          ["os incidentes", incidentOptionsResult],
+        ]}
+      />
       <CreateRiskAudit riskOptions={riskOptions} incidentOptions={incidentOptions} />
 
       {!auditsResult.ok ? (
