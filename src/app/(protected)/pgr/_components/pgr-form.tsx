@@ -2,13 +2,21 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 
-import { createPgrAction, updatePgrAction } from "@/shared/server/actions/pgr/pgr";
+import {
+  createPgrAction,
+  listPgrAction,
+  updatePgrAction,
+} from "@/shared/server/actions/pgr/pgr";
 import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
 import type { Pgr, PgrInput } from "@/shared/domains/pgr/pgr";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 import type { ActionError } from "@/shared/server/result";
+import {
+  distinctResponsibles,
+  type ResponsibleSuggestion,
+} from "@/shared/domains/pgr/responsible-suggestion";
 
 import {
   FieldError,
@@ -27,6 +35,22 @@ const REGISTRATION_OPTIONS = [
 ];
 
 type WorkUnitOption = { id: string; name: string };
+
+type SuggestionNote = "applied" | "many" | "error" | null;
+
+const SUGGESTION_NOTES: Record<Exclude<SuggestionNote, null>, string> = {
+  applied:
+    "Responsável técnico sugerido a partir dos PGRs anteriores desta empresa (o único registrado neles). Confira e altere se for outro profissional.",
+  many: "Os PGRs anteriores desta empresa têm mais de um responsável técnico: informe o deste PGR.",
+  error:
+    "Não foi possível consultar os PGRs anteriores desta empresa para sugerir o responsável técnico. Preencha os campos.",
+};
+
+const NO_TECHNICIAN: ResponsibleSuggestion = {
+  responsible: "",
+  registrationType: "not_applicable",
+  registrationNumber: "",
+};
 
 export function PgrForm({
   companies,
@@ -47,6 +71,20 @@ export function PgrForm({
   const [workUnitId, setWorkUnitId] = useState(pgr?.workUnitId ?? "");
   const [workUnitOptions, setWorkUnitOptions] = useState<WorkUnitOption[]>([]);
 
+  // Responsável técnico (U-14): no PGR novo, sugerido pelos PGRs anteriores da empresa quando
+  // há um único responsável neles. A sugestão nunca sobrescreve o que a pessoa já digitou.
+  const [technician, setTechnician] = useState<ResponsibleSuggestion>(
+    pgr
+      ? {
+          responsible: pgr.responsible ?? "",
+          registrationType: pgr.registrationType,
+          registrationNumber: pgr.registrationNumber ?? "",
+        }
+      : NO_TECHNICIAN,
+  );
+  const [suggestionNote, setSuggestionNote] = useState<SuggestionNote>(null);
+  const technicianEdited = useRef(false);
+
   const [showDeclaration, setShowDeclaration] = useState(false);
   const [pendingInput, setPendingInput] = useState<PgrInput | null>(null);
 
@@ -64,6 +102,40 @@ export function PgrForm({
       active = false;
     };
   }, [companyId]);
+
+  useEffect(() => {
+    if (pgr || !companyId) return;
+    let active = true;
+    (async () => {
+      let rows: Parameters<typeof distinctResponsibles>[0] | null;
+      try {
+        const result = await listPgrAction({ companyId, pageSize: 100 });
+        rows = result.ok ? result.data.rows : null;
+      } catch {
+        rows = null;
+      }
+      if (!active || technicianEdited.current) return;
+      const candidates = rows ? distinctResponsibles(rows) : [];
+      setTechnician(candidates.length === 1 ? candidates[0] : NO_TECHNICIAN);
+      setSuggestionNote(
+        rows === null
+          ? "error"
+          : candidates.length === 1
+            ? "applied"
+            : candidates.length > 1
+              ? "many"
+              : null,
+      );
+    })();
+    return () => {
+      active = false;
+    };
+  }, [companyId, pgr]);
+
+  function editTechnician(patch: Partial<ResponsibleSuggestion>) {
+    technicianEdited.current = true;
+    setTechnician((current) => ({ ...current, ...patch }));
+  }
 
   function selectCompany(value: string) {
     setCompanyId(value);
@@ -168,10 +240,20 @@ export function PgrForm({
         <h3 className="text-text border-b border-black/5 pb-2 text-sm font-bold">
           2. Responsável Técnico pela Elaboração
         </h3>
+        {suggestionNote ? (
+          <p
+            role={suggestionNote === "error" ? "alert" : "status"}
+            className={`text-xs font-medium ${suggestionNote === "error" ? "text-red-800" : "text-text-muted"}`}
+            data-testid="pgr-technician-suggestion"
+          >
+            {SUGGESTION_NOTES[suggestionNote]}
+          </p>
+        ) : null}
         <TextField
           label="Nome completo do responsável"
           name="responsible"
-          defaultValue={pgr?.responsible}
+          value={technician.responsible}
+          onChange={(responsible) => editTechnician({ responsible })}
           error={errors.responsible}
         />
         <div className="grid gap-4 sm:grid-cols-2">
@@ -179,14 +261,20 @@ export function PgrForm({
             label="Tipo de registro profissional *"
             name="registrationType"
             required
-            defaultValue={pgr?.registrationType ?? "not_applicable"}
+            value={technician.registrationType}
+            onChange={(registrationType) =>
+              editTechnician({
+                registrationType: registrationType as PgrInput["registrationType"],
+              })
+            }
             options={REGISTRATION_OPTIONS}
             error={errors.registrationType}
           />
           <TextField
             label="Número do registro"
             name="registrationNumber"
-            defaultValue={pgr?.registrationNumber}
+            value={technician.registrationNumber}
+            onChange={(registrationNumber) => editTechnician({ registrationNumber })}
             error={errors.registrationNumber}
           />
         </div>
