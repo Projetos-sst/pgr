@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { pgrCreateSchema } from "@/shared/domains/pgr/pgr";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 
@@ -18,6 +17,7 @@ import {
   distinctResponsibles,
   type ResponsibleSuggestion,
 } from "@/shared/domains/pgr/responsible-suggestion";
+import { pgrCreateSchema } from "@/shared/domains/pgr/pgr";
 
 import {
   FieldError,

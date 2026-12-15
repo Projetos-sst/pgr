@@ -1,7 +1,6 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 import { useState, useTransition, type FormEvent } from "react";
 
 import {
@@ -18,6 +17,7 @@ import {
   updateServiceOrderAction,
 } from "@/shared/server/actions/safety/service-orders";
 import { suggestServiceOrderInstructions } from "@/shared/server/actions/safety/ai-service-order-instructions";
+import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 
 import { AgentProgress } from "../../_ui/agent-progress";
 import {

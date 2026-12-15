@@ -1,7 +1,6 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { riskInputSchema } from "@/shared/domains/pgr/risk";
 import { useEffect, useState, useTransition, type FormEvent } from "react";
 
 import { createRiskAction, updateRiskAction } from "@/shared/server/actions/pgr/risks";
@@ -27,6 +26,7 @@ import {
   type RiskDraftField,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
+import { riskInputSchema } from "@/shared/domains/pgr/risk";
 
 import {
   FieldError,

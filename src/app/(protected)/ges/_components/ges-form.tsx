@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { gesInputSchema } from "@/shared/domains/pgr/ges";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition, type FormEvent } from "react";
 
@@ -11,6 +10,7 @@ import { roofLabel, type GesInput, type Ges } from "@/shared/domains/pgr/ges";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 
 import { GES_FIELD_HINTS } from "@/shared/domains/pgr/field-hints";
+import { gesInputSchema } from "@/shared/domains/pgr/ges";
 
 import {
   FieldError,

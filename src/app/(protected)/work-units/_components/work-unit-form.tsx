@@ -1,7 +1,6 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { workUnitInputSchema } from "@/shared/domains/pgr/work-units";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 
 import {
@@ -16,6 +15,7 @@ import {
   WORK_UNIT_STATUS_LABELS,
 } from "@/shared/domains/pgr/work-units";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
+import { workUnitInputSchema } from "@/shared/domains/pgr/work-units";
 
 import {
   CancelLink,

@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -22,6 +21,7 @@ import type { EmployeeInput, Employee } from "@/shared/domains/pgr/employees";
 import { maskCpfInput } from "@/shared/domains/pgr/employees";
 import type { JobRoleOption } from "@/shared/domains/pgr/ges";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
+import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 
 import {
   CancelLink,

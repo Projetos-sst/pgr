@@ -1,7 +1,6 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { companyInputSchema } from "@/shared/domains/pgr/companies";
 import { useState, useTransition, type ChangeEvent, type FormEvent } from "react";
 
 import {
@@ -16,6 +15,7 @@ import {
   COMPANY_STATUS_LABELS,
 } from "@/shared/domains/pgr/companies";
 import { useCnpjLookup } from "@/shared/integrations/client/use-cnpj-lookup";
+import { companyInputSchema } from "@/shared/domains/pgr/companies";
 
 import {
   CancelLink,
