@@ -34,10 +34,15 @@ export function JobRoleForm({
   companies,
   gesOptions,
   jobRole,
+  initialCompanyId,
+  initialGesId,
 }: {
   companies: CompanyOption[];
   gesOptions: GesOption[];
   jobRole?: JobRole;
+  /** Pré-seleção na criação (ex.: vinda da gestão de funções do GES). */
+  initialCompanyId?: string;
+  initialGesId?: string;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -82,7 +87,7 @@ export function JobRoleForm({
           label="Empresa"
           name="companyId"
           required
-          defaultValue={jobRole?.companyId}
+          defaultValue={jobRole?.companyId ?? initialCompanyId}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
           error={errors.companyId}
         />
@@ -111,6 +116,7 @@ export function JobRoleForm({
         <SelectField
           label="GES (vincular)"
           name="gesId"
+          defaultValue={jobRole ? undefined : initialGesId}
           options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
           emptyLabel="— nenhum —"
           error={errors.gesId}

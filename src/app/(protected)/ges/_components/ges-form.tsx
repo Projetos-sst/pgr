@@ -1,7 +1,8 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useEffect, useId, useState, useTransition, type FormEvent } from "react";
 
 import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
 import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
@@ -57,6 +58,9 @@ export function GesForm({
   const [workUnitId, setWorkUnitId] = useState(ges?.workUnitId ?? "");
   const [workUnits, setWorkUnits] = useState<WorkUnitOption[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  const [loadFailedFor, setLoadFailedFor] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const blockedReasonId = useId();
 
   useEffect(() => {
     if (!companyId) return;
@@ -64,25 +68,38 @@ export function GesForm({
     (async () => {
       const result = await listWorkUnitsAction({ companyId, pageSize: 100 });
       if (!active) return;
-      setWorkUnits(
-        result.ok ? result.data.rows.map((w) => ({ id: w.id, name: w.name })) : [],
-      );
+      // Falha de leitura nunca vira "a empresa não tem unidades" (erro ≠ vazio).
+      if (!result.ok) {
+        setWorkUnits([]);
+        setLoadFailedFor(companyId);
+        return;
+      }
+      setWorkUnits(result.data.rows.map((w) => ({ id: w.id, name: w.name })));
+      setLoadFailedFor(null);
       setLoadedFor(companyId);
     })();
     return () => {
       active = false;
     };
-  }, [companyId]);
+  }, [companyId, reloadKey]);
 
   function selectCompany(value: string) {
     setCompanyId(value);
     setWorkUnitId("");
     setWorkUnits([]);
     setLoadedFor(null);
+    setLoadFailedFor(null);
   }
 
+  const loadFailed = loadFailedFor === companyId && companyId !== "";
   const noWorkUnits =
-    loadedFor === companyId && companyId !== "" && workUnits.length === 0;
+    !loadFailed && loadedFor === companyId && companyId !== "" && workUnits.length === 0;
+  // Pré-requisito faltando: o botão fica desabilitado com o motivo, não em "Salvando…".
+  const blockedReason = loadFailed
+    ? "Não foi possível carregar as unidades de obra desta empresa."
+    : noWorkUnits
+      ? "Para criar o GES, a empresa precisa de ao menos uma unidade de obra."
+      : null;
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -139,10 +156,32 @@ export function GesForm({
           options={workUnits.map((w) => ({ value: w.id, label: w.name }))}
           error={errors.workUnitId}
         />
+        {loadFailed ? (
+          <p
+            role="alert"
+            className="rounded-field border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-900 sm:col-span-full"
+          >
+            Não foi possível carregar as unidades de obra desta empresa.{" "}
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="font-semibold underline"
+            >
+              Tentar novamente
+            </button>
+          </p>
+        ) : null}
         {noWorkUnits ? (
+          // Quem enxerga a empresa no seletor pode cadastrar unidade nela: o colaborador
+          // restrito a uma obra sempre vê essa obra, então nunca cai neste aviso.
           <p className="rounded-field border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-[13px] text-amber-800 sm:col-span-full">
-            Esta empresa não possui unidades de obra. Cadastre uma unidade antes de criar
-            um GES.
+            Esta empresa ainda não tem unidade de obra, e todo GES pertence a uma.{" "}
+            <Link
+              href={`/work-units/new?companyId=${encodeURIComponent(companyId)}`}
+              className="font-semibold underline"
+            >
+              Cadastrar unidade de obra
+            </Link>
           </p>
         ) : null}
         <TextField
@@ -210,9 +249,15 @@ export function GesForm({
 
       <FieldError message={errors._} />
       <FormActions>
+        {blockedReason ? (
+          <p id={blockedReasonId} className="text-text-muted text-[13px]">
+            {blockedReason}
+          </p>
+        ) : null}
         <SubmitButton
-          pending={pending || noWorkUnits}
+          pending={pending}
           label={ges ? "Salvar alterações" : "Criar GES"}
+          blockedBy={blockedReason ? blockedReasonId : undefined}
         />
       </FormActions>
     </form>

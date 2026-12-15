@@ -8,14 +8,27 @@ import { JobRoleIcon } from "../_components/job-role-icon";
 
 export const dynamic = "force-dynamic";
 
-export default async function NewJobRolePage() {
+type SearchParams = Promise<{ companyId?: string; gesId?: string }>;
+
+export default async function NewJobRolePage({
+  searchParams,
+}: {
+  searchParams: SearchParams;
+}) {
   await requireOfficeStaffPage();
-  const [result, gesResult] = await Promise.all([
+  const [result, gesResult, sp] = await Promise.all([
     listCompanyOptionsAction(),
     listGesOptionsAction(),
+    searchParams,
   ]);
   const companies = result.ok ? result.data : [];
   const gesOptions = gesResult.ok ? gesResult.data : [];
+  // Vindo da gestão de funções do GES: pré-seleciona empresa e GES só se a sessão já os
+  // enxerga — o GES pré-selecionado faz a função nova já nascer vinculada a ele.
+  const initialCompanyId = companies.some((c) => c.id === sp.companyId)
+    ? sp.companyId
+    : undefined;
+  const initialGesId = gesOptions.some((g) => g.id === sp.gesId) ? sp.gesId : undefined;
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
@@ -24,7 +37,12 @@ export default async function NewJobRolePage() {
         title="Nova função"
         description="Cargo ocupacional sob uma empresa"
       />
-      <JobRoleForm companies={companies} gesOptions={gesOptions} />
+      <JobRoleForm
+        companies={companies}
+        gesOptions={gesOptions}
+        initialCompanyId={initialCompanyId}
+        initialGesId={initialGesId}
+      />
     </div>
   );
 }
