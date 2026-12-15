@@ -15,6 +15,13 @@ import type { ReactNode } from "react";
 import TrainingCatalogPage from "@/app/(protected)/training-catalog/page";
 import TrainingCompliancePage from "@/app/(protected)/training-compliance/page";
 import TrainingExpiryPage from "@/app/(protected)/training-expiry/page";
+import CategoriesPage from "@/app/(protected)/categories/page";
+import CompaniesPage from "@/app/(protected)/companies/page";
+import EmployeesPage from "@/app/(protected)/employees/page";
+import GesPage from "@/app/(protected)/ges/page";
+import JobRolesPage from "@/app/(protected)/job-roles/page";
+import TeamPage from "@/app/(protected)/team/page";
+import WorkUnitsPage from "@/app/(protected)/work-units/page";
 
 const FAIL = { ok: false, error: { code: "INTERNAL", message: "falha" } } as const;
 
@@ -59,6 +66,12 @@ jest.mock("@/shared/server/actions/pgr/job-role-required-trainings", () =>
   mockActionModule(),
 );
 jest.mock("@/shared/server/actions/pgr/employees", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/categories", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/companies", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/ges", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/job-roles", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/work-units", () => mockActionModule());
+jest.mock("@/shared/server/actions/platform/team", () => mockActionModule());
 
 type Mocked = Record<string, jest.Mock>;
 const actions = (path: string) => jest.requireMock(path) as Mocked;
@@ -124,6 +137,76 @@ const CASES: Case[] = [
     errorTitle: /Não foi possível carregar o catálogo de treinamentos/,
     emptyText: /Nenhum treinamento cadastrado/,
     cta: { name: "Novo Treinamento", href: "/training-catalog/new" },
+  },
+
+  {
+    name: "Categorias",
+    render: () => CategoriesPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/categories", "listCategoriesAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as categorias/,
+    emptyText: /Nenhuma categoria cadastrada/,
+    cta: { name: "Nova Categoria", href: "/categories/new" },
+  },
+  {
+    name: "Empresas",
+    render: () => CompaniesPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/companies", "listCompaniesAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as empresas/,
+    emptyText: /Nenhuma empresa cadastrada/,
+    cta: { name: "Nova Empresa", href: "/companies/new" },
+  },
+  {
+    name: "Funcionários",
+    render: () => EmployeesPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/employees", "listEmployeesAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      ["@/shared/server/actions/pgr/companies", "listCompanyOptionsAction", LIST_EMPTY],
+    ],
+    errorTitle: /Não foi possível carregar os funcionários/,
+    emptyText: /Nenhum funcionário encontrado/,
+    cta: { name: "Novo funcionário", href: "/employees/new" },
+  },
+  {
+    name: "GES",
+    render: () => GesPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/ges", "listGesAction"],
+    empty: { ok: true, data: { rows: [], total: 0, totalWorkers: 0 } },
+    errorTitle: /Não foi possível carregar os GES/,
+    emptyText: /Nenhum GES cadastrado/,
+    cta: { name: "Novo GES", href: "/ges/new" },
+  },
+  {
+    name: "Funções",
+    render: () => JobRolesPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/job-roles", "listJobRolesAction"],
+    empty: PAGED_EMPTY,
+    ok: [["@/shared/server/actions/pgr/ges", "listGesOptionsAction", LIST_EMPTY]],
+    errorTitle: /Não foi possível carregar as funções/,
+    emptyText: /Nenhuma função cadastrada/,
+    cta: { name: "Nova Função", href: "/job-roles/new" },
+  },
+  {
+    name: "Unidades de obra",
+    render: () => WorkUnitsPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/work-units", "listWorkUnitsAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      ["@/shared/server/actions/pgr/companies", "listCompanyOptionsAction", LIST_EMPTY],
+    ],
+    errorTitle: /Não foi possível carregar as unidades de obra/,
+    emptyText: /Nenhuma unidade/,
+    cta: { name: "Nova Unidade", href: "/work-units/new" },
+  },
+  {
+    name: "Equipe",
+    render: () => TeamPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/platform/team", "listTeamMembers"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar a equipe/,
+    emptyText: /Nenhum membro encontrado/,
   },
 ];
 

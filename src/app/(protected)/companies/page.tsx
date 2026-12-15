@@ -24,7 +24,7 @@ import {
   ToolbarSearch,
   ToolbarSelect,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { OnboardingTip } from "../_components/onboarding-tip";
 import { CompanyIcon } from "./_components/company-icon";
 import { DeleteCompany } from "./_components/delete-company";
@@ -138,6 +138,7 @@ export default async function CompaniesPage({
                   ? "Nenhuma empresa encontrada para os filtros."
                   : "Nenhuma empresa cadastrada."
               }
+              action={<EmptyStateLink href="/companies/new">Nova Empresa</EmptyStateLink>}
             />
           </div>
         ) : (

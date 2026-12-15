@@ -18,7 +18,8 @@ import {
   ToolbarButton,
   type StatusTone,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteEmployee } from "./_components/delete-employee";
 import { EmployeeIcon } from "./_components/employee-icon";
 
@@ -139,9 +140,24 @@ export default async function EmployeesPage({
           <ToolbarButton href="/employees/new">Novo funcionário</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!listResult.ok ? (
           <div className="p-6">
-            <EmptyState message="Nenhum funcionário encontrado." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os funcionários"
+              description="A leitura falhou; isso não quer dizer que não haja funcionários cadastrados."
+              code={listResult.error.code}
+              retryHref={hrefWithParams("/employees", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              message="Nenhum funcionário encontrado."
+              action={
+                <EmptyStateLink href="/employees/new">Novo funcionário</EmptyStateLink>
+              }
+            />
           </div>
         ) : (
           <>

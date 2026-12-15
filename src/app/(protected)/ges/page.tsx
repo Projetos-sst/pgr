@@ -16,7 +16,8 @@ import {
   ToolbarButton,
   ToolbarSearch,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteGes } from "./_components/delete-ges";
 import { GesIcon } from "./_components/ges-icon";
 
@@ -54,7 +55,11 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
       <PageHeader
         icon={<GesIcon />}
         title="GES"
-        description={`Grupos de Exposição Similar · ${totalWorkers} trabalhador(es) exposto(s)`}
+        description={
+          result.ok
+            ? `Grupos de Exposição Similar · ${totalWorkers} trabalhador(es) exposto(s)`
+            : "Grupos de Exposição Similar"
+        }
       />
 
       <ListCard>
@@ -68,7 +73,17 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
           <ToolbarButton href="/ges/new">Novo GES</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os GES"
+              description="A leitura falhou; isso não quer dizer que não haja GES cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/ges", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
@@ -76,6 +91,7 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
                   ? "Nenhum GES encontrado para a busca."
                   : "Nenhum GES cadastrado."
               }
+              action={<EmptyStateLink href="/ges/new">Novo GES</EmptyStateLink>}
             />
           </div>
         ) : (
