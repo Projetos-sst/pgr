@@ -178,7 +178,7 @@ describe("ProtectedLayout (gate Modelo B via requireTenantContext)", () => {
     await renderLayout();
     expect(screen.queryByTestId("notifications-bell")).toBeNull();
     expect(screen.queryByTitle("Trilha do Sucesso — PGR-e")).toBeNull();
-    expect(screen.queryByTitle("Minhas Tarefas e Pendências")).toBeNull();
+    expect(screen.queryByTitle("Pendências")).toBeNull();
     expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
     expect(screen.queryByRole("button", { name: /Cadastro/ })).toBeNull();
     expect(screen.getByRole("link", { name: "Boas-vindas" })).toBeTruthy();
@@ -196,7 +196,7 @@ describe("ProtectedLayout (gate Modelo B via requireTenantContext)", () => {
     await renderLayout();
     expect(screen.getByTestId("notifications-bell")).toBeTruthy();
     expect(screen.getByTitle("Trilha do Sucesso — PGR-e")).toBeTruthy();
-    expect(screen.getByTitle("Minhas Tarefas e Pendências")).toBeTruthy();
+    expect(screen.getByTitle("Pendências")).toBeTruthy();
   });
 
   it("(e) sem conseguir ler as áreas, o menu não oferece nenhuma área restrita", async () => {
