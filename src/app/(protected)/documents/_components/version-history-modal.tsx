@@ -2,7 +2,10 @@
 
 import { useState, useTransition } from "react";
 
-import { gedDocumentLifecycle } from "@/shared/domains/documents/lifecycle";
+import {
+  gedDocumentLifecycle,
+  VALIDITY_PRESENTATION,
+} from "@/shared/domains/documents/lifecycle";
 import type { DocumentVersionItem } from "@/shared/domains/documents/versions";
 import { listDocumentVersionsAction } from "@/shared/server/actions/documents/documents";
 
@@ -109,7 +112,7 @@ export function VersionHistoryModal({
                           {formatBytes(version.sizeBytes)} ·{" "}
                           {version.validUntil
                             ? `Validade ${formatIsoDateBr(version.validUntil)}`
-                            : "Sem validade"}
+                            : VALIDITY_PRESENTATION.no_expiry.label}
                         </p>
                       </div>
                       <DownloadDocumentButton documentId={version.id} />
