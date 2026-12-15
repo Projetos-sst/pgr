@@ -2149,7 +2149,7 @@ listagem paginada continua igual.
 | Action (`officeAction`, só leitura)               | REST (`GET`, com `q`) | Contexto                           | Busca em                          | `description`                               |
 | ------------------------------------------------- | --------------------- | ---------------------------------- | --------------------------------- | ------------------------------------------- |
 | `pgr/companies.searchCompanyOptionsAction`        | `/api/v1/companies`   | `module` (`pgr`\|`medicine`)       | razão social, nome fantasia, CNPJ | nome fantasia · cidade/UF                   |
-| `pgr/employees.searchEmployeeOptionsAction`       | `/api/v1/employees`   | `companyId`, `gesId`               | nome, matrícula (**nunca CPF**)   | `Matrícula N` · função (sem CPF, sem saúde) |
+| `pgr/employees.searchEmployeeOptionsAction`       | `/api/v1/employees`   | `module`, `companyId`, `gesId`     | nome, matrícula (**nunca CPF**)   | `Matrícula N` · função (sem CPF, sem saúde) |
 | `pgr/ges.searchGesOptionsAction`                  | `/api/v1/ges`         | `companyId`, `workUnitId`          | nome                              | unidade de obra                             |
 | `pgr/work-units.searchWorkUnitOptionsAction`      | `/api/v1/work-units`  | `companyId`                        | nome, nº do contrato              | contrato · empresa (sem `companyId`)        |
 | `pgr/risks.searchRiskOptionsAction`               | `/api/v1/risks`       | `companyId`, `workUnitId`, `gesId` | descrição                         | GES · grupo do agente                       |

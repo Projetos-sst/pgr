@@ -283,4 +283,42 @@ function restRequest(path: string, user: string, role: string, tenant = "org_a")
     );
     expect(await foreign.json()).toEqual({ items: [], hasMore: false });
   });
+
+  it("REST: ?q=&module=pgr aplica o mesmo filtro de serviço da listagem sem q", async () => {
+    // A2 sem PGR ativo: o funcionário dela some do seletor e da listagem com module=pgr.
+    await admin`update company_modules set enabled = false
+      where org_id = 'org_a' and company_id = ${X.companyA2} and module = 'pgr'`;
+    try {
+      const ids = async (path: string) => {
+        const res = await employeesRoute(restRequest(path, X.owner, "owner"));
+        expect(res.status).toBe(200);
+        return values(await res.json());
+      };
+      expect(await ids("employees?q=Func")).toContain(X.employeeA2);
+      const scoped = await ids("employees?q=Func&module=pgr");
+      expect(scoped).not.toContain(X.employeeA2);
+      expect(scoped).toContain(I.employeeA);
+      const list = await employeesRoute(
+        restRequest("employees?module=pgr&search=Func", X.owner, "owner"),
+      );
+      const listIds = (await list.json()).rows.map((row: { id: string }) => row.id);
+      expect(listIds).not.toContain(X.employeeA2);
+      expect(listIds).toContain(I.employeeA);
+      // Mesmo filtro na Action, e módulo desconhecido → 422 (como a listagem).
+      expect(
+        values(
+          await as(OWNER, () =>
+            searchEmployeeOptionsAction({ q: "Func", module: "pgr" }),
+          ),
+        ),
+      ).not.toContain(X.employeeA2);
+      const invalid = await employeesRoute(
+        restRequest("employees?q=&module=xyz", X.owner, "owner"),
+      );
+      expect(invalid.status).toBe(422);
+    } finally {
+      await admin`update company_modules set enabled = true
+        where org_id = 'org_a' and company_id = ${X.companyA2} and module = 'pgr'`;
+    }
+  });
 });

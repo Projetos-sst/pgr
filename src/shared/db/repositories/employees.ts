@@ -188,6 +188,8 @@ export async function searchEmployeeOptions(
   query: EmployeeOptionsQuery,
 ): Promise<SelectOptionsPage> {
   const filters: SQL[] = [eq(employees.orgId, orgId)];
+  if (query.module)
+    filters.push(companyModuleScope(employees.orgId, employees.companyId, query.module));
   if (query.companyId) filters.push(eq(employees.companyId, query.companyId));
   if (query.gesId) filters.push(eq(employees.gesId, query.gesId));
   if (query.id) filters.push(eq(employees.id, query.id));

@@ -36,15 +36,20 @@ const baseQuery = {
 };
 
 /** Os filtros de contexto só restringem (somam `AND` ao tenant e ao escopo). */
+/** Serviço da empresa (`pgr`|`medicine`): só restringe às empresas com o serviço ativo. */
+const moduleFilter = z.preprocess(
+  (value) => (value === "" ? undefined : value),
+  companyModuleSchema.optional(),
+);
+
 export const companyOptionsQuerySchema = z.object({
   ...baseQuery,
-  module: z.preprocess(
-    (value) => (value === "" ? undefined : value),
-    companyModuleSchema.optional(),
-  ),
+  module: moduleFilter,
 });
+/** `module` como na listagem de funcionários sem `q` (mesmo `companyModuleScope`). */
 export const employeeOptionsQuerySchema = z.object({
   ...baseQuery,
+  module: moduleFilter,
   companyId: optionalUuid,
   gesId: optionalUuid,
 });
@@ -73,6 +78,7 @@ export type OptionsSearchInput = { q?: string; id?: string };
 
 export type CompanyOptionsInput = OptionsSearchInput & { module?: string };
 export type EmployeeOptionsInput = OptionsSearchInput & {
+  module?: string;
   companyId?: string;
   gesId?: string;
 };

@@ -1421,6 +1421,12 @@
                   "description": "UUID de um valor já escolhido (resolve o rótulo)"
                 },
                 {
+                  "key": "module",
+                  "value": "",
+                  "disabled": true,
+                  "description": "pgr | medicine — só funcionários de empresas com o serviço ativo (como na listagem)"
+                },
+                {
                   "key": "companyId",
                   "value": "{{companyId}}",
                   "description": "só funcionários desta empresa"
