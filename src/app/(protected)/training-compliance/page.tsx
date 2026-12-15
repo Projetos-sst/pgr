@@ -20,7 +20,7 @@ export default async function TrainingCompliancePage() {
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
-        title="Conformidade de Treinamentos"
+        title="Conformidade por função"
         description="Funcionários não-conformes com os treinamentos obrigatórios da própria função (obrigatório ausente ou vencido)."
       />
 

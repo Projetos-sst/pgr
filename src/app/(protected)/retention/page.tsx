@@ -53,7 +53,7 @@ export default async function RetentionPage({
   return (
     <div className="flex flex-col gap-6 p-6">
       <PageHeader
-        title="Guarda, exportação e descarte"
+        title="Guarda e descarte de documentos"
         description="Política de guarda dos registros do PGR e de SST. Nenhuma exclusão é feita pelo sistema: aqui ficam o registro da política, a simulação de prazos e o histórico de versões."
       />
       <section className="glass-card flex flex-col gap-2 rounded-xl p-5">

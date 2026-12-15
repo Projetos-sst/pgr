@@ -64,7 +64,7 @@ export default async function PsychosocialRiskFactorsPage({
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
       <PageHeader
         icon={<PsychosocialIcon />}
-        title="Gestão de Riscos Psicossociais"
+        title="Fatores de risco psicossociais"
         description="Fatores psicossociais mapeados por GES, conforme NR-01"
       />
 
