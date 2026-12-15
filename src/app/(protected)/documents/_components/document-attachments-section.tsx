@@ -4,7 +4,7 @@ import { listDocumentsAction } from "@/shared/server/actions/documents/documents
 import type { DocumentRelatedEntityType } from "@/shared/domains/documents/validity";
 
 import { formatBytes, formatIsoDateBr } from "./format";
-import { ValidityBadge } from "./validity-badge";
+import { ValidityBadge } from "../../_ui/validity-badge";
 
 const ATTACHMENTS_PAGE_SIZE = 5;
 

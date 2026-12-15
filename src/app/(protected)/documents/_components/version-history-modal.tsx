@@ -2,9 +2,11 @@
 
 import { useState, useTransition } from "react";
 
+import { gedDocumentLifecycle } from "@/shared/domains/documents/lifecycle";
 import type { DocumentVersionItem } from "@/shared/domains/documents/versions";
 import { listDocumentVersionsAction } from "@/shared/server/actions/documents/documents";
 
+import { DocumentStatusBadge } from "../../_ui/document-status-badge";
 import { DownloadDocumentButton } from "./download-document-button";
 import { formatBytes, formatDateTimeBr, formatIsoDateBr } from "./format";
 
@@ -97,15 +99,10 @@ export function VersionHistoryModal({
                           <span className="text-text font-mono text-sm font-bold">
                             v{version.version}
                           </span>
-                          {version.isCurrent ? (
-                            <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                              Vigente
-                            </span>
-                          ) : (
-                            <span className="text-text-muted rounded-full bg-black/5 px-2 py-0.5 text-[11px] font-semibold">
-                              Somente leitura
-                            </span>
-                          )}
+                          {/* Versão atual → Disponível; anterior → Substituído (§7.3). */}
+                          <DocumentStatusBadge
+                            {...gedDocumentLifecycle({ isCurrent: version.isCurrent })}
+                          />
                         </div>
                         <p className="text-text-subtle mt-0.5 text-xs">
                           Enviada em {formatDateTimeBr(version.createdAt)} ·{" "}

@@ -1,4 +1,4 @@
-import type { DocumentValidityStatus } from "@/shared/domains/documents/validity";
+import { VALIDITY_PRESENTATION } from "@/shared/domains/documents/lifecycle";
 
 export function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -26,19 +26,13 @@ export function formatDateTimeBr(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR");
 }
 
-export const VALIDITY_LABELS: Record<DocumentValidityStatus, string> = {
-  ok: "Válido",
-  due_soon: "A vencer",
-  expired: "Vencido",
-  no_expiry: "Sem validade",
-};
-
+/** Filtro de validade com os rótulos do `ValidityBadge` único (F8 · P6, D-5). */
 export const VALIDITY_FILTER_OPTIONS: { value: string; label: string }[] = [
   { value: "", label: "Todos" },
-  { value: "ok", label: "Válido" },
-  { value: "due_soon", label: "A vencer" },
-  { value: "expired", label: "Vencido" },
-  { value: "no_expiry", label: "Sem validade" },
+  ...(["ok", "due_soon", "expired", "no_expiry"] as const).map((value) => ({
+    value,
+    label: VALIDITY_PRESENTATION[value].label,
+  })),
 ];
 
 /**
