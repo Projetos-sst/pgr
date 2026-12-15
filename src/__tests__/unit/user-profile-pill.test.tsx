@@ -1,0 +1,34 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+
+import { UserProfilePill } from "@/app/(protected)/_components/user-profile-pill";
+
+jest.mock("@clerk/nextjs", () => ({
+  useUser: () => ({ user: { firstName: "Ana", lastName: "Souza", imageUrl: null } }),
+  useClerk: () => ({ signOut: jest.fn() }),
+}));
+
+function openMenu(role: string) {
+  render(<UserProfilePill role={role} />);
+  fireEvent.click(screen.getByRole("button", { name: "Abrir Menu de Perfil" }));
+}
+
+function menuHrefs(): string[] {
+  return screen.queryAllByRole("link").map((link) => link.getAttribute("href") ?? "");
+}
+
+describe("menu do avatar por papel (F8 · P8)", () => {
+  it("mostra o papel da sessão, não um rótulo fixo", () => {
+    openMenu("collaborator");
+
+    expect(screen.getByText("Colaborador")).toBeInTheDocument();
+    expect(screen.queryByText(/ADMINISTRADOR/)).toBeNull();
+  });
+
+  it("para o client, só o nome, o papel e Sair (G-03)", () => {
+    openMenu("client");
+
+    expect(screen.getByText("Cliente")).toBeInTheDocument();
+    expect(menuHrefs()).toEqual([]);
+    expect(screen.getByRole("button", { name: "Sair" })).toBeInTheDocument();
+  });
+});
