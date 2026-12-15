@@ -11,6 +11,7 @@ import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
 import { isPgrEditLocked } from "@/shared/domains/pgr/pgr-lock";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import type { DocumentListItem } from "@/shared/domains/documents/documents";
+import { documentStateLabel } from "@/shared/domains/documents/lifecycle";
 import type { Nr18ChecklistSummary } from "@/shared/domains/documents/nr18";
 import type { PgrEpiRelationItem } from "@/shared/domains/pgr/epi-relation";
 import { publishPgrAction } from "@/shared/server/actions/pgr/pgr";
@@ -208,13 +209,12 @@ export function PgrEditorTabs({
     {
       key: "signature",
       label: "Assinatura",
+      // Rótulo do vocabulário único (§7.2): publicado → Disponível; assinado → Assinado.
       subtitle:
         liveSignature?.state === "signed"
-          ? isPublished
-            ? `Publicado · ${liveSignature.signerName ?? ""}`
-            : `Assinado · ${liveSignature.signerName ?? ""}`
+          ? `${documentStateLabel(isPublished ? "available" : "signed")} · ${liveSignature.signerName ?? ""}`
           : liveSignature?.state === "pending"
-            ? "Aguardando assinatura"
+            ? documentStateLabel("awaiting_signature")
             : "Responsável técnico",
       stepNumber: 5,
       completed: stepSignatureDone,

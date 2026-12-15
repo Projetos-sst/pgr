@@ -13,7 +13,11 @@ import type {
 } from "@/shared/domains/pgr/pgr-revision";
 import type { ActionError } from "@/shared/server/result";
 
+import { pgrRevisionLifecycle } from "@/shared/domains/documents/lifecycle";
+
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { EmptyState, Table } from "../../../_ui/list";
+import { StatusBadge } from "../../../_ui/status-badge";
 import { FieldError, FormError } from "../../../_ui/form";
 
 const inputClass =
@@ -148,47 +152,50 @@ export function PgrRevisionsTab({
               : ["Nº Revisão", "Data de Revisão", "Notas", "Status", "Ações"]
           }
         >
-          {revisions.map((rev) => (
-            <tr
-              key={rev.id}
-              className="border-t border-black/5 transition-colors hover:bg-white/20"
-            >
-              <td className="text-primary px-6 py-3.5 font-mono text-xs font-bold">
-                Rev. {String(rev.revisionNumber).padStart(2, "0")}
-              </td>
-              <td className="text-text px-6 py-3.5 font-mono text-xs font-medium">
-                {brDate(rev.revisedAt)}
-              </td>
-              <td className="text-text-muted px-6 py-3.5 text-sm">{rev.notes ?? "—"}</td>
-              <td className="px-6 py-3.5">
-                {rev.archivedAt ? (
-                  <span className="text-text-subtle bg-text-subtle/10 rounded-[6px] px-2 py-0.5 font-mono text-xs font-bold">
-                    Arquivada
-                  </span>
-                ) : (
-                  <span className="rounded-[6px] bg-green-500/10 px-2 py-0.5 font-mono text-xs font-bold text-green-700">
-                    Ativa
-                  </span>
-                )}
-              </td>
-              {!readOnly ? (
-                <td className="px-6 py-3.5">
-                  {!rev.archivedAt ? (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleArchive(rev.id)}
-                        disabled={pending}
-                        className="glass-panel text-text-muted rounded-card hover:text-text px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50"
-                      >
-                        Arquivar
-                      </button>
-                    </div>
-                  ) : null}
+          {revisions.map((rev) => {
+            const archived = pgrRevisionLifecycle(rev.archivedAt);
+            return (
+              <tr
+                key={rev.id}
+                className="border-t border-black/5 transition-colors hover:bg-white/20"
+              >
+                <td className="text-primary px-6 py-3.5 font-mono text-xs font-bold">
+                  Rev. {String(rev.revisionNumber).padStart(2, "0")}
                 </td>
-              ) : null}
-            </tr>
-          ))}
+                <td className="text-text px-6 py-3.5 font-mono text-xs font-medium">
+                  {brDate(rev.revisedAt)}
+                </td>
+                <td className="text-text-muted px-6 py-3.5 text-sm">
+                  {rev.notes ?? "—"}
+                </td>
+                <td className="px-6 py-3.5">
+                  {/* Arquivada → "Histórico · arquivado" (§7.3). A revisão ativa não é estado de
+                    documento: segue "Ativa". */}
+                  {archived ? (
+                    <DocumentStatusBadge {...archived} subject="registro de revisão" />
+                  ) : (
+                    <StatusBadge tone="green" label="Ativa" />
+                  )}
+                </td>
+                {!readOnly ? (
+                  <td className="px-6 py-3.5">
+                    {!rev.archivedAt ? (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleArchive(rev.id)}
+                          disabled={pending}
+                          className="glass-panel text-text-muted rounded-card hover:text-text px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50"
+                        >
+                          Arquivar
+                        </button>
+                      </div>
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
         </Table>
       )}
     </section>

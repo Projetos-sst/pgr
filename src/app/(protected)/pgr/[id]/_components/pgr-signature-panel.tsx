@@ -7,27 +7,11 @@ import {
   createPgrSignatureRequestAction,
   getPgrSignatureViewAction,
 } from "@/shared/server/actions/pgr/pgr-signature";
-import type {
-  PgrSignatureState,
-  PgrSignatureView,
-} from "@/shared/domains/pgr/pgr-signature";
+import { pgrSignatureLifecycle } from "@/shared/domains/documents/lifecycle";
+import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
-const STATE_LABEL: Record<PgrSignatureState, string> = {
-  none: "Sem solicitação",
-  pending: "Aguardando assinatura",
-  signed: "Assinado",
-  expired: "Expirado",
-  cancelled: "Cancelado",
-};
-
-const STATE_CLASS: Record<PgrSignatureState, string> = {
-  none: "bg-black/5 text-text-muted",
-  pending: "bg-amber-500/15 text-amber-700",
-  signed: "bg-emerald-500/15 text-emerald-700",
-  expired: "bg-red-500/15 text-red-700",
-  cancelled: "bg-black/5 text-text-muted",
-};
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 
 /**
  * Painel protegido de assinatura do PGR estilizado com o redesign.
@@ -144,15 +128,11 @@ export function PgrSignaturePanel({
             documento
           </p>
         </div>
-        <span
-          className={`inline-flex items-center rounded-full px-3.5 py-1 text-xs font-bold ${STATE_CLASS[state]}`}
-        >
-          {isSigned
-            ? isPublished
-              ? `Assinado e Publicado · ${signerName ?? ""}`
-              : `Assinado (Aguardando publicação) · ${signerName ?? ""}`
-            : STATE_LABEL[state]}
-        </span>
+        <DocumentStatusBadge
+          {...pgrSignatureLifecycle(state, isPublished)}
+          subject="PGR"
+          data-testid="pgr-signature-state"
+        />
       </div>
 
       <div className="flex flex-wrap gap-3">

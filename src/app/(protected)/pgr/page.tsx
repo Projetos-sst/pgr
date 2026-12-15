@@ -1,10 +1,7 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
 import { todayInSaoPaulo } from "@/shared/dates";
-import {
-  classifyDocumentValidity,
-  type DocumentValidityStatus,
-} from "@/shared/domains/documents/validity";
+import { classifyDocumentValidity } from "@/shared/domains/documents/validity";
 import {
   pgrRegistrationTypeSchema,
   pgrRegistrationTypeLabel,
@@ -28,6 +25,7 @@ import {
   ToolbarSearch,
   ToolbarSelect,
 } from "../_ui/data-list";
+import { ValidityBadge } from "../_ui/validity-badge";
 import { DeletePgr } from "./_components/delete-pgr";
 
 /** Ícone lápis (editar) — mesma moldura do EditIconLink (olho). */
@@ -60,14 +58,6 @@ export const dynamic = "force-dynamic";
 const TEMPLATE = "1fr 1fr 1.5fr 1.6fr 1.5fr 1.2fr 110px";
 
 const brDate = (d: string | null) => (d ? d.split("-").reverse().join("/") : "—");
-
-/** Cor da Validade derivada na leitura (verde/âmbar/vermelho/cinza). */
-const VALIDITY_COLOR: Record<DocumentValidityStatus, string> = {
-  ok: "text-accent-green font-semibold",
-  due_soon: "text-accent-amber-strong font-semibold",
-  expired: "text-danger font-semibold",
-  no_expiry: "text-text-subtle",
-};
 
 const TYPE_OPTIONS = pgrRegistrationTypeSchema.options.map((value) => ({
   value,
@@ -187,15 +177,19 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
                 ]}
               />
               {rows.map((row, i) => {
-                const validity = classifyDocumentValidity(row.validUntil, {
-                  today,
-                  dueWindowDays: 30,
-                });
+                // Validade com texto, não só cor (F8 · P6). Sem data, só "—": a ausência
+                // nunca vira "Válido".
+                const validity = row.validUntil
+                  ? classifyDocumentValidity(row.validUntil, { today, dueWindowDays: 30 })
+                  : null;
                 return (
                   <GridRow key={row.id} template={TEMPLATE} striped={i % 2 === 1}>
                     <Cell>{brDate(row.issuedAt)}</Cell>
-                    <Cell className={VALIDITY_COLOR[validity]}>
-                      {brDate(row.validUntil)}
+                    <Cell className={validity ? undefined : "text-text-subtle"}>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        {brDate(row.validUntil)}
+                        {validity ? <ValidityBadge status={validity} /> : null}
+                      </span>
                     </Cell>
                     <Cell className={row.workUnitName ? undefined : "text-text-subtle"}>
                       {row.workUnitName ?? "—"}
