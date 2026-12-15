@@ -53,7 +53,7 @@ export const NAV: NavEntry[] = [
     items: [
       { href: "/pgr", label: "PGR", iconName: "alert-triangle", area: "safety" },
       { href: "/pgr-basic-offer", label: "Oferta de PGR básico", iconName: "file-text" },
-      { href: "/esocial", label: "eSocial (SST)", iconName: "file-text" },
+      { href: "/esocial", label: "eSocial — eventos SST", iconName: "file-text" },
       { href: "/reports", label: "Relatórios em PDF", iconName: "file-check" },
     ],
   },
@@ -63,7 +63,7 @@ export const NAV: NavEntry[] = [
     iconName: "user-plus",
     items: [
       { href: "/companies", label: "Empresas", iconName: "building" },
-      { href: "/work-units", label: "Unidades de Obra", iconName: "map-pin" },
+      { href: "/work-units", label: "Unidades de obra", iconName: "map-pin" },
       { href: "/job-roles", label: "Funções", iconName: "briefcase-user" },
       { href: "/ges", label: "GES", iconName: "layers" },
       { href: "/employees", label: "Funcionários", iconName: "users" },
@@ -71,7 +71,7 @@ export const NAV: NavEntry[] = [
       { href: "/vehicles", label: "Veículos", iconName: "car" },
       {
         href: "/form-controls",
-        label: "Controle de Formulários",
+        label: "Controle de formulários",
         iconName: "file-check",
       },
     ],
@@ -83,14 +83,18 @@ export const NAV: NavEntry[] = [
     area: "safety",
     items: [
       { href: "/risks", label: "Riscos", iconName: "alert-triangle" },
-      { href: "/risk-methodology", label: "Metodologia de Risco", iconName: "sliders" },
+      {
+        href: "/risk-methodology",
+        label: "Metodologia de Avaliação de Riscos",
+        iconName: "sliders",
+      },
       { href: "/risk-audits", label: "Auditorias de Risco", iconName: "clipboard-check" },
-      { href: "/incidents", label: "Gestão de Incidentes", iconName: "alert-circle" },
+      { href: "/incidents", label: "Incidentes", iconName: "alert-circle" },
       { href: "/action-plans", label: "Gestão de Planos de Ação", iconName: "calendar" },
       { href: "/service-orders", label: "Gestão de OS", iconName: "file-edit" },
       {
         href: "/work-permits",
-        label: "Permissões de trabalho",
+        label: "Permissões de trabalho (PT)",
         iconName: "check-circle",
       },
       {
@@ -116,7 +120,11 @@ export const NAV: NavEntry[] = [
             label: "Conformidade por função",
             iconName: "check-square",
           },
-          { href: "/training-expiry", label: "Vencimentos", iconName: "clock" },
+          {
+            href: "/training-expiry",
+            label: "Vencimento de Treinamentos",
+            iconName: "clock",
+          },
         ],
       },
       {
@@ -128,9 +136,21 @@ export const NAV: NavEntry[] = [
             label: "Planos de Inspeção",
             iconName: "clipboard-list",
           },
-          { href: "/vehicular-inspections", label: "Veiculares", iconName: "car" },
-          { href: "/safety-inspections", label: "Segurança", iconName: "shield" },
-          { href: "/equipment-inspections", label: "Equipamentos", iconName: "wrench" },
+          {
+            href: "/vehicular-inspections",
+            label: "Inspeções Veiculares",
+            iconName: "car",
+          },
+          {
+            href: "/safety-inspections",
+            label: "Inspeções de Segurança",
+            iconName: "shield",
+          },
+          {
+            href: "/equipment-inspections",
+            label: "Inspeções de equipamentos",
+            iconName: "wrench",
+          },
         ],
       },
       {
@@ -139,12 +159,12 @@ export const NAV: NavEntry[] = [
         children: [
           {
             href: "/psychosocial/campaigns",
-            label: "Campanhas de avaliação",
+            label: "Campanhas Psicossociais",
             iconName: "heart",
           },
           {
             href: "/psychosocial/risk-factors",
-            label: "Fatores de risco",
+            label: "Fatores de risco psicossociais",
             iconName: "heart",
           },
         ],
@@ -175,12 +195,12 @@ export const NAV: NavEntry[] = [
       },
       {
         href: "/incidents",
-        label: "Incidentes, acidentes e CAT",
+        label: "Incidentes",
         iconName: "alert-circle",
       },
       {
         href: "/psychosocial/campaigns",
-        label: "Avaliação psicossocial",
+        label: "Campanhas Psicossociais",
         iconName: "heart",
       },
     ],

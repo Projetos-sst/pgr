@@ -59,7 +59,7 @@ export default async function TrainingCatalogPage({
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
       <PageHeader
         icon={<TrainingIcon />}
-        title="Treinamentos"
+        title="Catálogo de treinamentos"
         description="Cursos e capacitações obrigatórias por Norma Regulamentadora"
       />
 

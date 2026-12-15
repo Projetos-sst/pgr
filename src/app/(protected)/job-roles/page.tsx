@@ -60,7 +60,7 @@ export default async function JobRolesPage({
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
       <PageHeader
         icon={<JobRoleIcon />}
-        title="Funções (Cargos)"
+        title="Funções"
         description="Cargos ocupacionais por empresa, com CBO"
       />
 

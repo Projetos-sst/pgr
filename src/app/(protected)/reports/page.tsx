@@ -13,7 +13,7 @@ export default async function RelatoriosPage() {
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
-        title="Relatórios"
+        title="Relatórios em PDF"
         description="Gere e baixe documentos consolidados da organização."
       />
 

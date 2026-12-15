@@ -183,3 +183,24 @@ describe("menu por papel (F8 · P8, G-01)", () => {
     expect(homeHrefFor("collaborator")).toBe("/dashboard");
   });
 });
+
+describe("nomes únicos (F8 · P8, G-37)", () => {
+  it("dá o mesmo rótulo a um destino repetido em mais de um menu", () => {
+    const labelsByHref = new Map<string, Set<string>>();
+    const add = (href: string, label: string) =>
+      labelsByHref.set(href, (labelsByHref.get(href) ?? new Set()).add(label));
+    for (const entry of NAV) {
+      if (entry.kind === "link") {
+        add(entry.href, entry.label);
+        continue;
+      }
+      for (const item of entry.items) {
+        if (item.href) add(item.href, item.label);
+        for (const child of item.children ?? []) add(child.href, child.label);
+      }
+    }
+
+    const divergent = [...labelsByHref].filter(([, labels]) => labels.size > 1);
+    expect(divergent).toEqual([]);
+  });
+});
