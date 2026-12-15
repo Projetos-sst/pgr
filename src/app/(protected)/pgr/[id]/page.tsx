@@ -16,16 +16,19 @@ import { derivePgrEpiRelation } from "@/shared/domains/pgr/epi-relation";
 import { todayInSaoPaulo } from "@/shared/dates";
 
 import { PgrEditorTabs } from "./_components/pgr-editor-tabs";
+import { parsePgrEditorTab } from "./_components/pgr-editor-tab";
 
 export const dynamic = "force-dynamic";
 
 export default async function PgrDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
 
   const pgrResult = await getPgrAction(id);
   if (!pgrResult.ok) notFound();
@@ -111,6 +114,7 @@ export default async function PgrDetailPage({
         }
         nr18Checklist={nr18}
         epiRelation={epiRelation}
+        initialTab={parsePgrEditorTab(sp.tab)}
       />
     </div>
   );

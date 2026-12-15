@@ -27,6 +27,7 @@ import {
   TextField,
 } from "../../_ui/form";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { companyAfterSave } from "../../_ui/after-save";
 
 const RISK_GRADE_OPTIONS = [1, 2, 3, 4].map((n) => ({
   value: String(n),
@@ -92,10 +93,13 @@ function addressFrom(company?: Company): AddressValue {
 export function CompanyForm({
   company,
   logoUrl = null,
+  onboarding = false,
 }: {
   company?: Company;
   /** URL assinada do logo já persistido (calculada no server, ver edit/page.tsx). */
   logoUrl?: string | null;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -181,7 +185,13 @@ export function CompanyForm({
         ? await updateCompanyAction(company.id, input)
         : await createCompanyAction(input);
       if (result.ok) {
-        router.push("/companies");
+        router.push(
+          companyAfterSave({
+            mode: company ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+          }),
+        );
         router.refresh();
         return;
       }

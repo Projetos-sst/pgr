@@ -25,7 +25,7 @@ export default async function NewCompanyPage({
         description="Empresa-cliente do escritório — raiz da cadeia do PGR"
       />
       <OnboardingTip stepKey="companies" show={sp.onboarding === "1"} />
-      <CompanyForm />
+      <CompanyForm onboarding={sp.onboarding === "1"} />
     </div>
   );
 }

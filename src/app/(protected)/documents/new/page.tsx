@@ -2,6 +2,9 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listFolderTreeAction } from "@/shared/server/actions/documents/folders";
 
 import { PageHeader } from "../../_ui/list";
+// `returnTo` vem da URL: só caminho interno conhecido (o filtro local antigo deixava
+// passar `/\evil.com`, que o navegador lê como `//evil.com`).
+import { safeReturnTo } from "../../_ui/safe-return-to";
 import { DocumentUploadForm } from "../_components/document-upload-form";
 
 export const dynamic = "force-dynamic";
@@ -14,12 +17,6 @@ type SearchParams = Promise<{
   returnTo?: string;
   returnLabel?: string;
 }>;
-
-/** Só aceita retorno interno — `returnTo` vem da URL e não pode virar open redirect. */
-function safeReturnTo(value: string | undefined): string | null {
-  if (!value) return null;
-  return value.startsWith("/") && !value.startsWith("//") ? value : null;
-}
 
 export default async function NewDocumentPage({
   searchParams,

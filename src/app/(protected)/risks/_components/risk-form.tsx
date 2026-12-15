@@ -42,6 +42,7 @@ import {
   AiSaveConfirm,
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
+import { riskAfterSave } from "../../_ui/after-save";
 
 const AGENT_TYPE_OPTIONS = riskAgentTypeSchema.options.map((v) => ({
   value: v,
@@ -74,10 +75,13 @@ export function RiskForm({
   companies,
   riskId,
   initial,
+  onboarding = false,
 }: {
   companies: CompanyOption[];
   riskId?: string;
   initial?: RiskFormInitial;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -225,7 +229,13 @@ export function RiskForm({
         ? await updateRiskAction(riskId, input)
         : await createRiskAction(input);
       if (result.ok) {
-        router.push("/risks");
+        router.push(
+          riskAfterSave({
+            mode: riskId ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+          }),
+        );
         router.refresh();
         return;
       }

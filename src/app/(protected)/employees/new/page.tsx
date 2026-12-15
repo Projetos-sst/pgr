@@ -28,7 +28,7 @@ export default async function NewEmployeePage({
         backLabel="Voltar para funcionários"
       />
       <OnboardingTip stepKey="employees" show={sp.onboarding === "1"} />
-      <EmployeeForm companies={companies} />
+      <EmployeeForm companies={companies} onboarding={sp.onboarding === "1"} />
     </div>
   );
 }

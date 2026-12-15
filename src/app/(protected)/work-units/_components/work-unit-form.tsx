@@ -27,6 +27,7 @@ import {
   TextField,
 } from "../../_ui/form";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { workUnitAfterSave } from "../../_ui/after-save";
 
 const TYPE_OPTIONS = WORK_UNIT_TYPES.map((t) => ({
   value: t,
@@ -65,11 +66,17 @@ export function WorkUnitForm({
   companies,
   workUnit,
   initialCompanyId,
+  onboarding = false,
+  returnTo = null,
 }: {
   companies: CompanyOption[];
   workUnit?: WorkUnit;
   /** Empresa pré-selecionada na criação (ex.: vinda do aviso do GES). */
   initialCompanyId?: string;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de salvar, segue para o GES. */
+  onboarding?: boolean;
+  /** Caminho interno já validado (`safeReturnTo`) de quem pediu a unidade nova. */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -124,7 +131,14 @@ export function WorkUnitForm({
         ? await updateWorkUnitAction(workUnit.id, input)
         : await createWorkUnitAction(input);
       if (result.ok) {
-        router.push("/work-units");
+        router.push(
+          workUnitAfterSave({
+            mode: workUnit ? "update" : "create",
+            companyId: result.data.companyId,
+            onboarding,
+            returnTo,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -251,7 +265,7 @@ export function WorkUnitForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href="/work-units" />
+        <CancelLink href={returnTo ?? "/work-units"} />
         <SubmitButton
           pending={pending}
           label={workUnit ? "Salvar alterações" : "Criar unidade"}

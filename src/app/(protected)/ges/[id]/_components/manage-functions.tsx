@@ -14,6 +14,7 @@ import type { GesJobRoleItem, JobRoleOption } from "@/shared/domains/pgr/ges";
 import { GES_FIELD_HINTS } from "@/shared/domains/pgr/field-hints";
 
 import { FieldHint } from "../../../_ui/field-hint";
+import { withOnboarding } from "../../../_ui/after-save";
 
 type ListState<T> =
   | { status: "loading" }
@@ -23,9 +24,12 @@ type ListState<T> =
 export function ManageFunctions({
   gesId,
   companyId,
+  onboarding = false,
 }: {
   gesId: string;
   companyId: string;
+  /** GES aberto pela Trilha (`?onboarding=1`): a volta da função nova mantém a Trilha. */
+  onboarding?: boolean;
 }) {
   const [linkedState, setLinkedState] = useState<ListState<GesJobRoleItem>>({
     status: "loading",
@@ -71,7 +75,9 @@ export function ManageFunctions({
   // A função nova já nasce vinculada a este GES (o formulário de função aceita o GES).
   const newJobRoleHref = `/job-roles/new?companyId=${encodeURIComponent(
     companyId,
-  )}&gesId=${encodeURIComponent(gesId)}`;
+  )}&gesId=${encodeURIComponent(gesId)}&returnTo=${encodeURIComponent(
+    `${withOnboarding(`/ges/${gesId}/edit`, onboarding)}#funcoes`,
+  )}`;
 
   function addLink() {
     if (!newJobRoleId) return;
@@ -117,7 +123,7 @@ export function ManageFunctions({
   }
 
   return (
-    <section className="glass-card flex flex-col gap-4 p-4">
+    <section id="funcoes" className="glass-card flex scroll-mt-24 flex-col gap-4 p-4">
       <header className="flex items-center justify-between">
         <h2 className="text-text text-lg font-semibold">Funções vinculadas</h2>
         <span className="text-text-muted text-sm">

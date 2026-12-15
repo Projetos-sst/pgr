@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -37,6 +38,7 @@ import {
 } from "../../_ui/form";
 import { stepsWithError } from "../../_ui/form-steps";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { employeeAfterSave } from "../../_ui/after-save";
 
 function addressFrom(source?: Employee | null): AddressValue {
   return {
@@ -97,11 +99,14 @@ export function EmployeeForm({
   companies,
   employee,
   photoUrl = null,
+  onboarding = false,
 }: {
   companies: CompanyOption[];
   employee?: Employee;
   /** URL assinada da foto já persistida (calculada no server, ver edit/page.tsx). */
   photoUrl?: string | null;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de salvar, volta para a Trilha. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -114,6 +119,10 @@ export function EmployeeForm({
   const [jobRoleId, setJobRoleId] = useState(employee?.jobRoleId ?? "");
   const [gesOptions, setGesOptions] = useState<Option[]>([]);
   const [functionOptions, setFunctionOptions] = useState<JobRoleOption[]>([]);
+  // Só afirma "sem GES"/"sem funções" depois de uma leitura bem-sucedida (erro ≠ vazio).
+  const [gesLoadedFor, setGesLoadedFor] = useState<string | null>(null);
+  const [functionsLoadedFor, setFunctionsLoadedFor] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const [address, setAddress] = useState<AddressValue>(addressFrom(employee));
   const [step, setStep] = useState(0);
 
@@ -165,11 +174,12 @@ export function EmployeeForm({
       setGesOptions(
         result.ok ? result.data.rows.map((g) => ({ id: g.id, name: g.name })) : [],
       );
+      setGesLoadedFor(result.ok ? companyId : null);
     })();
     return () => {
       active = false;
     };
-  }, [companyId]);
+  }, [companyId, reloadKey]);
 
   useEffect(() => {
     if (!gesId) return;
@@ -178,11 +188,17 @@ export function EmployeeForm({
       const result = await listGesFunctionsAction(gesId);
       if (!active) return;
       setFunctionOptions(result.ok ? result.data : []);
+      setFunctionsLoadedFor(result.ok ? gesId : null);
     })();
     return () => {
       active = false;
     };
-  }, [gesId]);
+  }, [gesId, reloadKey]);
+
+  const companyWithoutGes =
+    companyId !== "" && gesLoadedFor === companyId && gesOptions.length === 0;
+  const gesWithoutFunctions =
+    gesId !== "" && functionsLoadedFor === gesId && functionOptions.length === 0;
 
   function selectCompany(value: string) {
     setCompanyId(value);
@@ -235,7 +251,13 @@ export function EmployeeForm({
         ? await updateEmployeeAction(employee.id, input)
         : await createEmployeeAction(input);
       if (result.ok) {
-        router.push("/employees");
+        router.push(
+          employeeAfterSave({
+            mode: employee ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -343,6 +365,35 @@ export function EmployeeForm({
           }
           error={errors.jobRoleId}
         />
+        {companyWithoutGes || gesWithoutFunctions ? (
+          // G-13: seletor vazio explica e oferece o cadastro. Abre em outra aba para não
+          // perder o que já foi digitado aqui; "Atualizar" relê GES e funções.
+          <p className="rounded-field border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-[13px] text-amber-800 sm:col-span-full">
+            {companyWithoutGes
+              ? "Esta empresa ainda não tem GES. O funcionário pode ser salvo sem GES e vinculado depois."
+              : "Este GES ainda não tem funções vinculadas. O funcionário pode ser salvo sem função e vinculado depois."}{" "}
+            <Link
+              href={
+                companyWithoutGes
+                  ? `/ges/new?companyId=${encodeURIComponent(companyId)}`
+                  : `/ges/${encodeURIComponent(gesId)}/edit#funcoes`
+              }
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold underline"
+            >
+              {companyWithoutGes ? "Cadastrar GES" : "Vincular funções ao GES"}
+              <span className="sr-only"> (abre em nova aba)</span>
+            </Link>{" "}
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="font-semibold underline"
+            >
+              Atualizar
+            </button>
+          </p>
+        ) : null}
         <TextField
           label="Matrícula"
           name="registration"

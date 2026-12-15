@@ -36,6 +36,7 @@ export default async function NewServiceOrderPage({
       />
       <OnboardingTip stepKey="serviceOrders" show={sp.onboarding === "1"} />
       <ServiceOrderForm
+        onboarding={sp.onboarding === "1"}
         employees={employees}
         workUnits={workUnits}
         initial={{

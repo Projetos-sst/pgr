@@ -21,8 +21,9 @@ import { PgrRevisionsTab } from "./pgr-revisions-tab";
 import { PgrConsolidatedTab } from "./pgr-consolidated-tab";
 import { PgrSignaturePanel } from "./pgr-signature-panel";
 import { PgrDocumentsTab } from "./pgr-documents-tab";
+import type { PgrEditorTab } from "./pgr-editor-tab";
 
-type TabKey = "basic" | "ges" | "consolidated" | "revisions" | "signature" | "documents";
+type TabKey = PgrEditorTab;
 
 interface StepItem {
   key: TabKey;
@@ -51,6 +52,7 @@ export function PgrEditorTabs({
   technicianDocumentsTotal,
   nr18Checklist,
   epiRelation,
+  initialTab = "basic",
 }: {
   pgrId: string;
   pgr: Pgr;
@@ -70,9 +72,11 @@ export function PgrEditorTabs({
   nr18Checklist: Nr18ChecklistSummary | null;
   /** Relação de EPIs derivada do cadastro (#48) — nunca digitada. */
   epiRelation: PgrEpiRelationItem[];
+  /** Aba pedida pela URL (`?tab=`, já validada); bloqueada cai na Identificação. */
+  initialTab?: TabKey;
 }) {
   const router = useRouter();
-  const [active, setActive] = useState<TabKey>("basic");
+  const [requested, setActive] = useState<TabKey>(initialTab);
   const [lockNotice, setLockNotice] = useState<string | null>(null);
   const [liveSignature, setLiveSignature] = useState<PgrSignatureView | undefined>(
     signature,
@@ -220,6 +224,11 @@ export function PgrEditorTabs({
     },
     documentsStep,
   ];
+
+  // A aba pedida (URL ou clique) só abre se estiver liberada; senão, a Identificação.
+  const active: TabKey = steps.find((s) => s.key === requested)?.unlocked
+    ? requested
+    : "basic";
 
   function handlePublish() {
     startPublishTransition(async () => {

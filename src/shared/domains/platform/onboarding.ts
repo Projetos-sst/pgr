@@ -128,6 +128,9 @@ const PGR_SERVICE_REQUIREMENT: TrailRequirement = {
  * `essential` é a cadeia núcleo do PGR — só ela conta para `percent`/`allDone`/o badge.
  * `bonus` cobre módulos de alto uso fora dessa cadeia (EPI, ordem de serviço).
  *
+ * Ordem (F8 · P3, D-3/U-13): GES e funções antes do funcionário, para o funcionário já
+ * nascer com GES e função. É só a ordem sugerida: o funcionário continua sem depender do GES.
+ *
  * Estado de cada passo (F8 · P2): `deriveTrail` com o ator, a área e os pré-requisitos
  * abaixo. `dependsOn` lista só pré-requisitos reais (o formulário do passo não funciona
  * sem eles), não a ordem sugerida.
@@ -150,7 +153,7 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         optional: ["companies.cnpj"],
       },
       {
-        text: "A empresa nova começa sem serviços: depois de cadastrá-la, o administrador do escritório habilita o PGR em Serviços da empresa.",
+        text: "A empresa nova começa sem serviços: ao salvar, o app abre os Serviços da empresa, onde o administrador do escritório habilita o PGR.",
       },
     ],
     href: "/companies/new?onboarding=1",
@@ -169,7 +172,7 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       "Empresa nova começa sem serviços. Riscos e PGR só aparecem para as empresas com o serviço PGR habilitado.",
     tips: [
       {
-        text: "Só o administrador do escritório habilita serviços: em Empresas, use “Gerenciar serviços” na linha da empresa.",
+        text: "Só o administrador do escritório habilita serviços, nos Serviços da empresa (em Empresas, “Gerenciar serviços” na linha da empresa).",
       },
       {
         text: "Habilite o PGR para cadastrar riscos e criar o documento PGR da empresa. A Medicina do Trabalho é habilitada à parte.",
@@ -214,30 +217,6 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
     ctaLabel: "Abrir formulário",
   },
   {
-    key: "employees",
-    form: "employees",
-    group: "essential",
-    title: "Cadastrar um funcionário",
-    description:
-      "Os trabalhadores expostos da empresa-cliente. Cada funcionário fica ligado a uma empresa e, opcionalmente, a um GES e uma função.",
-    tips: [
-      {
-        text: "Empresa, nome completo e CPF são obrigatórios; os demais dados pessoais podem ser completados depois.",
-        requires: ["employees.companyId", "employees.fullName", "employees.cpf"],
-      },
-      {
-        text: "GES e função são opcionais aqui. Depois de montar o GES (próximo passo), volte ao funcionário para vinculá-los.",
-        optional: ["employees.gesId", "employees.jobRoleId"],
-      },
-    ],
-    href: "/employees/new?onboarding=1",
-    count: "employees",
-    actor: "office",
-    facts: ["registry"],
-    dependsOn: ["companies"],
-    ctaLabel: "Abrir formulário",
-  },
-  {
     key: "ges",
     form: "ges",
     group: "essential",
@@ -250,10 +229,10 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         requires: ["ges.companyId", "ges.workUnitId", "ges.name"],
       },
       {
-        text: "Se a empresa escolhida ainda não tiver unidade de obra, o formulário mostra o link para cadastrar uma.",
+        text: "Se a empresa escolhida ainda não tiver unidade de obra, o formulário mostra o link para cadastrar uma; salvar a unidade traz você de volta ao GES.",
       },
       {
-        text: "Um GES agrupa funções que compartilham o mesmo tipo de exposição a risco. Depois de salvar, abra a edição do GES para associar as funções e a quantidade de trabalhadores expostos.",
+        text: "Um GES agrupa funções que compartilham o mesmo tipo de exposição a risco. Ao salvar, o GES abre direto em “Funções vinculadas”: associe as funções e a quantidade de trabalhadores expostos.",
       },
     ],
     href: "/ges/new?onboarding=1",
@@ -261,6 +240,30 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
     actor: "office",
     facts: ["registry"],
     dependsOn: ["workUnits"],
+    ctaLabel: "Abrir formulário",
+  },
+  {
+    key: "employees",
+    form: "employees",
+    group: "essential",
+    title: "Cadastrar um funcionário",
+    description:
+      "Os trabalhadores expostos da empresa-cliente. Cada funcionário fica ligado a uma empresa e, opcionalmente, a um GES e uma função.",
+    tips: [
+      {
+        text: "Empresa, nome completo e CPF são obrigatórios; os demais dados pessoais podem ser completados depois.",
+        requires: ["employees.companyId", "employees.fullName", "employees.cpf"],
+      },
+      {
+        text: "GES e função são opcionais, mas com o GES e as funções já montados (passo anterior) o funcionário nasce vinculado a eles; dá para vincular depois.",
+        optional: ["employees.gesId", "employees.jobRoleId"],
+      },
+    ],
+    href: "/employees/new?onboarding=1",
+    count: "employees",
+    actor: "office",
+    facts: ["registry"],
+    dependsOn: ["companies"],
     ctaLabel: "Abrir formulário",
   },
   {
@@ -283,7 +286,7 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         requires: ["risks.agentType", "risks.description"],
       },
       {
-        text: "Depois de criar o risco, abra o detalhe dele e use “Medidas de controle”.",
+        text: "As medidas de controle de cada risco ficam no detalhe dele e na ação “Medidas de controle” da linha, na lista de riscos.",
       },
     ],
     href: "/risks/new?onboarding=1",

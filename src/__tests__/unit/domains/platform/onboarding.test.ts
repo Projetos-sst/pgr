@@ -19,17 +19,25 @@ function step(p: ReturnType<typeof trailProgress>, key: string) {
 
 describe("passos do recorte Escritório", () => {
   it("cadeia essencial na ordem, com o serviço e a unidade de obra", () => {
+    // F8 · P3 (D-3/U-13): GES antes do funcionário.
     expect(
       ONBOARDING_STEPS.filter((s) => s.group === "essential").map((s) => s.key),
     ).toEqual([
       "companies",
       "service_enabled",
       "workUnits",
-      "employees",
       "ges",
+      "employees",
       "risks",
       "pgrs",
     ]);
+  });
+
+  it("com a unidade de obra pronta, o próximo passo é o GES, não o funcionário", () => {
+    const p = trailProgress({ companies: 1, enabledServices: 1, workUnits: 1 });
+    expect(p.next).toBe("ges");
+    // O funcionário continua sem depender do GES (D-3): é só a ordem sugerida.
+    expect(step(p, "employees").status).toBe("todo");
   });
 });
 
