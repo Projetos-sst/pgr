@@ -259,6 +259,29 @@ describe("lista de empresas", () => {
     expect(mockedTrail).not.toHaveBeenCalled();
   });
 
+  // Revisão P4 · P2-4: a página aberta e a empresa aberta sobrevivem aos dois links.
+  it("paginação preserva a empresa aberta; o link da empresa preserva a página", async () => {
+    const rows = [summary(A, "Alfa Fictícia", DRAFT), summary(B, "Beta Fictícia", {})];
+    mockedList.mockResolvedValue({ ok: true, data: { rows, total: 45 } });
+    mockedTrail.mockResolvedValue({
+      ok: true,
+      data: companyTrail(A, "Alfa Fictícia", DRAFT),
+    });
+    await renderPage({ page: "2", company: A });
+    expect(screen.getByRole("link", { name: "Beta Fictícia" })).toHaveAttribute(
+      "href",
+      `/getting-started?page=2&company=${B}#trilha-da-empresa`,
+    );
+    expect(screen.getByRole("link", { name: "← Anteriores" })).toHaveAttribute(
+      "href",
+      `/getting-started?company=${A}#empresas`,
+    );
+    expect(screen.getByRole("link", { name: "Próximas →" })).toHaveAttribute(
+      "href",
+      `/getting-started?page=3&company=${A}#empresas`,
+    );
+  });
+
   it("com uma empresa só, a trilha dela já abre", async () => {
     listOf(summary(A, "Alfa Fictícia", DRAFT));
     mockedTrail.mockResolvedValue({

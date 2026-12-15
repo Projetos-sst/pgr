@@ -13,8 +13,26 @@ import type {
 import { PgrReadinessCheck } from "./pgr-readiness-check";
 import { TrailProgressBar, TrailStepList } from "./trail-step-card";
 
-export const companyTrailHref = (companyId: string) =>
-  `/getting-started?company=${encodeURIComponent(companyId)}#trilha-da-empresa`;
+/**
+ * Link de `/getting-started` que preserva a página da lista e a empresa aberta (revisão da
+ * P4, P2-4): trocar de página não fecha a empresa, e abrir uma empresa não volta à página 1.
+ */
+function gettingStartedHref(
+  { page, company }: { page?: number; company?: string },
+  hash: string,
+): string {
+  const params = new URLSearchParams();
+  if (page !== undefined && page > 1) params.set("page", String(page));
+  if (company) params.set("company", company);
+  const query = params.toString();
+  return `/getting-started${query ? `?${query}` : ""}#${hash}`;
+}
+
+export const companyTrailHref = (companyId: string, page?: number) =>
+  gettingStartedHref({ page, company: companyId }, "trilha-da-empresa");
+
+const companiesPageHref = (page: number, company?: string) =>
+  gettingStartedHref({ page: Math.max(page, 1), company }, "empresas");
 
 /** Rótulo curto do estado de um serviço na lista de empresas. */
 function serviceLabel(track: TrailTrackBrief): string {
@@ -62,7 +80,7 @@ export function TrailCompanyList({
             className="glass-panel flex flex-col gap-2 rounded-2xl border border-white/60 p-4 sm:flex-row sm:items-center sm:justify-between"
           >
             <Link
-              href={companyTrailHref(row.companyId)}
+              href={companyTrailHref(row.companyId, pageNumber)}
               aria-current={row.companyId === selectedId ? "true" : undefined}
               className="font-bold text-[#1b1f2e] underline-offset-2 hover:underline aria-[current=true]:text-[#5b63f5]"
             >
@@ -85,17 +103,13 @@ export function TrailCompanyList({
       {lastPage > 1 ? (
         <nav aria-label="Páginas de empresas" className="flex items-center gap-3 text-xs">
           {pageNumber > 1 ? (
-            <Link href={`/getting-started?page=${pageNumber - 1}#empresas`}>
-              ← Anteriores
-            </Link>
+            <Link href={companiesPageHref(pageNumber - 1, selectedId)}>← Anteriores</Link>
           ) : null}
           <span>
             Página {pageNumber} de {lastPage}
           </span>
           {pageNumber < lastPage ? (
-            <Link href={`/getting-started?page=${pageNumber + 1}#empresas`}>
-              Próximas →
-            </Link>
+            <Link href={companiesPageHref(pageNumber + 1, selectedId)}>Próximas →</Link>
           ) : null}
         </nav>
       ) : null}

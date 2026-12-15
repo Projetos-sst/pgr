@@ -501,8 +501,9 @@ export function deriveOnboardingProgress(
  */
 export function showOfficeTrailBadge(progress: OnboardingProgress): boolean {
   const office = progress.tracks.find((track) => track.key === "office");
+  // Sem a trilha do Escritório (ou sem a etapa), não há o que apontar: sem badge.
   const firstDocument = office?.steps.find((step) => step.key === "first_document");
-  return firstDocument?.status !== "done";
+  return firstDocument !== undefined && firstDocument.status !== "done";
 }
 
 /**

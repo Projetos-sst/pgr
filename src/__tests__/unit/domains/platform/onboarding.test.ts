@@ -317,4 +317,10 @@ describe("F8 · P4 — recorte Escritório em `tracks` e badge do header (D-11)"
     ).toBe("error");
     expect(showOfficeTrailBadge(progress)).toBe(true);
   });
+
+  // Revisão P4 · Nit-2: sem a trilha do Escritório não há o que apontar.
+  it("sem a trilha do Escritório, o badge não aparece", () => {
+    const progress = trailProgress();
+    expect(showOfficeTrailBadge({ ...progress, tracks: [] })).toBe(false);
+  });
 });
