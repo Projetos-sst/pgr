@@ -14,6 +14,7 @@ import type { GesJobRoleItem, JobRoleOption } from "@/shared/domains/pgr/ges";
 import { GES_FIELD_HINTS } from "@/shared/domains/pgr/field-hints";
 
 import { FieldHint } from "../../../_ui/field-hint";
+import { withOnboarding } from "../../../_ui/after-save";
 
 type ListState<T> =
   | { status: "loading" }
@@ -23,9 +24,12 @@ type ListState<T> =
 export function ManageFunctions({
   gesId,
   companyId,
+  onboarding = false,
 }: {
   gesId: string;
   companyId: string;
+  /** GES aberto pela Trilha (`?onboarding=1`): a volta da função nova mantém a Trilha. */
+  onboarding?: boolean;
 }) {
   const [linkedState, setLinkedState] = useState<ListState<GesJobRoleItem>>({
     status: "loading",
@@ -72,7 +76,7 @@ export function ManageFunctions({
   const newJobRoleHref = `/job-roles/new?companyId=${encodeURIComponent(
     companyId,
   )}&gesId=${encodeURIComponent(gesId)}&returnTo=${encodeURIComponent(
-    `/ges/${gesId}/edit#funcoes`,
+    `${withOnboarding(`/ges/${gesId}/edit`, onboarding)}#funcoes`,
   )}`;
 
   function addLink() {

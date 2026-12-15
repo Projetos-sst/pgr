@@ -43,7 +43,11 @@ export default async function EditGesPage({
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
       <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
       <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
-      <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
+      <ManageFunctions
+        gesId={gesRow.id}
+        companyId={gesRow.companyId}
+        onboarding={sp.onboarding === "1"}
+      />
       <SuggestRisksSection gesId={gesRow.id} />
       <ExposedEmployeesSection gesId={gesRow.id} />
       <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />

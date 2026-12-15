@@ -248,6 +248,20 @@ describe("GES — funções vinculadas", () => {
     );
   });
 
+  it("GES aberto pela Trilha: 'Criar função' volta às funções sem perder a Trilha", async () => {
+    mockedLinked.mockResolvedValue({ ok: true, data: [] });
+    mockedAvailable.mockResolvedValue({ ok: true, data: [] });
+    await act(async () => {
+      render(<ManageFunctions gesId={GES_ID} companyId={A.id} onboarding />);
+    });
+
+    expect(screen.getByRole("link", { name: "Criar função" })).toHaveAttribute(
+      "href",
+      `/job-roles/new?companyId=${A.id}&gesId=${GES_ID}` +
+        `&returnTo=${encodeURIComponent(`/ges/${GES_ID}/edit?onboarding=1#funcoes`)}`,
+    );
+  });
+
   it("falha de leitura: alerta com Tentar novamente; nem 'nenhuma função' nem CTA", async () => {
     mockedLinked.mockResolvedValue({
       ok: false,
