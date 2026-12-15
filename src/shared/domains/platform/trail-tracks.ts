@@ -389,10 +389,20 @@ export type PgrApprovalStep = {
  * próximo passo nunca se contradizem.
  */
 export function pgrApprovalStep(facts: TrailFacts): PgrApprovalStep {
-  const situation = approvalSituation(facts);
+  return pgrApprovalStepFor(approvalSituation(facts), count(facts, "refHasAuthor") > 0);
+}
+
+/**
+ * A mesma regra de `pgrApprovalStep`, a partir da situação já conhecida (o editor do PGR lê a
+ * aprovação do próprio PGR, não os fatos agregados da trilha): textos e atores idênticos.
+ */
+export function pgrApprovalStepFor(
+  situation: ApprovalSituation,
+  hasAuthor: boolean,
+): PgrApprovalStep {
   // PGR sem elaborador registrado (dado antigo): qualquer pessoa da equipe corrige.
   const step =
-    situation === "rejected" && count(facts, "refHasAuthor") === 0
+    situation === "rejected" && !hasAuthor
       ? { ...APPROVAL_STEP.rejected, actor: "office" as const }
       : APPROVAL_STEP[situation];
   return { situation, ...step };

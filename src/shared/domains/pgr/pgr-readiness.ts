@@ -169,3 +169,8 @@ export function checkPgrReadiness(
       "Conferência de preenchimento e consistência. Não substitui parecer técnico, assinatura ou verificação de conformidade.",
   };
 }
+
+/** Resultado da conferência como a Server Action e a REST devolvem (com a versão conferida). */
+export type PgrReadinessReport = ReturnType<typeof checkPgrReadiness> & {
+  sourceSha256: string;
+};
