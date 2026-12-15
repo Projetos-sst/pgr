@@ -121,49 +121,54 @@ export default async function BoasVindasPage() {
         </p>
       </div>
 
-      {/* Ações rápidas */}
+      {/* Ações rápidas: só da equipe do escritório. O `client` vê a única ação dele (§8.2) —
+          os atalhos do escritório o levariam a 403 (revisão da P8, P2-1). */}
       <h2 className={eyebrow}>Ações rápidas</h2>
-      <div className="mb-[34px] grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {QUICK_ACTIONS.map((action) => {
-          // Com a Trilha pendente, o destaque é dela (cartão acima), não de "Acessar PGRs".
-          const solid = action.solid && !trailPending;
-          return (
-            <Link
-              key={action.href}
-              href={action.href}
-              className={`${glassCard} group hover:border-primary/40 flex flex-col gap-3.5 transition-colors`}
-            >
-              <span
-                className={
-                  solid
-                    ? "bg-primary flex size-[46px] items-center justify-center rounded-[13px] text-white shadow-[0_6px_16px_rgba(91,99,245,0.4)]"
-                    : "bg-primary-ring text-primary flex size-[46px] items-center justify-center rounded-[13px]"
-                }
-                aria-hidden
+      {isStaff ? (
+        <div className="mb-[34px] grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          {QUICK_ACTIONS.map((action) => {
+            // Com a Trilha pendente, o destaque é dela (cartão acima), não de "Acessar PGRs".
+            const solid = action.solid && !trailPending;
+            return (
+              <Link
+                key={action.href}
+                href={action.href}
+                className={`${glassCard} group hover:border-primary/40 flex flex-col gap-3.5 transition-colors`}
               >
-                {action.icon}
-              </span>
-              <span>
-                <span className="text-text block text-[16px] font-bold">
-                  {action.title}
+                <span
+                  className={
+                    solid
+                      ? "bg-primary flex size-[46px] items-center justify-center rounded-[13px] text-white shadow-[0_6px_16px_rgba(91,99,245,0.4)]"
+                      : "bg-primary-ring text-primary flex size-[46px] items-center justify-center rounded-[13px]"
+                  }
+                  aria-hidden
+                >
+                  {action.icon}
                 </span>
-                <span className="mt-[3px] block text-[13px] text-[#797e96]">
-                  {action.hint}
+                <span>
+                  <span className="text-text block text-[16px] font-bold">
+                    {action.title}
+                  </span>
+                  <span className="mt-[3px] block text-[13px] text-[#797e96]">
+                    {action.hint}
+                  </span>
                 </span>
-              </span>
-              <span
-                aria-hidden
-                className="text-primary mt-auto flex items-center gap-1.5 text-[13px] font-bold"
-              >
-                Abrir
-                <span className="transition-transform group-hover:translate-x-0.5">
-                  →
+                <span
+                  aria-hidden
+                  className="text-primary mt-auto flex items-center gap-1.5 text-[13px] font-bold"
+                >
+                  Abrir
+                  <span className="transition-transform group-hover:translate-x-0.5">
+                    →
+                  </span>
                 </span>
-              </span>
-            </Link>
-          );
-        })}
-      </div>
+              </Link>
+            );
+          })}
+        </div>
+      ) : (
+        <ClientActionCard />
+      )}
 
       {/* Inovações em segurança */}
       <h2 className={eyebrow}>Inovações em segurança</h2>
@@ -341,7 +346,37 @@ function TrailCard({ trail }: { trail: ActionResult<OnboardingProgress> }) {
   );
 }
 
-/** Atalhos do mockup — todos apontam para rotas reais do produto. */
+/**
+ * Cartão do `client` (§8.2 do desenho da F8): a ação que ele de fato faz — indicar quem
+ * autoriza os riscos da empresa dele. `/risk-authorizations` não exige papel do escritório.
+ */
+function ClientActionCard() {
+  return (
+    <Link
+      href="/risk-authorizations"
+      className={`${glassCard} group hover:border-primary/40 mb-[34px] flex max-w-xl flex-col gap-3.5 transition-colors`}
+    >
+      <span>
+        <span className="text-text block text-[16px] font-bold">
+          Indicar quem autoriza os riscos da sua empresa
+        </span>
+        <span className="mt-[3px] block text-[13px] text-[#797e96]">
+          O representante da empresa indica o profissional que autoriza os riscos. Cada
+          indicação vale só para a empresa indicada.
+        </span>
+      </span>
+      <span
+        aria-hidden
+        className="text-primary mt-auto flex items-center gap-1.5 text-[13px] font-bold"
+      >
+        Abrir
+        <span className="transition-transform group-hover:translate-x-0.5">→</span>
+      </span>
+    </Link>
+  );
+}
+
+/** Atalhos do mockup (só escritório) — todos apontam para rotas reais do produto. */
 const QUICK_ACTIONS = [
   {
     href: "/pgr",
