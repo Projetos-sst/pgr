@@ -2127,6 +2127,39 @@ foi **removido**. EPI entregue e não devolvido é EPI em uso, sem prazo: não �
 mesmas chaves de `/notifications` com pendência, lidas num único `select exists(…)` (sem contagens);
 `failed: true` quando não foi possível verificar (o sino mostra "!", nunca "sem avisos").
 
+## Seletor com busca (F8 · P11) — `search*OptionsAction` + `GET /api/v1/<recurso>?q=`
+
+Seletores de formulário com busca no servidor (componente `_ui/combobox.tsx`, padrão WAI-ARIA
+"combobox with listbox popup"). Contrato em `domains/platform/select-options.ts`; consulta em
+cada repositório (`search*Options`), dentro de `withOrg` — tenant da sessão e escopo do
+colaborador pelas policies `*_actor_scope`, como na listagem. **Sem rota nova:** as seis
+listagens abaixo respondem no modo seletor quando a URL traz `q` (mesmo vazio); sem `q`, a
+listagem paginada continua igual.
+
+- **Entrada:** `q` (texto, até 100 caracteres; vazio = primeiras opções), `id` (UUID: resolve o
+  rótulo de um valor já escolhido) e os filtros de contexto da tabela. O contexto **só
+  restringe** (`AND` com o tenant e o escopo); UUID inválido → `422 VALIDATION`.
+- **Busca:** `ILIKE` com `%`, `_` e `\` do usuário escapados (texto literal, nunca curinga),
+  valor sempre como parâmetro; sem normalização de acento (o repositório não tinha). A
+  `?search=` das mesmas listagens passou a escapar os curingas também.
+- **Saída (200):** `{ items: { value, label, description }[], hasMore }`, no máximo 20 itens em
+  ordem alfabética; `hasMore: true` quando há mais (o seletor pede para refinar, nunca corta em
+  silêncio). Outro tenant ou fora do escopo → lista vazia (sem `404`). `client` → `403`.
+
+| Action (`officeAction`, só leitura)               | REST (`GET`, com `q`) | Contexto                           | Busca em                          | `description`                               |
+| ------------------------------------------------- | --------------------- | ---------------------------------- | --------------------------------- | ------------------------------------------- |
+| `pgr/companies.searchCompanyOptionsAction`        | `/api/v1/companies`   | `module` (`pgr`\|`medicine`)       | razão social, nome fantasia, CNPJ | nome fantasia · cidade/UF                   |
+| `pgr/employees.searchEmployeeOptionsAction`       | `/api/v1/employees`   | `companyId`, `gesId`               | nome, matrícula (**nunca CPF**)   | `Matrícula N` · função (sem CPF, sem saúde) |
+| `pgr/ges.searchGesOptionsAction`                  | `/api/v1/ges`         | `companyId`, `workUnitId`          | nome                              | unidade de obra                             |
+| `pgr/work-units.searchWorkUnitOptionsAction`      | `/api/v1/work-units`  | `companyId`                        | nome, nº do contrato              | contrato · empresa (sem `companyId`)        |
+| `pgr/risks.searchRiskOptionsAction`               | `/api/v1/risks`       | `companyId`, `workUnitId`, `gesId` | descrição                         | GES · grupo do agente                       |
+| `inspections/vehicles.searchVehicleOptionsAction` | `/api/v1/vehicles`    | `companyId`                        | placa, marca, modelo              | marca modelo                                |
+
+Exemplos: `GET /api/v1/ges?q=solda&companyId={id}` (só GES da empresa) ·
+`GET /api/v1/employees?q=&id={id}` (rótulo do funcionário escolhido) ·
+`GET /api/v1/companies?q=&module=pgr`. Testes: `__tests__/integration/platform/select-options.test.ts`
+(tenant, escopo, contexto, curingas, limite, sigilo e REST = Action).
+
 ## Rotas de UI (superfície HTTP navegável)
 
 Área autenticada `(protected)` — layout aplica `requireTenantContext`; cada página de CRUD
