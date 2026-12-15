@@ -34,6 +34,8 @@ export type PgrEmissionApproval = {
   canDecide: boolean;
   /** O PGR tem elaborador registrado (sem ele, qualquer pessoa da equipe corrige). */
   hasAuthor: boolean;
+  /** Quem vê é o elaborador registrado (quem corrige o PGR depois de um parecer rejeitado). */
+  isAuthor: boolean;
   /** Há emissão final em vigor gerada da versão atual (mesmo snapshot e template). */
   currentIssueUpToDate: boolean;
 };
@@ -117,8 +119,19 @@ function canActOnApproval(
   approval: PgrEmissionApproval,
 ): boolean {
   if (situation === "unassigned") return approval.canAssign;
-  if (situation === "rejected") return true; // o elaborador (ou a equipe) corrige o PGR
+  // Rejeitado: corrige o elaborador; sem elaborador registrado (dado antigo), a equipe (P4).
+  if (situation === "rejected") return approval.hasAuthor ? approval.isAuthor : true;
   return approval.canDecide;
+}
+
+/**
+ * O pedido de assinatura seria recusado pelo gate da aprovação (`assertPgrApprovalCurrent`)?
+ * Vale também com um pedido já aberto: gerar um novo link passa pelo mesmo gate (revisão P2-1).
+ * Aprovação ilegível → bloqueia (não se oferece uma ação que talvez o servidor recuse).
+ */
+function approvalSignatureBlock(approval: PgrEmissionApproval | null): string | null {
+  if (approval === null) return APPROVAL_UNVERIFIED;
+  return SITUATION[approval.status] ? APPROVAL_BLOCK : null;
 }
 
 export function pgrEmissionView(pgrId: string, facts: PgrEmissionFacts): PgrEmissionView {
@@ -144,7 +157,8 @@ export function pgrEmissionView(pgrId: string, facts: PgrEmissionFacts): PgrEmis
           "O responsável técnico assina pelo link enviado; acompanhe na etapa Assinatura.",
       },
       primary: null,
-      ...none,
+      signatureBlock: approvalSignatureBlock(approval),
+      issueBlock: null,
     };
 
   if (approval === null)

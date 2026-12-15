@@ -99,6 +99,7 @@ function editor(initialTab: ReturnType<typeof parsePgrEditorTab>, withGes: boole
         canAssign: false,
         canDecide: false,
         hasAuthor: true,
+        isAuthor: false,
         currentIssueUpToDate: false,
       }}
       readiness={READY}

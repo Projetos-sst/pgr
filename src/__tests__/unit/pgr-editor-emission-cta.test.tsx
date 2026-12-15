@@ -90,6 +90,7 @@ const approval = (over: Partial<PgrEmissionApproval> = {}): PgrEmissionApproval 
   canAssign: false,
   canDecide: false,
   hasAuthor: true,
+  isAuthor: false,
   currentIssueUpToDate: false,
   ...over,
 });
@@ -217,6 +218,20 @@ describe("aguardando aprovação: o CTA só aparece para quem pode agir", () => 
     expect(screen.queryByRole("button", { name: /Gerar link de assinatura/ })).toBeNull();
     expect(screen.getByTestId("pgr-signature-block")).toHaveTextContent(
       "a assinatura e a emissão conferida esperam o parecer favorável",
+    );
+  });
+});
+
+describe("pedido de assinatura aberto com aprovação desatualizada (revisão P2-1)", () => {
+  it("o botão de novo link some e o motivo aparece", () => {
+    renderEditor({
+      signature: signature("pending"),
+      approval: approval({ status: "stale" }),
+      initialTab: "signature",
+    });
+    expect(screen.queryByRole("button", { name: /novo link de assinatura/ })).toBeNull();
+    expect(screen.getByTestId("pgr-signature-block")).toHaveTextContent(
+      "esperam o parecer favorável",
     );
   });
 });

@@ -30,7 +30,7 @@ export default async function PgrDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ tab?: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
 
   const pgrResult = await getPgrAction(id);
@@ -109,6 +109,9 @@ export default async function PgrDetailPage({
         canAssign: approval.data.permissions.canAssign,
         canDecide: approval.data.permissions.canDecide,
         hasAuthor: approval.data.authorUserId !== null,
+        isAuthor:
+          approval.data.authorUserId !== null &&
+          approval.data.authorUserId === ctx.userId,
         currentIssueUpToDate: hasCurrentIssueForVersion(
           approval.data.issues,
           approval.data.version,

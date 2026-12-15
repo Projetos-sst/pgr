@@ -84,6 +84,7 @@ const NOT_REQUIRED: PgrEmissionApproval = {
   canAssign: false,
   canDecide: false,
   hasAuthor: true,
+  isAuthor: false,
   currentIssueUpToDate: false,
 };
 

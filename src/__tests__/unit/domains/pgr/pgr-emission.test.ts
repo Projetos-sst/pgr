@@ -32,6 +32,7 @@ const approval = (over: Partial<PgrEmissionApproval> = {}): PgrEmissionApproval 
   canAssign: false,
   canDecide: false,
   hasAuthor: true,
+  isAuthor: false,
   currentIssueUpToDate: false,
   ...over,
 });
@@ -103,11 +104,23 @@ describe("pgrEmissionView — CTA primário por estado", () => {
     },
   );
 
-  it("parecer rejeitado → Em conferência; a equipe vê os apontamentos", () => {
-    const v = view({ approval: approval({ status: "rejected" }) });
-    expect(v.stage).toBe("rejected");
-    expect(v.lifecycle).toMatchObject({ state: "checking", actor: "author" });
-    expect(v.primary).toMatchObject({ action: "approval", target: { href: REVIEWS } });
+  it("parecer rejeitado → Em conferência; o CTA é só do elaborador (revisão Nit-1)", () => {
+    const author = view({ approval: approval({ status: "rejected", isAuthor: true }) });
+    expect(author.stage).toBe("rejected");
+    expect(author.lifecycle).toMatchObject({ state: "checking", actor: "author" });
+    expect(author.primary).toMatchObject({
+      action: "approval",
+      target: { href: REVIEWS },
+    });
+    const other = view({ approval: approval({ status: "rejected" }) });
+    expect(other.lifecycle).toMatchObject({ state: "checking", actor: "author" });
+    expect(other.primary).toBeNull();
+  });
+
+  it("parecer rejeitado sem elaborador registrado → a equipe corrige (como na P4)", () => {
+    const v = view({ approval: approval({ status: "rejected", hasAuthor: false }) });
+    expect(v.lifecycle).toMatchObject({ state: "checking", actor: "office" });
+    expect(v.primary?.action).toBe("approval");
   });
 
   it("texto e ator da aprovação são os mesmos da etapa da trilha", () => {
@@ -144,6 +157,30 @@ describe("pgrEmissionView — CTA primário por estado", () => {
     expect(v.lifecycle.state).toBe("awaiting_signature");
     expect(v.primary).toBeNull();
   });
+
+  it.each(["stale", "awaiting_review", "awaiting_reviewer", "rejected"] as const)(
+    "aguardando assinatura com aprovação %s: novo link seria recusado (revisão P2-1)",
+    (status) => {
+      const v = view({ signature: "pending", approval: approval({ status }) });
+      expect(v.stage).toBe("awaiting_signature");
+      expect(v.signatureBlock).toMatch(/parecer favorável/);
+    },
+  );
+
+  it("aguardando assinatura com aprovação ilegível: não oferece novo link", () => {
+    expect(view({ signature: "pending", approval: null }).signatureBlock).toMatch(
+      /Não foi possível verificar a aprovação/,
+    );
+  });
+
+  it.each(["not_required", "approved"] as const)(
+    "aguardando assinatura com aprovação %s: novo link liberado",
+    (status) => {
+      expect(
+        view({ signature: "pending", approval: approval({ status }) }).signatureBlock,
+      ).toBeNull();
+    },
+  );
 
   it("assinado → Publicar o PGR", () => {
     const v = view({ signature: "signed" });
