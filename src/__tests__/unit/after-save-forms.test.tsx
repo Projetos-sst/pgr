@@ -5,9 +5,14 @@
  */
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
+import { CompanyForm } from "@/app/(protected)/companies/_components/company-form";
 import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
 import { JobRoleForm } from "@/app/(protected)/job-roles/_components/job-role-form";
 import { WorkUnitForm } from "@/app/(protected)/work-units/_components/work-unit-form";
+import {
+  createCompanyAction,
+  updateCompanyAction,
+} from "@/shared/server/actions/pgr/companies";
 import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
 import { createJobRoleAction } from "@/shared/server/actions/pgr/job-roles";
 import {
@@ -18,6 +23,11 @@ import {
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+}));
+jest.mock("@/shared/server/actions/pgr/companies", () => ({
+  createCompanyAction: jest.fn(),
+  updateCompanyAction: jest.fn(),
+  uploadCompanyLogoAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
@@ -60,6 +70,37 @@ async function submit(container: HTMLElement) {
     fireEvent.submit(container.querySelector("form")!);
   });
 }
+
+describe("Empresa", () => {
+  it.each([
+    [false, `/companies/${NEW_ID}/services`],
+    [true, `/companies/${NEW_ID}/services?onboarding=1`],
+  ])(
+    "criada (Trilha: %s): abre os Serviços da empresa nova",
+    async (onboarding, href) => {
+      (createCompanyAction as jest.Mock).mockResolvedValue({
+        ok: true,
+        data: { id: NEW_ID },
+      });
+      const { container } = render(<CompanyForm onboarding={onboarding} />);
+      await submit(container);
+      expect(mockPush).toHaveBeenCalledWith(href);
+    },
+  );
+
+  it("editada: volta para a lista, como antes", async () => {
+    (updateCompanyAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_ID },
+    });
+    const company = { id: NEW_ID, razaoSocial: "Fictícia" } as unknown as Parameters<
+      typeof CompanyForm
+    >[0]["company"];
+    const { container } = render(<CompanyForm company={company} onboarding />);
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith("/companies");
+  });
+});
 
 describe("GES", () => {
   it("criado: abre as funções do GES novo, mantendo a Trilha", async () => {

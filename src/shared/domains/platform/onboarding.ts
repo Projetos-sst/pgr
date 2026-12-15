@@ -150,7 +150,7 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         optional: ["companies.cnpj"],
       },
       {
-        text: "A empresa nova começa sem serviços: depois de cadastrá-la, o administrador do escritório habilita o PGR em Serviços da empresa.",
+        text: "A empresa nova começa sem serviços: ao salvar, o app abre os Serviços da empresa, onde o administrador do escritório habilita o PGR.",
       },
     ],
     href: "/companies/new?onboarding=1",
@@ -169,7 +169,7 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       "Empresa nova começa sem serviços. Riscos e PGR só aparecem para as empresas com o serviço PGR habilitado.",
     tips: [
       {
-        text: "Só o administrador do escritório habilita serviços: em Empresas, use “Gerenciar serviços” na linha da empresa.",
+        text: "Só o administrador do escritório habilita serviços, nos Serviços da empresa (em Empresas, “Gerenciar serviços” na linha da empresa).",
       },
       {
         text: "Habilite o PGR para cadastrar riscos e criar o documento PGR da empresa. A Medicina do Trabalho é habilitada à parte.",
