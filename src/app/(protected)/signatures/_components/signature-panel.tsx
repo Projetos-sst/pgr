@@ -9,16 +9,12 @@ import {
   type CreateSignatureRequestResult,
   type SignatureStatusResult,
 } from "@/shared/server/actions/signatures";
+import { signatureRequestLifecycle } from "@/shared/domains/documents/lifecycle";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
-const POLL_INTERVAL_MS = 3000;
+import { DocumentStatusBadge } from "../../_ui/document-status-badge";
 
-const STATUS_LABELS: Record<SignatureStatusResult["status"], string> = {
-  pending: "Aguardando",
-  signed: "Assinado",
-  expired: "Expirado",
-  cancelled: "Cancelado",
-};
+const POLL_INTERVAL_MS = 3000;
 
 export function SignaturePanel() {
   const [title, setTitle] = useState("Termo de demonstração");
@@ -99,15 +95,7 @@ export function SignaturePanel() {
         <div className="glass-card flex flex-col gap-4 p-4">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium">Status:</span>
-            <span
-              className={`rounded-full px-3 py-1 text-sm ${
-                status === "signed"
-                  ? "bg-green-100 text-green-800"
-                  : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {STATUS_LABELS[status]}
-            </span>
+            <DocumentStatusBadge {...signatureRequestLifecycle(status)} />
           </div>
 
           <div className="flex flex-col gap-2">

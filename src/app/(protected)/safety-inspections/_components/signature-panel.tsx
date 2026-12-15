@@ -8,16 +8,12 @@ import {
   type SignatureStatusResult,
 } from "@/shared/server/actions/signatures";
 import { requestInspectionSignatureAction } from "@/shared/server/actions/inspections/safety-inspections";
+import { signatureRequestLifecycle } from "@/shared/domains/documents/lifecycle";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
-const POLL_INTERVAL_MS = 3000;
+import { DocumentStatusBadge } from "../../_ui/document-status-badge";
 
-const STATUS_LABELS: Record<SignatureStatusResult["status"], string> = {
-  pending: "Aguardando",
-  signed: "Assinado",
-  expired: "Expirado",
-  cancelled: "Cancelado",
-};
+const POLL_INTERVAL_MS = 3000;
 
 // Solicita assinatura digital da inspeção reusando a infra de assinaturas
 // (target_type `inspection`); o payload é montado no servidor.
@@ -73,15 +69,7 @@ export function InspectionSignaturePanel({ inspectionId }: { inspectionId: strin
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
             <span className="text-text text-sm font-semibold">Status:</span>
-            <span
-              className={`rounded-full px-3 py-1 text-sm ${
-                status === "signed"
-                  ? "bg-green-100 text-green-800"
-                  : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {STATUS_LABELS[status]}
-            </span>
+            <DocumentStatusBadge {...signatureRequestLifecycle(status)} />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <code className="glass-panel text-text-muted rounded-card max-w-md truncate px-2 py-1 text-xs">
