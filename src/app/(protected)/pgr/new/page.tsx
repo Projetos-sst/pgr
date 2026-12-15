@@ -4,7 +4,7 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 
 import { PageHeader } from "../../_ui/list";
 import { OnboardingTip } from "../../_components/onboarding-tip";
-import { CompanyAvailabilityNotice } from "../_components/company-availability-notice";
+import { CompanyAvailabilityNotice } from "../../_components/company-availability-notice";
 import { PgrForm } from "../_components/pgr-form";
 
 export const dynamic = "force-dynamic";

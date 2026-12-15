@@ -2,17 +2,31 @@ import Link from "next/link";
 
 import type { PgrCompanyAvailability } from "@/shared/domains/pgr/company-availability";
 
+/** Tela que exige o serviço PGR habilitado na empresa escolhida. */
+export type PgrAvailabilityPurpose = "pgr" | "risk";
+
+const PURPOSE_COPY: Record<PgrAvailabilityPurpose, { action: string; selector: string }> =
+  {
+    pgr: { action: "criar o PGR", selector: "do Novo PGR" },
+    risk: { action: "cadastrar riscos", selector: "do Novo risco" },
+  };
+
 /**
- * Explica por que empresas cadastradas não aparecem no seletor do Novo PGR. O PGR exige o serviço
- * PGR habilitado na empresa, e só o administrador habilita (NOB-97); nada é liberado aqui.
+ * Explica por que empresas cadastradas não aparecem num seletor que só lista empresas com o
+ * serviço PGR habilitado (Novo PGR, Novo risco). Só o administrador habilita (NOB-97): ele
+ * recebe o link para Serviços da empresa; o colaborador recebe o motivo e a quem pedir,
+ * sem link para uma ação que ele não pode fazer. Nada é liberado aqui.
  */
 export function CompanyAvailabilityNotice({
   availability,
   canManageServices,
+  purpose = "pgr",
 }: {
   availability: PgrCompanyAvailability;
   canManageServices: boolean;
+  purpose?: PgrAvailabilityPurpose;
 }) {
+  const copy = PURPOSE_COPY[purpose];
   if (availability.state === "error")
     return (
       <div
@@ -26,7 +40,7 @@ export function CompanyAvailabilityNotice({
   if (availability.state === "no_companies")
     return (
       <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-        Nenhuma empresa cadastrada. Cadastre a empresa antes de criar o PGR.{" "}
+        Nenhuma empresa cadastrada. Cadastre a empresa antes de {copy.action}.{" "}
         <Link href="/companies/new" className="font-semibold underline">
           Cadastrar empresa
         </Link>
@@ -44,10 +58,10 @@ export function CompanyAvailabilityNotice({
       className="flex flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
     >
       <p>
-        {count} no seletor porque o serviço PGR não está habilitado para{" "}
+        {count} no seletor {copy.selector} porque o serviço PGR não está habilitado para{" "}
         {missing.length === 1 ? "ela" : "elas"}.{" "}
         {canManageServices
-          ? "Habilite o serviço PGR em Serviços da empresa para criar o PGR."
+          ? `Habilite o serviço PGR em Serviços da empresa para ${copy.action}.`
           : "Peça ao administrador do escritório para habilitar o serviço PGR em Cadastro → Empresas → Serviços."}
       </p>
       <ul className="flex flex-col gap-1">

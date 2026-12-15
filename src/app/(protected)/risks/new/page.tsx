@@ -1,10 +1,12 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { pgrCompanyAvailability } from "@/shared/domains/pgr/company-availability";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import type { Risk } from "@/shared/domains/pgr/risk";
 
 import { PageHeader } from "../../_ui/list";
+import { CompanyAvailabilityNotice } from "../../_components/company-availability-notice";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { RiskForm, type RiskFormInitial } from "../_components/risk-form";
 
@@ -43,13 +45,20 @@ export default async function NewRiskPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const sp = await searchParams;
-  const [companyOptions, initial] = await Promise.all([
+  // Mesmo tenant e mesma sessão: as habilitadas para PGR (seletor) e todas as do escritório
+  // (para explicar as que não aparecem — G-07/U-02).
+  const [companyOptions, allCompanies, initial] = await Promise.all([
     listCompanyOptionsAction("pgr"),
+    listCompanyOptionsAction(),
     sp.from ? buildPrefill(sp.from) : Promise.resolve(undefined),
   ]);
   const companies = companyOptions.ok ? companyOptions.data : [];
+  const availability = pgrCompanyAvailability(
+    allCompanies.ok ? allCompanies.data : null,
+    companyOptions.ok ? companyOptions.data : null,
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
@@ -63,6 +72,11 @@ export default async function NewRiskPage({
         }
       />
       <OnboardingTip stepKey="risks" show={sp.onboarding === "1"} />
+      <CompanyAvailabilityNotice
+        availability={availability}
+        canManageServices={ctx.role === "owner"}
+        purpose="risk"
+      />
       <RiskForm companies={companies} initial={initial} />
     </div>
   );
