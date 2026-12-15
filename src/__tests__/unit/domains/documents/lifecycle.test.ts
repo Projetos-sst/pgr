@@ -153,10 +153,17 @@ describe("mapeamento por entidade (§7.3)", () => {
     ["none", "Rascunho"],
     ["pending", "Aguardando assinatura"],
     ["signed", "Disponível"],
-    ["expired", "Histórico · expirado"],
-    ["cancelled", "Histórico · cancelado"],
+    // Revisão P2-1: a OS com pedido expirado ou cancelado ainda pode gerar outro link — não
+    // está fora de uso. Rascunho, com o motivo no texto da situação (como no PGR).
+    ["expired", "Rascunho"],
+    ["cancelled", "Rascunho"],
   ] as const)("OS: assinatura %s → %s", (state, text) => {
     expect(label(serviceOrderLifecycle(state))).toBe(text);
+  });
+
+  it("OS: pedido expirado ou cancelado explica a situação", () => {
+    expect(serviceOrderLifecycle("expired").detail).toMatch(/expirou/);
+    expect(serviceOrderLifecycle("cancelled").detail).toMatch(/cancelado/);
   });
 
   it("OS: estado desconhecido → Não verificado", () => {

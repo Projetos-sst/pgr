@@ -247,7 +247,8 @@ export function pgrRevisionLifecycle(archivedAt: unknown): DocumentLifecycle | n
 /**
  * Ordem de serviço (§7.3): sem pedido → Rascunho; pedido aberto → Aguardando assinatura;
  * assinada → Disponível (na OS a assinatura é o que a torna a versão oficial: `available =
- * signed`); pedido expirado ou cancelado → Histórico · {motivo}.
+ * signed`); pedido expirado ou cancelado → Rascunho com o motivo, porque a OS ainda pode gerar
+ * outro link (não está fora de uso; revisão P2-1 — mesmo critério do PGR).
  */
 export function serviceOrderLifecycle(
   signature: SignatureRequestState,
@@ -264,15 +265,13 @@ export function serviceOrderLifecycle(
       };
     case "expired":
       return {
-        state: "history",
-        reason: "expired",
-        detail: "O pedido de assinatura expirou.",
+        state: "draft",
+        detail: "O link de assinatura expirou; gere outro para assinar.",
       };
     case "cancelled":
       return {
-        state: "history",
-        reason: "cancelled",
-        detail: "O pedido de assinatura foi cancelado.",
+        state: "draft",
+        detail: "O pedido de assinatura foi cancelado; gere outro para assinar.",
       };
     default:
       return { state: "unverified" };
