@@ -616,6 +616,19 @@ Mapeados por `toActionError` (`src/shared/server/action-error.ts`). Erro inesper
 | `PAYMENT_REQUIRED`           | `PaymentRequiredError`                       | 402         | Serviço avulso sem pedido pago para a empresa consultada (NOB-117); pedido de outra empresa não autoriza esta                                |
 | `EMISSION_BLOCKED`           | `EmissionBlockedError`                       | 402         | Emissão final/arquivamento do PGR de empresa em período de teste (ativo ou expirado) sem direito pago de PGR; a prévia segue livre (NOB-118) |
 
+### Rótulos de estado na REST (legado)
+
+Alguns recursos devolvem, além do estado em inglês, um rótulo pronto em PT-BR: `signatureLabel`
+(ordens de serviço: "Pendente"/"Enviada"/"Assinada"; entregas de EPI e ficha de EPI: "Pendente de
+assinatura"/"Assinada (…)") e `statusLabel` (controle de formulário e outros cadastros). Esses
+rótulos são **legado**, mantidos por **compatibilidade** com quem já consome a API: o contrato não
+muda. Desde a F8 · P6 a UI **não** os lê; ela deriva o estado do campo cru (`signatureState`,
+`signatureStatus`, `status`) com o vocabulário único de
+`src/shared/domains/documents/lifecycle.ts` ("Aguardando assinatura", "Disponível", "Entregue",
+"Histórico · arquivado"…). Por isso o rótulo da REST pode diferir do que a tela mostra; para
+exibir, use o campo cru e o mesmo vocabulário. Substituir esses rótulos (ou acrescentar um
+`lifecycleState`) é uma decisão em aberto e, se vier, será mudança de contrato documentada aqui.
+
 ## Pré-condições comuns (toda action de CRUD)
 
 Encapsuladas em `officeAction(operation, fn, { audit? })` (`src/shared/server/office-action.ts`):
