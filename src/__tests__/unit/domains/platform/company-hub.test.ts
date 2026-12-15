@@ -6,9 +6,11 @@ import {
   companyDocumentStates,
   companyHubSections,
   hubDocumentLabel,
+  hubLinkContext,
   hubSectionVisibility,
   pcmsoDocumentState,
   pgrDocumentState,
+  type CompanyDocumentStates,
 } from "@/shared/domains/platform/company-hub";
 import { officeTrailViewer } from "@/shared/domains/platform/onboarding";
 import type { TrailFacts } from "@/shared/domains/platform/success-trail";
@@ -171,7 +173,7 @@ describe("companyDocumentStates", () => {
 });
 
 describe("companyHubSections", () => {
-  const ctx = { companyId: COMPANY, pgrId: null };
+  const ctx = { companyId: COMPANY, pgrId: null, pgrUnknown: false };
   const section = (key: string) => companyHubSections.find((s) => s.key === key)!;
 
   it("todo link é interno e leva a própria empresa", () => {
@@ -196,6 +198,34 @@ describe("companyHubSections", () => {
     const pgr = section("pgr").links.find((l) => l.key === "pgr")!;
     expect(pgr.href({ ...ctx, pgrId: PGR })).toBe(`/pgr/${PGR}`);
     expect(pgr.href(ctx)).toBe(`/pgr/new?companyId=${COMPANY}`);
+  });
+
+  // Revisão da P5 (P2-1): leitura do PGR falhou → não se sabe se há PGR; nunca "criar".
+  it("PGR com leitura em falha: abre a lista, nunca oferece criar (duplicata)", () => {
+    const pgr = section("pgr").links.find((l) => l.key === "pgr")!;
+    const docs = (state: "error" | "none" | "draft"): CompanyDocumentStates => ({
+      pgr: { state, actor: null, detail: null },
+      pcmso: null,
+    });
+    const failedRead = hubLinkContext({
+      companyId: COMPANY,
+      pgrId: null,
+      documents: docs("error"),
+    });
+    expect(failedRead.pgrUnknown).toBe(true);
+    expect(pgr.href(failedRead)).toBe("/pgr");
+    // Sem PGR (leitura ok): criar continua certo.
+    expect(
+      pgr.href(
+        hubLinkContext({ companyId: COMPANY, pgrId: null, documents: docs("none") }),
+      ),
+    ).toBe(`/pgr/new?companyId=${COMPANY}`);
+    // Erro só na aprovação: o PGR de referência é conhecido e abre.
+    expect(
+      pgr.href(
+        hubLinkContext({ companyId: COMPANY, pgrId: PGR, documents: docs("error") }),
+      ),
+    ).toBe(`/pgr/${PGR}`);
   });
 
   it.each([

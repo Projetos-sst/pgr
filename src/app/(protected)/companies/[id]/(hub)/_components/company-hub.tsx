@@ -6,6 +6,7 @@ import {
   hubSectionVisibility,
   trackStatesOf,
   type CompanyHubSection,
+  hubLinkContext,
   type HubDocumentView,
   type HubLinkContext,
 } from "@/shared/domains/platform/company-hub";
@@ -209,7 +210,7 @@ export function CompanyHub({ trail }: { trail: CompanyTrail }) {
   const states = trackStatesOf(trail.tracks);
   const retryHref = `/companies/${encodeURIComponent(trail.companyId)}`;
   const trailHref = companyTrailHref(trail.companyId);
-  const ctx: HubLinkContext = { companyId: trail.companyId, pgrId: trail.pgrId };
+  const ctx: HubLinkContext = hubLinkContext(trail);
   const services = trail.tracks.filter((track) => track.key !== "office");
   const restricted = services.filter((track) => track.state === "restricted");
   const documentOf = (key: string) =>

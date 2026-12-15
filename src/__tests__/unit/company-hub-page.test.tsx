@@ -240,6 +240,16 @@ describe("hub da empresa — erros", () => {
     expect(screen.getByTestId("hub-link-registry.employees")).toBeInTheDocument();
   });
 
+  // Revisão da P5 (P2-1): sem saber se há PGR, o hub nunca oferece "criar" (duplicata).
+  it("falha na leitura do PGR: o link abre a lista de PGRs, sem criar", async () => {
+    // O grupo `pgr` falhou: sem as contagens dele e sem PGR de referência.
+    const { pgrs: _pgrs, refLinkedGes: _linked, ...withoutPgr } = PGR_DRAFT;
+    await renderHub(trailOf(withoutPgr, { failed: ["pgr"] }));
+    expect(screen.getByTestId("hub-document-pgr")).toHaveAttribute("data-state", "error");
+    expect(screen.getByTestId("hub-link-pgr.pgr")).toHaveAttribute("href", "/pgr");
+    expect(links().some((h) => h.startsWith("/pgr/new"))).toBe(false);
+  });
+
   it("falha só do PCMSO: 'Não verificado' nele, o PGR continua", async () => {
     await renderHub(trailOf(PGR_DRAFT, { failed: ["documents"] }));
     expect(screen.getByTestId("hub-document-pcmso")).toHaveAttribute(

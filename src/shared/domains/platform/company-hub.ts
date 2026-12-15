@@ -195,7 +195,28 @@ export type HubLinkContext = {
   companyId: string;
   /** PGR de referência da empresa (o publicado mais recente; senão o mais recente). */
   pgrId: string | null;
+  /**
+   * A leitura do PGR falhou: não se sabe se a empresa já tem PGR. O link nunca oferece "criar"
+   * nesse caso (evita PGR duplicado); abre a lista de PGRs.
+   */
+  pgrUnknown: boolean;
 };
+
+/**
+ * Contexto dos links a partir da trilha da empresa. Sem PGR de referência e com o estado do PGR
+ * em erro, a leitura do PGR falhou (com ela ok, o `pgrId` existe ou o estado é `none`).
+ */
+export function hubLinkContext(trail: {
+  companyId: string;
+  pgrId: string | null;
+  documents: CompanyDocumentStates;
+}): HubLinkContext {
+  return {
+    companyId: trail.companyId,
+    pgrId: trail.pgrId,
+    pgrUnknown: trail.pgrId === null && trail.documents.pgr?.state === "error",
+  };
+}
 
 export type CompanyHubLink = {
   /** Estável: usado em testes. */
@@ -254,7 +275,11 @@ export const companyHubSections: readonly CompanyHubSection[] = [
         key: "pgr",
         label: "PGR",
         href: (c) =>
-          c.pgrId ? `/pgr/${enc(c.pgrId)}` : `/pgr/new?companyId=${enc(c.companyId)}`,
+          c.pgrId
+            ? `/pgr/${enc(c.pgrId)}`
+            : c.pgrUnknown
+              ? "/pgr"
+              : `/pgr/new?companyId=${enc(c.companyId)}`,
       },
       { key: "machines", label: "Máquinas e equipamentos", href: sub("/machines") },
       {
