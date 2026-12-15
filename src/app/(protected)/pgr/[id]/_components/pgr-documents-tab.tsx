@@ -23,7 +23,7 @@ import { PgrReadinessPanel } from "./pgr-readiness-panel";
 
 import { Cell, DataGrid, GridHeader, GridRow, StatusBadge } from "../../../_ui/data-list";
 import { formatBytes, formatIsoDateBr } from "../../../documents/_components/format";
-import { ValidityBadge } from "../../../documents/_components/validity-badge";
+import { ValidityBadge } from "../../../_ui/validity-badge";
 
 const ARCHIVE_QUEUED_MESSAGE =
   "Geração enfileirada. O PDF aparece aqui como versão do GED assim que o processamento terminar.";

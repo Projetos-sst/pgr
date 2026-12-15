@@ -7138,7 +7138,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "documents", "{{documentId}}", "versions"]
             },
-            "description": "Historico do documento logico: mais nova primeiro, isCurrent em exatamente uma. Qualquer versao do grupo serve de entrada; outro escritorio -> 404. Versao antiga e somente leitura: PUT /documents/{idAntigo} -> 409 DOCUMENT_VERSION_READ_ONLY."
+            "description": "Historico do documento logico: mais nova primeiro, isCurrent em exatamente uma; cada item traz status (generating|ready), so acrescimo. Qualquer versao do grupo serve de entrada; outro escritorio -> 404. Versao antiga e somente leitura: PUT /documents/{idAntigo} -> 409 DOCUMENT_VERSION_READ_ONLY."
           }
         },
         {

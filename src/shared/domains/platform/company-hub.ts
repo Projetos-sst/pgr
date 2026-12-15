@@ -1,9 +1,10 @@
 import {
-  TRAIL_WAITING_LABELS,
-  type TrailActor,
-  type TrailFacts,
-  type TrailTrack,
-} from "./success-trail";
+  describeDocumentState,
+  type DocumentLifecycle,
+  type DocumentTone,
+} from "@/shared/domains/documents/lifecycle";
+
+import type { TrailActor, TrailFacts, TrailTrack } from "./success-trail";
 import { pgrApprovalStep, type TrailTrackState } from "./trail-tracks";
 
 /**
@@ -14,7 +15,7 @@ import { pgrApprovalStep, type TrailTrackState } from "./trail-tracks";
  */
 
 // ---------------------------------------------------------------------------------------
-// Estado dos documentos (vocabulário do §7.2, ainda sem o componente único da P6)
+// Estado dos documentos (vocabulário do §7.2: `domains/documents/lifecycle.ts`, P6)
 // ---------------------------------------------------------------------------------------
 
 /**
@@ -121,54 +122,20 @@ export function companyDocumentStates(
   };
 }
 
-export type HubDocumentTone = "green" | "amber" | "red" | "neutral" | "indigo" | "blue";
+export type HubDocumentTone = DocumentTone;
 
-export const HUB_DOCUMENT_STATE_LABELS: Record<
-  HubDocumentState,
-  { label: string; tone: HubDocumentTone; meaning: string }
-> = {
-  none: { label: "Nenhum documento", tone: "neutral", meaning: "Ainda não foi criado." },
-  draft: {
-    label: "Rascunho",
-    tone: "neutral",
-    meaning: "Em edição; não vale como documento.",
-  },
-  preview: {
-    label: "Prévia",
-    tone: "blue",
-    meaning: "Gerada para conferir; sem valor de emissão.",
-  },
-  checking: {
-    label: "Em conferência",
-    tone: "amber",
-    meaning: "Há pendências a corrigir antes de emitir.",
-  },
-  awaiting_approval: {
-    label: "Aguardando aprovação",
-    tone: "amber",
-    meaning: "Depende da decisão de outra pessoa.",
-  },
-  awaiting_signature: {
-    label: "Aguardando assinatura",
-    tone: "amber",
-    meaning: "Pronto; falta a assinatura.",
-  },
-  signed: {
-    label: "Assinado",
-    tone: "indigo",
-    meaning: "Assinatura registrada; ainda não está disponível.",
-  },
-  available: { label: "Disponível", tone: "green", meaning: "Versão oficial em vigor." },
-  error: {
-    label: "Não verificado",
-    tone: "red",
-    meaning: "Não foi possível ler o estado agora.",
-  },
-};
-
-/** "Aguardando o revisor designado" → "revisor designado": o ator nos rótulos da Trilha. */
-const actorName = (actor: TrailActor) =>
-  TRAIL_WAITING_LABELS[actor].replace(/^Aguardando (?:o|a) /, "");
+/**
+ * O estado do hub no vocabulário único (`lifecycle.ts`, P6): os estados do §7.2 passam direto,
+ * `none` é "Nenhum documento" e `error` é "Não verificado" (nunca vira `none`). Ator e texto da
+ * situação seguem os de `pgrApprovalStep`.
+ */
+export function hubDocumentLifecycle(doc: HubDocumentView): DocumentLifecycle {
+  return {
+    state: doc.state === "error" ? "unverified" : doc.state,
+    actor: doc.actor,
+    detail: doc.detail,
+  };
+}
 
 /**
  * Rótulo e significado do badge: "{estado} · {ator}" quando alguém precisa agir (§7.2) e o
@@ -179,12 +146,7 @@ export function hubDocumentLabel(doc: HubDocumentView): {
   tone: HubDocumentTone;
   meaning: string;
 } {
-  const base = HUB_DOCUMENT_STATE_LABELS[doc.state];
-  return {
-    label: doc.actor ? `${base.label} · ${actorName(doc.actor)}` : base.label,
-    tone: base.tone,
-    meaning: doc.detail ?? base.meaning,
-  };
+  return describeDocumentState(hubDocumentLifecycle(doc));
 }
 
 // ---------------------------------------------------------------------------------------

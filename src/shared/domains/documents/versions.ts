@@ -13,8 +13,15 @@ import {
  * recebe o número da vigente e monta o DTO.
  */
 
-/** Item do histórico: mesma forma da listagem + se é a versão vigente. */
-export type DocumentVersionItem = DocumentListItem & { isCurrent: boolean };
+/**
+ * Item do histórico: mesma forma da listagem + se é a versão vigente + o `status` da linha
+ * (`generating`/`ready`; acréscimo da P6 — uma versão ainda em geração nunca aparece como
+ * "Disponível").
+ */
+export type DocumentVersionItem = DocumentListItem & {
+  isCurrent: boolean;
+  status: Document["status"];
+};
 
 type VersionRow = Pick<
   Document,
@@ -26,6 +33,7 @@ type VersionRow = Pick<
   | "sizeBytes"
   | "folderId"
   | "validUntil"
+  | "status"
 > & { createdAt: Date | string };
 
 /**
@@ -41,6 +49,7 @@ export function toDocumentVersionHistory(
     .sort((a, b) => b.version - a.version)
     .map((row) => ({
       ...toDocumentListItem(row, today),
+      status: row.status,
       isCurrent: row.version === currentVersion,
     }));
 }

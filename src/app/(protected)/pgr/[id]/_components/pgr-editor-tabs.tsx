@@ -11,10 +11,15 @@ import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
 import { isPgrEditLocked } from "@/shared/domains/pgr/pgr-lock";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import type { DocumentListItem } from "@/shared/domains/documents/documents";
+import {
+  documentStateLabel,
+  pgrSignatureLifecycle,
+} from "@/shared/domains/documents/lifecycle";
 import type { Nr18ChecklistSummary } from "@/shared/domains/documents/nr18";
 import type { PgrEpiRelationItem } from "@/shared/domains/pgr/epi-relation";
 import { publishPgrAction } from "@/shared/server/actions/pgr/pgr";
 
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { PgrBasicInfoTab } from "./pgr-basic-info-tab";
 import { PgrGesTab } from "./pgr-ges-tab";
 import { PgrRevisionsTab } from "./pgr-revisions-tab";
@@ -133,6 +138,7 @@ export function PgrEditorTabs({
   const stepGesDone = gesLinks.length > 0;
   const stepRisksDone = totalRisks > 0;
   const stepSignatureDone = liveSignature?.state === "signed";
+  const headerState = pgrSignatureLifecycle(liveSignature?.state ?? "none", isPublished);
 
   // Regras de liberação gradual:
   // 1. Identificação -> sempre liberada
@@ -208,13 +214,12 @@ export function PgrEditorTabs({
     {
       key: "signature",
       label: "Assinatura",
+      // Rótulo do vocabulário único (§7.2): publicado → Disponível; assinado → Assinado.
       subtitle:
         liveSignature?.state === "signed"
-          ? isPublished
-            ? `Publicado · ${liveSignature.signerName ?? ""}`
-            : `Assinado · ${liveSignature.signerName ?? ""}`
+          ? `${documentStateLabel(isPublished ? "available" : "signed")} · ${liveSignature.signerName ?? ""}`
           : liveSignature?.state === "pending"
-            ? "Aguardando assinatura"
+            ? documentStateLabel("awaiting_signature")
             : "Responsável técnico",
       stepNumber: 5,
       completed: stepSignatureDone,
@@ -309,29 +314,16 @@ export function PgrEditorTabs({
               <h1 className="text-text text-xl font-extrabold tracking-tight sm:text-2xl">
                 PGR — {companyName}
               </h1>
-              {liveSignature?.state === "signed" ? (
-                isPublished ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-xs font-bold text-emerald-700">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                    Assinado e Publicado
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-xs font-bold text-emerald-700">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                    Assinado (Aguardando publicação)
-                  </span>
-                )
-              ) : liveSignature?.state === "pending" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-0.5 text-xs font-bold text-amber-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
-                  Aguardando assinatura
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-0.5 text-xs font-bold text-amber-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
-                  Em elaboração
-                </span>
-              )}
+              {/* Mesmo estado do painel de assinatura: só nos estados de assinatura
+                  (Aguardando assinatura, Assinado, Disponível). Sem pedido em aberto o editor
+                  não sabe se o PGR aguarda aprovação: nenhum badge (nunca "Rascunho"). */}
+              {headerState ? (
+                <DocumentStatusBadge
+                  {...headerState}
+                  subject="PGR"
+                  data-testid="pgr-header-state"
+                />
+              ) : null}
             </div>
             <div className="text-text-subtle mt-1 font-mono text-xs">
               Doc. {pgr.id.slice(0, 8).toUpperCase()} ·{" "}
@@ -410,7 +402,7 @@ export function PgrEditorTabs({
           <span className="font-semibold text-indigo-800">
             {isPublished
               ? "Documento publicado — apenas leitura. Nenhuma edição é permitida."
-              : "Documento assinado digitalmente — apenas leitura. A partir da assinatura o PGR não pode mais ser editado."}
+              : "PGR assinado digitalmente — apenas leitura. A partir da assinatura o PGR não pode mais ser editado."}
           </span>
         </div>
       ) : null}

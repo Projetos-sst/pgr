@@ -4,7 +4,7 @@ import { pgrRegistrationTypeLabel, type Pgr } from "@/shared/domains/pgr/pgr";
 import type { DocumentListItem } from "@/shared/domains/documents/documents";
 
 import { formatBytes, formatIsoDateBr } from "../../../documents/_components/format";
-import { ValidityBadge } from "../../../documents/_components/validity-badge";
+import { ValidityBadge } from "../../../_ui/validity-badge";
 
 function Field({
   label,

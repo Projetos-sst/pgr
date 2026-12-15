@@ -7,27 +7,14 @@ import {
   createPgrSignatureRequestAction,
   getPgrSignatureViewAction,
 } from "@/shared/server/actions/pgr/pgr-signature";
-import type {
-  PgrSignatureState,
-  PgrSignatureView,
-} from "@/shared/domains/pgr/pgr-signature";
+import {
+  pgrSignatureLifecycle,
+  pgrSignatureNotice,
+} from "@/shared/domains/documents/lifecycle";
+import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
-const STATE_LABEL: Record<PgrSignatureState, string> = {
-  none: "Sem solicitação",
-  pending: "Aguardando assinatura",
-  signed: "Assinado",
-  expired: "Expirado",
-  cancelled: "Cancelado",
-};
-
-const STATE_CLASS: Record<PgrSignatureState, string> = {
-  none: "bg-black/5 text-text-muted",
-  pending: "bg-amber-500/15 text-amber-700",
-  signed: "bg-emerald-500/15 text-emerald-700",
-  expired: "bg-red-500/15 text-red-700",
-  cancelled: "bg-black/5 text-text-muted",
-};
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 
 /**
  * Painel protegido de assinatura do PGR estilizado com o redesign.
@@ -131,6 +118,9 @@ export function PgrSignaturePanel({
   }
 
   const isSigned = state === "signed";
+  // Só os estados de assinatura têm badge; sem pedido em aberto, aviso (expirado/cancelado).
+  const lifecycle = pgrSignatureLifecycle(state, isPublished);
+  const notice = pgrSignatureNotice(state);
 
   return (
     <section className="glass-card flex flex-col gap-6 p-6">
@@ -144,16 +134,20 @@ export function PgrSignaturePanel({
             documento
           </p>
         </div>
-        <span
-          className={`inline-flex items-center rounded-full px-3.5 py-1 text-xs font-bold ${STATE_CLASS[state]}`}
-        >
-          {isSigned
-            ? isPublished
-              ? `Assinado e Publicado · ${signerName ?? ""}`
-              : `Assinado (Aguardando publicação) · ${signerName ?? ""}`
-            : STATE_LABEL[state]}
-        </span>
+        {lifecycle ? (
+          <DocumentStatusBadge
+            {...lifecycle}
+            subject="PGR"
+            data-testid="pgr-signature-state"
+          />
+        ) : null}
       </div>
+
+      {notice ? (
+        <p role="status" className="text-text-muted text-xs font-medium">
+          {notice}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap gap-3">
         {!isSigned ? (
@@ -246,7 +240,7 @@ export function PgrSignaturePanel({
                 Documento Assinado Digitalmente
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">
-                Assinado por <strong>{signerName ?? "Responsável Técnico"}</strong>. A
+                Assinatura de <strong>{signerName ?? "Responsável Técnico"}</strong>. A
                 assinatura digital foi validada com sucesso.
                 {isPublished
                   ? " O documento foi oficialmente publicado."
