@@ -158,6 +158,39 @@ describe("Combobox — ARIA e teclado", () => {
 });
 
 describe("Combobox — busca, vazio, erro e carregando", () => {
+  it("corrida: a resposta atrasada de uma busca antiga não sobrescreve a mais nova", async () => {
+    // Duas buscas em voo, resolvidas em ordem invertida: "ab" (nova) chega antes de "a".
+    const pending = new Map<string, (page: ActionResult<SelectOptionsPage>) => void>();
+    const search = jest.fn<ReturnType<ComboboxSearch>, Parameters<ComboboxSearch>>(
+      ({ q }) =>
+        q === ""
+          ? Promise.resolve(okPage())
+          : new Promise((resolve) => {
+              pending.set(q, resolve);
+            }),
+    );
+    const user = userEvent.setup();
+    render(<Controlled search={search} />);
+    await user.type(input(), "a");
+    await waitFor(() => expect(pending.has("a")).toBe(true));
+    await user.type(input(), "b");
+    await waitFor(() => expect(pending.has("ab")).toBe(true));
+
+    await act(async () => {
+      pending.get("ab")!(okPage([{ value: "n1", label: "GES Nova", description: null }]));
+    });
+    expect(await screen.findByRole("option", { name: "GES Nova" })).toBeInTheDocument();
+
+    await act(async () => {
+      pending.get("a")!(
+        okPage([{ value: "o1", label: "GES Antiga", description: null }]),
+      );
+    });
+    expect(screen.getByRole("option", { name: "GES Nova" })).toBeInTheDocument();
+    expect(screen.queryByRole("option", { name: "GES Antiga" })).toBeNull();
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+  });
+
   it("busca no servidor com o texto digitado (debounce) e mostra o vazio com o termo", async () => {
     jest.useFakeTimers();
     try {
