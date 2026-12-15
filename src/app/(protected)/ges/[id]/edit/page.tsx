@@ -38,7 +38,7 @@ export default async function EditGesPage({
         action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
       />
       <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
-      <ManageFunctions gesId={gesRow.id} />
+      <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
       <SuggestRisksSection gesId={gesRow.id} />
       <ExposedEmployeesSection gesId={gesRow.id} />
       <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />

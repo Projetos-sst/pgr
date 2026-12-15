@@ -64,15 +64,20 @@ function companyHasAddress(company?: CompanyOption): boolean {
 export function WorkUnitForm({
   companies,
   workUnit,
+  initialCompanyId,
 }: {
   companies: CompanyOption[];
   workUnit?: WorkUnit;
+  /** Empresa pré-selecionada na criação (ex.: vinda do aviso do GES). */
+  initialCompanyId?: string;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [companyId, setCompanyId] = useState(workUnit?.companyId ?? "");
+  const [companyId, setCompanyId] = useState(
+    workUnit?.companyId ?? initialCompanyId ?? "",
+  );
   const [address, setAddress] = useState<AddressValue>(addressFrom(workUnit));
 
   const selectedCompany = useMemo(

@@ -1,18 +1,58 @@
+import type { DomainRole } from "@/shared/tenant/roles";
+
+import type { AccessArea } from "./access-scopes";
 import type { DashboardKpis } from "./dashboard";
+import {
+  deriveTrail,
+  nextTrailStep,
+  summarizeTrail,
+  type TrailActor,
+  type TrailRequirement,
+  type TrailStepDef,
+  type TrailStepView,
+  type TrailViewer,
+} from "./success-trail";
 
 /**
- * Contagens usadas pela Trilha de Sucesso: os KPIs núcleo do dashboard +
- * módulos "bônus" de alto uso que não fazem parte da cadeia obrigatória do PGR.
+ * Contagens usadas pela Trilha de Sucesso: os KPIs núcleo do dashboard, as empresas com
+ * serviço habilitado e os módulos "bônus" de alto uso fora da cadeia obrigatória do PGR.
  */
 export type OnboardingCounts = DashboardKpis & {
+  /** Linhas de `company_modules` com `enabled = true` visíveis ao viewer. */
+  enabledServices: number;
+  /** Empresas com o serviço PGR habilitado visíveis ao viewer (pré-requisito de risco e PGR). */
+  pgrEnabledCompanies: number;
   epiCatalogItems: number;
   serviceOrders: number;
 };
 
+/**
+ * Grupos de fatos do recorte Escritório, lidos de forma independente: a falha de um
+ * não zera os outros (§3.3, regra 1). `access` é o escopo de área do colaborador.
+ */
+export type OnboardingFactGroup = "registry" | "services" | "modules" | "access";
+
+export type OnboardingFacts = {
+  /** Contagem ausente = grupo não lido (falhou); nunca é tratada como 0. */
+  counts: Partial<OnboardingCounts>;
+  failed: readonly OnboardingFactGroup[];
+};
+
+export type OnboardingStepKey =
+  | "companies"
+  | "service_enabled"
+  | "workUnits"
+  | "employees"
+  | "ges"
+  | "risks"
+  | "pgrs"
+  | "epiCatalogItems"
+  | "serviceOrders";
+
 export type OnboardingGroup = "essential" | "bonus";
 
 export type OnboardingStep = {
-  key: keyof OnboardingCounts;
+  key: OnboardingStepKey;
   group: OnboardingGroup;
   title: string;
   description: string;
@@ -28,6 +68,8 @@ export type OnboardingStep = {
  */
 export type OnboardingForm =
   | "companies"
+  | "companyModules"
+  | "workUnits"
   | "employees"
   | "ges"
   | "risks"
@@ -53,19 +95,42 @@ export type OnboardingTipDef = {
 type OnboardingStepDef = Omit<OnboardingStep, "tips"> & {
   form: OnboardingForm;
   tips: OnboardingTipDef[];
+  /** Contagem que conclui o passo (> 0). */
+  count: keyof OnboardingCounts;
+  /** Quem conclui o passo: `owner` só o administrador; `office` toda a staff. */
+  actor: TrailActor;
+  /** Área de acesso do serviço; o colaborador sem ela vê o passo como fora do acesso. */
+  area?: AccessArea;
+  facts: OnboardingFactGroup[];
+  /** Pré-requisitos reais: o passo não pode ser feito antes deles. */
+  dependsOn: OnboardingStepKey[];
+  /** Requisitos de fato além dos passos (ex.: o serviço PGR, não qualquer serviço). */
+  requires?: TrailRequirement[];
+  ctaLabel: string;
 };
 
 /**
- * Passos de primeiros-passos. O "concluído" é DERIVADO dos dados reais do
- * tenant (não há flag persistida): o passo está feito quando a contagem
- * correspondente é > 0. `href` carrega `?onboarding=1` para a página de
- * destino saber que deve exibir as `tips` como instrução (ver `OnboardingTip`)
- * — não basta levar o usuário até lá sem explicar o quê fazer.
+ * Risco e PGR só aceitam empresa com o serviço PGR habilitado: com só a Medicina habilitada,
+ * o passo do serviço está concluído, mas risco e PGR continuam bloqueados por ele.
+ */
+const PGR_SERVICE_REQUIREMENT: TrailRequirement = {
+  met: (facts) => (facts.counts.pgrEnabledCompanies ?? 0) > 0,
+  blockedBy: "service_enabled",
+  reason: "Precisa do serviço PGR habilitado em ao menos uma empresa.",
+};
+
+/**
+ * Passos de primeiros-passos (recorte Escritório). O "concluído" é DERIVADO dos dados
+ * reais do tenant (não há flag persistida): o passo está feito quando a contagem
+ * correspondente é > 0. `href` carrega `?onboarding=1` para a página de destino saber
+ * que deve exibir as `tips` como instrução (ver `OnboardingTip`).
  *
- * `essential` é a cadeia núcleo do PGR (empresa→funcionário→GES→risco→PGR) —
- * só ela conta para `percent`/`allDone`/o badge do tutorial. `bonus` cobre
- * módulos de alto uso fora dessa cadeia (estoque de EPI, ordem de serviço);
- * aparecem como "opcionais" e não bloqueiam a conclusão da trilha.
+ * `essential` é a cadeia núcleo do PGR — só ela conta para `percent`/`allDone`/o badge.
+ * `bonus` cobre módulos de alto uso fora dessa cadeia (EPI, ordem de serviço).
+ *
+ * Estado de cada passo (F8 · P2): `deriveTrail` com o ator, a área e os pré-requisitos
+ * abaixo. `dependsOn` lista só pré-requisitos reais (o formulário do passo não funciona
+ * sem eles), não a ordem sugerida.
  */
 export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
   {
@@ -85,10 +150,68 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         optional: ["companies.cnpj"],
       },
       {
-        text: "Uma empresa pode ter várias unidades de obra (obras, filiais). Cadastre-as em Unidades de obra antes de montar o GES.",
+        text: "A empresa nova começa sem serviços: depois de cadastrá-la, o administrador do escritório habilita o PGR em Serviços da empresa.",
       },
     ],
     href: "/companies/new?onboarding=1",
+    count: "companies",
+    actor: "office",
+    facts: ["registry"],
+    dependsOn: [],
+    ctaLabel: "Abrir formulário",
+  },
+  {
+    key: "service_enabled",
+    form: "companyModules",
+    group: "essential",
+    title: "Habilitar um serviço para a empresa",
+    description:
+      "Empresa nova começa sem serviços. Riscos e PGR só aparecem para as empresas com o serviço PGR habilitado.",
+    tips: [
+      {
+        text: "Só o administrador do escritório habilita serviços: em Empresas, use “Gerenciar serviços” na linha da empresa.",
+      },
+      {
+        text: "Habilite o PGR para cadastrar riscos e criar o documento PGR da empresa. A Medicina do Trabalho é habilitada à parte.",
+      },
+      {
+        text: "O serviço, a ação (habilitar) e o motivo da alteração são obrigatórios; o motivo fica registrado no histórico.",
+        requires: [
+          "companyModules.module",
+          "companyModules.enabled",
+          "companyModules.reason",
+        ],
+      },
+    ],
+    href: "/companies?onboarding=1",
+    count: "enabledServices",
+    actor: "owner",
+    facts: ["services"],
+    dependsOn: ["companies"],
+    ctaLabel: "Gerenciar serviços",
+  },
+  {
+    key: "workUnits",
+    form: "workUnits",
+    group: "essential",
+    title: "Cadastrar uma unidade de obra",
+    description:
+      "Obra, filial ou frente de trabalho da empresa. Todo GES pertence a uma unidade de obra.",
+    tips: [
+      {
+        text: "Empresa, nome e escopo do contrato são obrigatórios; endereço, datas e responsável podem ser completados depois.",
+        requires: ["workUnits.companyId", "workUnits.name", "workUnits.description"],
+      },
+      {
+        text: "Uma empresa pode ter várias unidades de obra (obras, filiais, frentes de trabalho).",
+      },
+    ],
+    href: "/work-units/new?onboarding=1",
+    count: "workUnits",
+    actor: "office",
+    facts: ["registry"],
+    dependsOn: ["companies"],
+    ctaLabel: "Abrir formulário",
   },
   {
     key: "employees",
@@ -108,6 +231,11 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       },
     ],
     href: "/employees/new?onboarding=1",
+    count: "employees",
+    actor: "office",
+    facts: ["registry"],
+    dependsOn: ["companies"],
+    ctaLabel: "Abrir formulário",
   },
   {
     key: "ges",
@@ -122,13 +250,18 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         requires: ["ges.companyId", "ges.workUnitId", "ges.name"],
       },
       {
-        text: "O formulário do GES não cria unidade de obra: se a empresa ainda não tiver uma, cadastre-a antes em Unidades de obra.",
+        text: "Se a empresa escolhida ainda não tiver unidade de obra, o formulário mostra o link para cadastrar uma.",
       },
       {
         text: "Um GES agrupa funções que compartilham o mesmo tipo de exposição a risco. Depois de salvar, abra a edição do GES para associar as funções e a quantidade de trabalhadores expostos.",
       },
     ],
     href: "/ges/new?onboarding=1",
+    count: "ges",
+    actor: "office",
+    facts: ["registry"],
+    dependsOn: ["workUnits"],
+    ctaLabel: "Abrir formulário",
   },
   {
     key: "risks",
@@ -154,6 +287,13 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       },
     ],
     href: "/risks/new?onboarding=1",
+    count: "risks",
+    actor: "office",
+    area: "safety",
+    facts: ["registry", "services"],
+    dependsOn: ["ges", "service_enabled"],
+    requires: [PGR_SERVICE_REQUIREMENT],
+    ctaLabel: "Abrir formulário",
   },
   {
     key: "pgrs",
@@ -181,6 +321,13 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       },
     ],
     href: "/pgr/new?onboarding=1",
+    count: "pgrs",
+    actor: "office",
+    area: "safety",
+    facts: ["registry", "services"],
+    dependsOn: ["service_enabled"],
+    requires: [PGR_SERVICE_REQUIREMENT],
+    ctaLabel: "Abrir formulário",
   },
   {
     key: "epiCatalogItems",
@@ -203,6 +350,12 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       },
     ],
     href: "/epi-catalog/new?onboarding=1",
+    count: "epiCatalogItems",
+    actor: "office",
+    area: "safety",
+    facts: ["modules"],
+    dependsOn: [],
+    ctaLabel: "Abrir formulário",
   },
   {
     key: "serviceOrders",
@@ -225,6 +378,12 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
       },
     ],
     href: "/service-orders/new?onboarding=1",
+    count: "serviceOrders",
+    actor: "office",
+    area: "safety",
+    facts: ["modules"],
+    dependsOn: [],
+    ctaLabel: "Abrir formulário",
   },
 ];
 
@@ -241,46 +400,86 @@ export const ONBOARDING_STEPS: OnboardingStep[] = ONBOARDING_STEP_DEFS.map((def)
   href: def.href,
 }));
 
-export type OnboardingStepView = OnboardingStep & { done: boolean };
+/**
+ * Passo com o estado derivado. `done` (contrato antigo) = `status === "done"`; os demais
+ * campos vêm de `TrailStepView` e só foram acrescentados. `href` continua sendo o
+ * formulário do passo; o link que a tela oferece é `cta`, que só existe em `todo`.
+ */
+export type OnboardingStepView = OnboardingStep & {
+  done: boolean;
+} & Omit<TrailStepView, "key">;
 
 export type OnboardingProgress = {
   /** Cadeia núcleo do PGR — determina `percent`/`allDone`/o badge do tutorial. */
   steps: OnboardingStepView[];
   /** Módulos de alto uso fora da cadeia núcleo — não bloqueiam a conclusão. */
   bonusSteps: OnboardingStepView[];
+  /** Essenciais concluídas, entre as aplicáveis ao viewer. */
   completed: number;
+  /** Essenciais aplicáveis ao viewer (sem `not_applicable` nem `restricted`). */
   total: number;
   percent: number;
   allDone: boolean;
+  /** Chave do próximo passo (regra do §3.3); `null` quando não há essencial pendente. */
+  next: OnboardingStepKey | null;
 };
 
-export function deriveOnboardingProgress(counts: OnboardingCounts): OnboardingProgress {
-  const toView = (step: OnboardingStep): OnboardingStepView => ({
-    ...step,
-    done: (counts[step.key] ?? 0) > 0,
+/** Viewer do recorte Escritório: papel e áreas da sessão; sem vínculo de médico. */
+export function officeTrailViewer(
+  role: DomainRole,
+  areas: readonly AccessArea[],
+): TrailViewer {
+  return {
+    role,
+    areas,
+    isOwner: role === "owner",
+    linkedMedicoId: null,
+    coordinatorOf: [],
+  };
+}
+
+const TRAIL_DEFS: TrailStepDef[] = ONBOARDING_STEP_DEFS.map((def) => ({
+  key: def.key,
+  track: "office",
+  group: def.group === "essential" ? "essential" : "optional",
+  title: def.title,
+  actor: def.actor,
+  area: def.area,
+  facts: def.facts,
+  dependsOn: def.dependsOn,
+  requires: def.requires,
+  href: () => def.href,
+  ctaLabel: def.ctaLabel,
+  doneWhen: (facts) => (facts.counts[def.count] ?? 0) > 0,
+}));
+
+export function deriveOnboardingProgress(
+  facts: OnboardingFacts,
+  viewer: TrailViewer,
+): OnboardingProgress {
+  const views = deriveTrail(TRAIL_DEFS, facts, viewer);
+  const all: OnboardingStepView[] = ONBOARDING_STEPS.map((step, i) => {
+    const view = views[i]!;
+    return { ...view, ...step, done: view.status === "done" };
   });
 
-  const steps = ONBOARDING_STEPS.filter((s) => s.group === "essential").map(toView);
-  const bonusSteps = ONBOARDING_STEPS.filter((s) => s.group === "bonus").map(toView);
-  const completed = steps.filter((s) => s.done).length;
-  const total = steps.length;
+  const steps = all.filter((s) => s.group === "essential");
+  const bonusSteps = all.filter((s) => s.group === "bonus");
 
   return {
     steps,
     bonusSteps,
-    completed,
-    total,
-    percent: total === 0 ? 0 : Math.round((completed / total) * 100),
-    allDone: completed === total,
+    ...summarizeTrail(steps),
+    next: nextTrailStep(steps)?.key ?? null,
   };
 }
 
 /**
- * Próximo passo real da Trilha: o primeiro essencial ainda não concluído, na ordem da
- * cadeia. `null` quando todos os essenciais estão feitos.
+ * Próximo passo real da Trilha (§3.3): o primeiro essencial `todo`; senão o primeiro
+ * `waiting`; senão o primeiro `blocked`. `null` quando nenhum essencial está pendente.
  */
 export function nextOnboardingStep(
   progress: OnboardingProgress,
 ): OnboardingStepView | null {
-  return progress.steps.find((step) => !step.done) ?? null;
+  return nextTrailStep(progress.steps);
 }

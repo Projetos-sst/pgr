@@ -17,11 +17,9 @@ import {
   FIRST_SESSION_WINDOW_MS,
   isFirstSession,
 } from "@/shared/domains/platform/first-access";
-import {
-  deriveOnboardingProgress,
-  type OnboardingCounts,
-} from "@/shared/domains/platform/onboarding";
 import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+
+import { ALL_ESSENTIALS, trailProgress } from "./_helpers/onboarding-progress";
 
 jest.mock("@clerk/nextjs/server", () => ({
   currentUser: jest.fn(),
@@ -47,20 +45,6 @@ function sessionRole(role: "owner" | "collaborator" | "client") {
 }
 
 const CREATED = Date.UTC(2026, 11, 1, 12, 0, 0);
-
-function counts(overrides: Partial<OnboardingCounts> = {}): OnboardingCounts {
-  return {
-    companies: 0,
-    employees: 0,
-    workUnits: 0,
-    ges: 0,
-    risks: 0,
-    pgrs: 0,
-    epiCatalogItems: 0,
-    serviceOrders: 0,
-    ...overrides,
-  };
-}
 
 function user(lastSignInAt: number | null) {
   return { firstName: "Ana", createdAt: CREATED, lastSignInAt };
@@ -104,7 +88,7 @@ describe("/welcome", () => {
     mockedUser.mockResolvedValue(user(CREATED + 5_000));
     mockedProgress.mockResolvedValue({
       ok: true,
-      data: deriveOnboardingProgress(counts()),
+      data: trailProgress(),
     });
     await renderPage();
 
@@ -115,7 +99,7 @@ describe("/welcome", () => {
 
     const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
     expect(
-      within(card).getByText("0 de 5 passos essenciais concluídos"),
+      within(card).getByText("0 de 7 passos essenciais concluídos"),
     ).toBeInTheDocument();
     expect(within(card).getByText("Cadastrar a primeira empresa")).toBeInTheDocument();
     expect(
@@ -132,7 +116,7 @@ describe("/welcome", () => {
     mockedUser.mockResolvedValue(user(CREATED + 5_000));
     mockedProgress.mockResolvedValue({
       ok: true,
-      data: deriveOnboardingProgress(counts()),
+      data: trailProgress(),
     });
     await renderPage();
 
@@ -146,7 +130,7 @@ describe("/welcome", () => {
     mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
     mockedProgress.mockResolvedValue({
       ok: true,
-      data: deriveOnboardingProgress(counts({ companies: 1 })),
+      data: trailProgress({ companies: 1 }),
     });
     await renderPage();
 
@@ -154,18 +138,20 @@ describe("/welcome", () => {
       "Bem-vindo de volta,",
     );
     expect(screen.getByText(/Último acesso/)).toBeInTheDocument();
+    // F8 · P2: depois da empresa, o próximo passo do administrador é habilitar o serviço
+    // (antes era o funcionário, porque a Trilha não tinha esse passo).
     expect(
-      screen.getByRole("link", { name: "Continuar a Trilha: Cadastrar um funcionário" }),
-    ).toHaveAttribute("href", "/employees/new?onboarding=1");
+      screen.getByRole("link", {
+        name: "Continuar a Trilha: Habilitar um serviço para a empresa",
+      }),
+    ).toHaveAttribute("href", "/companies?onboarding=1");
   });
 
   it("essenciais concluídos: sem 'Continuar', com o link para a Trilha", async () => {
     mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
     mockedProgress.mockResolvedValue({
       ok: true,
-      data: deriveOnboardingProgress(
-        counts({ companies: 1, employees: 1, ges: 1, risks: 1, pgrs: 1 }),
-      ),
+      data: trailProgress(ALL_ESSENTIALS),
     });
     await renderPage();
 
@@ -185,7 +171,7 @@ describe("/welcome", () => {
     mockedUser.mockResolvedValue(user(CREATED + 5_000));
     mockedProgress.mockResolvedValue({
       ok: true,
-      data: deriveOnboardingProgress(counts({ companies: 3, employees: 10 })),
+      data: trailProgress({ companies: 3, employees: 10 }, { role: "collaborator" }),
     });
     await renderPage();
 
@@ -239,5 +225,60 @@ describe("/welcome", () => {
       "/welcome",
     );
     expect(screen.queryByText(/passos essenciais concluídos/)).toBeNull();
+  });
+
+  it("colaborador cujo próximo passo é do administrador: 'Aguardando…', sem 'Continuar'", async () => {
+    sessionRole("collaborator");
+    mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: trailProgress(
+        { companies: 1, workUnits: 1, employees: 1, ges: 1 },
+        { role: "collaborator" },
+      ),
+    });
+    await renderPage();
+
+    const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
+    expect(
+      within(card).getByText("Habilitar um serviço para a empresa"),
+    ).toBeInTheDocument();
+    expect(
+      within(card).getByText("Aguardando o administrador do escritório"),
+    ).toBeInTheDocument();
+    expect(
+      within(card).queryByRole("link", { name: /Continuar a Trilha/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("passos pendentes só com erro de leitura: alerta, nunca 'concluídos'", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: trailProgress({ enabledServices: 1 }, { failed: ["registry"] }),
+    });
+    await renderPage();
+
+    const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
+    expect(within(card).getByRole("alert")).toHaveTextContent(
+      /Não foi possível verificar todos os passos/,
+    );
+    expect(within(card).queryByText(/estão concluídos/)).toBeNull();
+  });
+
+  it("revisão P2-1: leitura da empresa falhou → o serviço não vira 'Depende de: Cadastrar empresa'", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: trailProgress({}, { failed: ["registry"] }),
+    });
+    await renderPage();
+
+    const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
+    expect(within(card).queryByText(/Depende de/)).toBeNull();
+    expect(within(card).queryByText(/Próximo passo/)).toBeNull();
+    expect(within(card).getByRole("alert")).toHaveTextContent(
+      /Não foi possível verificar todos os passos/,
+    );
   });
 });

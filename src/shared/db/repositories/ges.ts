@@ -162,12 +162,13 @@ export async function updateGes(
   );
 }
 
-export type GesOption = { id: string; name: string };
+/** `companyId` permite filtrar o seletor pela empresa escolhida (função × GES). */
+export type GesOption = { id: string; name: string; companyId: string };
 
 export async function listGesOptions(orgId: string): Promise<GesOption[]> {
   return withOrg(orgId, (tx) =>
     tx
-      .select({ id: ges.id, name: ges.name })
+      .select({ id: ges.id, name: ges.name, companyId: ges.companyId })
       .from(ges)
       .where(eq(ges.orgId, orgId))
       .orderBy(asc(ges.name)),

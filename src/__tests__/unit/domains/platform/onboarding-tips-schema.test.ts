@@ -12,18 +12,22 @@ import {
   type OnboardingFieldRef,
   type OnboardingForm,
 } from "@/shared/domains/platform/onboarding";
+import { companyModuleChangeSchema } from "@/shared/domains/platform/company-modules";
 import { companyInputSchema } from "@/shared/domains/pgr/companies";
 import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 import { epiCatalogInputSchema } from "@/shared/domains/pgr/epi-catalog";
 import { gesInputSchema } from "@/shared/domains/pgr/ges";
 import { pgrCreateSchema } from "@/shared/domains/pgr/pgr";
 import { riskInputSchema } from "@/shared/domains/pgr/risk";
+import { workUnitInputSchema } from "@/shared/domains/pgr/work-units";
 import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 
 type AnyObjectSchema = z.ZodObject<z.ZodRawShape>;
 
 const SCHEMAS: Record<OnboardingForm, AnyObjectSchema> = {
   companies: companyInputSchema as unknown as AnyObjectSchema,
+  companyModules: companyModuleChangeSchema as unknown as AnyObjectSchema,
+  workUnits: workUnitInputSchema as unknown as AnyObjectSchema,
   employees: employeeInputSchema as unknown as AnyObjectSchema,
   ges: gesInputSchema as unknown as AnyObjectSchema,
   risks: riskInputSchema as unknown as AnyObjectSchema,

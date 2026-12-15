@@ -8842,7 +8842,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "onboarding"]
             },
-            "description": "Progresso de primeiros-passos derivado das contagens do tenant (sem tabela; read-only). 200 { steps, bonusSteps, completed, total, percent, allDone }; cada passo traz key, group, title, description, tips (texto) e href. Só owner/collaborator: client -> 403."
+            "description": "Progresso de primeiros-passos derivado dos dados do tenant (sem tabela; read-only). 200 { steps, bonusSteps, completed, total, percent, allDone, next }; cada passo traz key, group, title, description, tips (texto) e href, e (F8 · P2, só acréscimo) done, status (done|todo|blocked|waiting|not_applicable|restricted|error), actor (office|owner|...), waitingFor, blockedBy, cta ({href,label} só em todo; null nos demais) e reason. Passos essenciais: companies, service_enabled (actor owner: o colaborador vê waiting, sem cta), workUnits, employees, ges, risks, pgrs. Falha de leitura de um grupo de fatos vira status error só nos passos dele (os outros seguem). Passo fora da área do colaborador vem restricted e sai de total (completed/total/percent dependem do papel e da área). Risco e PGR exigem o serviço PGR: sem ele, blocked com reason. Etapa anterior não verificada deixa a seguinte em error. Só owner/collaborator: client -> 403. Para ver o waiting, troque devRole para collaborator."
           }
         }
       ]

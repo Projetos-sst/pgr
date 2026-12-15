@@ -471,11 +471,25 @@ export function StepNextButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-export function SubmitButton({ pending, label }: { pending: boolean; label: string }) {
+/**
+ * `pending` = envio em andamento ("Salvando…"). `blockedBy` = id do texto que explica por
+ * que o envio não é possível agora (pré-requisito faltando): o botão fica desabilitado com
+ * o rótulo normal e aponta para o motivo — nunca o spinner (§6, "Envio duplicado").
+ */
+export function SubmitButton({
+  pending,
+  label,
+  blockedBy,
+}: {
+  pending: boolean;
+  label: string;
+  blockedBy?: string;
+}) {
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || blockedBy !== undefined}
+      aria-describedby={blockedBy}
       className={`${actionButtonClass} btn-primary px-6 disabled:opacity-50`}
     >
       <svg

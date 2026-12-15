@@ -8,6 +8,7 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import {
   accidents,
   companies,
+  companyModules,
   controlMeasures,
   employees,
   epiCatalog,
@@ -15,6 +16,7 @@ import {
   epiDeliveryItems,
   epiStock,
   ges,
+  memberAccessScopes,
   pgr,
   risks,
   serviceOrders,
@@ -28,7 +30,12 @@ import {
   type DashboardKpis,
   type DashboardSummary,
 } from "@/shared/domains/platform/dashboard";
-import type { OnboardingCounts } from "@/shared/domains/platform/onboarding";
+import type { AccessArea } from "@/shared/domains/platform/access-scopes";
+import type {
+  OnboardingFactGroup,
+  OnboardingFacts,
+} from "@/shared/domains/platform/onboarding";
+import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import { EPI_CA_DUE_WINDOW_DAYS } from "@/shared/domains/pgr/epi-relation";
 
 const countExpr = sql<number>`count(*)::int`;
@@ -67,28 +74,99 @@ async function computeCoreKpis(tx: Tx, orgId: string): Promise<DashboardKpis> {
   };
 }
 
+type FactRead<T> = { ok: true; value: T } | { ok: false };
+
 /**
- * Contagens usadas pela Trilha de Sucesso (`/getting-started` + badge de
- * onboarding no header): os 6 KPIs núcleo + os 2 módulos "bônus" — só
- * `count(*)` simples, sem as agregações pesadas do dashboard completo, para
- * não pagar esse custo em toda navegação autenticada.
+ * Lê um grupo de fatos num SAVEPOINT da mesma transação: se uma consulta do grupo falhar,
+ * o banco volta ao savepoint e os outros grupos continuam válidos (a falha de um grupo
+ * nunca zera os outros). A falha é registrada e devolvida como `ok:false`, nunca como 0.
  */
-export async function getOnboardingCounts(orgId: string): Promise<OnboardingCounts> {
+async function readFactGroup<T>(
+  tx: Tx,
+  group: OnboardingFactGroup,
+  read: (sp: Tx) => Promise<T>,
+): Promise<FactRead<T>> {
+  try {
+    return { ok: true, value: await tx.transaction((sp) => read(sp as Tx)) };
+  } catch (error) {
+    logTenantEvent("error", {
+      operation: "platform.onboarding.facts",
+      outcome: "rejected",
+      reason: `fact_group_${group}`,
+      error: safeErrorMessage(error),
+    });
+    return { ok: false };
+  }
+}
+
+/**
+ * Fatos da Trilha de Sucesso — recorte Escritório (`/getting-started`, `/welcome` e o
+ * badge do header). Só `count(*)` simples, sem as agregações do dashboard, porque roda em
+ * toda navegação autenticada. Uma única transação `withOrg` (tenant da sessão + ator, que
+ * aciona as policies `*_actor_scope`); cada grupo de fatos num savepoint próprio.
+ *
+ * `memberUserId`: quando informado (colaborador), lê também as áreas de escopo do próprio
+ * membro (grupo `access`); o administrador nunca é restrito e não precisa dessa leitura.
+ */
+export async function getOnboardingFacts(
+  orgId: string,
+  memberUserId?: string,
+): Promise<OnboardingFacts & { scopeAreas: AccessArea[] | null }> {
   return withOrg(orgId, async (tx) => {
     const t = tx as Tx;
-    const [core, [epiCatalogRow], [serviceOrderRow]] = await Promise.all([
-      computeCoreKpis(t, orgId),
-      t.select({ n: countExpr }).from(epiCatalog).where(eq(epiCatalog.orgId, orgId)),
-      t
-        .select({ n: countExpr })
-        .from(serviceOrders)
-        .where(eq(serviceOrders.orgId, orgId)),
-    ]);
+    const failed: OnboardingFactGroup[] = [];
+    const count = (rows: { n: number }[]) => rows[0]?.n ?? 0;
+
+    const registry = await readFactGroup(t, "registry", (sp) =>
+      computeCoreKpis(sp, orgId),
+    );
+    const services = await readFactGroup(t, "services", async (sp) => {
+      const [row] = await sp
+        .select({
+          enabled: countExpr,
+          pgr: sql<number>`(count(*) filter (where ${companyModules.module} = 'pgr'))::int`,
+        })
+        .from(companyModules)
+        .where(and(eq(companyModules.orgId, orgId), eq(companyModules.enabled, true)));
+      return { enabledServices: row?.enabled ?? 0, pgrEnabledCompanies: row?.pgr ?? 0 };
+    });
+    const modules = await readFactGroup(t, "modules", async (sp) => {
+      const [catalog, orders] = await Promise.all([
+        sp.select({ n: countExpr }).from(epiCatalog).where(eq(epiCatalog.orgId, orgId)),
+        sp
+          .select({ n: countExpr })
+          .from(serviceOrders)
+          .where(eq(serviceOrders.orgId, orgId)),
+      ]);
+      return { epiCatalogItems: count(catalog), serviceOrders: count(orders) };
+    });
+    const access = memberUserId
+      ? await readFactGroup(t, "access", async (sp) =>
+          sp
+            .selectDistinct({ area: memberAccessScopes.area })
+            .from(memberAccessScopes)
+            .where(
+              and(
+                eq(memberAccessScopes.orgId, orgId),
+                eq(memberAccessScopes.userId, memberUserId),
+              ),
+            ),
+        )
+      : null;
+
+    if (!registry.ok) failed.push("registry");
+    if (!services.ok) failed.push("services");
+    if (!modules.ok) failed.push("modules");
+    if (access && !access.ok) failed.push("access");
 
     return {
-      ...core,
-      epiCatalogItems: epiCatalogRow?.n ?? 0,
-      serviceOrders: serviceOrderRow?.n ?? 0,
+      counts: {
+        ...(registry.ok ? registry.value : {}),
+        ...(services.ok ? services.value : {}),
+        ...(modules.ok ? modules.value : {}),
+      },
+      failed,
+      scopeAreas: access?.ok ? access.value.map((row) => row.area) : null,
     };
   });
 }

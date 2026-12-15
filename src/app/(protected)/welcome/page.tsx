@@ -301,7 +301,6 @@ function TrailCard({ trail }: { trail: ActionResult<OnboardingProgress> }) {
   }
 
   const progress = trail.data;
-  const next = nextOnboardingStep(progress);
 
   return (
     <section
@@ -333,24 +332,7 @@ function TrailCard({ trail }: { trail: ActionResult<OnboardingProgress> }) {
         </div>
       </div>
 
-      {next ? (
-        <>
-          <p className="text-text-muted text-[13px]">
-            Próximo passo: <strong className="text-text">{next.title}</strong>
-          </p>
-          <Link
-            href={next.href}
-            aria-label={`Continuar a Trilha: ${next.title}`}
-            className="btn-primary rounded-card shadow-primary inline-flex w-fit items-center gap-1.5 px-4 py-2.5 text-[13px] font-bold"
-          >
-            Continuar a Trilha →
-          </Link>
-        </>
-      ) : (
-        <p className="text-text-muted text-[13px]">
-          Os passos essenciais da Trilha estão concluídos.
-        </p>
-      )}
+      <NextStep progress={progress} />
 
       <Link href="/getting-started" className="text-primary text-[13px] font-semibold">
         Ver a Trilha de Sucesso →
@@ -419,3 +401,58 @@ const QUICK_ACTIONS = [
     ),
   },
 ] as const;
+
+/**
+ * Próximo passo do cartão: link só quando o próprio usuário pode fazê-lo (`todo`). Passo
+ * de outro ator mostra "Aguardando…" sem botão; passo bloqueado mostra o pré-requisito.
+ * Sem passo pendente e sem tudo concluído = alguma leitura falhou: nunca "concluído".
+ */
+function NextStep({ progress }: { progress: OnboardingProgress }) {
+  const next = nextOnboardingStep(progress);
+  if (!next) {
+    return progress.allDone ? (
+      <p className="text-text-muted text-[13px]">
+        Os passos essenciais da Trilha estão concluídos.
+      </p>
+    ) : (
+      <p role="alert" className="text-[13px] text-red-800">
+        Não foi possível verificar todos os passos da Trilha.{" "}
+        <Link href="/welcome" className="font-semibold underline">
+          Tentar novamente
+        </Link>
+      </p>
+    );
+  }
+
+  const title = (
+    <p className="text-text-muted text-[13px]">
+      Próximo passo: <strong className="text-text">{next.title}</strong>
+    </p>
+  );
+  if (next.status === "todo" && next.cta)
+    return (
+      <>
+        {title}
+        <Link
+          href={next.cta.href}
+          aria-label={`Continuar a Trilha: ${next.title}`}
+          className="btn-primary rounded-card shadow-primary inline-flex w-fit items-center gap-1.5 px-4 py-2.5 text-[13px] font-bold"
+        >
+          Continuar a Trilha →
+        </Link>
+      </>
+    );
+  const blockers = (next.blockedBy ?? [])
+    .map((key) => progress.steps.find((s) => s.key === key)?.title ?? key)
+    .join(", ");
+  return (
+    <>
+      {title}
+      <p className="text-[13px] font-semibold text-amber-800">
+        {next.status === "blocked"
+          ? (next.reason ?? `Depende de: ${blockers}`)
+          : next.reason}
+      </p>
+    </>
+  );
+}
