@@ -2,11 +2,11 @@ import Link from "next/link";
 
 import {
   companyHubSections,
-  HUB_DOCUMENT_STATE_LABELS,
+  hubDocumentLabel,
   hubSectionVisibility,
   trackStatesOf,
   type CompanyHubSection,
-  type HubDocumentState,
+  type HubDocumentView,
   type HubLinkContext,
 } from "@/shared/domains/platform/company-hub";
 import type { TrailTrackView } from "@/shared/domains/platform/trail-tracks";
@@ -31,20 +31,19 @@ const SERVICE_STATE: Record<
 
 const DOCUMENT_NAME: Record<string, string> = { pgr: "PGR", medicine: "PCMSO" };
 
-/** Pílula do estado de um documento, com o significado completo para leitores de tela. */
-export function HubDocumentBadge({
-  name,
-  state,
-}: {
-  name: string;
-  state: HubDocumentState;
-}) {
-  const { label, tone, meaning } = HUB_DOCUMENT_STATE_LABELS[state];
+/**
+ * Pílula do estado de um documento, com o significado completo para leitores de tela. Quando
+ * alguém precisa agir (aprovação, correção), o rótulo diz quem ("{estado} · {ator}"), com o
+ * mesmo ator e texto da etapa da trilha.
+ */
+export function HubDocumentBadge({ name, doc }: { name: string; doc: HubDocumentView }) {
+  const { label, tone, meaning } = hubDocumentLabel(doc);
   return (
     <span
       data-testid={`hub-document-${name.toLowerCase()}`}
-      data-state={state}
-      role={state === "error" ? "alert" : undefined}
+      data-state={doc.state}
+      data-actor={doc.actor ?? undefined}
+      role={doc.state === "error" ? "alert" : undefined}
       aria-label={`Estado do ${name}: ${label}. ${meaning}`}
       className="flex flex-wrap items-center gap-2"
     >
@@ -68,7 +67,7 @@ function ServiceCard({
   trailHref,
 }: {
   track: TrailTrackView;
-  document: HubDocumentState | null;
+  document: HubDocumentView | null;
   retryHref: string;
   trailHref: string;
 }) {
@@ -112,10 +111,7 @@ function ServiceCard({
       ) : null}
 
       {document ? (
-        <HubDocumentBadge
-          name={DOCUMENT_NAME[track.key] ?? track.title}
-          state={document}
-        />
+        <HubDocumentBadge name={DOCUMENT_NAME[track.key] ?? track.title} doc={document} />
       ) : null}
 
       {track.state === "active" && track.summary ? (

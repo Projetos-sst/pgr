@@ -192,6 +192,36 @@ describe("hub da empresa — colaborador", () => {
   });
 });
 
+// Revisão da P5 (P2-2): o badge do PGR diz quem age, igual ao próximo passo do mesmo cartão.
+describe("hub da empresa — aprovação do PGR", () => {
+  it.each([
+    ["sem revisor", {}, "owner", "Aguardando aprovação · administrador do escritório"],
+    [
+      "parecer rejeitado",
+      { approvalAssigned: 1, approvalRejected: 1 },
+      "author",
+      "Em conferência · elaborador do PGR",
+    ],
+  ] as const)(
+    "%s: badge e próximo passo com o mesmo ator",
+    async (_l, extra, actor, label) => {
+      await renderHub(
+        trailOf({ ...PGR_DRAFT, approvalRequired: 1, refHasAuthor: 1, ...extra }),
+      );
+      const badge = screen.getByTestId("hub-document-pgr");
+      expect(badge).toHaveAttribute("data-actor", actor);
+      expect(within(badge).getByText(label)).toBeInTheDocument();
+      const next = within(screen.getByTestId("hub-service-pgr")).getByTestId(
+        "trail-step-pgr.approval",
+      );
+      // O primeiro parágrafo do cartão da etapa é a descrição (o mesmo texto do badge).
+      const description = next.querySelector("p")?.textContent ?? "";
+      expect(description).not.toBe("");
+      expect(badge.getAttribute("aria-label")).toContain(description);
+    },
+  );
+});
+
 describe("hub da empresa — erros", () => {
   it("falha dos serviços: erro em cada serviço e nas seções dele; cadastros seguem", async () => {
     await renderHub(trailOf(PGR_DRAFT, { failed: ["services"] }));

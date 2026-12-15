@@ -330,7 +330,7 @@ const SAFETY_STEPS: TrackStepDef[] = [
 const closed = (facts: TrailFacts) =>
   count(facts, "refSigned") > 0 || count(facts, "refPublished") > 0;
 
-type ApprovalSituation = "unassigned" | "assigned" | "rejected" | "stale";
+export type ApprovalSituation = "unassigned" | "assigned" | "rejected" | "stale";
 
 /** Situação da aprovação exigida que decide quem age na P10a (revisão da P4: P1 e P2-2). */
 function approvalSituation(facts: TrailFacts): ApprovalSituation {
@@ -375,6 +375,29 @@ const APPROVAL_STEP: Record<
   },
 };
 
+export type PgrApprovalStep = {
+  situation: ApprovalSituation;
+  description: string;
+  actor: TrailActor;
+  suffix: string;
+  ctaLabel: string;
+};
+
+/**
+ * Quem age na aprovação exigida do PGR de referência, e com que texto (P10a). Fonte única da
+ * etapa `pgr.approval` da trilha e do estado do PGR no hub da empresa (F8 · P5): o badge e o
+ * próximo passo nunca se contradizem.
+ */
+export function pgrApprovalStep(facts: TrailFacts): PgrApprovalStep {
+  const situation = approvalSituation(facts);
+  // PGR sem elaborador registrado (dado antigo): qualquer pessoa da equipe corrige.
+  const step =
+    situation === "rejected" && count(facts, "refHasAuthor") === 0
+      ? { ...APPROVAL_STEP.rejected, actor: "office" as const }
+      : APPROVAL_STEP[situation];
+  return { situation, ...step };
+}
+
 /**
  * Parecer favorável que ninguém conferiu contra a versão atual (a lista de empresas não monta
  * o snapshot do PGR, ou a conferência falhou no detalhe): a P10a fica "não verificada" — nunca
@@ -397,12 +420,7 @@ export function withApprovalVersion(facts: TrailFacts): TrailFacts {
  * ou o revisor designado (dar o parecer).
  */
 export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
-  const situation = approvalSituation(facts);
-  // PGR sem elaborador registrado (dado antigo): qualquer pessoa da equipe corrige.
-  const approval =
-    situation === "rejected" && count(facts, "refHasAuthor") === 0
-      ? { ...APPROVAL_STEP.rejected, actor: "office" as const }
-      : APPROVAL_STEP[situation];
+  const approval = pgrApprovalStep(facts);
   const step = (
     def: Omit<TrackStepDef, "track" | "area" | "actor" | "group"> &
       Partial<Pick<TrackStepDef, "actor" | "group">>,

@@ -5,12 +5,17 @@
 import {
   companyDocumentStates,
   companyHubSections,
+  hubDocumentLabel,
   hubSectionVisibility,
   pcmsoDocumentState,
   pgrDocumentState,
 } from "@/shared/domains/platform/company-hub";
+import { officeTrailViewer } from "@/shared/domains/platform/onboarding";
 import type { TrailFacts } from "@/shared/domains/platform/success-trail";
-import { withApprovalVersion } from "@/shared/domains/platform/trail-tracks";
+import {
+  deriveCompanyTracks,
+  withApprovalVersion,
+} from "@/shared/domains/platform/trail-tracks";
 
 const facts = (
   counts: Record<string, number> = {},
@@ -42,16 +47,16 @@ describe("pgrDocumentState", () => {
       "draft",
     ],
   ] as const)("%s → %s", (_label, input, expected) => {
-    expect(pgrDocumentState(input)).toBe(expected);
+    expect(pgrDocumentState(input).state).toBe(expected);
   });
 
   it("falha na leitura do PGR é erro, nunca 'nenhum documento'", () => {
-    expect(pgrDocumentState(facts({}, ["pgr"]))).toBe("error");
+    expect(pgrDocumentState(facts({}, ["pgr"])).state).toBe("error");
   });
 
   it("falha na aprovação só importa antes de assinar", () => {
-    expect(pgrDocumentState(facts({ pgrs: 1 }, ["approval"]))).toBe("error");
-    expect(pgrDocumentState(facts({ pgrs: 1, refSigned: 1 }, ["approval"]))).toBe(
+    expect(pgrDocumentState(facts({ pgrs: 1 }, ["approval"])).state).toBe("error");
+    expect(pgrDocumentState(facts({ pgrs: 1, refSigned: 1 }, ["approval"])).state).toBe(
       "signed",
     );
   });
@@ -60,7 +65,74 @@ describe("pgrDocumentState", () => {
     const unverified = withApprovalVersion(
       facts({ pgrs: 1, approvalRequired: 1, approvalDecidedApproved: 1 }),
     );
-    expect(pgrDocumentState(unverified)).toBe("error");
+    expect(pgrDocumentState(unverified).state).toBe("error");
+  });
+});
+
+// Revisão da P5 (P2-2): sem revisor, parecer pendente, rejeitado e desatualizado não são o mesmo
+// estado — o badge diz quem age, com o mesmo ator e texto da etapa `pgr.approval`.
+describe("pgrDocumentState — aprovação exigida", () => {
+  const ID = COMPANY;
+  const base = {
+    pgrEnabled: 1,
+    pgrs: 1,
+    refLinkedGes: 1,
+    approvalRequired: 1,
+    refHasAuthor: 1,
+  };
+  it.each([
+    ["sem revisor", {}, "awaiting_approval", "owner", "administrador do escritório"],
+    [
+      "revisor designado",
+      { approvalAssigned: 1 },
+      "awaiting_approval",
+      "reviewer",
+      "revisor designado",
+    ],
+    [
+      "parecer desatualizado",
+      { approvalAssigned: 1, approvalStale: 1 },
+      "awaiting_approval",
+      "reviewer",
+      "revisor designado",
+    ],
+    [
+      "parecer rejeitado",
+      { approvalAssigned: 1, approvalRejected: 1 },
+      "checking",
+      "author",
+      "elaborador do PGR",
+    ],
+    [
+      "rejeitado sem elaborador registrado",
+      { approvalAssigned: 1, approvalRejected: 1, refHasAuthor: 0 },
+      "checking",
+      "office",
+      "equipe do escritório",
+    ],
+  ] as const)("%s → %s · %s", (_label, extra, state, actor, actorName) => {
+    const input = facts({ ...base, ...extra });
+    const doc = pgrDocumentState(input);
+    expect(doc).toMatchObject({ state, actor });
+    expect(hubDocumentLabel(doc).label).toMatch(new RegExp(`· ${actorName}$`));
+    // O badge e o próximo passo do mesmo cartão não se contradizem.
+    const pgr = deriveCompanyTracks(
+      input,
+      officeTrailViewer("owner", ["safety", "health"]),
+      ID,
+      { optional: false },
+    )[0]!;
+    const step = pgr.steps.find((s) => s.key === "pgr.approval")!;
+    expect(step.actor).toBe(doc.actor);
+    expect(step.description).toBe(doc.detail);
+    expect(hubDocumentLabel(doc).meaning).toBe(step.description);
+  });
+
+  it("desatualizado e pendente têm o mesmo ator, mas o texto diz que ficou velho", () => {
+    const stale = pgrDocumentState(
+      facts({ ...base, approvalAssigned: 1, approvalStale: 1 }),
+    );
+    expect(stale.detail).toMatch(/desatualizada/);
   });
 });
 
@@ -76,7 +148,11 @@ describe("pcmsoDocumentState", () => {
     ["legado com dois vigentes (ambíguo)", facts({ pcmsoCurrentSigned: 2 }), "error"],
     ["falha de leitura", facts({ pcmsoCurrentSigned: 1 }, ["documents"]), "error"],
   ] as const)("%s → %s", (_label, input, expected) => {
-    expect(pcmsoDocumentState(input)).toBe(expected);
+    expect(pcmsoDocumentState(input)).toEqual({
+      state: expected,
+      actor: null,
+      detail: null,
+    });
   });
 });
 
@@ -84,9 +160,8 @@ describe("companyDocumentStates", () => {
   const published = facts({ pgrs: 1, refPublished: 1, pcmsoCurrentSigned: 1 });
 
   it("só os serviços ativos têm estado de documento", () => {
-    expect(
-      companyDocumentStates(published, { pgr: "active", medicine: "active" }),
-    ).toEqual({ pgr: "available", pcmso: "available" });
+    const both = companyDocumentStates(published, { pgr: "active", medicine: "active" });
+    expect([both.pgr?.state, both.pcmso?.state]).toEqual(["available", "available"]);
     for (const state of ["not_enabled", "restricted", "error"] as const)
       expect(companyDocumentStates(published, { pgr: state, medicine: state })).toEqual({
         pgr: null,
@@ -119,7 +194,7 @@ describe("companyHubSections", () => {
 
   it("PGR: abre o de referência; sem ele, cria um para a empresa", () => {
     const pgr = section("pgr").links.find((l) => l.key === "pgr")!;
-    expect(pgr.href({ companyId: COMPANY, pgrId: PGR })).toBe(`/pgr/${PGR}`);
+    expect(pgr.href({ ...ctx, pgrId: PGR })).toBe(`/pgr/${PGR}`);
     expect(pgr.href(ctx)).toBe(`/pgr/new?companyId=${COMPANY}`);
   });
 

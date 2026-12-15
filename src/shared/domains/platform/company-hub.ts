@@ -1,5 +1,10 @@
-import type { TrailFacts, TrailTrack } from "./success-trail";
-import type { TrailTrackState } from "./trail-tracks";
+import {
+  TRAIL_WAITING_LABELS,
+  type TrailActor,
+  type TrailFacts,
+  type TrailTrack,
+} from "./success-trail";
+import { pgrApprovalStep, type TrailTrackState } from "./trail-tracks";
 
 /**
  * Hub da empresa (F8 · P5, §5.5 do desenho) — domínio puro: o estado dos documentos da empresa
@@ -21,6 +26,8 @@ export type HubDocumentState =
   | "none"
   | "draft"
   | "preview"
+  /** Parecer rejeitado: há apontamentos a corrigir antes de emitir (§7.2 "Em conferência"). */
+  | "checking"
   | "awaiting_approval"
   | "awaiting_signature"
   | "signed"
@@ -28,14 +35,33 @@ export type HubDocumentState =
   | "error";
 
 /**
+ * Estado de um documento com quem age nele. Na aprovação do PGR, `actor` e `detail` vêm de
+ * `pgrApprovalStep` — a mesma fonte da etapa `pgr.approval` da trilha —, para o badge e o
+ * próximo passo do mesmo cartão nunca se contradizerem.
+ */
+export type HubDocumentView = {
+  state: HubDocumentState;
+  /** Quem age agora (só nos estados que dependem de alguém: aprovação e correção). */
+  actor: TrailActor | null;
+  /** Texto da situação (o mesmo da etapa da trilha), ou `null` para o significado padrão. */
+  detail: string | null;
+};
+
+/**
  * Estado do PGR e do PCMSO da empresa. `null` quando o serviço não está ativo para quem pede
  * (não habilitado, fora do acesso ou em erro): o hub não mostra estado de documento de um
  * serviço que ele não mostra.
  */
 export type CompanyDocumentStates = {
-  pgr: HubDocumentState | null;
-  pcmso: HubDocumentState | null;
+  pgr: HubDocumentView | null;
+  pcmso: HubDocumentView | null;
 };
+
+const view = (state: HubDocumentState): HubDocumentView => ({
+  state,
+  actor: null,
+  detail: null,
+});
 
 const count = (facts: TrailFacts, key: string) => facts.counts[key] ?? 0;
 const failed = (facts: TrailFacts, ...groups: string[]) =>
@@ -50,16 +76,25 @@ const failed = (facts: TrailFacts, ...groups: string[]) =>
  * `facts` devem vir já com a conferência da aprovação aplicada (`withApprovalVersion`): parecer
  * favorável não conferido contra a versão atual marca `approval_version` como falha.
  */
-export function pgrDocumentState(facts: TrailFacts): HubDocumentState {
-  if (failed(facts, "pgr")) return "error";
-  if (count(facts, "pgrs") === 0) return "none";
-  if (count(facts, "refPublished") > 0) return "available";
-  if (count(facts, "refSigned") > 0) return "signed";
-  if (count(facts, "refSignaturePending") > 0) return "awaiting_signature";
-  if (failed(facts, "approval")) return "error";
-  if (count(facts, "approvalRequired") > 0 && count(facts, "approvalApproved") === 0)
-    return failed(facts, "approval_version") ? "error" : "awaiting_approval";
-  return "draft";
+export function pgrDocumentState(facts: TrailFacts): HubDocumentView {
+  if (failed(facts, "pgr")) return view("error");
+  if (count(facts, "pgrs") === 0) return view("none");
+  if (count(facts, "refPublished") > 0) return view("available");
+  if (count(facts, "refSigned") > 0) return view("signed");
+  if (count(facts, "refSignaturePending") > 0) return view("awaiting_signature");
+  if (failed(facts, "approval")) return view("error");
+  if (count(facts, "approvalRequired") > 0 && count(facts, "approvalApproved") === 0) {
+    if (failed(facts, "approval_version")) return view("error");
+    // Sem revisor (owner designa), parecer pendente ou desatualizado (revisor) e rejeitado
+    // (elaborador corrige): ator e texto da mesma regra da etapa `pgr.approval`.
+    const step = pgrApprovalStep(facts);
+    return {
+      state: step.situation === "rejected" ? "checking" : "awaiting_approval",
+      actor: step.actor,
+      detail: step.description,
+    };
+  }
+  return view("draft");
 }
 
 /**
@@ -67,12 +102,12 @@ export function pgrDocumentState(facts: TrailFacts): HubDocumentState {
  * valor de emissão); nada → `none`. Mais de um assinado vigente é o legado ambíguo (anterior à
  * 0082) que a tela do PCMSO também não escolhe: `error` ("não verificado"), nunca "Disponível".
  */
-export function pcmsoDocumentState(facts: TrailFacts): HubDocumentState {
-  if (failed(facts, "documents")) return "error";
+export function pcmsoDocumentState(facts: TrailFacts): HubDocumentView {
+  if (failed(facts, "documents")) return view("error");
   const current = count(facts, "pcmsoCurrentSigned");
-  if (current === 1) return "available";
-  if (current > 1) return "error";
-  return count(facts, "pcmsoPreviews") > 0 ? "preview" : "none";
+  if (current === 1) return view("available");
+  if (current > 1) return view("error");
+  return view(count(facts, "pcmsoPreviews") > 0 ? "preview" : "none");
 }
 
 /** Estados dos documentos, só para os serviços ativos para quem pede. */
@@ -103,10 +138,15 @@ export const HUB_DOCUMENT_STATE_LABELS: Record<
     tone: "blue",
     meaning: "Gerada para conferir; sem valor de emissão.",
   },
-  awaiting_approval: {
-    label: "Aguardando aprovação · revisor designado",
+  checking: {
+    label: "Em conferência",
     tone: "amber",
-    meaning: "Depende do parecer do revisor.",
+    meaning: "Há pendências a corrigir antes de emitir.",
+  },
+  awaiting_approval: {
+    label: "Aguardando aprovação",
+    tone: "amber",
+    meaning: "Depende da decisão de outra pessoa.",
   },
   awaiting_signature: {
     label: "Aguardando assinatura",
@@ -125,6 +165,27 @@ export const HUB_DOCUMENT_STATE_LABELS: Record<
     meaning: "Não foi possível ler o estado agora.",
   },
 };
+
+/** "Aguardando o revisor designado" → "revisor designado": o ator nos rótulos da Trilha. */
+const actorName = (actor: TrailActor) =>
+  TRAIL_WAITING_LABELS[actor].replace(/^Aguardando (?:o|a) /, "");
+
+/**
+ * Rótulo e significado do badge: "{estado} · {ator}" quando alguém precisa agir (§7.2) e o
+ * texto da situação (o mesmo da etapa da trilha) como significado.
+ */
+export function hubDocumentLabel(doc: HubDocumentView): {
+  label: string;
+  tone: HubDocumentTone;
+  meaning: string;
+} {
+  const base = HUB_DOCUMENT_STATE_LABELS[doc.state];
+  return {
+    label: doc.actor ? `${base.label} · ${actorName(doc.actor)}` : base.label,
+    tone: base.tone,
+    meaning: doc.detail ?? base.meaning,
+  };
+}
 
 // ---------------------------------------------------------------------------------------
 // Seções de links (`companyHubSections`)

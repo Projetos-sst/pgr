@@ -142,7 +142,7 @@ async function hubPage(c: TenantContext, id: string) {
     const a = await trailAs(HEALTH, I.companyA);
     expect(visibleSections(a)).toEqual(["registry", "medicine"]);
     expect(a.documents.pgr).toBeNull();
-    expect(a.documents.pcmso).toBe("none");
+    expect(a.documents.pcmso?.state).toBe("none");
   });
 
   it("empresa sem módulo: só os cadastros, sem estado de documento", async () => {
@@ -152,31 +152,33 @@ async function hubPage(c: TenantContext, id: string) {
   });
 
   it("estado do PGR: rascunho → pedido aberto → assinado → publicado", async () => {
-    expect((await trailAs(OWNER, X.companyA2)).documents.pgr).toBe("draft");
+    expect((await trailAs(OWNER, X.companyA2)).documents.pgr?.state).toBe("draft");
     await admin`insert into signature_requests
       (org_id, target_type, target_id, token_hash, payload, status, expires_at)
       values ('org_a', 'pgr', ${X.pgrA2}, 'p5-hash-expired', '{}'::jsonb, 'pending',
               now() - interval '1 day')`;
     // Pedido expirado não é "aguardando assinatura".
-    expect((await trailAs(OWNER, X.companyA2)).documents.pgr).toBe("draft");
+    expect((await trailAs(OWNER, X.companyA2)).documents.pgr?.state).toBe("draft");
     await admin`insert into signature_requests
       (org_id, target_type, target_id, token_hash, payload, status, expires_at)
       values ('org_a', 'pgr', ${X.pgrA2}, 'p5-hash-open', '{}'::jsonb, 'pending',
               now() + interval '1 day')`;
-    expect((await trailAs(OWNER, X.companyA2)).documents.pgr).toBe("awaiting_signature");
+    expect((await trailAs(OWNER, X.companyA2)).documents.pgr?.state).toBe(
+      "awaiting_signature",
+    );
     await admin`update signature_requests set status = 'signed', used_at = now()
       where token_hash = 'p5-hash-open'`;
-    expect((await trailAs(OWNER, X.companyA2)).documents.pgr).toBe("signed");
+    expect((await trailAs(OWNER, X.companyA2)).documents.pgr?.state).toBe("signed");
     await admin`update pgr set published_at = now() where id = ${X.pgrA2}`;
     try {
-      expect((await trailAs(OWNER, X.companyA2)).documents.pgr).toBe("available");
+      expect((await trailAs(OWNER, X.companyA2)).documents.pgr?.state).toBe("available");
     } finally {
       await admin`update pgr set published_at = null where id = ${X.pgrA2}`;
     }
   });
 
   it("estado do PCMSO: nada → prévia → assinado vigente; outra empresa não conta", async () => {
-    expect((await trailAs(OWNER, X.companyA2)).documents.pcmso).toBe("none");
+    expect((await trailAs(OWNER, X.companyA2)).documents.pcmso?.state).toBe("none");
     await admin`insert into medical_exam_plans
       (id, org_id, company_id, version, based_on, rules_version, catalog_version, prepared_by)
       values (${PLAN}, 'org_a', ${X.companyA2}, 1, '{}'::jsonb, 'v1', 'v1', ${X.owner})`;
@@ -185,7 +187,7 @@ async function hubPage(c: TenantContext, id: string) {
        content_sha256, generated_by)
       values (${PREVIEW}, 'org_a', ${X.companyA2}, 1, '2026-01-01', '2026-12-31', ${PLAN},
               '{}'::jsonb, ${HASH}, ${X.owner})`;
-    expect((await trailAs(OWNER, X.companyA2)).documents.pcmso).toBe("preview");
+    expect((await trailAs(OWNER, X.companyA2)).documents.pcmso?.state).toBe("preview");
     await admin`insert into pcmso_signed_documents (id, org_id, company_id,
         preview_document_id, preview_sha256, exam_plan_id, origin, signature_method,
         signer_name, signer_registration, signer_uf, signed_on, verification_reference,
@@ -194,9 +196,9 @@ async function hubPage(c: TenantContext, id: string) {
         'coordinator', 'icp_brasil', 'Dra. Fictícia', '61001', 'MA', '2026-02-01',
         'Conferência fictícia', 'org_a/hub/p5.pdf', ${HASH}, 10, ${X.owner})`;
     const a2 = await trailAs(OWNER, X.companyA2);
-    expect(a2.documents.pcmso).toBe("available");
+    expect(a2.documents.pcmso?.state).toBe("available");
     // Princípio 2: o PCMSO da A2 não vale para a A.
-    expect((await trailAs(OWNER, I.companyA)).documents.pcmso).toBe("none");
+    expect((await trailAs(OWNER, I.companyA)).documents.pcmso?.state).toBe("none");
     // Sigilo: o payload não carrega nada do documento além do estado.
     expect(JSON.stringify(a2)).not.toMatch(/Dra\. Fictícia|org_a\/hub|61001/);
   });
@@ -205,8 +207,8 @@ async function hubPage(c: TenantContext, id: string) {
     await admin.unsafe("revoke select on public.pcmso_signed_documents from app_runtime");
     try {
       const a2 = await trailAs(OWNER, X.companyA2);
-      expect(a2.documents.pcmso).toBe("error");
-      expect(a2.documents.pgr).toBe("signed");
+      expect(a2.documents.pcmso?.state).toBe("error");
+      expect(a2.documents.pgr?.state).toBe("signed");
       expect(a2.tracks.map((t) => t.state)).toEqual(["active", "active"]);
     } finally {
       await admin.unsafe("grant select on public.pcmso_signed_documents to app_runtime");
