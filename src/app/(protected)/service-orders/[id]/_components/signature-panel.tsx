@@ -107,8 +107,8 @@ export function ServiceOrderSignaturePanel({
 
       {signed ? (
         <p className="text-text-muted text-xs">
-          Assinada{signedAt ? ` em ${brDateTime(signedAt)}` : ""}. A OS ficou imutável:
-          não pode ser editada nem excluída.
+          Assinatura registrada{signedAt ? ` em ${brDateTime(signedAt)}` : ""}. A OS ficou
+          imutável: não pode ser editada nem excluída.
         </p>
       ) : state === "pending" && expiresAt ? (
         <p className="text-text-muted text-xs">

@@ -208,7 +208,7 @@ function IssueDetails({
       </p>
       {issue.cancellation ? (
         <p>
-          Cancelada por {nameOf(issue.cancellation.actor)} em{" "}
+          Cancelamento por {nameOf(issue.cancellation.actor)} em{" "}
           {when(issue.cancellation.cancelledAt)}: {issue.cancellation.reason}
         </p>
       ) : null}

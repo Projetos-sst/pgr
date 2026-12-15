@@ -402,7 +402,7 @@ export function PgrEditorTabs({
           <span className="font-semibold text-indigo-800">
             {isPublished
               ? "Documento publicado — apenas leitura. Nenhuma edição é permitida."
-              : "Documento assinado digitalmente — apenas leitura. A partir da assinatura o PGR não pode mais ser editado."}
+              : "PGR assinado digitalmente — apenas leitura. A partir da assinatura o PGR não pode mais ser editado."}
           </span>
         </div>
       ) : null}

@@ -28,7 +28,16 @@ const DOCUMENT_ONLY_LABELS = [
   "Substituída",
   "Vigente",
   "Controlado",
+  // Rótulos que a P6 removeu das telas (revisão P2-5): voltam só pelo `lifecycle.ts`.
   "Assinado e Publicado",
+  "Assinado (Aguardando publicação)",
+  "Substituída por emissão posterior",
+  "Documento assinado",
+  "Solicitação expirada",
+  "Solicitação cancelada",
+  "Sem solicitação",
+  "Pendente de assinatura",
+  "Em elaboração",
 ] as const;
 
 /** Rótulos genéricos: só proibidos nas áreas já adotadas, onde o estado vem do `lifecycle.ts`. */
@@ -54,7 +63,16 @@ const GENERIC_LABELS = [
   "Expirado",
   "Expirada",
   "Enviada",
-  "Em elaboração",
+  "Somente leitura",
+] as const;
+
+/**
+ * Títulos de seção que começam por um rótulo mas não são estado (ex.: "Histórico de versões").
+ * Saem da fonte antes da varredura; uma entrada que não aparece mais em lugar nenhum falha.
+ */
+const SECTION_TITLES = [
+  "Histórico de versões",
+  "Histórico e Registro de Revisões",
 ] as const;
 
 /** Áreas adotadas na P6 (caminho relativo a `src/app`, com `/`). */
@@ -80,6 +98,10 @@ const PENDING_ADOPTION: Record<string, { labels: string[]; reason: string }> = {
   "(protected)/companies/[id]/pcmso/page.tsx": {
     labels: ["Vigente", "Substituído"],
     reason: "Medicina (PCMSO): M3.",
+  },
+  "(protected)/health-exams/[id]/clinical-record/page.tsx": {
+    labels: ["Vigente"],
+    reason: "Medicina (prontuário): M3.",
   },
   "(protected)/companies/[id]/exam-plan/page.tsx": {
     labels: ["Substituído"],
@@ -124,18 +146,29 @@ function stripComments(source: string): string {
     .replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
+/**
+ * O rótulo no INÍCIO de um literal (`"Vigente"`, `"Vigente · x"`, `` `Assinado (…)` ``) ou de um
+ * texto JSX (`>Vigente…` ou a linha que começa por ele) — não só o literal inteiro (revisão
+ * P2-5). Só não conta quando o rótulo continua numa letra ("Vigentes", "Arquivados").
+ */
 function usesLabel(source: string, label: string): boolean {
   const l = escape(label);
-  return new RegExp(
-    `(["'\`])${l}(\\1| ·)|>\\s*${l}\\s*(<|·)|^\\s*${l}\\s*(·.*)?$`,
-    "m",
-  ).test(source);
+  return new RegExp(`(?:["'\`]|>[ \t]*|^[ \t]*)${l}(?![\\p{L}\\p{N}])`, "mu").test(
+    source,
+  );
 }
 
-const files = walk(APP).map((path) => ({
-  rel: relative(APP, path).split(sep).join("/"),
-  source: stripComments(readFileSync(path, "utf8")),
-}));
+const withoutTitles = (source: string) =>
+  SECTION_TITLES.reduce((text, title) => text.split(title).join(" "), source);
+
+const files = walk(APP).map((path) => {
+  const raw = stripComments(readFileSync(path, "utf8"));
+  return {
+    rel: relative(APP, path).split(sep).join("/"),
+    raw,
+    source: withoutTitles(raw),
+  };
+});
 
 const adopted = (rel: string) => ADOPTED.some((prefix) => rel.startsWith(prefix));
 
@@ -166,6 +199,11 @@ describe("teste-guarda de rótulos de estado de documento", () => {
     expect(loose).toEqual([]);
   });
 
+  it("cada título de seção liberado ainda existe em alguma tela", () => {
+    for (const title of SECTION_TITLES)
+      expect([title, files.some((f) => f.raw.includes(title))]).toEqual([title, true]);
+  });
+
   it("a lista de pendentes só encolhe: cada entrada ainda casa e não é área adotada", () => {
     for (const [rel, { labels }] of Object.entries(PENDING_ADOPTION)) {
       const file = files.find((f) => f.rel === rel);
@@ -176,12 +214,19 @@ describe("teste-guarda de rótulos de estado de documento", () => {
     }
   });
 
-  it("o detector pega literal, texto JSX e prefixo com ator; ignora comentário", () => {
+  it("o detector pega o rótulo no início de literal ou texto JSX; ignora comentário", () => {
     expect(usesLabel('const a = "Vigente";', "Vigente")).toBe(true);
     expect(usesLabel("<span>Vigente</span>", "Vigente")).toBe(true);
     expect(usesLabel("  Aguardando assinatura\n", "Aguardando assinatura")).toBe(true);
     expect(usesLabel("`Assinado · ${nome}`", "Assinado")).toBe(true);
-    expect(usesLabel('"Assinado e Publicado"', "Assinado")).toBe(false);
+    expect(usesLabel('"Assinado e Publicado"', "Assinado")).toBe(true);
+    expect(usesLabel("`Assinado (Aguardando publicação) · ${n}`", "Assinado")).toBe(true);
+    expect(usesLabel('label: "Substituída por emissão posterior",', "Substituída")).toBe(
+      true,
+    );
+    expect(usesLabel("<p>\n  Pendente de assinatura\n</p>", "Pendente")).toBe(true);
+    expect(usesLabel('"Vigentes"', "Vigente")).toBe(false);
+    expect(usesLabel('"Não Assinado"', "Assinado")).toBe(false);
     expect(usesLabel(stripComments('// "Vigente"\n/* "Vigente" */'), "Vigente")).toBe(
       false,
     );

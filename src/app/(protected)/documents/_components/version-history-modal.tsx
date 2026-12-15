@@ -111,7 +111,7 @@ export function VersionHistoryModal({
                           />
                         </div>
                         <p className="text-text-subtle mt-0.5 text-xs">
-                          Enviada em {formatDateTimeBr(version.createdAt)} ·{" "}
+                          Envio em {formatDateTimeBr(version.createdAt)} ·{" "}
                           {formatBytes(version.sizeBytes)} ·{" "}
                           {version.validUntil
                             ? `Validade ${formatIsoDateBr(version.validUntil)}`

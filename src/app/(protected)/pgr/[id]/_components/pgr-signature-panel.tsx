@@ -240,7 +240,7 @@ export function PgrSignaturePanel({
                 Documento Assinado Digitalmente
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">
-                Assinado por <strong>{signerName ?? "Responsável Técnico"}</strong>. A
+                Assinatura de <strong>{signerName ?? "Responsável Técnico"}</strong>. A
                 assinatura digital foi validada com sucesso.
                 {isPublished
                   ? " O documento foi oficialmente publicado."
