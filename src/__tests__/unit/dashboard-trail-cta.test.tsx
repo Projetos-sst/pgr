@@ -1,7 +1,8 @@
 /**
  * F8 · P1 (G-35): o dashboard zerado aponta para a Trilha de Sucesso; com dados, o
  * convite some; a falha de leitura vira alerta com "Tentar novamente" (erro ≠ zero).
- * Dados fictícios.
+ * Dados fictícios. Códigos de erro: só os que a action devolve de fato (`VALIDATION`,
+ * `FORBIDDEN` de GRANT/RLS); falha não mapeada é relançada e cai no `error.tsx`.
  */
 import { render, screen, within } from "@testing-library/react";
 
@@ -77,22 +78,24 @@ describe("DashboardClientWrapper", () => {
     expect(screen.queryByRole("link", { name: /Trilha de Sucesso/ })).toBeNull();
   });
 
-  it("falha de leitura → alerta com Tentar novamente, sem convite nem KPIs", () => {
-    render(
-      <DashboardClientWrapper
-        orgName="Escritório Fictício"
-        result={{ ok: false, error: { code: "INTERNAL", message: "falha" } }}
-      />,
-    );
+  it.each(["VALIDATION", "FORBIDDEN"])(
+    "falha de leitura (%s) → alerta com Tentar novamente, sem convite nem KPIs",
+    (code) => {
+      render(
+        <DashboardClientWrapper
+          orgName="Escritório Fictício"
+          result={{ ok: false, error: { code, message: "falha" } }}
+        />,
+      );
 
-    const alert = screen.getByRole("alert");
-    expect(
-      within(alert).getByText("Não foi possível carregar os indicadores"),
-    ).toBeInTheDocument();
-    expect(within(alert).getByRole("link", { name: "Tentar novamente" })).toHaveAttribute(
-      "href",
-      "/dashboard",
-    );
-    expect(screen.queryByRole("link", { name: /Trilha de Sucesso/ })).toBeNull();
-  });
+      const alert = screen.getByRole("alert");
+      expect(
+        within(alert).getByText("Não foi possível carregar os indicadores"),
+      ).toBeInTheDocument();
+      expect(
+        within(alert).getByRole("link", { name: "Tentar novamente" }),
+      ).toHaveAttribute("href", "/dashboard");
+      expect(screen.queryByRole("link", { name: /Trilha de Sucesso/ })).toBeNull();
+    },
+  );
 });

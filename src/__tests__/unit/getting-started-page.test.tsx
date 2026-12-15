@@ -2,6 +2,10 @@
  * F8 · P1 (U-09): a Trilha de Sucesso não esconde falha de leitura atrás de "0 de 0"
  * nem de "Tudo pronto"; o botão diz o que faz ("Abrir formulário") e os opcionais
  * continuam a numeração dos essenciais. Dados fictícios.
+ *
+ * Códigos de erro: só os que a action devolve de fato (`VALIDATION`, ou `FORBIDDEN` vindo
+ * de GRANT/RLS para quem já passou pelo guard de staff). Uma falha não mapeada é relançada
+ * pelo `officeAction` e cai no `error.tsx`, então não chega a esta página.
  */
 import { render, screen, within } from "@testing-library/react";
 
@@ -49,25 +53,30 @@ async function renderPage() {
 describe("/getting-started", () => {
   beforeEach(() => mockedProgress.mockReset());
 
-  it("falha de leitura → alerta com Tentar novamente, nunca '0 de 0' nem 'Tudo pronto'", async () => {
-    mockedProgress.mockResolvedValue({
-      ok: false,
-      error: { code: "INTERNAL", message: "falha" },
-    });
-    await renderPage();
+  it.each(["VALIDATION", "FORBIDDEN"])(
+    "falha de leitura (%s) → alerta com Tentar novamente, nunca '0 de 0' nem 'Tudo pronto'",
+    async (code) => {
+      mockedProgress.mockResolvedValue({
+        ok: false,
+        error: { code, message: "falha" },
+      });
+      await renderPage();
 
-    const alert = screen.getByRole("alert");
-    expect(
-      within(alert).getByText(/Não foi possível carregar a Trilha/),
-    ).toBeInTheDocument();
-    expect(within(alert).getByRole("link", { name: "Tentar novamente" })).toHaveAttribute(
-      "href",
-      "/getting-started",
-    );
-    expect(screen.queryByText(/passos concluídos/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Tudo pronto/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Essenciais")).not.toBeInTheDocument();
-  });
+      const alert = screen.getByRole("alert");
+      expect(
+        within(alert).getByText(/Não foi possível carregar a Trilha/),
+      ).toBeInTheDocument();
+      expect(
+        within(alert).getByRole("link", { name: "Tentar novamente" }),
+      ).toHaveAttribute("href", "/getting-started");
+      expect(screen.queryByText(/passos concluídos/)).not.toBeInTheDocument();
+      expect(screen.queryByText(/Tudo pronto/)).not.toBeInTheDocument();
+      expect(screen.queryByText("Essenciais")).not.toBeInTheDocument();
+      expect(
+        within(screen.getByRole("alert")).getByText(new RegExp(code)),
+      ).toBeInTheDocument();
+    },
+  );
 
   it("organização vazia → progresso real, sem alerta, botão 'Abrir formulário'", async () => {
     mockedProgress.mockResolvedValue({
