@@ -8,12 +8,12 @@ import {
   FORM_CONTROL_POSITION_LABELS,
   FORM_CONTROL_STATUSES,
   FORM_CONTROL_TYPES,
-  formControlStatusLabel,
   formControlTypeLabel,
   type FormControlPosition,
   type FormControlStatus,
   type FormControlType,
 } from "@/shared/domains/documents/form-controls";
+import { formControlStatusOptionLabel } from "@/shared/domains/documents/lifecycle";
 import {
   createFormControlAction,
   updateFormControlAction,
@@ -40,7 +40,7 @@ const TYPE_OPTIONS = FORM_CONTROL_TYPES.map((value) => ({
 
 const STATUS_OPTIONS = FORM_CONTROL_STATUSES.map((value) => ({
   value,
-  label: formControlStatusLabel(value),
+  label: formControlStatusOptionLabel(value),
 }));
 
 export type FormControlFormInitial = {
