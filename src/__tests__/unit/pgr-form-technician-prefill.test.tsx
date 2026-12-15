@@ -126,6 +126,19 @@ describe("PgrForm × responsável técnico sugerido", () => {
     expect(typeField().value).toBe("not_applicable");
   });
 
+  it("mais PGRs do que a página lida: não sugere (revisão Nit-2)", async () => {
+    mockListPgr.mockResolvedValue({
+      ok: true,
+      data: { rows: [row("Eng. Fictício")], total: 150 },
+    });
+    render(<PgrForm companies={[A]} initialCompanyId={A.id} />);
+
+    expect(await screen.findByTestId("pgr-technician-suggestion")).toHaveTextContent(
+      "não foi possível conferir todos",
+    );
+    expect(nameField().value).toBe("");
+  });
+
   it("falha na leitura aparece como erro, não como 'sem sugestão'", async () => {
     mockListPgr.mockResolvedValue({
       ok: false,

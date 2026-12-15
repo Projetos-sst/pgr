@@ -36,12 +36,14 @@ const REGISTRATION_OPTIONS = [
 
 type WorkUnitOption = { id: string; name: string };
 
-type SuggestionNote = "applied" | "many" | "error" | null;
+type SuggestionNote = "applied" | "many" | "partial" | "error" | null;
 
 const SUGGESTION_NOTES: Record<Exclude<SuggestionNote, null>, string> = {
   applied:
     "Responsável técnico sugerido a partir dos PGRs anteriores desta empresa (o único registrado neles). Confira e altere se for outro profissional.",
   many: "Os PGRs anteriores desta empresa têm mais de um responsável técnico: informe o deste PGR.",
+  partial:
+    "A empresa tem muitos PGRs e não foi possível conferir todos para sugerir o responsável técnico: informe o deste PGR.",
   error:
     "Não foi possível consultar os PGRs anteriores desta empresa para sugerir o responsável técnico. Preencha os campos.",
 };
@@ -108,23 +110,28 @@ export function PgrForm({
     let active = true;
     (async () => {
       let rows: Parameters<typeof distinctResponsibles>[0] | null;
+      let complete = true;
       try {
         const result = await listPgrAction({ companyId, pageSize: 100 });
         rows = result.ok ? result.data.rows : null;
+        // "Único" só vale olhando todos os PGRs da empresa: página parcial não sugere (Nit-2).
+        complete = !result.ok || result.data.total <= result.data.rows.length;
       } catch {
         rows = null;
       }
       if (!active || technicianEdited.current) return;
-      const candidates = rows ? distinctResponsibles(rows) : [];
+      const candidates = rows && complete ? distinctResponsibles(rows) : [];
       setTechnician(candidates.length === 1 ? candidates[0] : NO_TECHNICIAN);
       setSuggestionNote(
         rows === null
           ? "error"
-          : candidates.length === 1
-            ? "applied"
-            : candidates.length > 1
-              ? "many"
-              : null,
+          : !complete
+            ? "partial"
+            : candidates.length === 1
+              ? "applied"
+              : candidates.length > 1
+                ? "many"
+                : null,
       );
     })();
     return () => {
