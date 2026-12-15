@@ -314,3 +314,24 @@ export function hasCurrentIssueForVersion(
       issue.templateSha256 === version.templateSha256,
   );
 }
+
+/**
+ * Tipos de documento do GED que o sistema grava, vinculados ao PGR, a partir de uma geração de
+ * PRÉVIA (revisão P2-4). Critério já existente, não inventado:
+ * - `"PGR"`: o arquivamento assíncrono (`repositories/pdf-batch.ts`), cujo job chama
+ *   `generatePgrDocx` sem `purpose` — o arquivo sai com o aviso de prévia; o próprio
+ *   repositório reconhece "o documento do PGR" por esse `docType` + vínculo;
+ * - `"PGR — amostra de revisão"`: a amostra enviada ao revisor (`repositories/pgr-document-
+ *   reviews.ts`), gerada com `purpose: "preview"`.
+ * A emissão final é `"PGR — emissão final"` (`repositories/pgr-document-approvals.ts`) e não
+ * entra. Limite conhecido: um anexo enviado à mão com o tipo "PGR" e vinculado ao PGR também é
+ * tratado como o documento de prévias — o mesmo que o `pdf-batch` já faz ao versioná-lo.
+ */
+export const PGR_PREVIEW_DOC_TYPES: readonly string[] = [
+  "PGR",
+  "PGR — amostra de revisão",
+];
+
+export function isPgrPreviewDocument(document: { docType: string }): boolean {
+  return PGR_PREVIEW_DOC_TYPES.includes(document.docType);
+}

@@ -20,7 +20,10 @@ import {
 } from "@/shared/domains/pgr/epi-relation";
 import { pgrFinalIssueLifecycle } from "@/shared/domains/documents/lifecycle";
 import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
-import type { PgrEmissionAction } from "@/shared/domains/pgr/pgr-emission";
+import {
+  isPgrPreviewDocument,
+  type PgrEmissionAction,
+} from "@/shared/domains/pgr/pgr-emission";
 import { enqueuePgrPdfBatchAction } from "@/shared/server/actions/documents/pdf-batch";
 import { PgrReadinessPanel } from "./pgr-readiness-panel";
 
@@ -64,9 +67,9 @@ const when = (value: Date | string) =>
   new Date(value).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
 
 /** Selo de prévia (U-15): todo arquivo que não vale como emissão leva o estado "Prévia". */
-function PreviewSeal() {
+function PreviewSeal({ testId = "pgr-preview-seal" }: { testId?: string }) {
   return (
-    <span data-testid="pgr-preview-seal">
+    <span data-testid={testId}>
       <DocumentStatusBadge
         state="preview"
         detail="sem valor de emissão"
@@ -320,7 +323,13 @@ function PgrLinkedDocumentsPanel({
                     : ""}
                 </p>
               </div>
-              <ValidityBadge status={document.validityStatus} />
+              <span className="flex flex-wrap items-center gap-2">
+                {/* Prévia arquivada ou amostra de revisão: não vale como emissão (P2-4). */}
+                {isPgrPreviewDocument(document) ? (
+                  <PreviewSeal testId="pgr-linked-preview-seal" />
+                ) : null}
+                <ValidityBadge status={document.validityStatus} />
+              </span>
             </li>
           ))}
         </ul>

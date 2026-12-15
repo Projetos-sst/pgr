@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 const mockRefresh = jest.fn();
 jest.mock("next/navigation", () => ({
@@ -27,13 +27,29 @@ const READY: PgrReadinessReport = {
 
 const PGR_ID = "11111111-1111-4111-8111-111111111111";
 
-function renderTab(readiness: PgrReadinessReport | null = READY) {
+const doc = (id: string, docType: string, name: string) => ({
+  id,
+  documentGroupId: id,
+  name,
+  docType,
+  version: 1,
+  sizeBytes: 1024,
+  folderId: null,
+  createdAt: "2026-12-01T12:00:00Z",
+  validUntil: null,
+  validityStatus: "no_expiry" as const,
+});
+
+function renderTab(
+  readiness: PgrReadinessReport | null = READY,
+  linkedDocuments: ReturnType<typeof doc>[] = [],
+) {
   return render(
     <PgrDocumentsTab
       pgrId={PGR_ID}
       pgrLabel="PGR Acme"
-      linkedDocuments={[]}
-      linkedTotal={0}
+      linkedDocuments={linkedDocuments}
+      linkedTotal={linkedDocuments.length}
       nr18Checklist={null}
       epiRelation={[]}
       readiness={readiness}
@@ -62,6 +78,32 @@ describe("PgrDocumentsTab × selo de prévia (U-15)", () => {
       "Não foi possível conferir o preenchimento agora",
     );
     expect(screen.queryByText(/Nenhuma pendência/)).toBeNull();
+  });
+});
+
+describe("PgrDocumentsTab × documentos vinculados (revisão P2-4)", () => {
+  it("prévia arquivada e amostra de revisão levam o selo; emissão final e anexo não", () => {
+    renderTab(READY, [
+      doc("d1", "PGR", "PGR — Acme"),
+      doc("d2", "PGR — amostra de revisão", "Amostra para revisão — pgr.docx"),
+      doc("d3", "PGR — emissão final", "PGR — Acme — emissão final"),
+      doc("d4", "Laudo", "Laudo de ruído"),
+    ]);
+    const row = (name: string) => screen.getByText(name).closest("li") as HTMLElement;
+    expect(
+      within(row("PGR — Acme")).getByTestId("pgr-linked-preview-seal"),
+    ).toHaveTextContent("sem valor de emissão");
+    expect(
+      within(row("Amostra para revisão — pgr.docx")).getByTestId(
+        "pgr-linked-preview-seal",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(row("PGR — Acme — emissão final")).queryByTestId("pgr-linked-preview-seal"),
+    ).toBeNull();
+    expect(
+      within(row("Laudo de ruído")).queryByTestId("pgr-linked-preview-seal"),
+    ).toBeNull();
   });
 });
 
