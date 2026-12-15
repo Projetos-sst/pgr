@@ -504,3 +504,9 @@ export {
   companyPcmsoExemptionDeclarations,
   type CompanyPcmsoExemptionDeclaration,
 } from "./pcmso-exemption";
+export {
+  occupationalImmunizationRequirements,
+  occupationalImmunizationRecords,
+  type OccupationalImmunizationRequirement,
+  type OccupationalImmunizationRecord,
+} from "./occupational-immunization";

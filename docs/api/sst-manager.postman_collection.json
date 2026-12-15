@@ -511,6 +511,18 @@
       "key": "assignmentId",
       "value": "",
       "type": "string"
+    },
+    {
+      "key": "immunizationRequirementId",
+      "value": ""
+    },
+    {
+      "key": "immunizationRecordId",
+      "value": ""
+    },
+    {
+      "key": "annexIEntryId",
+      "value": "q1-001"
     }
   ],
   "item": [
@@ -20470,6 +20482,432 @@
               ]
             },
             "description": "Declarações e revogações, mais recente primeiro (só inclusão)."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Imunização ocupacional (NOB-110 F6c2)",
+      "description": "NR-7 7.3.2 l. O sistema não tem lista de vacinas: o coordenador do PCMSO em vigor define, por GES, a vacina, o esquema e a referência normativa (obrigatória). Registros só de inclusão (dose ou não aplicação só com a categoria); correção por anulação. Situação derivada na leitura; sem dado nunca é 'em dia'. Pendências por GES sem nomes. Sem DELETE.",
+      "item": [
+        {
+          "name": "Listar requisitos da empresa",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/immunization-requirements",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "immunization-requirements"
+              ]
+            },
+            "description": "Requisitos por GES (ativos e retirados), opções de GES e canManage (coordenador em vigor). Empresa sem Medicina → 403; outro tenant → 404."
+          }
+        },
+        {
+          "name": "Criar requisito (coordenador em vigor)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/immunization-requirements",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "immunization-requirements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gesId\": \"{{gesId}}\",\n  \"vaccineName\": \"Vacina EXEMPLO\",\n  \"requiredDoses\": 3,\n  \"boosterMonths\": 120,\n  \"basisReference\": \"Referência normativa EXEMPLO digitada pelo coordenador (ex.: recomendação oficial vigente).\",\n  \"linkedRiskDescription\": \"Risco EXEMPLO do GES\"\n}"
+            },
+            "description": "201. Só o coordenador do PCMSO em vigor, pela conta vinculada (devUser = conta do médico). GES de outra empresa → 422 FK_NOT_FOUND; mesma vacina ativa no GES → 409."
+          }
+        },
+        {
+          "name": "Criar requisito (colaborador → 403)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "collaborator"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "colaborador-sem-vinculo"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/immunization-requirements",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "immunization-requirements"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"gesId\": \"{{gesId}}\",\n  \"vaccineName\": \"Vacina EXEMPLO\",\n  \"requiredDoses\": 3,\n  \"boosterMonths\": 120,\n  \"basisReference\": \"Referência normativa EXEMPLO digitada pelo coordenador (ex.: recomendação oficial vigente).\",\n  \"linkedRiskDescription\": \"Risco EXEMPLO do GES\"\n}"
+            },
+            "description": "403: quem não é o coordenador em vigor não define requisito (app e RLS)."
+          }
+        },
+        {
+          "name": "Obter requisito",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/immunization-requirements/{{immunizationRequirementId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "immunization-requirements",
+                "{{immunizationRequirementId}}"
+              ]
+            },
+            "description": "Requisito com GES, esquema, referência e autoria."
+          }
+        },
+        {
+          "name": "Alterar esquema ou retirar (coordenador em vigor)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/immunization-requirements/{{immunizationRequirementId}}",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "immunization-requirements",
+                "{{immunizationRequirementId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"requiredDoses\": 3,\n  \"boosterMonths\": 120,\n  \"basisReference\": \"Referência normativa EXEMPLO revisada pelo coordenador.\",\n  \"linkedRiskDescription\": null,\n  \"status\": \"active\"\n}"
+            },
+            "description": "200. Vacina e GES não mudam. status: retired retira (depois não muda mais → 422)."
+          }
+        },
+        {
+          "name": "Situação e registros do trabalhador",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/immunization-records",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "immunization-records"]
+            },
+            "description": "Situação por requisito ativo do GES atual (up_to_date, incomplete, no_record, booster_due, not_administered), registros e canRecord. client → 403."
+          }
+        },
+        {
+          "name": "Registrar dose",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/immunization-records",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "immunization-records"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"dose\",\n  \"vaccineName\": \"Vacina EXEMPLO\",\n  \"doseLabel\": \"1\",\n  \"administeredOn\": \"2026-12-01\",\n  \"evidenceType\": \"card_presented\"\n}"
+            },
+            "description": "201. A vacina tem de ser requisito ativo do GES do trabalhador; data futura → 422."
+          }
+        },
+        {
+          "name": "Registrar não aplicação (só a categoria)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees/{{employeeId}}/immunization-records",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees", "{{employeeId}}", "immunization-records"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"not_administered\",\n  \"vaccineName\": \"Vacina EXEMPLO\",\n  \"reason\": \"declined\"\n}"
+            },
+            "description": "201. reason: declined | medical_reason. Sem motivo livre, sem CID."
+          }
+        },
+        {
+          "name": "Anular registro",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/immunization-records/{{immunizationRecordId}}/voids",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "immunization-records",
+                "{{immunizationRecordId}}",
+                "voids"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"Dose lançada no trabalhador errado (EXEMPLO).\"\n}"
+            },
+            "description": "201. Motivo ≥ 10 caracteres, sem CID/CPF. Registro já anulado → 409; anular uma anulação → 422."
+          }
+        },
+        {
+          "name": "Pendências por GES (sem nomes)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/immunization-pendencies",
+              "host": ["{{baseUrl}}"],
+              "path": [
+                "api",
+                "v1",
+                "companies",
+                "{{companyId}}",
+                "immunization-pendencies"
+              ]
+            },
+            "description": "Contagens por GES: em dia, pendentes, atrasados, não aplicados e trabalhadores com pendência. Sem nomes."
+          }
+        }
+      ]
+    },
+    {
+      "name": "Anexo I da NR-7 (NOB-110 F6c2)",
+      "description": "Quadros 1 e 2 do Anexo I da NR-7, só leitura, importados do PDF oficial (source com URL e SHA-256). Linha unverified tem selectable: false; valores só como texto, nunca comparados. Hoje status: not_imported (extração não confiável; nenhuma linha).",
+      "item": [
+        {
+          "name": "Buscar no Anexo I",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/medicine/annex-i?quadro=1&q=&page=1",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "medicine", "annex-i"],
+              "query": [
+                {
+                  "key": "quadro",
+                  "value": "1"
+                },
+                {
+                  "key": "q",
+                  "value": ""
+                },
+                {
+                  "key": "page",
+                  "value": "1"
+                }
+              ]
+            },
+            "description": "200 paginado com source. quadro fora de 1|2 → 422; client → 403."
+          }
+        },
+        {
+          "name": "Obter linha do Anexo I",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/medicine/annex-i/{{annexIEntryId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "medicine", "annex-i", "{{annexIEntryId}}"]
+            },
+            "description": "Linha (ex.: q1-001) com a fonte e a conferência. Inexistente → 404."
           }
         }
       ]

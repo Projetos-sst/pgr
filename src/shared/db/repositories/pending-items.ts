@@ -11,6 +11,7 @@ import { withOrg } from "../with-org";
 import { orgRiskChangePendingsTx } from "./employee-assignment-changes";
 import { orgPendingCatNoticesTx } from "./medical-cat-notices";
 import { orgPendingCustodyTransfersTx } from "./medical-record-custody";
+import { orgImmunizationPendenciesTx } from "./occupational-immunization";
 import { orgOpenCommunicationsTx } from "./medical-pgr-communications";
 
 const CAP = 5;
@@ -84,6 +85,7 @@ export async function getPendingItems(orgId: string): Promise<PendingItemGroups>
     const communications = await orgOpenCommunicationsTx(tx, orgId);
     const catNotices = await orgPendingCatNoticesTx(tx, orgId);
     const custody = await orgPendingCustodyTransfersTx(tx, orgId);
+    const immunization = await orgImmunizationPendenciesTx(tx, orgId, today);
 
     return {
       medicalCommunicationsOpen: communications.slice(0, CAP).map((c) => ({
@@ -107,6 +109,15 @@ export async function getPendingItems(orgId: string): Promise<PendingItemGroups>
         href: `/custody-transfers/${c.id}`,
       })),
       custodyTransfersPendingTotal: custody.length,
+      immunizationPending: immunization.slice(0, CAP).map((g) => ({
+        id: `${g.companyId}:${g.gesId}`,
+        primary: `${g.companyName} · GES ${g.gesName}`,
+        overdue: g.overdue > 0,
+        secondary: `${g.workersWithPendency} trabalhador(es) com imunização pendente${g.overdue ? ` · ${g.overdue} reforço(s) atrasado(s)` : ""}`,
+        href: `/companies/${g.companyId}/immunization`,
+      })),
+      immunizationPendingTotal: immunization.length,
+      immunizationOverdueTotal: immunization.filter((g) => g.overdue > 0).length,
       riskChangeExamsPending: riskChanges.slice(0, CAP).map((r) => ({
         id: r.changeId,
         primary: r.employeeName,

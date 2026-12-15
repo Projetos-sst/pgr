@@ -40,6 +40,11 @@ export async function actorTx<T>(
   });
 }
 
+const IMMUNIZATION_RECORD_FK_CONSTRAINTS = [
+  "fk_immunization_records_employee",
+  "fk_immunization_records_company",
+];
+
 const CLINICAL_FK_CONSTRAINTS = [
   "fk_health_exam_clinical_notes_exam",
   "fk_health_exam_work_restrictions_exam",
@@ -97,6 +102,9 @@ const CLINICAL_FK_CONSTRAINTS = [
   "fk_custody_transfers_from",
   "fk_custody_transfers_to",
   "fk_custody_transfer_items_employee",
+  // NOB-110 (F6c2, 0122): registros de imunização (dado de saúde) ficam sob guarda com o
+  // trabalhador e a empresa. O requisito por GES é configuração e cai com o GES (CASCADE).
+  ...IMMUNIZATION_RECORD_FK_CONSTRAINTS,
 ];
 
 /**
@@ -104,6 +112,16 @@ const CLINICAL_FK_CONSTRAINTS = [
  * não lê essas tabelas (RLS), então o banco é quem barra; a aplicação só traduz para IN_USE.
  */
 export function isClinicalHistoryFkViolation(error: unknown): boolean {
+  return clinicalHistoryFkConstraint(error) !== null;
+}
+
+/** A FK barrada é a do registro de imunização (NOB-110 F6c2)? Mensagem própria na exclusão. */
+export function isImmunizationRecordFkViolation(error: unknown): boolean {
+  const constraint = clinicalHistoryFkConstraint(error);
+  return constraint !== null && IMMUNIZATION_RECORD_FK_CONSTRAINTS.includes(constraint);
+}
+
+function clinicalHistoryFkConstraint(error: unknown): string | null {
   let current: unknown = error;
   for (let depth = 0; depth <= 5 && current; depth += 1) {
     if (typeof current === "object" && current !== null && "code" in current) {
@@ -116,11 +134,11 @@ export function isClinicalHistoryFkViolation(error: unknown): boolean {
         typeof constraint === "string" &&
         CLINICAL_FK_CONSTRAINTS.includes(constraint)
       )
-        return true;
+        return constraint;
     }
     current = (current as { cause?: unknown }).cause;
   }
-  return false;
+  return null;
 }
 
 export type ExamRef = {

@@ -22,7 +22,14 @@ export function DeleteWorkUnit({
       entityName="unidade de obra"
       deleteAction={deleteWorkUnitAction}
       loadDependentsAction={getWorkUnitDependentsAction}
-      dependentLabels={{ ges: "GES vinculados" }}
+      dependentLabels={{
+        ges: "GES vinculados",
+        immunizationRecords: "Registros de imunização dos lotados (impedem a exclusão)",
+      }}
+      dependentNotices={{
+        healthRecordsMayBeHidden:
+          "Medicina desligada nesta empresa: podem existir registros de saúde (imunização) que não aparecem aqui.",
+      }}
       redirectTo={redirectTo}
       hasLabel={variant === "text"}
     />

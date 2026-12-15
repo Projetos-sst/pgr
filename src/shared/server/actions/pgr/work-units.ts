@@ -82,7 +82,7 @@ export async function deleteWorkUnitAction(
 
 export async function getWorkUnitDependentsAction(
   id: string,
-): Promise<ActionResult<{ ges: number }>> {
+): Promise<ActionResult<repo.WorkUnitDependents>> {
   return officeAction("pgr.work_units.dependents", ({ tenantId }) =>
     repo.countWorkUnitDependents(tenantId, id),
   );

@@ -6,6 +6,7 @@ import {
   timestamp,
   index,
   pgPolicy,
+  unique,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
 
@@ -49,6 +50,9 @@ export const ges = pgTable(
       to: appRuntimeRole,
       using: actorWorkUnitScope(table.companyId, table.workUnitId),
     }),
+    // NOB-110 (F6c2, 0122): alvo das FKs compostas por escritório e empresa (requisitos de
+    // imunização por GES).
+    unique("uq_ges_identity").on(table.id, table.orgId, table.companyId),
     index("idx_ges_org_id").on(table.orgId),
     index("idx_ges_company_id").on(table.companyId),
     index("idx_ges_work_unit_id").on(table.workUnitId),

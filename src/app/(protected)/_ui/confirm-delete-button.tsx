@@ -17,6 +17,7 @@ export function ConfirmDeleteButton({
   deleteAction,
   loadDependentsAction,
   dependentLabels,
+  dependentNotices,
   description,
   redirectTo,
   hasLabel = false,
@@ -26,6 +27,8 @@ export function ConfirmDeleteButton({
   deleteAction: DeleteAction;
   loadDependentsAction?: DependentsAction;
   dependentLabels?: Record<string, string>;
+  /** Chaves de dependentes que são aviso (valor > 0 mostra o texto, sem contagem). */
+  dependentNotices?: Record<string, string>;
   description?: string;
   redirectTo?: string;
   /** Rótulo textual em vez do ícone — para barras de ação fora de tabela. */
@@ -111,6 +114,7 @@ export function ConfirmDeleteButton({
               loadingDependents={loadingDependents}
               dependentEntries={dependentEntries}
               dependentLabels={dependentLabels}
+              dependentNotices={dependentNotices}
               error={error}
               onConfirm={confirmDelete}
             />,
@@ -133,6 +137,7 @@ function Overlay({
   loadingDependents,
   dependentEntries,
   dependentLabels,
+  dependentNotices,
   error,
   onConfirm,
 }: {
@@ -143,6 +148,7 @@ function Overlay({
   loadingDependents: boolean;
   dependentEntries: [string, number][];
   dependentLabels?: Record<string, string>;
+  dependentNotices?: Record<string, string>;
   error: string | null;
   onConfirm: () => void;
 }) {
@@ -190,7 +196,7 @@ function Overlay({
           <ul className="rounded-card border border-amber-300/40 bg-amber-500/10 px-5 py-3 text-xs text-amber-900">
             {dependentEntries.map(([key, count]) => (
               <li key={key} className="font-semibold">
-                {dependentLabels?.[key] ?? key}: {count}
+                {dependentNotices?.[key] ?? `${dependentLabels?.[key] ?? key}: ${count}`}
               </li>
             ))}
           </ul>
