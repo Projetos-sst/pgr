@@ -12,6 +12,7 @@ import { ActionPlanForm } from "@/app/(protected)/action-plans/_components/actio
 import { EmployeeForm } from "@/app/(protected)/employees/_components/employee-form";
 import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
 import { PgrForm } from "@/app/(protected)/pgr/_components/pgr-form";
+import { RiskFilters } from "@/app/(protected)/risks/_components/risk-filters";
 import { RiskForm } from "@/app/(protected)/risks/_components/risk-form";
 import TrainingExpiryPage from "@/app/(protected)/training-expiry/page";
 import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
@@ -24,8 +25,9 @@ import {
   listTrainingExpiryAction,
 } from "@/shared/server/actions/pgr/training-records";
 
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
 }));
 jest.mock("@/shared/auth/page-guards", () => ({ requireOfficeStaffPage: jest.fn() }));
 jest.mock("@/shared/server/actions/pgr/employees", () => ({
@@ -206,6 +208,23 @@ describe("G-14 / J1 — GES e unidade de obra no contexto da empresa", () => {
       q: "",
       companyId: A.id,
     });
+  });
+});
+
+describe("J3 — filtros da lista de riscos", () => {
+  it("filtro vindo da URL mostra os rótulos e escolher o GES navega com os 3 filtros", async () => {
+    const user = userEvent.setup();
+    render(<RiskFilters companies={[A]} companyId={A.id} workUnitId={UNIT_A.value} />);
+    await waitFor(() =>
+      expect(screen.getByRole("combobox", { name: "Obra/Contrato" })).toHaveValue(
+        "Obra Alfa",
+      ),
+    );
+    await user.click(screen.getByRole("combobox", { name: "GES" }));
+    await user.click(await screen.findByRole("option", { name: "GES Alfa" }));
+    expect(mockPush).toHaveBeenLastCalledWith(
+      `/risks?companyId=${A.id}&workUnitId=${UNIT_A.value}&gesId=${GES_A.value}`,
+    );
   });
 });
 
