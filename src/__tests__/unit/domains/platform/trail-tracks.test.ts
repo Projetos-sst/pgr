@@ -142,6 +142,16 @@ describe("PGR em rascunho, assinado e publicado (D-1)", () => {
     expect(pgr.next?.key).toBe("pgr.signed");
   });
 
+  it("rascunho sem GES vinculado: a assinatura espera a P9 mesmo sem aprovação exigida", () => {
+    const { pgr } = tracks(facts({ ...DRAFT, refLinkedGes: 0 }));
+    expect(status(pgr, "pgr.ges_linked")).toBe("todo");
+    expect(status(pgr, "pgr.approval")).toBe("not_applicable");
+    expect(step(pgr, "pgr.signed")).toMatchObject({
+      status: "blocked",
+      blockedBy: ["pgr.ges_linked"],
+    });
+  });
+
   it("assinado sem publicação: fica 'Assinado' (P10), não conclui", () => {
     const { pgr } = tracks(facts({ ...DRAFT, refSigned: 1 }));
     expect(status(pgr, "pgr.signed")).toBe("done");

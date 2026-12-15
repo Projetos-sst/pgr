@@ -434,7 +434,8 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
       description:
         "O responsável técnico assina pelo link enviado. Antes, confira o preenchimento do PGR.",
       facts: ["pgr"],
-      dependsOn: ["pgr.approval"],
+      // A P10a pode não se aplicar (conta como concluída): a P9 continua sendo pré-requisito.
+      dependsOn: ["pgr.ges_linked", "pgr.approval"],
       href: (companyId, facts) => pgrPath(facts, "?tab=signature", companyId),
       ctaLabel: "Pedir assinatura",
       doneWhen: closed,
