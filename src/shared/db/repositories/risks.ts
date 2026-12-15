@@ -1,10 +1,19 @@
 import "server-only";
 
-import { and, desc, eq, ilike, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, sql, type SQL } from "drizzle-orm";
 
 import type { RiskValues, RiskListItem } from "@/shared/domains/pgr/risk";
+import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type RiskOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { risks, type Risk } from "../schema/risks";
@@ -67,7 +76,7 @@ export async function listRisks(
   if (params.companyId) filters.push(eq(ges.companyId, params.companyId));
   if (params.workUnitId) filters.push(eq(ges.workUnitId, params.workUnitId));
   const search = params.search?.trim();
-  if (search) filters.push(ilike(risks.description, `%${search}%`));
+  if (search) filters.push(ilike(risks.description, containsPattern(search)));
   const where = and(...filters);
 
   return withOrg(orgId, async (tx) => {
@@ -94,6 +103,41 @@ export async function listRisks(
       .where(where);
     return { rows, total };
   });
+}
+
+/**
+ * Seletor de risco com busca (F8 · P11), pela descrição — origem do plano de ação (G-21).
+ * `companyId`/`workUnitId`/`gesId` só restringem (pelo GES do risco). Escopo via RLS.
+ */
+export async function searchRiskOptions(
+  orgId: string,
+  query: RiskOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(risks.orgId, orgId)];
+  if (query.gesId) filters.push(eq(risks.gesId, query.gesId));
+  if (query.companyId) filters.push(eq(ges.companyId, query.companyId));
+  if (query.workUnitId) filters.push(eq(ges.workUnitId, query.workUnitId));
+  if (query.id) filters.push(eq(risks.id, query.id));
+  if (query.q) filters.push(ilike(risks.description, containsPattern(query.q)));
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: risks.id,
+        description: risks.description,
+        agentType: risks.agentType,
+        gesName: ges.name,
+      })
+      .from(risks)
+      .innerJoin(ges, and(eq(ges.id, risks.gesId), eq(ges.orgId, orgId)))
+      .where(and(...filters))
+      .orderBy(asc(risks.description), asc(risks.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.description,
+    description: joinDescription(row.gesName, riskAgentTypeLabel(row.agentType)),
+  }));
 }
 
 export async function getRiskById(orgId: string, id: string): Promise<Risk | null> {

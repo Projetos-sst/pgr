@@ -13,6 +13,14 @@ import {
 } from "@/shared/domains/pgr/ges";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type GesOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { ges, type Ges } from "../schema/ges";
@@ -75,7 +83,7 @@ export async function listGes(
   if (params.workUnitId) filters.push(eq(ges.workUnitId, params.workUnitId));
   const search = params.search?.trim();
   if (search) {
-    const term = `%${search}%`;
+    const term = containsPattern(search);
     filters.push(or(ilike(ges.name, term), ilike(ges.processDescription, term))!);
   }
   const where = and(...filters);
@@ -118,6 +126,38 @@ export async function listGes(
       totalWorkers,
     };
   });
+}
+
+/**
+ * Seletor de GES com busca (F8 · P11), pelo nome. `companyId`/`workUnitId` só restringem:
+ * com a empresa X, um GES da empresa Y nunca aparece. O escopo do colaborador vem da RLS.
+ */
+export async function searchGesOptions(
+  orgId: string,
+  query: GesOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(ges.orgId, orgId)];
+  if (query.companyId) filters.push(eq(ges.companyId, query.companyId));
+  if (query.workUnitId) filters.push(eq(ges.workUnitId, query.workUnitId));
+  if (query.id) filters.push(eq(ges.id, query.id));
+  if (query.q) filters.push(ilike(ges.name, containsPattern(query.q)));
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({ id: ges.id, name: ges.name, workUnitName: workUnits.name })
+      .from(ges)
+      .leftJoin(
+        workUnits,
+        and(eq(workUnits.id, ges.workUnitId), eq(workUnits.orgId, orgId)),
+      )
+      .where(and(...filters))
+      .orderBy(asc(ges.name), asc(ges.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.name,
+    description: joinDescription(row.workUnitName),
+  }));
 }
 
 export async function getGesById(orgId: string, id: string): Promise<Ges | null> {

@@ -16,6 +16,11 @@ import {
   type JobRoleOption,
 } from "@/shared/domains/pgr/ges";
 import * as gesRepo from "@/shared/db/repositories/ges";
+import {
+  gesOptionsQuerySchema,
+  type GesOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import * as linkRepo from "@/shared/db/repositories/ges-job-roles";
 import type { Ges } from "@/shared/db/schema/ges";
 
@@ -33,6 +38,18 @@ export async function listGesAction(
 export async function listGesOptionsAction(): Promise<ActionResult<gesRepo.GesOption[]>> {
   return officeAction("pgr.ges.options", ({ tenantId }) =>
     gesRepo.listGesOptions(tenantId),
+  );
+}
+
+/**
+ * Seletor com busca (F8 · P11): GES pelo nome, opcionalmente só da empresa/unidade. Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchGesOptionsAction(
+  input: GesOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("pgr.ges.search_options", ({ tenantId }) =>
+    gesRepo.searchGesOptions(tenantId, gesOptionsQuerySchema.parse(input)),
   );
 }
 
