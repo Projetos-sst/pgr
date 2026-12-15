@@ -206,7 +206,6 @@ export default async function EmployeeDetailPage({
                   <DeliverySignature
                     deliveryId={delivery.id}
                     signatureStatus={delivery.signatureStatus}
-                    signatureLabel={delivery.signatureLabel}
                     signedAt={delivery.signedAt ? delivery.signedAt.toISOString() : null}
                   />
                   {delivery.signatureStatus === "pending" ? (
