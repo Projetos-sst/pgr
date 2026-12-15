@@ -6,7 +6,7 @@ import {
   nextOnboardingStep,
   type OnboardingProgress,
 } from "@/shared/domains/platform/onboarding";
-import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+import { loadOnboardingProgress } from "@/shared/server/platform/onboarding-progress";
 import type { ActionResult } from "@/shared/server/result";
 
 import { ListErrorState } from "../_ui/list-error-state";
@@ -48,7 +48,7 @@ const chip =
   "rounded-[9px] border border-white/60 bg-white/40 px-[11px] py-[7px] text-[11px] font-semibold text-text-muted";
 
 export default async function BoasVindasPage() {
-  const [user, trail] = await Promise.all([currentUser(), getOnboardingProgressAction()]);
+  const [user, trail] = await Promise.all([currentUser(), loadOnboardingProgress()]);
   const firstName = user?.firstName?.trim();
   const firstAccess = user
     ? isFirstAccess({ createdAt: user.createdAt, lastSignInAt: user.lastSignInAt })

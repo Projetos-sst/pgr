@@ -1,7 +1,7 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+import { loadOnboardingProgress } from "@/shared/server/platform/onboarding-progress";
 import { getTenantSwitcher } from "@/shared/tenant/switcher";
 import type {
   OnboardingProgress,
@@ -69,7 +69,7 @@ export default async function PrimeirosPassosPage() {
   const switcher = await getTenantSwitcher();
   const activeOrg = switcher?.options.find((o) => o.isActive);
   const orgName = activeOrg?.name ?? "sua organização";
-  const result = await getOnboardingProgressAction();
+  const result = await loadOnboardingProgress();
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
