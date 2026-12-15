@@ -165,7 +165,6 @@ const CASES: Case[] = [
         "getTrainingDueSummaryAction",
         { ok: true, data: { expired: 0, dueSoon: 0 } },
       ],
-      ["@/shared/server/actions/pgr/employees", "listEmployeesAction", PAGED_EMPTY],
     ],
     errorTitle: /Não foi possível carregar os vencimentos/,
     emptyText: /tudo em dia por aqui/,

@@ -81,16 +81,11 @@ const FORMS: [string, () => ReactElement, AnySchema][] = [
   ["Risco (G-39)", () => <RiskForm companies={[]} />, riskInputSchema as AnySchema],
   ["PGR", () => <PgrForm companies={[COMPANY]} />, pgrCreateSchema as AnySchema],
   ["Catálogo de EPI", () => <EpiCatalogForm />, epiCatalogInputSchema as AnySchema],
-  [
-    "Ordem de Serviço",
-    () => <ServiceOrderForm employees={[]} workUnits={[]} />,
-    serviceOrderCreateSchema as AnySchema,
-  ],
+  ["Ordem de Serviço", () => <ServiceOrderForm />, serviceOrderCreateSchema as AnySchema],
   [
     "Plano de ação (G-20)",
     () => (
       <ActionPlanForm
-        riskOptions={[]}
         incidentOptions={[]}
         initial={{
           type: null,
@@ -205,10 +200,11 @@ it("G-39: no risco, Empresa (filtro do GES) não é obrigatória; o GES é", () 
 it("G-20: o plano de ação marca os 5 campos do 5W2H e a origem", () => {
   const { container } = render(FORMS.at(-1)![1]());
   for (const name of ["what", "why", "who", "where", "how", "originType", "originId"]) {
-    expect(container.querySelector(`[name="${name}"]`)).toHaveAttribute(
-      "aria-required",
-      "true",
+    // O Combobox da origem (F8 · P11) leva o "*" no campo visível (id = name).
+    const control = container.querySelector(
+      `[name="${name}"]:not([type="hidden"]), input[role="combobox"]#${name}`,
     );
+    expect(control).toHaveAttribute("aria-required", "true");
   }
 });
 
@@ -225,7 +221,8 @@ describe("G-20: erro por campo no plano de ação", () => {
     const summary = link.closest("[tabindex]");
     await waitFor(() => expect(summary).toHaveFocus());
     fireEvent.click(link);
-    expect(container.querySelector('select[name="originId"]')).toHaveFocus();
+    // O link leva ao campo visível do Combobox de origem (F8 · P11).
+    expect(container.querySelector('input[role="combobox"]#originId')).toHaveFocus();
   });
 
   it("erros do servidor aparecem embaixo de cada campo do 5W2H", async () => {
@@ -243,7 +240,6 @@ describe("G-20: erro por campo no plano de ação", () => {
     const { container } = render(
       <ActionPlanForm
         id="p1"
-        riskOptions={[]}
         incidentOptions={[]}
         initial={{
           type: null,

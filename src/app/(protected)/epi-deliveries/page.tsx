@@ -8,6 +8,7 @@ import { listDeliveriesAction } from "@/shared/server/actions/pgr/epi-deliveries
 import { DocumentStatusBadge } from "../_ui/document-status-badge";
 import { EmptyState, PageHeader, Pagination, SearchForm, Table } from "../_ui/list";
 import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { DeliverToEmployee } from "./_components/deliver-to-employee";
 
 export const dynamic = "force-dynamic";
 
@@ -43,8 +44,10 @@ export default async function EpiDeliveriesPage({
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
         title="Entregas de EPI"
-        description="Entregas registradas e a assinatura de cada uma. Para entregar um EPI, abra a ficha do funcionário."
+        description="Entregas registradas e a assinatura de cada uma. Para entregar um EPI, escolha o funcionário: a ficha dele abre na seção de entregas."
       />
+
+      <DeliverToEmployee />
 
       <SearchForm
         basePath="/epi-deliveries"

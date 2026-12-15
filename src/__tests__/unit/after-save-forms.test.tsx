@@ -56,6 +56,7 @@ jest.mock("@/shared/server/actions/pgr/employees", () => ({
   updateEmployeeAction: jest.fn(),
   listGesFunctionsAction: jest.fn(),
   uploadEmployeePhotoAction: jest.fn(),
+  searchEmployeeOptionsAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/risks", () => ({
   createRiskAction: jest.fn(),
@@ -329,9 +330,7 @@ describe("Ordem de Serviço", () => {
       ok: true,
       data: { id: NEW_ID },
     });
-    const { container } = render(
-      <ServiceOrderForm employees={[]} workUnits={[]} onboarding={onboarding} />,
-    );
+    const { container } = render(<ServiceOrderForm onboarding={onboarding} />);
     await submit(container);
     expect(mockPush).toHaveBeenCalledWith(href);
   });
@@ -341,9 +340,7 @@ describe("Ordem de Serviço", () => {
       ok: true,
       data: { id: NEW_ID },
     });
-    const { container } = render(
-      <ServiceOrderForm id={NEW_ID} employees={[]} workUnits={[]} onboarding />,
-    );
+    const { container } = render(<ServiceOrderForm id={NEW_ID} onboarding />);
     await submit(container);
     expect(mockPush).toHaveBeenCalledWith(`/service-orders/${NEW_ID}`);
   });
