@@ -241,12 +241,19 @@ export type CompanyTrailFactGroup =
 /** Ref do PGR de referência em `TrailFacts.refs` (só para montar o link). */
 export const PGR_REF = "pgrId";
 
+/**
+ * Leva a empresa para o destino. Só para páginas que leem `?companyId=` e só pré-selecionam
+ * empresa da lista da sessão (revisão da P4, P2-3): nenhum link com parâmetro ignorado.
+ */
 const withCompany = (path: string, companyId?: string) =>
-  `${path}${path.includes("?") ? "&" : "?"}companyId=${companyId ?? ""}`;
+  companyId
+    ? `${path}${path.includes("?") ? "&" : "?"}companyId=${encodeURIComponent(companyId)}`
+    : path;
 
-const pgrPath = (facts: TrailFacts | undefined, suffix: string, companyId?: string) => {
+// Sem PGR de referência, a lista de PGRs (que não filtra por empresa pela URL).
+const pgrPath = (facts: TrailFacts | undefined, suffix: string) => {
   const id = facts?.refs?.[PGR_REF];
-  return id ? `/pgr/${id}${suffix}` : withCompany("/pgr", companyId);
+  return id ? `/pgr/${id}${suffix}` : "/pgr";
 };
 
 const servicesHref = (companyId?: string) =>
@@ -259,7 +266,8 @@ const SAFETY_STEPS: TrackStepDef[] = [
     title: "Registrar um plano de ação",
     description:
       "Plano 5W2H a partir de um risco, de uma medida de controle ou de um incidente da empresa.",
-    href: () => "/action-plans/new?onboarding=1",
+    // O plano nasce de uma origem (risco, medida, incidente), não de uma empresa: sem empresa.
+    href: () => "/action-plans/new",
     ctaLabel: "Abrir formulário",
     count: "actionPlans",
   },
@@ -267,7 +275,7 @@ const SAFETY_STEPS: TrackStepDef[] = [
     key: "safety.epi",
     title: "Cadastrar um EPI no catálogo",
     description: "Item do catálogo da empresa ou do catálogo geral do escritório.",
-    href: () => "/epi-catalog/new?onboarding=1",
+    href: (companyId?: string) => withCompany("/epi-catalog/new?onboarding=1", companyId),
     ctaLabel: "Abrir formulário",
     count: "epiItems",
   },
@@ -293,7 +301,7 @@ const SAFETY_STEPS: TrackStepDef[] = [
     title: "Registrar uma inspeção",
     description:
       "Inspeção de segurança, veicular ou de equipamento da empresa (cancelada não conta).",
-    href: () => "/safety-inspections/new?onboarding=1",
+    href: (companyId?: string) => withCompany("/safety-inspections/new", companyId),
     ctaLabel: "Abrir formulário",
     count: "inspections",
   },
@@ -491,7 +499,7 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
         "Os GES não entram sozinhos: vincule-os na etapa “Vínculos de GES” do editor.",
       facts: ["pgr"],
       dependsOn: ["pgr.draft"],
-      href: (companyId, facts) => pgrPath(facts, "?tab=ges", companyId),
+      href: (_companyId, facts) => pgrPath(facts, "?tab=ges"),
       ctaLabel: "Abrir o PGR",
       doneWhen: has("refLinkedGes"),
     }),
@@ -502,7 +510,7 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
       actor: approval.actor,
       facts: ["pgr", "approval", "approval_version"],
       dependsOn: ["pgr.ges_linked"],
-      href: (companyId, facts) => pgrPath(facts, approval.suffix, companyId),
+      href: (_companyId, facts) => pgrPath(facts, approval.suffix),
       ctaLabel: approval.ctaLabel,
       appliesWhen: has("approvalRequired"),
       notApplicableReason: "A aprovação por revisor não foi exigida para este PGR.",
@@ -518,7 +526,7 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
       facts: ["pgr"],
       // A P10a pode não se aplicar (conta como concluída): a P9 continua sendo pré-requisito.
       dependsOn: ["pgr.ges_linked", "pgr.approval"],
-      href: (companyId, facts) => pgrPath(facts, "?tab=signature", companyId),
+      href: (_companyId, facts) => pgrPath(facts, "?tab=signature"),
       ctaLabel: "Pedir assinatura",
       doneWhen: closed,
     }),
@@ -529,7 +537,7 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
         "Só o PGR publicado é documento disponível; publicar fecha o documento.",
       facts: ["pgr"],
       dependsOn: ["pgr.signed"],
-      href: (companyId, facts) => pgrPath(facts, "?tab=signature", companyId),
+      href: (_companyId, facts) => pgrPath(facts, "?tab=signature"),
       ctaLabel: "Publicar",
       doneWhen: has("refPublished"),
     }),

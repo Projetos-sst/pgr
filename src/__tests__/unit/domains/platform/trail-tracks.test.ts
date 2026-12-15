@@ -174,9 +174,10 @@ describe("PGR em rascunho, assinado e publicado (D-1)", () => {
     expect(pgr.next).toBeNull();
   });
 
-  it("sem PGR vinculado a GES, o link do editor cai na lista filtrada pela empresa", () => {
+  // Revisão P4 · P2-3: a lista de PGRs não lê `?companyId=`; o link não leva parâmetro ignorado.
+  it("sem PGR de referência, o link do editor cai na lista de PGRs, sem parâmetro ignorado", () => {
     const { pgr } = tracks(facts({ ...DRAFT, refLinkedGes: 0 }, [], { pgrId: null }));
-    expect(step(pgr, "pgr.ges_linked")?.cta?.href).toBe(`/pgr?companyId=${A}`);
+    expect(step(pgr, "pgr.ges_linked")?.cta?.href).toBe("/pgr");
   });
 });
 

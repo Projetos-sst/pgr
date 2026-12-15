@@ -6,7 +6,7 @@ import { OnboardingTip } from "../../_components/onboarding-tip";
 import { EpiCatalogForm } from "../_components/epi-catalog-form";
 import { EpiIcon } from "../_components/epi-icon";
 
-type SearchParams = Promise<{ onboarding?: string }>;
+type SearchParams = Promise<{ companyId?: string; onboarding?: string }>;
 
 export default async function NewEpiCatalogPage({
   searchParams,
@@ -17,6 +17,10 @@ export default async function NewEpiCatalogPage({
   const sp = await searchParams;
   const companiesResult = await listCompanyOptionsAction();
   const companies = companiesResult.ok ? companiesResult.data : [];
+  // `?companyId=` (da Trilha de Sucesso) só pré-seleciona empresa que a sessão já enxerga.
+  const initialCompanyId = companies.some((c) => c.id === sp.companyId)
+    ? sp.companyId
+    : undefined;
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
@@ -26,7 +30,7 @@ export default async function NewEpiCatalogPage({
         description="Item de EPI ou de máquina/equipamento"
       />
       <OnboardingTip stepKey="epiCatalogItems" show={sp.onboarding === "1"} />
-      <EpiCatalogForm companies={companies} />
+      <EpiCatalogForm companies={companies} initialCompanyId={initialCompanyId} />
     </div>
   );
 }

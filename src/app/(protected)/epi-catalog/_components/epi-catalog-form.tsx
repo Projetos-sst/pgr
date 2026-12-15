@@ -51,9 +51,12 @@ type CompanyPick = { id: string; razaoSocial: string };
 export function EpiCatalogForm({
   item,
   companies = [],
+  initialCompanyId,
 }: {
   item?: EpiCatalog;
   companies?: CompanyPick[];
+  /** Empresa pré-selecionada num item novo (já conferida contra a lista da sessão). */
+  initialCompanyId?: string;
 }) {
   const router = useRouter();
   const [type, setType] = useState<string>(item?.type ?? "");
@@ -397,7 +400,7 @@ export function EpiCatalogForm({
         <SelectField
           label="Empresa"
           name="companyId"
-          defaultValue={item?.companyId ?? ""}
+          defaultValue={item?.companyId ?? initialCompanyId ?? ""}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
           emptyLabel="— escritório (todas) —"
           error={errors.companyId}

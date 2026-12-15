@@ -99,12 +99,15 @@ export function EmployeeForm({
   companies,
   employee,
   photoUrl = null,
+  initialCompanyId,
   onboarding = false,
 }: {
   companies: CompanyOption[];
   employee?: Employee;
   /** URL assinada da foto já persistida (calculada no server, ver edit/page.tsx). */
   photoUrl?: string | null;
+  /** Empresa pré-selecionada num cadastro novo (já conferida contra a lista da sessão). */
+  initialCompanyId?: string;
   /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de salvar, volta para a Trilha. */
   onboarding?: boolean;
 }) {
@@ -113,7 +116,9 @@ export function EmployeeForm({
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
-  const [companyId, setCompanyId] = useState(employee?.companyId ?? "");
+  const [companyId, setCompanyId] = useState(
+    employee?.companyId ?? initialCompanyId ?? "",
+  );
   const [cpf, setCpf] = useState(employee?.cpf ?? "");
   const [gesId, setGesId] = useState(employee?.gesId ?? "");
   const [jobRoleId, setJobRoleId] = useState(employee?.jobRoleId ?? "");

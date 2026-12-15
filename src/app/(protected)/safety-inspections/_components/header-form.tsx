@@ -40,10 +40,13 @@ export function HeaderForm({
   id,
   companies,
   initial,
+  initialCompanyId,
 }: {
   id?: string;
   companies: Option[];
   initial?: SafetyHeaderInitial;
+  /** Empresa pré-selecionada numa inspeção nova (já conferida contra a lista da sessão). */
+  initialCompanyId?: string;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -113,7 +116,7 @@ export function HeaderForm({
         label="Empresa (opcional)"
         name="companyId"
         options={companies}
-        defaultValue={initial?.companyId}
+        defaultValue={initial?.companyId ?? initialCompanyId}
         emptyLabel="— sem empresa —"
       />
       <TextField
