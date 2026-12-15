@@ -23,6 +23,10 @@ import type { PgrSignatureState } from "./pgr-signature";
  * Publicar. Sem aprovação exigida, a geração conferida não é pré-requisito da assinatura (o
  * servidor não exige e não há fato persistido dela): o próximo passo depois da conferência é
  * a assinatura, e a geração conferida fica como ação secundária.
+ *
+ * Em relação ao hub da empresa (`pgrDocumentState`): assinatura e aprovação seguem a mesma
+ * regra. A conferência só existe aqui — com pendência bloqueante, o editor mostra Em
+ * conferência (§7.3) e o hub, sem a conferência, mostra Rascunho (revisão P2-5).
  */
 
 /** Fatos da aprovação do PGR que o editor usa (projeção de `getDocumentApprovalAction`). */

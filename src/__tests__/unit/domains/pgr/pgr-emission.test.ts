@@ -12,6 +12,7 @@ import {
   type PgrReadinessFacts,
 } from "@/shared/domains/pgr/pgr-emission";
 import { pgrApprovalStep } from "@/shared/domains/platform/trail-tracks";
+import { pgrDocumentState } from "@/shared/domains/platform/company-hub";
 
 const PGR_ID = "11111111-1111-4111-8111-111111111111";
 const REVIEWS = `/pgr/${PGR_ID}/reviews`;
@@ -266,5 +267,30 @@ describe("hasCurrentIssueForVersion", () => {
     expect(hasCurrentIssueForVersion([issue("superseded")], version)).toBe(false);
     expect(hasCurrentIssueForVersion([issue("cancelled")], version)).toBe(false);
     expect(hasCurrentIssueForVersion([], version)).toBe(false);
+  });
+});
+
+describe("editor × hub (revisão P2-5)", () => {
+  const hub = (counts: Record<string, number>) =>
+    pgrDocumentState({ counts: { pgrs: 1, ...counts }, failed: [] }).state;
+
+  it("concordam nos estados de assinatura e aprovação", () => {
+    expect(view({ signature: "signed", isPublished: true }).lifecycle.state).toBe(
+      hub({ refPublished: 1 }),
+    );
+    expect(view({ signature: "signed" }).lifecycle.state).toBe(hub({ refSigned: 1 }));
+    expect(view({ signature: "pending" }).lifecycle.state).toBe(
+      hub({ refSignaturePending: 1 }),
+    );
+    expect(
+      view({ approval: approval({ status: "awaiting_reviewer" }) }).lifecycle.state,
+    ).toBe(hub({ approvalRequired: 1 }));
+    expect(view().lifecycle.state).toBe(hub({}));
+  });
+
+  it("diferença documentada: pendência de preenchimento é Em conferência só no editor", () => {
+    // O hub não tem a conferência (exigiria o snapshot de cada PGR): fica em Rascunho.
+    expect(view({ readiness: BLOCKED }).lifecycle.state).toBe("checking");
+    expect(hub({})).toBe("draft");
   });
 });

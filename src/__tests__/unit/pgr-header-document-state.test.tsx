@@ -2,8 +2,10 @@
  * Revisão P2-3 da P6, completada na P7: o cabeçalho do PGR nunca diz "Rascunho" por falta de
  * dado. Na P6 o editor não tinha os fatos da aprovação e ficava sem badge fora dos estados de
  * assinatura; na P7 a página carrega a aprovação e a conferência (as mesmas leituras do gate da
- * assinatura e do painel), e o cabeçalho segue a regra do hub. Leitura que falhou → "Não
- * verificado", nunca "Rascunho". Dados fictícios.
+ * assinatura e do painel): assinatura e aprovação seguem a regra do hub; com pendência
+ * de preenchimento o editor mostra "Em conferência" e o hub, sem a conferência, "Rascunho"
+ * (diferença documentada, revisão P2-5). Leitura que falhou → "Não verificado", nunca
+ * "Rascunho". Dados fictícios.
  */
 import { render, screen } from "@testing-library/react";
 

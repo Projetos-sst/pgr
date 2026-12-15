@@ -382,8 +382,11 @@ export function PgrEditorTabs({
               <h1 className="text-text text-xl font-extrabold tracking-tight sm:text-2xl">
                 PGR — {companyName}
               </h1>
-              {/* Estado com os fatos da assinatura, da aprovação e da conferência — a mesma
-                  regra do hub. Leitura que falhou → "Não verificado", nunca "Rascunho". */}
+              {/* Estado com os fatos da assinatura, da aprovação e da conferência
+                  (`pgrEmissionView`). Assinatura e aprovação seguem a regra do hub; a
+                  conferência o hub não tem: com pendência bloqueante, o editor mostra "Em
+                  conferência" (§7.3) e o hub, "Rascunho" (revisão P2-5). Leitura que falhou →
+                  "Não verificado", nunca "Rascunho". */}
               <DocumentStatusBadge
                 {...emission.lifecycle}
                 // A situação aparece escrita logo abaixo; o `aria-label` não a repete.
