@@ -1,16 +1,21 @@
 /**
  * F8 · P1 (U-08, G-05, G-06): no primeiro acesso a `/welcome` diz "Bem-vindo" (não "de
  * volta") e mostra o cartão da Trilha com o próximo passo real; os indicadores vazios
- * ("—") saem; o link "Ver todas" sob "Inovações" deixa de apontar para a Trilha; quem não
- * pode abrir a Trilha (FORBIDDEN) não vê o cartão; falha de leitura vira alerta. Fictício.
+ * ("—") saem; o link "Ver todas" sob "Inovações" deixa de apontar para a Trilha. O cartão
+ * é decidido pelo PAPEL da sessão: o `client` não o vê (e a leitura nem é feita); para a
+ * staff, qualquer `ok:false` — inclusive um `FORBIDDEN` vindo de GRANT/RLS (42501) — vira
+ * alerta, nunca some calado. Os códigos usados são os que a action devolve de fato
+ * (`VALIDATION`, `FORBIDDEN`); uma falha não mapeada é relançada pelo `officeAction` e cai
+ * no `error.tsx`, então não chega a esta página. Fictício.
  */
 import { render, screen, within } from "@testing-library/react";
 import { currentUser } from "@clerk/nextjs/server";
 
 import WelcomePage from "@/app/(protected)/welcome/page";
+import { requireTenantContext } from "@/shared/auth/require-tenant-context";
 import {
-  FIRST_ACCESS_WINDOW_MS,
-  isFirstAccess,
+  FIRST_SESSION_WINDOW_MS,
+  isFirstSession,
 } from "@/shared/domains/platform/first-access";
 import {
   deriveOnboardingProgress,
@@ -24,11 +29,22 @@ jest.mock("@clerk/nextjs/server", () => ({
 jest.mock("@/shared/server/actions/platform/onboarding", () => ({
   getOnboardingProgressAction: jest.fn(),
 }));
+jest.mock("@/shared/auth/require-tenant-context", () => ({
+  requireTenantContext: jest.fn(),
+}));
 
 const mockedUser = currentUser as unknown as jest.Mock;
 const mockedProgress = getOnboardingProgressAction as jest.MockedFunction<
   typeof getOnboardingProgressAction
 >;
+
+const mockedContext = requireTenantContext as jest.MockedFunction<
+  typeof requireTenantContext
+>;
+
+function sessionRole(role: "owner" | "collaborator" | "client") {
+  mockedContext.mockResolvedValue({ userId: "u1", tenantId: "org_a", plan: "pro", role });
+}
 
 const CREATED = Date.UTC(2026, 11, 1, 12, 0, 0);
 
@@ -54,25 +70,25 @@ async function renderPage() {
   render(await WelcomePage());
 }
 
-describe("isFirstAccess", () => {
-  it("login que acompanha o cadastro (dentro da janela) → primeiro acesso", () => {
-    expect(isFirstAccess({ createdAt: CREATED, lastSignInAt: CREATED + 30_000 })).toBe(
+describe("isFirstSession", () => {
+  it("login que acompanha o cadastro (dentro da janela) → primeira sessão", () => {
+    expect(isFirstSession({ createdAt: CREATED, lastSignInAt: CREATED + 30_000 })).toBe(
       true,
     );
-    expect(isFirstAccess({ createdAt: CREATED, lastSignInAt: null })).toBe(true);
+    expect(isFirstSession({ createdAt: CREATED, lastSignInAt: null })).toBe(true);
   });
 
   it("login depois da janela → o usuário voltou", () => {
     expect(
-      isFirstAccess({
+      isFirstSession({
         createdAt: CREATED,
-        lastSignInAt: CREATED + FIRST_ACCESS_WINDOW_MS + 1,
+        lastSignInAt: CREATED + FIRST_SESSION_WINDOW_MS + 1,
       }),
     ).toBe(false);
   });
 
-  it("sem data de criação → não presume primeiro acesso", () => {
-    expect(isFirstAccess({ createdAt: null, lastSignInAt: null })).toBe(false);
+  it("sem data de criação → não presume primeira sessão", () => {
+    expect(isFirstSession({ createdAt: null, lastSignInAt: null })).toBe(false);
   });
 });
 
@@ -80,6 +96,8 @@ describe("/welcome", () => {
   beforeEach(() => {
     mockedUser.mockReset();
     mockedProgress.mockReset();
+    mockedContext.mockReset();
+    sessionRole("owner");
   });
 
   it("primeiro acesso: 'Bem-vindo' e cartão 'Continuar a Trilha' com o próximo passo real", async () => {
@@ -160,24 +178,55 @@ describe("/welcome", () => {
     ).toBeInTheDocument();
   });
 
-  it("sem acesso à Trilha (FORBIDDEN, ex.: papel client): nenhum cartão nem link para ela", async () => {
+  it("primeira sessão de um membro convidado num escritório já em andamento: 'Bem-vindo'", async () => {
+    // Decisão da revisão: o greeting depende só da sessão (Clerk), não do progresso da
+    // Trilha, que é da organização inteira — um convidado entra com passos já feitos.
+    sessionRole("collaborator");
     mockedUser.mockResolvedValue(user(CREATED + 5_000));
     mockedProgress.mockResolvedValue({
-      ok: false,
-      error: { code: "FORBIDDEN", message: "Acesso restrito" },
+      ok: true,
+      data: deriveOnboardingProgress(counts({ companies: 3, employees: 10 })),
     });
     await renderPage();
 
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Bem-vindo,");
+    expect(heading).not.toHaveTextContent(/de volta/);
+  });
+
+  it("papel client: nenhum cartão nem link para a Trilha, e a leitura nem é feita", async () => {
+    sessionRole("client");
+    mockedUser.mockResolvedValue(user(CREATED + 5_000));
+    await renderPage();
+
+    expect(mockedProgress).not.toHaveBeenCalled();
     expect(screen.queryByRole("region", { name: "Trilha de Sucesso" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("link", { name: /Trilha/ })).toBeNull();
   });
 
-  it("falha de leitura: alerta com Tentar novamente (erro ≠ vazio)", async () => {
+  it("staff com FORBIDDEN (ex.: GRANT/RLS, 42501): alerta, o cartão não some calado", async () => {
+    sessionRole("collaborator");
     mockedUser.mockResolvedValue(user(CREATED + 5_000));
     mockedProgress.mockResolvedValue({
       ok: false,
-      error: { code: "INTERNAL", message: "falha" },
+      error: { code: "FORBIDDEN", message: "Acesso negado" },
+    });
+    await renderPage();
+
+    const alert = screen.getByRole("alert");
+    expect(within(alert).getByText(/FORBIDDEN/)).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Tentar novamente" })).toHaveAttribute(
+      "href",
+      "/welcome",
+    );
+  });
+
+  it("falha de leitura mapeada (VALIDATION): alerta com Tentar novamente (erro ≠ vazio)", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 5_000));
+    mockedProgress.mockResolvedValue({
+      ok: false,
+      error: { code: "VALIDATION", message: "falha" },
     });
     await renderPage();
 

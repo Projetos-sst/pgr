@@ -1,7 +1,10 @@
 import Link from "next/link";
 import { currentUser } from "@clerk/nextjs/server";
 
-import { isFirstAccess } from "@/shared/domains/platform/first-access";
+import { NoTenantContextError, UnauthorizedError } from "@/shared/auth/errors";
+import { OFFICE_STAFF_ROLES } from "@/shared/auth/require-office-staff";
+import { requireTenantContext } from "@/shared/auth/require-tenant-context";
+import { isFirstSession } from "@/shared/domains/platform/first-access";
 import {
   nextOnboardingStep,
   type OnboardingProgress,
@@ -19,12 +22,14 @@ export const dynamic = "force-dynamic";
  * faixa informativa, "Ações rápidas" (3 cards) e "Inovações em segurança" (3 cards,
  * o do meio destacado em indigo).
  *
- * Dados: nome, último acesso e primeiro acesso vêm do Clerk (reais). F8 · P1 (U-08,
+ * Dados: nome, último acesso e primeira sessão vêm do Clerk (reais). F8 · P1 (U-08,
  * G-05, G-06): no lugar dos dois indicadores sem fonte ("Precisão da IA", "Saúde da
  * modelagem", que só mostravam "—"), o hero traz o cartão da Trilha de Sucesso com o
- * progresso e o próximo passo reais. O cartão só aparece para quem pode abrir a Trilha
- * (staff): para os demais papéis a action responde `FORBIDDEN` e nada é mostrado. Os
- * selos percentuais dos cards de inovação seguem trocados por descritores factuais.
+ * progresso e o próximo passo reais. Quem vê o cartão é decidido pelo PAPEL da sessão
+ * (staff = owner/collaborator), não pelo código de erro: o `client` não o vê e a leitura
+ * nem é feita; para a staff, qualquer `ok:false` (inclusive `FORBIDDEN` vindo de GRANT ou
+ * RLS, 42501) vira `ListErrorState`. Falha não mapeada é relançada pelo `officeAction` e
+ * cai no `error.tsx`. Os selos dos cards de inovação seguem como descritores factuais.
  */
 const lastAccessFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -38,28 +43,41 @@ const lastAccessFormatter = new Intl.DateTimeFormat("pt-BR", {
 const glassCard =
   "rounded-[18px] border border-white/55 bg-white/24 p-[22px] shadow-[0_14px_34px_rgba(50,55,100,0.16),inset_0_1px_1px_rgba(255,255,255,0.85)] saturate-[190%] backdrop-blur-[30px]";
 
-/** Códigos em que o usuário simplesmente não tem a Trilha — não é falha de leitura. */
-const NO_TRAIL_ACCESS = new Set(["FORBIDDEN", "NO_TENANT_CONTEXT", "UNAUTHORIZED"]);
-
 const eyebrow =
   "mb-3.5 font-mono text-[11px] tracking-[0.16em] text-text-muted uppercase";
 
 const chip =
   "rounded-[9px] border border-white/60 bg-white/40 px-[11px] py-[7px] text-[11px] font-semibold text-text-muted";
 
+/**
+ * Papel da sessão → staff? Sem tenant ou sem sessão o layout protegido já redireciona
+ * (`/no-organization`, `/sign-in`); aqui esses dois casos só deixam de mostrar o cartão.
+ */
+async function isOfficeStaffSession(): Promise<boolean> {
+  try {
+    const ctx = await requireTenantContext();
+    return OFFICE_STAFF_ROLES.has(ctx.role);
+  } catch (error) {
+    if (error instanceof NoTenantContextError || error instanceof UnauthorizedError) {
+      return false;
+    }
+    throw error;
+  }
+}
+
 export default async function BoasVindasPage() {
-  const [user, trail] = await Promise.all([currentUser(), loadOnboardingProgress()]);
+  const [user, isStaff] = await Promise.all([currentUser(), isOfficeStaffSession()]);
+  const trail = isStaff ? await loadOnboardingProgress() : null;
   const firstName = user?.firstName?.trim();
   const firstAccess = user
-    ? isFirstAccess({ createdAt: user.createdAt, lastSignInAt: user.lastSignInAt })
+    ? isFirstSession({ createdAt: user.createdAt, lastSignInAt: user.lastSignInAt })
     : false;
   const lastAccess =
     !firstAccess && user?.lastSignInAt
       ? lastAccessFormatter.format(new Date(user.lastSignInAt))
       : null;
   const greeting = firstAccess ? "Bem-vindo" : "Bem-vindo de volta";
-  const showTrail = trail.ok || !NO_TRAIL_ACCESS.has(trail.error.code);
-  const trailPending = trail.ok && !trail.data.allDone;
+  const trailPending = trail?.ok === true && !trail.data.allDone;
 
   return (
     /* `leading-[normal]` na raiz: o mockup não declara line-height fora dos
@@ -90,7 +108,7 @@ export default async function BoasVindasPage() {
           ) : null}
         </div>
 
-        {showTrail ? <TrailCard trail={trail} /> : null}
+        {trail ? <TrailCard trail={trail} /> : null}
       </div>
 
       {/* Faixa informativa */}
