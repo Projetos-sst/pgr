@@ -6,14 +6,31 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { CompanyForm } from "@/app/(protected)/companies/_components/company-form";
+import { EmployeeForm } from "@/app/(protected)/employees/_components/employee-form";
 import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
 import { JobRoleForm } from "@/app/(protected)/job-roles/_components/job-role-form";
+import { RiskForm } from "@/app/(protected)/risks/_components/risk-form";
+import { ServiceOrderForm } from "@/app/(protected)/service-orders/_components/service-order-form";
 import { WorkUnitForm } from "@/app/(protected)/work-units/_components/work-unit-form";
 import {
   createCompanyAction,
   updateCompanyAction,
 } from "@/shared/server/actions/pgr/companies";
-import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
+import {
+  createEmployeeAction,
+  listGesFunctionsAction,
+  updateEmployeeAction,
+} from "@/shared/server/actions/pgr/employees";
+import {
+  createGesAction,
+  listGesAction,
+  updateGesAction,
+} from "@/shared/server/actions/pgr/ges";
+import { createRiskAction, updateRiskAction } from "@/shared/server/actions/pgr/risks";
+import {
+  createServiceOrderAction,
+  updateServiceOrderAction,
+} from "@/shared/server/actions/safety/service-orders";
 import { createJobRoleAction } from "@/shared/server/actions/pgr/job-roles";
 import {
   createWorkUnitAction,
@@ -32,6 +49,28 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),
+  listGesAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/employees", () => ({
+  createEmployeeAction: jest.fn(),
+  updateEmployeeAction: jest.fn(),
+  listGesFunctionsAction: jest.fn(),
+  uploadEmployeePhotoAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/risks", () => ({
+  createRiskAction: jest.fn(),
+  updateRiskAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/ai-risk-suggestion", () => ({
+  fillRisk: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/safety/service-orders", () => ({
+  createServiceOrderAction: jest.fn(),
+  updateServiceOrderAction: jest.fn(),
+  getSuggestedItemsAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/safety/ai-service-order-instructions", () => ({
+  suggestServiceOrderInstructions: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/job-roles", () => ({
   createJobRoleAction: jest.fn(),
@@ -59,6 +98,13 @@ const WORK_UNIT = { id: "w0000000-0000-4000-8000-000000000001", name: "Obra Cent
 
 beforeEach(() => {
   mockPush.mockReset();
+  window.scrollTo = jest.fn();
+  Element.prototype.scrollIntoView = jest.fn();
+  (listGesAction as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: { rows: [], total: 0 },
+  });
+  (listGesFunctionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
   (listWorkUnitsAction as jest.Mock).mockResolvedValue({
     ok: true,
     data: { rows: [WORK_UNIT], total: 1 },
@@ -180,5 +226,122 @@ describe("Unidade de obra", () => {
     );
     await submit(container);
     expect(mockPush).toHaveBeenCalledWith(back);
+  });
+});
+
+describe("Funcionário", () => {
+  async function submitAllSteps(container: HTMLElement, action: jest.Mock) {
+    // Formulário em etapas: cada envio antes da última só avança.
+    for (let i = 0; i < 5 && action.mock.calls.length === 0; i += 1) {
+      await submit(container);
+    }
+  }
+
+  it.each([
+    [false, `/employees/${NEW_ID}`],
+    [true, "/getting-started"],
+  ])(
+    "criado (Trilha: %s): ficha do funcionário ou a Trilha",
+    async (onboarding, href) => {
+      const create = createEmployeeAction as jest.Mock;
+      create.mockReset().mockResolvedValue({ ok: true, data: { id: NEW_ID } });
+      const { container } = render(
+        <EmployeeForm companies={[COMPANY]} onboarding={onboarding} />,
+      );
+      await submitAllSteps(container, create);
+      expect(mockPush).toHaveBeenCalledWith(href);
+    },
+  );
+
+  it("editado: volta para a ficha, nunca para a Trilha", async () => {
+    const update = updateEmployeeAction as jest.Mock;
+    update.mockReset().mockResolvedValue({ ok: true, data: { id: NEW_ID } });
+    const employee = {
+      id: NEW_ID,
+      companyId: COMPANY.id,
+      fullName: "Fulano Fictício",
+      cpf: "",
+      status: "active",
+    } as unknown as Parameters<typeof EmployeeForm>[0]["employee"];
+    const { container } = await act(async () =>
+      render(<EmployeeForm companies={[COMPANY]} employee={employee} onboarding />),
+    );
+    await submitAllSteps(container, update);
+    expect(mockPush).toHaveBeenCalledWith(`/employees/${NEW_ID}`);
+  });
+
+  it("empresa sem GES: explica e oferece cadastrar o GES (em outra aba)", async () => {
+    render(<EmployeeForm companies={[COMPANY]} />);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: /^Empresa/, hidden: true }), {
+        target: { value: COMPANY.id },
+      });
+    });
+    expect(await screen.findByText(/Esta empresa ainda não tem GES/)).toBeInTheDocument();
+    const link = screen.getByRole("link", { name: /Cadastrar GES/, hidden: true });
+    expect(link).toHaveAttribute("href", `/ges/new?companyId=${COMPANY.id}`);
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("falha ao ler os GES: não afirma que a empresa não tem GES", async () => {
+    (listGesAction as jest.Mock).mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "falhou" },
+    });
+    render(<EmployeeForm companies={[COMPANY]} />);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: /^Empresa/, hidden: true }), {
+        target: { value: COMPANY.id },
+      });
+    });
+    expect(screen.queryByText(/Esta empresa ainda não tem GES/)).not.toBeInTheDocument();
+  });
+});
+
+describe("Risco", () => {
+  it.each([
+    [false, `/risks/${NEW_ID}`],
+    [true, "/getting-started"],
+  ])("criado (Trilha: %s): detalhe do risco ou a Trilha", async (onboarding, href) => {
+    (createRiskAction as jest.Mock).mockResolvedValue({ ok: true, data: { id: NEW_ID } });
+    const { container } = render(<RiskForm companies={[]} onboarding={onboarding} />);
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(href);
+  });
+
+  it("editado: volta para o detalhe do risco", async () => {
+    (updateRiskAction as jest.Mock).mockResolvedValue({ ok: true, data: { id: NEW_ID } });
+    const { container } = render(<RiskForm companies={[]} riskId={NEW_ID} onboarding />);
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(`/risks/${NEW_ID}`);
+  });
+});
+
+describe("Ordem de Serviço", () => {
+  it.each([
+    [false, `/service-orders/${NEW_ID}`],
+    [true, "/getting-started"],
+  ])("criada (Trilha: %s): detalhe da OS ou a Trilha", async (onboarding, href) => {
+    (createServiceOrderAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_ID },
+    });
+    const { container } = render(
+      <ServiceOrderForm employees={[]} workUnits={[]} onboarding={onboarding} />,
+    );
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(href);
+  });
+
+  it("editada: volta para o detalhe da OS", async () => {
+    (updateServiceOrderAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_ID },
+    });
+    const { container } = render(
+      <ServiceOrderForm id={NEW_ID} employees={[]} workUnits={[]} onboarding />,
+    );
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(`/service-orders/${NEW_ID}`);
   });
 });

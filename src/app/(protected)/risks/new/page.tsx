@@ -77,7 +77,11 @@ export default async function NewRiskPage({
         canManageServices={ctx.role === "owner"}
         purpose="risk"
       />
-      <RiskForm companies={companies} initial={initial} />
+      <RiskForm
+        companies={companies}
+        initial={initial}
+        onboarding={sp.onboarding === "1"}
+      />
     </div>
   );
 }

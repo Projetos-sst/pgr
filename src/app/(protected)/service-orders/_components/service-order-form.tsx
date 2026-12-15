@@ -27,6 +27,7 @@ import {
 } from "../../_ui/ai-review";
 
 import { FormActions, FormError, SubmitButton, TextField } from "../../_ui/form";
+import { serviceOrderAfterSave } from "../../_ui/after-save";
 
 type Option = { value: string; label: string };
 
@@ -78,11 +79,14 @@ export function ServiceOrderForm({
   employees,
   workUnits,
   initial,
+  onboarding = false,
 }: {
   id?: string;
   employees: Option[];
   workUnits: Option[];
   initial?: ServiceOrderFormInitial;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -215,7 +219,13 @@ export function ServiceOrderForm({
       setPendingForm(null);
       if (result.ok) {
         setFormError(null);
-        router.push(id ? `/service-orders/${id}` : "/service-orders");
+        router.push(
+          serviceOrderAfterSave({
+            mode: id ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+          }),
+        );
         router.refresh();
       } else {
         setFormError(result.error.message);
