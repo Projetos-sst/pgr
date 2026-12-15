@@ -1,100 +1,68 @@
-import type { DashboardPending } from "./dashboard";
+import {
+  PENDING_ERROR_REASON,
+  type PendingAudience,
+  type PendingProviderView,
+  type PendingSeverity,
+} from "./pending-providers";
 
-export type NotificationSeverity = "high" | "medium";
+export type NotificationSeverity = PendingSeverity;
 
 export type AppNotification = {
-  /** Chave estável por categoria (para "lido" client-side). */
+  /** Chave estável (para o "lido" client-side): a chave do provedor das Pendências. */
   key: string;
   type: string;
   title: string;
   description: string;
   href: string;
   severity: NotificationSeverity;
+  /** F8 · P9 (só acréscimo): `error` = não foi possível verificar; nunca vira "sem aviso". */
+  status: "ok" | "error";
+  audience: PendingAudience;
+  /** Nulo quando `status` é `error`. */
+  count: number | null;
 };
 
+/** Chave do aviso de falha de um provedor (nunca se confunde com a do aviso normal). */
+export function notificationErrorKey(key: string): string {
+  return `${key}:error`;
+}
+
 /**
- * Constrói a lista de notificações **derivada** das pendências do tenant (sem
- * persistência): um alerta-resumo por categoria com contagem > 0, linkando à
- * tela de origem. Puro/testável. A leitura ("lido") é resolvida no cliente
- * (localStorage) — não há tabela nem e-mail (decisão KISS, zero infra nova).
+ * Notificações = as Pendências da sessão (F8 · P9, G-36: mesma fonte). Um aviso por provedor
+ * visível com contagem > 0; um provedor cuja leitura falhou vira um aviso de erro (nunca some,
+ * nunca vira "nada pendente"). Puro. O "lido" segue no cliente (localStorage), sem tabela.
  */
-export function buildNotifications(pending: DashboardPending): AppNotification[] {
+export function buildNotifications(
+  providers: readonly PendingProviderView[],
+): AppNotification[] {
   const list: AppNotification[] = [];
-  const add = (
-    count: number,
-    key: string,
-    title: string,
-    description: string,
-    href: string,
-    severity: NotificationSeverity,
-  ) => {
-    if (count > 0) list.push({ key, type: key, title, description, href, severity });
-  };
-
-  add(
-    pending.pgrsExpired,
-    "pgrs_expired",
-    `${pending.pgrsExpired} PGR(s) vencido(s)`,
-    "Documentos de PGR com validade expirada.",
-    "/pgr",
-    "high",
-  );
-  add(
-    pending.controlsOverdue,
-    "controls_overdue",
-    `${pending.controlsOverdue} plano(s) de ação em atraso`,
-    "Medidas de controle com prazo vencido.",
-    "/risks",
-    "high",
-  );
-  add(
-    pending.trainingsExpired,
-    "trainings_expired",
-    `${pending.trainingsExpired} treinamento(s) vencido(s)`,
-    "Treinamentos com validade expirada.",
-    "/training-expiry",
-    "high",
-  );
-  add(
-    pending.episLowStock,
-    "epis_low_stock",
-    `${pending.episLowStock} EPI(s) abaixo do mínimo`,
-    "Itens de EPI com saldo abaixo do estoque mínimo.",
-    "/epi-stock",
-    "medium",
-  );
-  add(
-    pending.trainingsDueSoon,
-    "trainings_due_soon",
-    `${pending.trainingsDueSoon} treinamento(s) a vencer`,
-    "Treinamentos próximos do vencimento.",
-    "/training-expiry",
-    "medium",
-  );
-  add(
-    pending.episPendingReturn,
-    "epis_pending_return",
-    `${pending.episPendingReturn} EPI(s) a devolver`,
-    "Itens de EPI entregues e ainda não devolvidos.",
-    "/epi-returns",
-    "medium",
-  );
-  add(
-    pending.episCaExpired,
-    "epis_ca_expired",
-    `${pending.episCaExpired} EPI(s) com CA vencido`,
-    "Itens de EPI em uso com Certificado de Aprovação vencido.",
-    "/epi-stock?caStatus=expired",
-    "high",
-  );
-  add(
-    pending.episCaDueSoon,
-    "epis_ca_due_soon",
-    `${pending.episCaDueSoon} EPI(s) com CA a vencer`,
-    "Itens de EPI em uso com Certificado de Aprovação próximo do vencimento.",
-    "/epi-stock",
-    "medium",
-  );
-
+  for (const provider of providers) {
+    if (provider.status === "error") {
+      list.push({
+        key: notificationErrorKey(provider.key),
+        type: provider.key,
+        title: `Não foi possível verificar: ${provider.title}`,
+        description: PENDING_ERROR_REASON,
+        href: "/pending-items",
+        severity: "medium",
+        status: "error",
+        audience: provider.audience,
+        count: null,
+      });
+      continue;
+    }
+    if (!provider.count || provider.count <= 0) continue;
+    list.push({
+      key: provider.key,
+      type: provider.key,
+      title: provider.label,
+      description: provider.description,
+      href: provider.href ?? "/pending-items",
+      severity: provider.severity ?? "medium",
+      status: "ok",
+      audience: provider.audience,
+      count: provider.count,
+    });
+  }
   return list;
 }
