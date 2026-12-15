@@ -110,6 +110,28 @@ export function EmptyState({
   );
 }
 
+/**
+ * CTA do `EmptyState` (§6, "Estados vazios"): leva direto à criação. Só deve ser
+ * passado quando quem vê a tela pode executar a ação — para os demais, o `EmptyState`
+ * fica sem `action` e a mensagem diz o motivo.
+ */
+export function EmptyStateLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="btn-primary rounded-pill inline-flex h-11 items-center justify-center px-5 text-sm font-bold transition-colors"
+    >
+      {children}
+    </Link>
+  );
+}
+
 function buildQuery(
   params: Record<string, string | undefined>,
   overrides: Record<string, string>,

@@ -25,32 +25,92 @@ export function FieldError({ message, id }: { message?: string; id?: string }) {
 }
 
 const formErrorClass =
-  "rounded-field text-danger border border-red-300 bg-red-50/80 px-3.5 py-2.5 text-[13px]";
+  "rounded-field text-danger border border-red-300 bg-red-50/80 px-3.5 py-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-red-400";
+
+type FieldErrors = Readonly<Record<string, string | undefined>>;
+
+/** Leva o foco ao campo `name` do mesmo formulário do resumo (link "ir para o campo"). */
+function focusField(from: HTMLElement, name: string): boolean {
+  const form = from.closest("form");
+  const target = form?.elements.namedItem(name);
+  const element =
+    target instanceof RadioNodeList ? (target[0] as HTMLElement | undefined) : target;
+  if (!(element instanceof HTMLElement)) return false;
+  element.focus();
+  return true;
+}
 
 /**
- * Resumo de erro do formulário. `details` lista, em texto legível, erros que não
- * têm campo próprio na tela (ex.: item de lista ou seção sem lugar para a mensagem).
+ * Resumo de erro do formulário (§6, "Validação"). Aparece no topo e, quando o envio
+ * falha, **recebe o foco** — o leitor de tela anuncia (`role="alert"`) e quem usa teclado
+ * começa dali. `fields` (os erros por campo devolvidos pela Action) vira uma lista de
+ * links que levam o foco a cada campo, pelo `name` dentro do mesmo `<form>`. `details`
+ * lista, em texto, erros que não têm campo próprio na tela (item de lista, seção).
+ *
+ * O foco só se move quando o conteúdo muda (mesma mensagem re-renderizada não rouba o
+ * foco de quem está digitando).
  */
 export function FormError({
   message,
   details,
+  fields,
 }: {
   message?: string | null;
   details?: readonly string[];
+  fields?: FieldErrors;
 }) {
-  if (!details?.length) {
-    if (!message) return null;
+  const ref = useRef<HTMLElement | null>(null);
+  const fieldEntries = Object.entries(fields ?? {}).filter(
+    (entry): entry is [string, string] => Boolean(entry[1]),
+  );
+  const hasList = Boolean(details?.length) || fieldEntries.length > 0;
+  const signature =
+    message || hasList ? JSON.stringify([message, details, fieldEntries]) : "";
+
+  useEffect(() => {
+    if (signature) ref.current?.focus();
+  }, [signature]);
+
+  if (!signature) return null;
+  if (!hasList) {
     return (
-      <p role="alert" className={formErrorClass}>
+      <p
+        ref={(node) => {
+          ref.current = node;
+        }}
+        role="alert"
+        tabIndex={-1}
+        className={formErrorClass}
+      >
         {message}
       </p>
     );
   }
   return (
-    <div role="alert" className={formErrorClass}>
-      {message ? <p>{message}</p> : null}
+    <div
+      ref={(node) => {
+        ref.current = node;
+      }}
+      role="alert"
+      tabIndex={-1}
+      className={formErrorClass}
+    >
+      <p>{message || "Revise os campos destacados."}</p>
       <ul className="mt-1 list-disc pl-5">
-        {details.map((detail) => (
+        {fieldEntries.map(([name, fieldMessage]) => (
+          <li key={`field:${name}`}>
+            <a
+              href={`#${name}`}
+              className="font-semibold underline underline-offset-2"
+              onClick={(event) => {
+                if (focusField(event.currentTarget, name)) event.preventDefault();
+              }}
+            >
+              {fieldMessage}
+            </a>
+          </li>
+        ))}
+        {(details ?? []).map((detail) => (
           <li key={detail}>{detail}</li>
         ))}
       </ul>
@@ -58,7 +118,12 @@ export function FormError({
   );
 }
 
-function FieldLabel({ label, required }: { label: string; required?: boolean }) {
+/**
+ * Rótulo de campo. Obrigatório = "*" vermelho (convenção única do sistema, §6 / G-39),
+ * acompanhado de `aria-required` no controle. Exportado para os campos montados à mão
+ * (checkbox, grupos) usarem a mesma marca.
+ */
+export function FieldLabel({ label, required }: { label: string; required?: boolean }) {
   return (
     <span className={labelClass}>
       {label}
@@ -276,6 +341,7 @@ export function TextField({
         type={type}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
+        aria-required={required ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={`${fieldClass} ${isMono ? "font-mono" : ""}`}
         readOnly={readOnly}
@@ -333,6 +399,7 @@ export function TextAreaField({
         placeholder={placeholder}
         readOnly={readOnly}
         aria-invalid={error ? true : undefined}
+        aria-required={required ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className="glass-input text-text placeholder:text-text-subtle rounded-field min-h-[88px] w-full resize-y px-3.5 py-3 text-[13px] outline-none"
         {...(controlled
@@ -379,6 +446,7 @@ export function SelectField({
           name={name}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
+          aria-required={required ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           className={`${fieldClass} appearance-none pr-9 font-semibold disabled:opacity-60`}
           {...(controlled
