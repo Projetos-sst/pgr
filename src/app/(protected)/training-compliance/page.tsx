@@ -3,6 +3,7 @@ import Link from "next/link";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listNonComplianceAction } from "@/shared/server/actions/pgr/job-role-required-trainings";
 
+import { ListErrorState } from "../_ui/list-error-state";
 import { EmptyState, PageHeader, Table } from "../_ui/list";
 import { TrainingStatusBadge } from "../_ui/training-status-badge";
 
@@ -15,7 +16,6 @@ function formatIsoDate(isoDate: string): string {
 export default async function TrainingCompliancePage() {
   await requireOfficeStaffPage();
   const result = await listNonComplianceAction();
-  const rows = result.ok ? result.data : [];
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -24,7 +24,15 @@ export default async function TrainingCompliancePage() {
         description="Funcionários não-conformes com os treinamentos obrigatórios da própria função (obrigatório ausente ou vencido)."
       />
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        // G-26: a falha de leitura nunca vira "todos em dia".
+        <ListErrorState
+          title="Não foi possível verificar a conformidade"
+          description="A leitura falhou; isso não quer dizer que todos os obrigatórios estejam em dia."
+          code={result.error.code}
+          retryHref="/training-compliance"
+        />
+      ) : result.data.length === 0 ? (
         <EmptyState message="Nenhum funcionário não-conforme — todos os obrigatórios estão em dia." />
       ) : (
         <Table
@@ -36,7 +44,7 @@ export default async function TrainingCompliancePage() {
             "Status",
           ]}
         >
-          {rows.map((row) => (
+          {result.data.map((row) => (
             <tr
               key={`${row.employeeId}-${row.trainingId}`}
               className="border-t border-white/50"
