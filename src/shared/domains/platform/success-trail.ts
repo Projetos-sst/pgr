@@ -61,12 +61,24 @@ export type TrailStepDef = {
   facts: readonly TrailFactGroup[];
   /** Chaves da mesma trilha que precisam estar concluídas antes (regra 4). */
   dependsOn: readonly string[];
+  /**
+   * Requisitos de fato além das dependências (regra 4): quando `met` é falso, a etapa fica
+   * bloqueada por `blockedBy` (a etapa que resolve), com `reason`. Ex.: risco exige o
+   * serviço PGR, não qualquer serviço.
+   */
+  requires?: readonly TrailRequirement[];
   href: (companyId?: string) => string;
   ctaLabel: string;
   /** Falso ⇒ `not_applicable`, com `notApplicableReason` (regra 2). */
   appliesWhen?: (facts: TrailFacts) => boolean;
   notApplicableReason?: string;
   doneWhen: (facts: TrailFacts) => boolean;
+};
+
+export type TrailRequirement = {
+  met: (facts: TrailFacts) => boolean;
+  blockedBy: string;
+  reason: string;
 };
 
 export type TrailViewer = {
@@ -104,6 +116,8 @@ export const TRAIL_WAITING_LABELS: Record<TrailActor, string> = {
 export const TRAIL_ERROR_REASON =
   "Não foi possível verificar esta etapa agora. Isso não significa que ela está pendente.";
 export const TRAIL_RESTRICTED_REASON = "Fora do seu acesso.";
+export const TRAIL_UNVERIFIED_DEPENDENCY_REASON =
+  "Não foi possível verificar uma etapa anterior. Isso não significa que esta está pendente.";
 
 /**
  * O viewer pode concluir a etapa? Conservador: ator que o recorte ainda não sabe
@@ -133,15 +147,20 @@ export function canActAs(
 const SATISFIED: ReadonlySet<TrailStepStatus> = new Set(["done", "not_applicable"]);
 
 /**
- * Estado de cada etapa, na ordem das definições. Regras, nesta ordem (§3.3):
- * 1. leitura de um grupo de fatos da etapa falhou → `error`;
- * 2. `appliesWhen` falso → `not_applicable`, com o motivo;
- * 3. `doneWhen` verdadeiro → `done`;
- * 4. alguma dependência não concluída → `blocked`, com `blockedBy`;
- * 5. o viewer não pode agir como o ator → `waiting`, sem CTA;
- * 6. a área do viewer não inclui o serviço → `restricted`;
- * 7. senão → `todo`, com CTA.
- * Uma dependência `not_applicable` conta como concluída.
+ * Estado de cada etapa, na ordem das definições. Regras, nesta ordem:
+ * 1. a leitura do escopo do viewer falhou (etapa com área) → `error`;
+ * 2. a área do viewer não inclui o serviço → `restricted` (não aparece nem conta);
+ * 3. a leitura de um grupo de fatos da etapa falhou → `error`;
+ * 4. `appliesWhen` falso → `not_applicable`, com o motivo;
+ * 5. `doneWhen` verdadeiro → `done`;
+ * 6. alguma dependência em `error` → `error` ("não verificada"; nunca próximo passo);
+ *    alguma dependência não concluída ou requisito não cumprido → `blocked`, com `blockedBy`;
+ * 7. o viewer não pode agir como o ator → `waiting`, sem CTA;
+ * 8. senão → `todo`, com CTA.
+ * Desvio deliberado da ordem literal do §3.3 (revisão da P2): a área vem antes de tudo o que
+ * não é falha de leitura, para que uma etapa fora do acesso nunca apareça como bloqueada,
+ * aguardando ou concluída nem conte no total (princípio 5 e §3.2). Uma dependência
+ * `not_applicable` conta como concluída.
  */
 export function deriveTrail(
   defs: readonly TrailStepDef[],
@@ -152,44 +171,50 @@ export function deriveTrail(
   const failed = new Set(facts.failed);
   const byKey = new Map<string, TrailStepView>();
 
-  for (const def of defs) {
-    const groups = def.area ? [...def.facts, ACCESS_FACT_GROUP] : def.facts;
+  const derive = (def: TrailStepDef): TrailStepView => {
     const base = { key: def.key, actor: def.actor, cta: null };
-    let view: TrailStepView;
+    if (def.area && failed.has(ACCESS_FACT_GROUP))
+      return { ...base, status: "error", reason: TRAIL_ERROR_REASON };
+    if (def.area && !viewer.areas.includes(def.area))
+      return { ...base, status: "restricted", reason: TRAIL_RESTRICTED_REASON };
+    if (def.facts.some((group) => failed.has(group)))
+      return { ...base, status: "error", reason: TRAIL_ERROR_REASON };
+    if (def.appliesWhen && !def.appliesWhen(facts))
+      return { ...base, status: "not_applicable", reason: def.notApplicableReason };
+    if (def.doneWhen(facts)) return { ...base, status: "done" };
 
-    if (groups.some((group) => failed.has(group))) {
-      view = { ...base, status: "error", reason: TRAIL_ERROR_REASON };
-    } else if (def.appliesWhen && !def.appliesWhen(facts)) {
-      view = { ...base, status: "not_applicable", reason: def.notApplicableReason };
-    } else if (def.doneWhen(facts)) {
-      view = { ...base, status: "done" };
-    } else {
-      const blockedBy = def.dependsOn.filter((key) => {
-        const dep = byKey.get(key);
-        return !dep || !SATISFIED.has(dep.status);
-      });
-      if (blockedBy.length > 0) {
-        view = { ...base, status: "blocked", blockedBy };
-      } else if (!canActAs(viewer, def.actor, companyId)) {
-        view = {
-          ...base,
-          status: "waiting",
-          waitingFor: def.actor,
-          reason: TRAIL_WAITING_LABELS[def.actor],
-        };
-      } else if (def.area && !viewer.areas.includes(def.area)) {
-        view = { ...base, status: "restricted", reason: TRAIL_RESTRICTED_REASON };
-      } else {
-        view = {
-          ...base,
-          status: "todo",
-          cta: { href: def.href(companyId), label: def.ctaLabel },
-        };
-      }
-    }
-    byKey.set(def.key, view);
-  }
+    const deps = def.dependsOn.map((key) => ({ key, view: byKey.get(key) }));
+    if (deps.some(({ view }) => view?.status === "error"))
+      return { ...base, status: "error", reason: TRAIL_UNVERIFIED_DEPENDENCY_REASON };
+    const unmet = (def.requires ?? []).filter((req) => !req.met(facts));
+    const blockedBy = [
+      ...deps
+        .filter(({ view }) => !view || !SATISFIED.has(view.status))
+        .map((d) => d.key),
+      ...unmet.map((req) => req.blockedBy),
+    ].filter((key, i, all) => all.indexOf(key) === i);
+    if (blockedBy.length > 0)
+      return {
+        ...base,
+        status: "blocked",
+        blockedBy,
+        ...(unmet.length > 0 ? { reason: unmet.map((req) => req.reason).join(" ") } : {}),
+      };
+    if (!canActAs(viewer, def.actor, companyId))
+      return {
+        ...base,
+        status: "waiting",
+        waitingFor: def.actor,
+        reason: TRAIL_WAITING_LABELS[def.actor],
+      };
+    return {
+      ...base,
+      status: "todo",
+      cta: { href: def.href(companyId), label: def.ctaLabel },
+    };
+  };
 
+  for (const def of defs) byKey.set(def.key, derive(def));
   return defs.map((def) => byKey.get(def.key)!);
 }
 

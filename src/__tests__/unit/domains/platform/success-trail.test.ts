@@ -166,10 +166,31 @@ describe("deriveTrail — ordem das regras", () => {
     expect(views[1]).toMatchObject({ status: "blocked", blockedBy: ["a"] });
   });
 
-  it("5 antes de 6: etapa de outro ator fora da área continua 'aguardando'", () => {
+  it("área antes da espera: etapa de outro ator fora da área fica fora do acesso", () => {
     const viewer = { ...COLLABORATOR, areas: ["health"] as const };
     const step = def({ key: "a", actor: "owner", area: "safety" });
-    expect(only(step, facts(), viewer).status).toBe("waiting");
+    expect(only(step, facts(), viewer).status).toBe("restricted");
+  });
+
+  it("área antes de 'bloqueada': fora da área nunca aparece como bloqueada", () => {
+    const viewer = { ...COLLABORATOR, areas: ["health"] as const };
+    const views = deriveTrail(
+      [def({ key: "a" }), def({ key: "b", area: "safety", dependsOn: ["a"] })],
+      facts(),
+      viewer,
+    );
+    expect(views[1]).toMatchObject({ status: "restricted", cta: null });
+    expect(views[1]!.blockedBy).toBeUndefined();
+  });
+
+  it("área antes de 'concluída' e do erro do próprio grupo: fora da área nunca conta", () => {
+    const viewer = { ...COLLABORATOR, areas: ["health"] as const };
+    expect(only(def({ key: "a", area: "safety" }), facts({ a: 3 }), viewer).status).toBe(
+      "restricted",
+    );
+    expect(only(def({ key: "a", area: "safety" }), facts({}, ["g"]), viewer).status).toBe(
+      "restricted",
+    );
   });
 
   it("6 antes de 7: fora da área nunca vira 'todo' com CTA", () => {
@@ -186,7 +207,7 @@ describe("deriveTrail — ordem das regras", () => {
     expect(views[1]!.status).toBe("todo");
   });
 
-  it("dependência com erro bloqueia (não se sabe se foi concluída)", () => {
+  it("dependência com erro: a etapa fica 'não verificada' (erro), não bloqueada", () => {
     const views = deriveTrail(
       [
         def({ key: "a", facts: ["g1"] }),
@@ -195,7 +216,47 @@ describe("deriveTrail — ordem das regras", () => {
       facts({}, ["g1"]),
       OWNER,
     );
-    expect(views[1]).toMatchObject({ status: "blocked", blockedBy: ["a"] });
+    expect(views[1]).toMatchObject({ status: "error", cta: null });
+    expect(views[1]!.blockedBy).toBeUndefined();
+    expect(nextTrailStep(views)).toBeNull();
+  });
+
+  it("requisito de fato não cumprido: bloqueada com o motivo e a etapa que resolve", () => {
+    const views = deriveTrail(
+      [
+        def({ key: "a" }),
+        def({
+          key: "b",
+          dependsOn: ["a"],
+          requires: [
+            {
+              met: (f) => (f.counts.pgr ?? 0) > 0,
+              blockedBy: "a",
+              reason: "Precisa do PGR.",
+            },
+          ],
+        }),
+      ],
+      facts({ a: 1 }),
+      OWNER,
+    );
+    expect(views[1]).toMatchObject({
+      status: "blocked",
+      blockedBy: ["a"],
+      reason: "Precisa do PGR.",
+    });
+    const met = deriveTrail(
+      [
+        def({ key: "a" }),
+        def({
+          key: "b",
+          requires: [{ met: () => true, blockedBy: "a", reason: "x" }],
+        }),
+      ],
+      facts({ a: 1 }),
+      OWNER,
+    );
+    expect(met[1]!.status).toBe("todo");
   });
 });
 
