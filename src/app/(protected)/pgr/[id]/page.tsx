@@ -11,6 +11,9 @@ import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consol
 import { getPgrSignatureViewAction } from "@/shared/server/actions/pgr/pgr-signature";
 import { listDocumentsAction } from "@/shared/server/actions/documents/documents";
 import { getPgrNr18ChecklistAction } from "@/shared/server/actions/pgr/pgr-nr18";
+import { getDocumentApprovalAction } from "@/shared/server/actions/pgr/document-approval";
+import { getPgrReadinessAction } from "@/shared/server/actions/pgr/pgr-readiness";
+import { hasCurrentIssueForVersion } from "@/shared/domains/pgr/pgr-emission";
 import { isNr18ApplicableUnitType } from "@/shared/domains/documents/nr18";
 import { derivePgrEpiRelation } from "@/shared/domains/pgr/epi-relation";
 import { todayInSaoPaulo } from "@/shared/dates";
@@ -46,6 +49,8 @@ export default async function PgrDetailPage({
     linkedDocuments,
     technicianDocuments,
     nr18Checklist,
+    approval,
+    readiness,
   ] = await Promise.all([
     getCompanyAction(doc.companyId),
     doc.workUnitId ? getWorkUnitAction(doc.workUnitId) : Promise.resolve(null),
@@ -69,6 +74,11 @@ export default async function PgrDetailPage({
     // Checklist NR-18 (#48) — leitura derivada do GED; o painel só aparece quando a
     // unidade do PGR é Obra/Canteiro (filtro logo abaixo).
     getPgrNr18ChecklistAction(id),
+    // Emissão sem ambiguidade (F8 · P7): o estado e o único CTA primário dependem da aprovação
+    // (mesmo critério do gate da assinatura) e da conferência de preenchimento (a mesma do
+    // painel). Leituras já existentes; falha → `null`, que o editor mostra como não verificado.
+    getDocumentApprovalAction(id),
+    getPgrReadinessAction(id),
   ]);
 
   const companyName = companyResult.ok ? companyResult.data.razaoSocial : doc.companyId;
@@ -93,6 +103,27 @@ export default async function PgrDetailPage({
     ? derivePgrEpiRelation(consolidated.data, { today: todayInSaoPaulo() })
     : [];
 
+  const emissionApproval = approval.ok
+    ? {
+        status: approval.data.status,
+        canAssign: approval.data.permissions.canAssign,
+        canDecide: approval.data.permissions.canDecide,
+        hasAuthor: approval.data.authorUserId !== null,
+        currentIssueUpToDate: hasCurrentIssueForVersion(
+          approval.data.issues,
+          approval.data.version,
+        ),
+      }
+    : null;
+  // Só o que a linha do tempo das emissões mostra (nada da identidade do revisor no cliente).
+  const finalIssues = approval.ok
+    ? approval.data.issues.map(({ id: issueId, status, issuedAt }) => ({
+        id: issueId,
+        status,
+        issuedAt,
+      }))
+    : [];
+
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 p-4 sm:p-8">
       <PgrEditorTabs
@@ -114,6 +145,9 @@ export default async function PgrDetailPage({
         }
         nr18Checklist={nr18}
         epiRelation={epiRelation}
+        approval={emissionApproval}
+        finalIssues={finalIssues}
+        readiness={readiness.ok ? readiness.data : null}
         initialTab={parsePgrEditorTab(sp.tab)}
       />
     </div>

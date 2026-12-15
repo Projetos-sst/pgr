@@ -1,16 +1,22 @@
 /**
- * Editor do PGR abre na aba pedida por `?tab=` (mínimo da P7, adiantado pela P3 para o
- * G-17: a medida criada a partir do Inventário volta ao Inventário). Só chaves da
- * allowlist; chave desconhecida ou aba ainda bloqueada cai na Identificação. Fictício.
+ * Aba do editor do PGR na URL (G-18). A P3 adiantou o mínimo (abrir na aba de `?tab=`); a P7
+ * completa: cada clique reescreve `?tab=` com `history.replaceState` (sem nova renderização no
+ * servidor, sem rolar e sem empilhar entradas — o "voltar" sai do editor), e a aba acompanha
+ * quando a URL muda por fora (link com `?tab=`, voltar/avançar). Só chaves da allowlist; chave
+ * desconhecida ou aba ainda bloqueada cai na Identificação. Fictício.
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { Pgr } from "@/shared/domains/pgr/pgr";
 import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
+import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
 import { coverageFixLink } from "@/app/(protected)/pgr/[id]/_components/pgr-consolidated-tab";
 
+let mockSearch = new URLSearchParams();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: jest.fn() }),
+  usePathname: () => "/pgr/11111111-1111-4111-8111-111111111111",
+  useSearchParams: () => mockSearch,
 }));
 jest.mock("@/shared/server/actions/pgr/pgr", () => ({ publishPgrAction: jest.fn() }));
 jest.mock("@/shared/server/actions/documents/pdf-batch", () => ({
@@ -26,7 +32,7 @@ jest.mock("@/app/(protected)/pgr/[id]/_components/pgr-ges-tab", () => ({
   PgrGesTab: () => <div>aba ges</div>,
 }));
 jest.mock("@/app/(protected)/pgr/[id]/_components/pgr-revisions-tab", () => ({
-  PgrRevisionsTab: () => null,
+  PgrRevisionsTab: () => <div>aba revisões</div>,
 }));
 jest.mock("@/app/(protected)/pgr/[id]/_components/pgr-consolidated-tab", () => ({
   ...jest.requireActual("@/app/(protected)/pgr/[id]/_components/pgr-consolidated-tab"),
@@ -57,11 +63,17 @@ const PGR: Pgr = {
   validUntil: "2027-11-01",
 };
 
-function renderEditor(
-  initialTab: ReturnType<typeof parsePgrEditorTab>,
-  withGes: boolean,
-) {
-  return render(
+const READY: PgrReadinessReport = {
+  ready: true,
+  issues: [],
+  blockingCount: 0,
+  warningCount: 0,
+  notice: "Conferência fictícia.",
+  sourceSha256: "a".repeat(64),
+};
+
+function editor(initialTab: ReturnType<typeof parsePgrEditorTab>, withGes: boolean) {
+  return (
     <PgrEditorTabs
       pgrId={PGR_ID}
       pgr={PGR}
@@ -82,10 +94,34 @@ function renderEditor(
       technicianDocumentsTotal={0}
       nr18Checklist={null}
       epiRelation={[]}
+      approval={{
+        status: "not_required",
+        canAssign: false,
+        canDecide: false,
+        hasAuthor: true,
+        currentIssueUpToDate: false,
+      }}
+      readiness={READY}
       initialTab={initialTab}
-    />,
+    />
   );
 }
+
+const renderEditor = (
+  initialTab: ReturnType<typeof parsePgrEditorTab>,
+  withGes: boolean,
+) => render(editor(initialTab, withGes));
+
+const stepButton = (name: RegExp) =>
+  within(screen.getByRole("navigation", { name: /capítulos do PGR/ })).getByRole(
+    "button",
+    { name },
+  );
+
+beforeEach(() => {
+  mockSearch = new URLSearchParams();
+  window.history.replaceState(null, "", "/");
+});
 
 describe("parsePgrEditorTab", () => {
   it.each(["basic", "ges", "consolidated", "revisions", "signature", "documents"])(
@@ -118,6 +154,51 @@ describe("PgrEditorTabs × ?tab=", () => {
 
   it("sem ?tab=, continua abrindo na Identificação", () => {
     renderEditor("basic", true);
+    expect(screen.getByText("aba identificação")).toBeInTheDocument();
+  });
+
+  it("o clique na aba troca o conteúdo e reescreve ?tab= sem empilhar histórico", () => {
+    const replace = jest.spyOn(window.history, "replaceState");
+    const push = jest.spyOn(window.history, "pushState");
+    const before = window.history.length;
+    renderEditor("basic", true);
+
+    fireEvent.click(stepButton(/Vínculos de GES/));
+
+    expect(screen.getByText("aba ges")).toBeInTheDocument();
+    expect(window.location.pathname).toBe(`/pgr/${PGR_ID}`);
+    expect(window.location.search).toBe("?tab=ges");
+    expect(replace).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+    expect(window.history.length).toBe(before);
+    expect(stepButton(/Vínculos de GES/)).toHaveAttribute("aria-current", "step");
+
+    // O rodapé "Próxima etapa" também passa pela URL.
+    fireEvent.click(screen.getByRole("button", { name: /Próxima etapa: Inventário/ }));
+    expect(screen.getByText("aba inventário")).toBeInTheDocument();
+    expect(window.location.search).toBe("?tab=consolidated");
+    replace.mockRestore();
+    push.mockRestore();
+  });
+
+  it("aba bloqueada não muda a URL: explica o que falta", () => {
+    renderEditor("basic", false);
+    fireEvent.click(stepButton(/Inventário de Riscos/));
+    expect(screen.getByRole("alert")).toHaveTextContent("Vincule ao menos um GES");
+    expect(window.location.search).toBe("");
+    expect(screen.getByText("aba identificação")).toBeInTheDocument();
+  });
+
+  it("a aba acompanha a URL quando ela muda por fora (voltar/avançar, link com ?tab=)", () => {
+    const { rerender } = renderEditor("basic", true);
+    expect(screen.getByText("aba identificação")).toBeInTheDocument();
+
+    mockSearch = new URLSearchParams("tab=revisions");
+    rerender(editor("basic", true));
+    expect(screen.getByText("aba revisões")).toBeInTheDocument();
+
+    mockSearch = new URLSearchParams("tab=desconhecida");
+    rerender(editor("basic", true));
     expect(screen.getByText("aba identificação")).toBeInTheDocument();
   });
 });

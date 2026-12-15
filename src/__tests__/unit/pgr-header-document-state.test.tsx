@@ -1,17 +1,22 @@
 /**
- * Revisão P2-3 da P6: o cabeçalho e o painel de assinatura do PGR não têm os fatos da aprovação
- * (a regra do hub, `pgrApprovalStep`). Então só mostram estado nos estados de assinatura
- * (aguardando assinatura, assinado, disponível) e nunca "Rascunho" — o PGR pode estar
- * aguardando aprovação. Dados fictícios.
+ * Revisão P2-3 da P6, completada na P7: o cabeçalho do PGR nunca diz "Rascunho" por falta de
+ * dado. Na P6 o editor não tinha os fatos da aprovação e ficava sem badge fora dos estados de
+ * assinatura; na P7 a página carrega a aprovação e a conferência (as mesmas leituras do gate da
+ * assinatura e do painel), e o cabeçalho segue a regra do hub. Leitura que falhou → "Não
+ * verificado", nunca "Rascunho". Dados fictícios.
  */
 import { render, screen } from "@testing-library/react";
 
 import type { Pgr } from "@/shared/domains/pgr/pgr";
 import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
+import type { PgrEmissionApproval } from "@/shared/domains/pgr/pgr-emission";
+import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: jest.fn() }),
+  usePathname: () => "/pgr/x",
+  useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock("@/shared/server/actions/pgr/pgr", () => ({ publishPgrAction: jest.fn() }));
 jest.mock("@/shared/server/actions/pgr/pgr-signature", () => ({
@@ -66,7 +71,28 @@ const view = (state: PgrSignatureView["state"]): PgrSignatureView => ({
   expiresAt: null,
 });
 
-function renderHeader(signature: PgrSignatureView | undefined, isPublished = false) {
+const READY: PgrReadinessReport = {
+  ready: true,
+  issues: [],
+  blockingCount: 0,
+  warningCount: 0,
+  notice: "Conferência fictícia.",
+  sourceSha256: "a".repeat(64),
+};
+const NOT_REQUIRED: PgrEmissionApproval = {
+  status: "not_required",
+  canAssign: false,
+  canDecide: false,
+  hasAuthor: true,
+  currentIssueUpToDate: false,
+};
+
+function renderHeader(
+  signature: PgrSignatureView | undefined,
+  isPublished = false,
+  approval: PgrEmissionApproval | null = null,
+  readiness: PgrReadinessReport | null = READY,
+) {
   return render(
     <PgrEditorTabs
       pgrId={PGR_ID}
@@ -85,6 +111,8 @@ function renderHeader(signature: PgrSignatureView | undefined, isPublished = fal
       nr18Checklist={null}
       epiRelation={[]}
       signature={signature}
+      approval={approval}
+      readiness={readiness}
       initialTab="basic"
     />,
   );
@@ -92,13 +120,34 @@ function renderHeader(signature: PgrSignatureView | undefined, isPublished = fal
 
 describe("cabeçalho do PGR", () => {
   it.each([undefined, view("none"), view("expired"), view("cancelled")])(
-    "sem pedido em aberto (%p): nenhum badge, nunca 'Rascunho'",
+    "sem pedido em aberto (%p) e aprovação ilegível: Não verificado, nunca 'Rascunho'",
     (signature) => {
       renderHeader(signature);
-      expect(screen.queryByTestId("pgr-header-state")).toBeNull();
+      expect(screen.getByTestId("pgr-header-state")).toHaveTextContent("Não verificado");
+      expect(screen.getByTestId("pgr-header-situation")).toHaveTextContent(
+        "Não foi possível verificar a aprovação",
+      );
       expect(screen.queryByText("Rascunho")).toBeNull();
     },
   );
+
+  it("conferência ilegível: Não verificado, nunca 'Rascunho'", () => {
+    renderHeader(view("none"), false, NOT_REQUIRED, null);
+    expect(screen.getByTestId("pgr-header-state")).toHaveTextContent("Não verificado");
+    expect(screen.queryByText("Rascunho")).toBeNull();
+  });
+
+  it("com os fatos (aprovação não exigida, conferência sem pendências): Rascunho", () => {
+    renderHeader(view("none"), false, NOT_REQUIRED);
+    expect(screen.getByTestId("pgr-header-state")).toHaveTextContent("Rascunho");
+  });
+
+  it("aprovação exigida sem revisor: Aguardando aprovação · administrador", () => {
+    renderHeader(view("none"), false, { ...NOT_REQUIRED, status: "awaiting_reviewer" });
+    expect(screen.getByTestId("pgr-header-state")).toHaveTextContent(
+      "Aguardando aprovação · administrador do escritório",
+    );
+  });
 
   it.each([
     [view("pending"), false, "Aguardando assinatura"],
