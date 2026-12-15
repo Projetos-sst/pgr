@@ -1,6 +1,19 @@
 import "server-only";
 
-import { and, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import {
+  and,
+  eq,
+  gt,
+  gte,
+  isNotNull,
+  isNull,
+  lt,
+  lte,
+  ne,
+  notExists,
+  sql,
+} from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { PgTransaction } from "drizzle-orm/pg-core";
 
 import { todayInSaoPaulo } from "@/shared/dates";
@@ -17,12 +30,15 @@ import {
   epiStock,
   ges,
   memberAccessScopes,
+  orgMemberships,
+  pcmsoSignedDocuments,
   pgr,
   risks,
   serviceOrders,
   workUnits,
 } from "../schema";
 import { withOrg } from "../with-org";
+import { readFactGroup } from "./fact-group";
 import { getTrainingDueSummary } from "./training-compliance";
 import {
   fillActionPlansByLevel,
@@ -35,7 +51,6 @@ import type {
   OnboardingFactGroup,
   OnboardingFacts,
 } from "@/shared/domains/platform/onboarding";
-import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import { EPI_CA_DUE_WINDOW_DAYS } from "@/shared/domains/pgr/epi-relation";
 
 const countExpr = sql<number>`count(*)::int`;
@@ -74,36 +89,14 @@ async function computeCoreKpis(tx: Tx, orgId: string): Promise<DashboardKpis> {
   };
 }
 
-type FactRead<T> = { ok: true; value: T } | { ok: false };
-
-/**
- * Lê um grupo de fatos num SAVEPOINT da mesma transação: se uma consulta do grupo falhar,
- * o banco volta ao savepoint e os outros grupos continuam válidos (a falha de um grupo
- * nunca zera os outros). A falha é registrada e devolvida como `ok:false`, nunca como 0.
- */
-async function readFactGroup<T>(
-  tx: Tx,
-  group: OnboardingFactGroup,
-  read: (sp: Tx) => Promise<T>,
-): Promise<FactRead<T>> {
-  try {
-    return { ok: true, value: await tx.transaction((sp) => read(sp as Tx)) };
-  } catch (error) {
-    logTenantEvent("error", {
-      operation: "platform.onboarding.facts",
-      outcome: "rejected",
-      reason: `fact_group_${group}`,
-      error: safeErrorMessage(error),
-    });
-    return { ok: false };
-  }
-}
-
 /**
  * Fatos da Trilha de Sucesso — recorte Escritório (`/getting-started`, `/welcome` e o
  * badge do header). Só `count(*)` simples, sem as agregações do dashboard, porque roda em
  * toda navegação autenticada. Uma única transação `withOrg` (tenant da sessão + ator, que
  * aciona as policies `*_actor_scope`); cada grupo de fatos num savepoint próprio.
+ *
+ * F8 · P4: grupos `documents` (PGR publicado; PCMSO assinado vigente, isto é, não
+ * substituído) e `team` (membros do escritório) alimentam o recorte Escritório e o badge.
  *
  * `memberUserId`: quando informado (colaborador), lê também as áreas de escopo do próprio
  * membro (grupo `access`); o administrador nunca é restrito e não precisa dessa leitura.
@@ -140,6 +133,42 @@ export async function getOnboardingFacts(
       ]);
       return { epiCatalogItems: count(catalog), serviceOrders: count(orders) };
     });
+    const documents = await readFactGroup(t, "documents", async (sp) => {
+      const replacement = alias(pcmsoSignedDocuments, "replacement");
+      const [published, pcmso] = await Promise.all([
+        sp
+          .select({ n: countExpr })
+          .from(pgr)
+          .where(and(eq(pgr.orgId, orgId), isNotNull(pgr.publishedAt))),
+        sp
+          .select({ n: countExpr })
+          .from(pcmsoSignedDocuments)
+          .where(
+            and(
+              eq(pcmsoSignedDocuments.orgId, orgId),
+              notExists(
+                sp
+                  .select({ one: sql`1` })
+                  .from(replacement)
+                  .where(
+                    and(
+                      eq(replacement.orgId, pcmsoSignedDocuments.orgId),
+                      eq(replacement.replacesId, pcmsoSignedDocuments.id),
+                    ),
+                  ),
+              ),
+            ),
+          ),
+      ]);
+      return { publishedPgrs: count(published), currentSignedPcmsos: count(pcmso) };
+    });
+    const team = await readFactGroup(t, "team", async (sp) => {
+      const rows = await sp
+        .select({ n: countExpr })
+        .from(orgMemberships)
+        .where(eq(orgMemberships.orgId, orgId));
+      return { members: count(rows) };
+    });
     const access = memberUserId
       ? await readFactGroup(t, "access", async (sp) =>
           sp
@@ -157,6 +186,8 @@ export async function getOnboardingFacts(
     if (!registry.ok) failed.push("registry");
     if (!services.ok) failed.push("services");
     if (!modules.ok) failed.push("modules");
+    if (!documents.ok) failed.push("documents");
+    if (!team.ok) failed.push("team");
     if (access && !access.ok) failed.push("access");
 
     return {
@@ -164,6 +195,8 @@ export async function getOnboardingFacts(
         ...(registry.ok ? registry.value : {}),
         ...(services.ok ? services.value : {}),
         ...(modules.ok ? modules.value : {}),
+        ...(documents.ok ? documents.value : {}),
+        ...(team.ok ? team.value : {}),
       },
       failed,
       scopeAreas: access?.ok ? access.value.map((row) => row.area) : null,

@@ -8,6 +8,7 @@ import {
   officeTrailViewer,
   type OnboardingProgress,
 } from "@/shared/domains/platform/onboarding";
+import { isTeamManagementAvailable } from "@/shared/tenant/plan";
 import { toDomainRole } from "@/shared/tenant/roles";
 
 /**
@@ -32,5 +33,10 @@ export async function getOnboardingProgress(
         role,
         (scopeAreas ?? []).map((area) => ({ area })),
       );
-  return deriveOnboardingProgress(facts, officeTrailViewer(role, areas));
+  // O plano vem da sessão (não é fato de banco): a equipe só se aplica no Pro.
+  const counts = {
+    ...facts.counts,
+    teamAvailable: isTeamManagementAvailable(ctx.plan) ? 1 : 0,
+  };
+  return deriveOnboardingProgress({ ...facts, counts }, officeTrailViewer(role, areas));
 }

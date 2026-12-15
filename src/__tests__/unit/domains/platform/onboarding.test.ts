@@ -6,6 +6,7 @@
 import {
   ONBOARDING_STEPS,
   nextOnboardingStep,
+  showOfficeTrailBadge,
 } from "@/shared/domains/platform/onboarding";
 
 import { ALL_ESSENTIALS, trailProgress } from "../../_helpers/onboarding-progress";
@@ -262,5 +263,58 @@ describe("revisão Nit-1: risco e PGR dependem do serviço PGR, não de qualquer
     );
     expect(step(p, "risks").status).toBe("error");
     expect(step(p, "pgrs").status).toBe("error");
+  });
+});
+
+describe("F8 · P4 — recorte Escritório em `tracks` e badge do header (D-11)", () => {
+  it("`tracks` só acrescenta: a forma antiga continua igual", () => {
+    const progress = trailProgress();
+    expect(Object.keys(progress).sort()).toEqual(
+      [
+        "allDone",
+        "bonusSteps",
+        "completed",
+        "next",
+        "percent",
+        "steps",
+        "total",
+        "tracks",
+      ].sort(),
+    );
+    expect(progress.tracks.map((t) => t.key)).toEqual(["office"]);
+    expect(progress.tracks[0]!.steps.map((s) => s.key)).toEqual([
+      "company",
+      "service_enabled",
+      "first_document",
+      "team",
+    ]);
+  });
+
+  it("a cadeia do PGR completa, mas sem documento publicado, ainda mostra o badge", () => {
+    const progress = trailProgress(ALL_ESSENTIALS);
+    expect(progress.allDone).toBe(true);
+    expect(showOfficeTrailBadge(progress)).toBe(true);
+  });
+
+  it("o badge some com o primeiro documento disponível (PGR publicado ou PCMSO vigente)", () => {
+    expect(
+      showOfficeTrailBadge(trailProgress({ ...ALL_ESSENTIALS, publishedPgrs: 1 })),
+    ).toBe(false);
+    expect(
+      showOfficeTrailBadge(
+        trailProgress({ companies: 1, enabledServices: 1, currentSignedPcmsos: 1 }),
+      ),
+    ).toBe(false);
+  });
+
+  it("falha na leitura dos documentos não esconde o badge", () => {
+    const progress = trailProgress(
+      { ...ALL_ESSENTIALS, publishedPgrs: 1 },
+      { failed: ["documents"] },
+    );
+    expect(
+      progress.tracks[0]!.steps.find((s) => s.key === "first_document")?.status,
+    ).toBe("error");
+    expect(showOfficeTrailBadge(progress)).toBe(true);
   });
 });

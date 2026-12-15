@@ -38,7 +38,7 @@ jest.mock("@/shared/auth/require-tenant-context", () => ({
 jest.mock("@/shared/server/actions/platform/onboarding", () => ({
   getOnboardingProgressAction: jest.fn(async () => ({
     ok: true,
-    data: { allDone: true },
+    data: { allDone: true, tracks: [] },
   })),
 }));
 
