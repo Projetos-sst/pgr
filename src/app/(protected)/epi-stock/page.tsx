@@ -11,7 +11,8 @@ import {
 import { listEpiStockAction } from "@/shared/server/actions/pgr/epi-stock";
 import { listCategoriesAction } from "@/shared/server/actions/pgr/categories";
 
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { EditRowAction, RowActions, ViewRowAction } from "../_ui/row-actions";
 import { DeleteEpiStock } from "./_components/delete-epi-stock";
 
@@ -560,8 +561,20 @@ export default async function EpiStockPage({
         </div>
 
         {/* Linhas da tabela ou empty state */}
-        {rows.length === 0 ? (
-          <EmptyState message="Nenhum item no estoque. Comece adicionando um item do catálogo." />
+        {!result.ok ? (
+          <ListErrorState
+            title="Não foi possível carregar o estoque"
+            description="A leitura falhou; isso não quer dizer que não haja itens no estoque."
+            code={result.error.code}
+            retryHref={hrefWithParams("/epi-stock", sp)}
+          />
+        ) : rows.length === 0 ? (
+          <EmptyState
+            message="Nenhum item no estoque. Comece adicionando um item do catálogo."
+            action={
+              <EmptyStateLink href="/epi-stock/new">Adicionar ao estoque</EmptyStateLink>
+            }
+          />
         ) : (
           rows.map((row, idx) => (
             <div

@@ -22,6 +22,10 @@ import GesPage from "@/app/(protected)/ges/page";
 import JobRolesPage from "@/app/(protected)/job-roles/page";
 import TeamPage from "@/app/(protected)/team/page";
 import WorkUnitsPage from "@/app/(protected)/work-units/page";
+import EpiCatalogPage from "@/app/(protected)/epi-catalog/page";
+import EpiReturnsPage from "@/app/(protected)/epi-returns/page";
+import EpiStockHistoryPage from "@/app/(protected)/epi-stock/[id]/history/page";
+import EpiStockPage from "@/app/(protected)/epi-stock/page";
 
 const FAIL = { ok: false, error: { code: "INTERNAL", message: "falha" } } as const;
 
@@ -72,6 +76,10 @@ jest.mock("@/shared/server/actions/pgr/ges", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/job-roles", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/work-units", () => mockActionModule());
 jest.mock("@/shared/server/actions/platform/team", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/epi-catalog", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/epi-returns", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/epi-stock", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/stock-movements", () => mockActionModule());
 
 type Mocked = Record<string, jest.Mock>;
 const actions = (path: string) => jest.requireMock(path) as Mocked;
@@ -207,6 +215,53 @@ const CASES: Case[] = [
     empty: PAGED_EMPTY,
     errorTitle: /Não foi possível carregar a equipe/,
     emptyText: /Nenhum membro encontrado/,
+  },
+
+  {
+    name: "Catálogo de EPI",
+    render: () => EpiCatalogPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/epi-catalog", "listEpiCatalogAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar o catálogo de EPI/,
+    emptyText: /Nenhum item no catálogo ainda/,
+    cta: { name: "Novo Item", href: "/epi-catalog/new" },
+  },
+  {
+    name: "Estoque de EPI",
+    render: () => EpiStockPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/epi-stock", "listEpiStockAction"],
+    empty: PAGED_EMPTY,
+    ok: [["@/shared/server/actions/pgr/categories", "listCategoriesAction", PAGED_EMPTY]],
+    errorTitle: /Não foi possível carregar o estoque/,
+    emptyText: /Nenhum item no estoque/,
+    cta: { name: "Adicionar ao estoque", href: "/epi-stock/new" },
+  },
+  {
+    name: "Histórico de movimentações do estoque",
+    render: () =>
+      EpiStockHistoryPage({
+        params: Promise.resolve({ id: "stock-1" }),
+        searchParams: sp(),
+      }),
+    target: ["@/shared/server/actions/pgr/stock-movements", "listStockMovementsAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/pgr/epi-stock",
+        "getEpiStockAction",
+        { ok: true, data: { id: "stock-1", name: "Luva" } },
+      ],
+    ],
+    errorTitle: /Não foi possível carregar as movimentações/,
+    emptyText: /Nenhuma movimentação registrada/,
+  },
+  {
+    name: "Devoluções de EPI",
+    render: () => EpiReturnsPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/epi-returns", "listPendingReturnsAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as devoluções pendentes/,
+    emptyText: /Nenhum EPI pendente de devolução/,
   },
 ];
 
