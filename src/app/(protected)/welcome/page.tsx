@@ -449,7 +449,9 @@ function NextStep({ progress }: { progress: OnboardingProgress }) {
     <>
       {title}
       <p className="text-[13px] font-semibold text-amber-800">
-        {next.status === "blocked" ? `Depende de: ${blockers}` : next.reason}
+        {next.status === "blocked"
+          ? (next.reason ?? `Depende de: ${blockers}`)
+          : next.reason}
       </p>
     </>
   );

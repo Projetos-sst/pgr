@@ -139,7 +139,14 @@ describe("serviço habilitado — CTA por papel", () => {
 describe("escopo e falhas", () => {
   it("colaborador sem a área de Segurança: risco, PGR, EPI e OS ficam fora do acesso e da conta", () => {
     const p = trailProgress(
-      { companies: 1, enabledServices: 1, workUnits: 1, employees: 1, ges: 1 },
+      {
+        companies: 1,
+        enabledServices: 1,
+        pgrEnabledCompanies: 1,
+        workUnits: 1,
+        employees: 1,
+        ges: 1,
+      },
       { role: "collaborator", areas: ["health"] },
     );
     expect(
@@ -150,7 +157,7 @@ describe("escopo e falhas", () => {
     expect(p).toMatchObject({ completed: 5, total: 5, allDone: true });
   });
 
-  it("falha do grupo de serviços: só o passo do serviço vira erro; nada conclui por isso", () => {
+  it("falha do grupo de serviços: o serviço e o que depende dele ficam em erro; o resto segue", () => {
     const p = trailProgress(
       { companies: 1, enabledServices: 1 },
       { failed: ["services"] },
@@ -158,10 +165,8 @@ describe("escopo e falhas", () => {
     expect(step(p, "service_enabled")).toMatchObject({ status: "error", done: false });
     expect(step(p, "companies").status).toBe("done");
     expect(step(p, "workUnits").status).toBe("todo");
-    expect(step(p, "pgrs")).toMatchObject({
-      status: "blocked",
-      blockedBy: ["service_enabled"],
-    });
+    // Revisão P2-1: depende do serviço, que não foi verificado → erro, não "bloqueado".
+    expect(step(p, "pgrs")).toMatchObject({ status: "error", cta: null });
     expect(p.allDone).toBe(false);
   });
 
@@ -183,13 +188,71 @@ describe("escopo e falhas", () => {
   });
 
   it("só erro pendente: sem próximo passo, mas nunca 'tudo pronto'", () => {
+    // Revisão P2-1: o serviço depende da empresa, que não foi verificada → erro, não
+    // "bloqueado por Cadastrar empresa", e nunca vira o próximo passo.
     const p = trailProgress({}, { failed: ["registry"] });
-    expect(p.next).toBe("service_enabled");
+    expect(p.steps.find((s) => s.key === "service_enabled")).toMatchObject({
+      status: "error",
+      cta: null,
+    });
+    expect(p.next).toBeNull();
     const allRegistryFailed = trailProgress(
       { enabledServices: 1 },
       { failed: ["registry"] },
     );
     expect(nextOnboardingStep(allRegistryFailed)).toBeNull();
     expect(allRegistryFailed.allDone).toBe(false);
+  });
+
+  it("revisão P2-2: só da Saúde e serviço ainda não habilitado → risco e PGR fora do acesso, não bloqueados", () => {
+    const p = trailProgress(
+      { companies: 1 },
+      { role: "collaborator", areas: ["health"] },
+    );
+    expect(step(p, "risks")).toMatchObject({ status: "restricted", cta: null });
+    expect(step(p, "pgrs")).toMatchObject({ status: "restricted", cta: null });
+    expect(p.total).toBe(5);
+  });
+});
+
+describe("revisão Nit-1: risco e PGR dependem do serviço PGR, não de qualquer serviço", () => {
+  it("só a Medicina habilitada: serviço concluído, mas risco e PGR bloqueados com o motivo", () => {
+    const p = trailProgress({
+      companies: 1,
+      enabledServices: 1,
+      pgrEnabledCompanies: 0,
+      workUnits: 1,
+      ges: 1,
+    });
+    expect(step(p, "service_enabled").status).toBe("done");
+    for (const key of ["risks", "pgrs"]) {
+      expect(step(p, key)).toMatchObject({
+        status: "blocked",
+        blockedBy: ["service_enabled"],
+        reason: "Precisa do serviço PGR habilitado em ao menos uma empresa.",
+        cta: null,
+      });
+    }
+  });
+
+  it("PGR habilitado: risco e PGR liberados", () => {
+    const p = trailProgress({
+      companies: 1,
+      enabledServices: 1,
+      pgrEnabledCompanies: 1,
+      workUnits: 1,
+      ges: 1,
+    });
+    expect(step(p, "risks").status).toBe("todo");
+    expect(step(p, "pgrs").status).toBe("todo");
+  });
+
+  it("falha na leitura dos serviços: risco e PGR não verificados (erro)", () => {
+    const p = trailProgress(
+      { companies: 1, workUnits: 1, ges: 1 },
+      { failed: ["services"] },
+    );
+    expect(step(p, "risks").status).toBe("error");
+    expect(step(p, "pgrs").status).toBe("error");
   });
 });

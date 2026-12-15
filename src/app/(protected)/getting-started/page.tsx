@@ -56,7 +56,7 @@ function StepAction({
     case "blocked":
       return (
         <span className={`${pill} text-text-muted border-black/10 bg-black/5`}>
-          Depende de: {stepTitles(step.blockedBy ?? [], all)}
+          {step.reason ?? `Depende de: ${stepTitles(step.blockedBy ?? [], all)}`}
         </span>
       );
     case "not_applicable":

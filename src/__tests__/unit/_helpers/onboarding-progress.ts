@@ -16,6 +16,7 @@ export function trailCounts(overrides: Partial<OnboardingCounts> = {}): Onboardi
   return {
     companies: 0,
     enabledServices: 0,
+    pgrEnabledCompanies: 0,
     employees: 0,
     workUnits: 0,
     ges: 0,
@@ -31,6 +32,7 @@ export function trailCounts(overrides: Partial<OnboardingCounts> = {}): Onboardi
 export const ALL_ESSENTIALS: Partial<OnboardingCounts> = {
   companies: 1,
   enabledServices: 1,
+  pgrEnabledCompanies: 1,
   workUnits: 1,
   employees: 1,
   ges: 1,

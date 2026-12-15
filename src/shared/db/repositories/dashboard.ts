@@ -120,14 +120,16 @@ export async function getOnboardingFacts(
     const registry = await readFactGroup(t, "registry", (sp) =>
       computeCoreKpis(sp, orgId),
     );
-    const services = await readFactGroup(t, "services", async (sp) =>
-      count(
-        await sp
-          .select({ n: countExpr })
-          .from(companyModules)
-          .where(and(eq(companyModules.orgId, orgId), eq(companyModules.enabled, true))),
-      ),
-    );
+    const services = await readFactGroup(t, "services", async (sp) => {
+      const [row] = await sp
+        .select({
+          enabled: countExpr,
+          pgr: sql<number>`(count(*) filter (where ${companyModules.module} = 'pgr'))::int`,
+        })
+        .from(companyModules)
+        .where(and(eq(companyModules.orgId, orgId), eq(companyModules.enabled, true)));
+      return { enabledServices: row?.enabled ?? 0, pgrEnabledCompanies: row?.pgr ?? 0 };
+    });
     const modules = await readFactGroup(t, "modules", async (sp) => {
       const [catalog, orders] = await Promise.all([
         sp.select({ n: countExpr }).from(epiCatalog).where(eq(epiCatalog.orgId, orgId)),
@@ -160,7 +162,7 @@ export async function getOnboardingFacts(
     return {
       counts: {
         ...(registry.ok ? registry.value : {}),
-        ...(services.ok ? { enabledServices: services.value } : {}),
+        ...(services.ok ? services.value : {}),
         ...(modules.ok ? modules.value : {}),
       },
       failed,

@@ -265,4 +265,20 @@ describe("/welcome", () => {
     );
     expect(within(card).queryByText(/estão concluídos/)).toBeNull();
   });
+
+  it("revisão P2-1: leitura da empresa falhou → o serviço não vira 'Depende de: Cadastrar empresa'", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: trailProgress({}, { failed: ["registry"] }),
+    });
+    await renderPage();
+
+    const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
+    expect(within(card).queryByText(/Depende de/)).toBeNull();
+    expect(within(card).queryByText(/Próximo passo/)).toBeNull();
+    expect(within(card).getByRole("alert")).toHaveTextContent(
+      /Não foi possível verificar todos os passos/,
+    );
+  });
 });

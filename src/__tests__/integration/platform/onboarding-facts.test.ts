@@ -68,6 +68,20 @@ const shouldRun =
     expect(facts.counts.enabledServices).toBe(4);
   });
 
+  it("revisão Nit-1: conta à parte as empresas com o serviço PGR, respeitando o escopo de área", async () => {
+    const owner = await runAsActor(X.owner, () => getOnboardingFacts("org_a"));
+    expect(owner.counts.pgrEnabledCompanies).toBe(
+      await adminCount(
+        "select count(*) n from company_modules where org_id = 'org_a' and module = 'pgr' and enabled",
+      ),
+    );
+    expect(owner.counts.pgrEnabledCompanies).toBe(2);
+    const health = await runAsActor(X.healthOnly, () =>
+      getOnboardingFacts("org_a", X.healthOnly),
+    );
+    expect(health.counts).toMatchObject({ enabledServices: 1, pgrEnabledCompanies: 0 });
+  });
+
   it("isolamento entre tenants: org_b não vê nada de org_a e vice-versa", async () => {
     const b = await getOnboardingFacts("org_b");
     expect(b.counts).toMatchObject({

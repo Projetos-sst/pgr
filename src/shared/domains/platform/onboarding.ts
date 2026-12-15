@@ -7,6 +7,7 @@ import {
   nextTrailStep,
   summarizeTrail,
   type TrailActor,
+  type TrailRequirement,
   type TrailStepDef,
   type TrailStepView,
   type TrailViewer,
@@ -19,6 +20,8 @@ import {
 export type OnboardingCounts = DashboardKpis & {
   /** Linhas de `company_modules` com `enabled = true` visíveis ao viewer. */
   enabledServices: number;
+  /** Empresas com o serviço PGR habilitado visíveis ao viewer (pré-requisito de risco e PGR). */
+  pgrEnabledCompanies: number;
   epiCatalogItems: number;
   serviceOrders: number;
 };
@@ -101,7 +104,19 @@ type OnboardingStepDef = Omit<OnboardingStep, "tips"> & {
   facts: OnboardingFactGroup[];
   /** Pré-requisitos reais: o passo não pode ser feito antes deles. */
   dependsOn: OnboardingStepKey[];
+  /** Requisitos de fato além dos passos (ex.: o serviço PGR, não qualquer serviço). */
+  requires?: TrailRequirement[];
   ctaLabel: string;
+};
+
+/**
+ * Risco e PGR só aceitam empresa com o serviço PGR habilitado: com só a Medicina habilitada,
+ * o passo do serviço está concluído, mas risco e PGR continuam bloqueados por ele.
+ */
+const PGR_SERVICE_REQUIREMENT: TrailRequirement = {
+  met: (facts) => (facts.counts.pgrEnabledCompanies ?? 0) > 0,
+  blockedBy: "service_enabled",
+  reason: "Precisa do serviço PGR habilitado em ao menos uma empresa.",
 };
 
 /**
@@ -275,8 +290,9 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
     count: "risks",
     actor: "office",
     area: "safety",
-    facts: ["registry"],
+    facts: ["registry", "services"],
     dependsOn: ["ges", "service_enabled"],
+    requires: [PGR_SERVICE_REQUIREMENT],
     ctaLabel: "Abrir formulário",
   },
   {
@@ -308,8 +324,9 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
     count: "pgrs",
     actor: "office",
     area: "safety",
-    facts: ["registry"],
+    facts: ["registry", "services"],
     dependsOn: ["service_enabled"],
+    requires: [PGR_SERVICE_REQUIREMENT],
     ctaLabel: "Abrir formulário",
   },
   {
@@ -430,6 +447,7 @@ const TRAIL_DEFS: TrailStepDef[] = ONBOARDING_STEP_DEFS.map((def) => ({
   area: def.area,
   facts: def.facts,
   dependsOn: def.dependsOn,
+  requires: def.requires,
   href: () => def.href,
   ctaLabel: def.ctaLabel,
   doneWhen: (facts) => (facts.counts[def.count] ?? 0) > 0,
