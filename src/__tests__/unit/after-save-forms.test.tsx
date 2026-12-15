@@ -1,0 +1,143 @@
+/**
+ * F8 · P3 — continuidade depois de salvar: cada formulário leva ao destino de
+ * `_ui/after-save.ts` (as regras puras têm teste próprio). Aqui só a ligação: o id
+ * devolvido pela Action, criação × edição, a Trilha e o `returnTo`. Fictício.
+ */
+import { act, fireEvent, render, screen } from "@testing-library/react";
+
+import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
+import { JobRoleForm } from "@/app/(protected)/job-roles/_components/job-role-form";
+import { WorkUnitForm } from "@/app/(protected)/work-units/_components/work-unit-form";
+import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
+import { createJobRoleAction } from "@/shared/server/actions/pgr/job-roles";
+import {
+  createWorkUnitAction,
+  listWorkUnitsAction,
+} from "@/shared/server/actions/pgr/work-units";
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+}));
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  createGesAction: jest.fn(),
+  updateGesAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/job-roles", () => ({
+  createJobRoleAction: jest.fn(),
+  updateJobRoleAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/work-units", () => ({
+  createWorkUnitAction: jest.fn(),
+  updateWorkUnitAction: jest.fn(),
+  listWorkUnitsAction: jest.fn(),
+}));
+
+const COMPANY = {
+  id: "c0000000-0000-4000-8000-000000000001",
+  razaoSocial: "Construtora Fictícia Ltda",
+  zipCode: null,
+  street: null,
+  number: null,
+  complement: null,
+  district: null,
+  city: null,
+  state: null,
+};
+const NEW_ID = "n0000000-0000-4000-8000-000000000001";
+const WORK_UNIT = { id: "w0000000-0000-4000-8000-000000000001", name: "Obra Centro" };
+
+beforeEach(() => {
+  mockPush.mockReset();
+  (listWorkUnitsAction as jest.Mock).mockResolvedValue({
+    ok: true,
+    data: { rows: [WORK_UNIT], total: 1 },
+  });
+});
+
+async function submit(container: HTMLElement) {
+  await act(async () => {
+    fireEvent.submit(container.querySelector("form")!);
+  });
+}
+
+describe("GES", () => {
+  it("criado: abre as funções do GES novo, mantendo a Trilha", async () => {
+    (createGesAction as jest.Mock).mockResolvedValue({ ok: true, data: { id: NEW_ID } });
+    const { container } = await act(async () =>
+      render(<GesForm companies={[COMPANY]} initialCompanyId={COMPANY.id} onboarding />),
+    );
+    await screen.findByRole("option", { name: WORK_UNIT.name });
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(`/ges/${NEW_ID}/edit?onboarding=1#funcoes`);
+  });
+
+  it("editado: volta para a lista, como antes", async () => {
+    (updateGesAction as jest.Mock).mockResolvedValue({ ok: true, data: { id: NEW_ID } });
+    const ges = {
+      id: NEW_ID,
+      companyId: COMPANY.id,
+      workUnitId: WORK_UNIT.id,
+      name: "GES Fictício",
+    } as unknown as Parameters<typeof GesForm>[0]["ges"];
+    const { container } = await act(async () =>
+      render(<GesForm companies={[COMPANY]} ges={ges} onboarding />),
+    );
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith("/ges");
+  });
+});
+
+describe("Função", () => {
+  it("pedida pelas funções do GES: salvar volta para lá", async () => {
+    (createJobRoleAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_ID },
+    });
+    const back = `/ges/${NEW_ID}/edit#funcoes`;
+    const { container } = render(
+      <JobRoleForm
+        companies={[COMPANY]}
+        gesOptions={[]}
+        initialCompanyId={COMPANY.id}
+        returnTo={back}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", back);
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(back);
+  });
+});
+
+describe("Unidade de obra", () => {
+  it("na Trilha, sem returnTo: segue para o Novo GES da mesma empresa", async () => {
+    (createWorkUnitAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_ID, companyId: COMPANY.id },
+    });
+    const { container } = render(
+      <WorkUnitForm companies={[COMPANY]} initialCompanyId={COMPANY.id} onboarding />,
+    );
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(
+      `/ges/new?companyId=${COMPANY.id}&onboarding=1`,
+    );
+  });
+
+  it("pedida pelo GES: volta para o GES (returnTo)", async () => {
+    (createWorkUnitAction as jest.Mock).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_ID, companyId: COMPANY.id },
+    });
+    const back = `/ges/new?companyId=${COMPANY.id}`;
+    const { container } = render(
+      <WorkUnitForm
+        companies={[COMPANY]}
+        initialCompanyId={COMPANY.id}
+        returnTo={back}
+      />,
+    );
+    await submit(container);
+    expect(mockPush).toHaveBeenCalledWith(back);
+  });
+});

@@ -24,6 +24,7 @@ import {
   TextAreaField,
   TextField,
 } from "../../_ui/form";
+import { jobRoleAfterSave } from "../../_ui/after-save";
 
 const STATUS_OPTIONS = [
   { value: "true", label: "Ativa" },
@@ -36,6 +37,7 @@ export function JobRoleForm({
   jobRole,
   initialCompanyId,
   initialGesId,
+  returnTo = null,
 }: {
   companies: CompanyOption[];
   gesOptions: GesOption[];
@@ -43,6 +45,8 @@ export function JobRoleForm({
   /** Pré-seleção na criação (ex.: vinda da gestão de funções do GES). */
   initialCompanyId?: string;
   initialGesId?: string;
+  /** Caminho interno já validado (`safeReturnTo`) de quem pediu a função nova. */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -86,7 +90,7 @@ export function JobRoleForm({
         ? await updateJobRoleAction(jobRole.id, input)
         : await createJobRoleAction(input);
       if (result.ok) {
-        router.push("/job-roles");
+        router.push(jobRoleAfterSave({ returnTo }));
         router.refresh();
         return;
       }
@@ -165,7 +169,7 @@ export function JobRoleForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href="/job-roles" />
+        <CancelLink href={returnTo ?? "/job-roles"} />
         <SubmitButton
           pending={pending}
           label={jobRole ? "Salvar alterações" : "Criar função"}

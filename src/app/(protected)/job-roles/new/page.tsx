@@ -3,12 +3,13 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 import { listGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 
 import { PageHeader } from "../../_ui/list";
+import { safeReturnTo } from "../../_ui/safe-return-to";
 import { JobRoleForm } from "../_components/job-role-form";
 import { JobRoleIcon } from "../_components/job-role-icon";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ companyId?: string; gesId?: string }>;
+type SearchParams = Promise<{ companyId?: string; gesId?: string; returnTo?: string }>;
 
 export default async function NewJobRolePage({
   searchParams,
@@ -33,10 +34,12 @@ export default async function NewJobRolePage({
   )
     ? sp.gesId
     : undefined;
+  // Vindo das funções do GES: salvar (ou cancelar) volta para lá.
+  const returnTo = safeReturnTo(sp.returnTo);
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref="/job-roles"
+        backHref={returnTo ?? "/job-roles"}
         icon={<JobRoleIcon />}
         title="Nova função"
         description="Cargo ocupacional sob uma empresa"
@@ -46,6 +49,7 @@ export default async function NewJobRolePage({
         gesOptions={gesOptions}
         initialCompanyId={initialCompanyId}
         initialGesId={initialGesId}
+        returnTo={returnTo}
       />
     </div>
   );

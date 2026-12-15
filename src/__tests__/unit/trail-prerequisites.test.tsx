@@ -149,7 +149,12 @@ describe("GES — unidade de obra como pré-requisito", () => {
 
     expect(
       await screen.findByRole("link", { name: "Cadastrar unidade de obra" }),
-    ).toHaveAttribute("href", `/work-units/new?companyId=${A.id}`);
+    ).toHaveAttribute(
+      "href",
+      // F8 · P3: a unidade nova volta para este GES com a empresa já escolhida.
+      `/work-units/new?companyId=${A.id}` +
+        `&returnTo=${encodeURIComponent(`/ges/new?companyId=${A.id}`)}`,
+    );
     const button = screen.getByRole("button", { name: "Criar GES" });
     expect(button).toBeDisabled();
     expect(button).not.toHaveTextContent("Salvando");
@@ -201,7 +206,10 @@ describe("GES — unidade de obra como pré-requisito", () => {
 describe("GES — funções vinculadas", () => {
   const mockedLinked = listGesJobRolesAction as jest.Mock;
   const mockedAvailable = listAvailableJobRolesAction as jest.Mock;
-  const createHref = `/job-roles/new?companyId=${A.id}&gesId=${GES_ID}`;
+  // F8 · P3: salvar a função volta para as funções deste GES.
+  const createHref =
+    `/job-roles/new?companyId=${A.id}&gesId=${GES_ID}` +
+    `&returnTo=${encodeURIComponent(`/ges/${GES_ID}/edit#funcoes`)}`;
 
   async function renderSection() {
     await act(async () => {

@@ -2,13 +2,18 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 
 import { PageHeader } from "../../_ui/list";
+import { safeReturnTo } from "../../_ui/safe-return-to";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { WorkUnitForm } from "../_components/work-unit-form";
 import { WorkUnitIcon } from "../_components/work-unit-icon";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ companyId?: string; onboarding?: string }>;
+type SearchParams = Promise<{
+  companyId?: string;
+  onboarding?: string;
+  returnTo?: string;
+}>;
 
 export default async function NewWorkUnitPage({
   searchParams,
@@ -22,16 +27,24 @@ export default async function NewWorkUnitPage({
   const initialCompanyId = companies.some((c) => c.id === sp.companyId)
     ? sp.companyId
     : undefined;
+  // Vindo do GES: salvar (ou cancelar) volta para o GES, com a empresa já escolhida.
+  const returnTo = safeReturnTo(sp.returnTo);
+  const onboarding = sp.onboarding === "1";
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref="/work-units"
+        backHref={returnTo ?? "/work-units"}
         icon={<WorkUnitIcon />}
         title="Nova unidade de obra"
         description="Canteiro, filial ou local sob uma empresa"
       />
-      <OnboardingTip stepKey="workUnits" show={sp.onboarding === "1"} />
-      <WorkUnitForm companies={companies} initialCompanyId={initialCompanyId} />
+      <OnboardingTip stepKey="workUnits" show={onboarding} />
+      <WorkUnitForm
+        companies={companies}
+        initialCompanyId={initialCompanyId}
+        onboarding={onboarding}
+        returnTo={returnTo}
+      />
     </div>
   );
 }

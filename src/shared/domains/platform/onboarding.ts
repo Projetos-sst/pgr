@@ -250,10 +250,10 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         requires: ["ges.companyId", "ges.workUnitId", "ges.name"],
       },
       {
-        text: "Se a empresa escolhida ainda não tiver unidade de obra, o formulário mostra o link para cadastrar uma.",
+        text: "Se a empresa escolhida ainda não tiver unidade de obra, o formulário mostra o link para cadastrar uma; salvar a unidade traz você de volta ao GES.",
       },
       {
-        text: "Um GES agrupa funções que compartilham o mesmo tipo de exposição a risco. Depois de salvar, abra a edição do GES para associar as funções e a quantidade de trabalhadores expostos.",
+        text: "Um GES agrupa funções que compartilham o mesmo tipo de exposição a risco. Ao salvar, o GES abre direto em “Funções vinculadas”: associe as funções e a quantidade de trabalhadores expostos.",
       },
     ],
     href: "/ges/new?onboarding=1",

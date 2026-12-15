@@ -7,7 +7,7 @@ import { GesForm } from "../_components/ges-form";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ onboarding?: string }>;
+type SearchParams = Promise<{ companyId?: string; onboarding?: string }>;
 
 export default async function NewGesPage({
   searchParams,
@@ -17,6 +17,12 @@ export default async function NewGesPage({
   await requireOfficeStaffPage();
   const [result, sp] = await Promise.all([listCompanyOptionsAction(), searchParams]);
   const companies = result.ok ? result.data : [];
+  // `?companyId=` (de volta da nova unidade de obra) só pré-seleciona empresa que a sessão
+  // já enxerga.
+  const initialCompanyId = companies.some((c) => c.id === sp.companyId)
+    ? sp.companyId
+    : undefined;
+  const onboarding = sp.onboarding === "1";
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
@@ -24,8 +30,12 @@ export default async function NewGesPage({
         description="Empresa → unidade de obra (cascata)."
         backHref="/ges"
       />
-      <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
-      <GesForm companies={companies} />
+      <OnboardingTip stepKey="ges" show={onboarding} />
+      <GesForm
+        companies={companies}
+        initialCompanyId={initialCompanyId}
+        onboarding={onboarding}
+      />
     </div>
   );
 }

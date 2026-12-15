@@ -71,7 +71,9 @@ export function ManageFunctions({
   // A função nova já nasce vinculada a este GES (o formulário de função aceita o GES).
   const newJobRoleHref = `/job-roles/new?companyId=${encodeURIComponent(
     companyId,
-  )}&gesId=${encodeURIComponent(gesId)}`;
+  )}&gesId=${encodeURIComponent(gesId)}&returnTo=${encodeURIComponent(
+    `/ges/${gesId}/edit#funcoes`,
+  )}`;
 
   function addLink() {
     if (!newJobRoleId) return;
@@ -117,7 +119,7 @@ export function ManageFunctions({
   }
 
   return (
-    <section className="glass-card flex flex-col gap-4 p-4">
+    <section id="funcoes" className="glass-card flex scroll-mt-24 flex-col gap-4 p-4">
       <header className="flex items-center justify-between">
         <h2 className="text-text text-lg font-semibold">Funções vinculadas</h2>
         <span className="text-text-muted text-sm">

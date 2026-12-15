@@ -21,6 +21,7 @@ import {
   TextField,
 } from "../../_ui/form";
 import { FieldHint } from "../../_ui/field-hint";
+import { gesAfterSave, withOnboarding } from "../../_ui/after-save";
 
 type WorkUnitOption = { id: string; name: string };
 
@@ -41,20 +42,41 @@ const ENV_FIELDS: { name: keyof Ges; label: string }[] = [
   { name: "otherCharacteristics", label: "Outras características" },
 ];
 
+/**
+ * Nova unidade de obra para a empresa escolhida; salvar a unidade volta a este GES
+ * (`returnTo`) com a empresa já escolhida e sem perder a Trilha.
+ */
+function newWorkUnitHref(companyId: string, ges: Ges | undefined, onboarding: boolean) {
+  const back = ges
+    ? `/ges/${ges.id}/edit`
+    : withOnboarding(`/ges/new?companyId=${encodeURIComponent(companyId)}`, onboarding);
+  return withOnboarding(
+    `/work-units/new?companyId=${encodeURIComponent(companyId)}` +
+      `&returnTo=${encodeURIComponent(back)}`,
+    onboarding && !ges,
+  );
+}
+
 export function GesForm({
   companies,
   ges,
   exposedWorkers,
+  initialCompanyId,
+  onboarding = false,
 }: {
   companies: CompanyOption[];
   ges?: Ges;
   exposedWorkers?: number;
+  /** Empresa pré-selecionada na criação (ex.: de volta da nova unidade de obra). */
+  initialCompanyId?: string;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [companyId, setCompanyId] = useState(ges?.companyId ?? "");
+  const [companyId, setCompanyId] = useState(ges?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(ges?.workUnitId ?? "");
   const [workUnits, setWorkUnits] = useState<WorkUnitOption[]>([]);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -124,7 +146,13 @@ export function GesForm({
         ? await updateGesAction(ges.id, input)
         : await createGesAction(input);
       if (result.ok) {
-        router.push("/ges");
+        router.push(
+          gesAfterSave({
+            mode: ges ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -177,7 +205,7 @@ export function GesForm({
           <p className="rounded-field border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-[13px] text-amber-800 sm:col-span-full">
             Esta empresa ainda não tem unidade de obra, e todo GES pertence a uma.{" "}
             <Link
-              href={`/work-units/new?companyId=${encodeURIComponent(companyId)}`}
+              href={newWorkUnitHref(companyId, ges, onboarding)}
               className="font-semibold underline"
             >
               Cadastrar unidade de obra
