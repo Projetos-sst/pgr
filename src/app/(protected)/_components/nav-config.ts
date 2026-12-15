@@ -55,6 +55,7 @@ export const NAV: NavEntry[] = [
       { href: "/pgr-basic-offer", label: "Oferta de PGR básico", iconName: "file-text" },
       { href: "/esocial", label: "eSocial — eventos SST", iconName: "file-text" },
       { href: "/reports", label: "Relatórios em PDF", iconName: "file-check" },
+      { href: "/schedule", label: "Agenda", iconName: "calendar" },
     ],
   },
   {
@@ -103,6 +104,7 @@ export const NAV: NavEntry[] = [
         children: [
           { href: "/epi-catalog", label: "Catálogo de EPI", iconName: "hardhat" },
           { href: "/epi-stock", label: "Estoque de EPI", iconName: "briefcase" },
+          { href: "/epi-deliveries", label: "Entregas de EPI", iconName: "users" },
           { href: "/epi-returns", label: "Devoluções de EPI", iconName: "rotate-ccw" },
         ],
       },
