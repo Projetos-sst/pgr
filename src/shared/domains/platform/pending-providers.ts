@@ -113,7 +113,7 @@ export const PENDING_PROVIDERS: readonly PendingProvider[] = [
     audience: "mine",
     title: "Empresa sem serviço habilitado",
     description:
-      "Empresas sem nenhum serviço ativo. Só o administrador do escritório habilita.",
+      "Empresas não inativas sem nenhum serviço ativo. Só o administrador do escritório habilita.",
     canSee: ownerOnly,
     label: ({ count }) =>
       count === 0
@@ -128,7 +128,7 @@ export const PENDING_PROVIDERS: readonly PendingProvider[] = [
     area: "safety",
     module: "pgr",
     title: "PGR vencido ou a vencer",
-    description: `Último PGR publicado de cada empresa e obra, vencido ou a vencer em até ${PENDING_DUE_WINDOW_DAYS} dias.`,
+    description: `PGR publicado por último em cada empresa e obra, vencido ou a vencer em até ${PENDING_DUE_WINDOW_DAYS} dias.`,
     canSee: staffInArea("safety"),
     label: (counts) =>
       validityLabel(counts, {

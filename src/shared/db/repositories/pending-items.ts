@@ -42,14 +42,17 @@ export type PendingQueryParams = {
  */
 type PendingRowsQuery = (p: PendingQueryParams) => SQL;
 
-/** PGR vigente de cada empresa e obra: o publicado de validade mais longa (rascunho não vale). */
+/**
+ * PGR vigente de cada empresa e obra: o publicado por ÚLTIMO (`published_at`, D-1); rascunho não
+ * vale. Sem validade informada, o vigente não entra na contagem (não há prazo a afirmar).
+ */
 const latestPublishedPgr = (p: PendingQueryParams) => sql`
   select distinct on (pg.company_id, pg.work_unit_id)
     pg.id, pg.company_id, pg.valid_until
   from public.pgr pg
   where pg.org_id = ${p.orgId} and pg.published_at is not null
-  order by pg.company_id, pg.work_unit_id, pg.valid_until desc nulls first,
-    pg.published_at desc, pg.id desc
+  order by pg.company_id, pg.work_unit_id, pg.published_at desc,
+    pg.valid_until desc nulls last, pg.id desc
 `;
 
 /** Última solicitação de assinatura do alvo aberta e dentro do prazo (mesma regra da OS/Trilha). */
@@ -97,7 +100,7 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowsQuery> =
   `,
   companies_without_service: (p) => sql`
     select false as overdue from public.companies c
-    where c.org_id = ${p.orgId}
+    where c.org_id = ${p.orgId} and c.status <> 'inactive'
       and not exists (
         select 1 from public.company_modules cm
         where cm.org_id = c.org_id and cm.company_id = c.id and cm.enabled = true

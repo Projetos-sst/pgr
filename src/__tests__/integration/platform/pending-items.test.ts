@@ -41,6 +41,8 @@ const shouldRun =
 
 const COMPANY_NO_SERVICE = "44444444-4444-4444-4444-444444444444";
 const PGR_WU2_NEW = "11111111-1111-1111-1111-1111111111e1";
+const PGR_A_OLD_NO_VALIDITY = "11111111-1111-1111-1111-1111111111e5";
+const COMPANY_INACTIVE = "55555555-5555-5555-5555-555555555555";
 const TRAINING_A = "11111111-1111-1111-1111-1111111111e2";
 const CATALOG_CA = "11111111-1111-1111-1111-1111111111e3";
 const OS_A = "11111111-1111-1111-1111-1111111111e4";
@@ -85,9 +87,15 @@ function restRequest(userId: string, role: string, tenant = "org_a") {
     // PGR: A/WU A publicado e vencido; A2 publicado a vencer em 10 dias; A/empresa toda em
     // RASCUNHO com validade passada (não conta); A/WU A-2 publicado vencido, mas SUBSTITUÍDO por
     // um publicado vigente na mesma empresa e obra (não conta). org_b: publicado e vencido.
+    // A/WU A também tem um PGR ANTIGO publicado sem validade: o vigente é o publicado por último.
     await admin.unsafe(`
       update public.pgr set published_at = now(), valid_until = '2020-01-01'
-        where id in ('${I.pgrA}', '${X.pgrA_workUnit2}', '${I.pgrB}');
+        where id in ('${I.pgrA}', '${I.pgrB}');
+      update public.pgr set published_at = now() - interval '30 days', valid_until = '2020-01-01'
+        where id = '${X.pgrA_workUnit2}';
+      insert into public.pgr (id, org_id, company_id, work_unit_id, valid_until, published_at)
+        values ('${PGR_A_OLD_NO_VALIDITY}', 'org_a', '${I.companyA}', '${I.workUnitA}', null,
+                now() - interval '60 days');
       update public.pgr set published_at = now(), valid_until = current_date + 10
         where id = '${X.pgrA2}';
       update public.pgr set published_at = null, valid_until = '2020-01-01'
@@ -160,6 +168,9 @@ function restRequest(userId: string, role: string, tenant = "org_a") {
     // Empresa sem nenhum serviço (nasce assim desde o NOB-100).
     await admin`insert into companies (id, org_id, cnpj, razao_social)
       values (${COMPANY_NO_SERVICE}, 'org_a', '44555666000177', 'Sem Servico Ltda')`;
+    // Empresa INATIVA sem serviço: não há o que habilitar.
+    await admin`insert into companies (id, org_id, cnpj, razao_social, status)
+      values (${COMPANY_INACTIVE}, 'org_a', '55666777000188', 'Inativa Ltda', 'inactive')`;
 
     process.env.APP_ENV = "local";
     process.env.DEV_API_AUTH_BYPASS = "true";
@@ -189,6 +200,18 @@ function restRequest(userId: string, role: string, tenant = "org_a") {
     expect(p.pgr_reviews_assigned).toMatchObject({ status: "ok", count: 0 });
     // EPI em uso (devolução sem prazo) deixou de ser pendência.
     expect(providers.map((x) => x.key)).not.toContain("epis_pending_return");
+  });
+
+  it("PGR vigente = o publicado por último: o antigo sem validade não esconde o novo vencido", async () => {
+    const { providers } = await as(OWNER, getPendingOverview);
+    expect(byKey(providers).pgr_validity).toMatchObject({ count: 2, overdue: 1 });
+    const legacy = await as(OWNER, getPendingItems);
+    expect(legacy.pgrsExpired.map((r) => r.id)).toEqual([I.pgrA]);
+  });
+
+  it("empresa inativa não conta como 'sem serviço'", async () => {
+    const { providers } = await as(OWNER, getPendingOverview);
+    expect(byKey(providers).companies_without_service).toMatchObject({ count: 1 });
   });
 
   it("outro tenant não soma nada do org_a (e vice-versa)", async () => {
