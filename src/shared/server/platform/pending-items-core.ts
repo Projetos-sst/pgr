@@ -15,6 +15,7 @@ import {
   type PendingProviderView,
   type PendingRead,
 } from "@/shared/domains/platform/pending-providers";
+import { notificationKeysFromExistence } from "@/shared/domains/platform/notifications";
 import { officeTrailViewer } from "@/shared/domains/platform/onboarding";
 import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import { toDomainRole } from "@/shared/tenant/roles";
@@ -77,8 +78,8 @@ export async function getPendingItems(ctx: TenantContext): Promise<PendingItemsV
 
 /** Sino do header: quais provedores têm algo (chaves) e se a leitura falhou. */
 export type NotificationsBadge = {
-  /** Chaves dos provedores visíveis com pendência (as mesmas das Notificações). */
-  keys: PendingProviderKey[];
+  /** Chaves dos avisos com pendência — as MESMAS de `/notifications` (inclusive as de antes da P9). */
+  keys: string[];
   /** A leitura falhou (ou parte dela não pôde ser verificada): o sino mostra o aviso, não 0. */
   failed: boolean;
 };
@@ -96,7 +97,10 @@ export async function getNotificationsBadge(
       const plan = await planFor(ctx, reader);
       const found = await reader.existence(plan.load.map((provider) => provider.key));
       return {
-        keys: plan.load.map((p) => p.key).filter((key) => found.get(key) === true),
+        keys: plan.load.flatMap((p) => {
+          const exists = found.get(p.key);
+          return exists ? notificationKeysFromExistence(p.key, exists) : [];
+        }),
         failed: plan.unverifiable.length > 0,
       };
     });

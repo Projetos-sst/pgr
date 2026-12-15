@@ -154,6 +154,9 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowsQuery> =
   `,
 };
 
+/** Há linha vencida? Há linha não vencida? (o sino separa vencido × a vencer sem contar). */
+export type PendingExistence = { overdue: boolean; notOverdue: boolean };
+
 /** Leituras das Pendências dentro de UMA transação `withOrg` (pool `max:1`: sempre em série). */
 export type PendingReader = {
   /** Áreas do escopo do próprio colaborador (savepoint próprio). */
@@ -163,7 +166,7 @@ export type PendingReader = {
   /** Leitura mínima do sino: um único comando `select exists(…), exists(…)`. Lança em falha. */
   existence(
     keys: readonly PendingProviderKey[],
-  ): Promise<Map<PendingProviderKey, boolean>>;
+  ): Promise<Map<PendingProviderKey, PendingExistence>>;
   /** Grupos legados da REST (top 5). Lança em falha (como antes): nunca devolve lista vazia falsa. */
   legacyGroups(): Promise<PendingItemGroups>;
 };
@@ -216,16 +219,24 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
       ),
 
     existence: async (keys) => {
-      const result = new Map<PendingProviderKey, boolean>();
+      const result = new Map<PendingProviderKey, PendingExistence>();
       if (keys.length === 0) return result;
-      const columns = keys.map(
-        (key, i) =>
-          sql`exists (${PENDING_ROW_QUERIES[key](p)}) as ${sql.identifier(`k${i}`)}`,
-      );
+      const columns = keys.flatMap((key, i) => {
+        const rows = PENDING_ROW_QUERIES[key](p);
+        return [
+          sql`exists (select 1 from (${rows}) t where t.overdue) as ${sql.identifier(`o${i}`)}`,
+          sql`exists (select 1 from (${rows}) t where not t.overdue) as ${sql.identifier(`d${i}`)}`,
+        ];
+      });
       const rows = (await tx.execute(
         sql`select ${sql.join(columns, sql`, `)}`,
       )) as unknown as Record<string, boolean>[];
-      keys.forEach((key, i) => result.set(key, rows[0]?.[`k${i}`] === true));
+      keys.forEach((key, i) =>
+        result.set(key, {
+          overdue: rows[0]?.[`o${i}`] === true,
+          notOverdue: rows[0]?.[`d${i}`] === true,
+        }),
+      );
       return result;
     },
 

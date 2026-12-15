@@ -17,11 +17,11 @@ describe("Sino de notificações (F8 · P9)", () => {
   });
 
   it("mostra os avisos não lidos, a partir das chaves dos provedores", async () => {
-    localStorage.setItem(NOTIFICATIONS_READ_KEY, JSON.stringify(["epi_low_stock"]));
+    localStorage.setItem(NOTIFICATIONS_READ_KEY, JSON.stringify(["epis_low_stock"]));
     badge.mockResolvedValue({
       ok: true,
       data: {
-        keys: ["pgr_validity", "epi_low_stock", "controls_overdue"],
+        keys: ["pgrs_expired", "epis_low_stock", "controls_overdue"],
         failed: false,
       },
     });

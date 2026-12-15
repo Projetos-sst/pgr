@@ -103,14 +103,29 @@ const dataQueries = (statements: string[]) =>
       );
     }
     const owner = await runAsActor(OWNER.userId, () => getNotificationsBadge(OWNER));
-    expect(owner.keys).toEqual(expect.arrayContaining(["pgr_validity", "epi_low_stock"]));
+    expect(owner.keys).toEqual(
+      expect.arrayContaining(["pgrs_expired", "epis_low_stock"]),
+    );
     // Todas as empresas do seed têm serviço: nada a habilitar.
     expect(owner.keys).not.toContain("companies_without_service");
     // O colaborador só da A2 não vê o PGR vencido da A (escopo), mas o estoque sem empresa sim.
     const scoped = await runAsActor(SCOPED.userId, () => getNotificationsBadge(SCOPED));
-    expect(scoped.keys).not.toContain("pgr_validity");
-    expect(scoped.keys).toContain("epi_low_stock");
+    expect(scoped.keys).not.toContain("pgrs_expired");
+    expect(scoped.keys).toContain("epis_low_stock");
     expect(scoped.keys).not.toContain("companies_without_service");
+  });
+
+  it("/notifications mantém as chaves e os campos de antes (a REST só ganha campos)", async () => {
+    const notes = await runAsActor(OWNER.userId, () => getNotifications(OWNER));
+    const pgr = notes.find((n) => n.key === "pgrs_expired");
+    expect(pgr).toMatchObject({
+      type: "pgrs_expired",
+      title: "1 PGR(s) vencido(s)",
+      href: "/pgr",
+      severity: "high",
+      providerKey: "pgr_validity",
+    });
+    expect(notes.map((n) => n.key)).toContain("epis_low_stock");
   });
 
   it("falha de leitura → `failed` (o sino mostra '!'), nunca 'sem pendências'", async () => {
