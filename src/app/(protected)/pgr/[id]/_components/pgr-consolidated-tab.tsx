@@ -60,7 +60,8 @@ function PlanCoverageBadge({ coverage }: { coverage: RiskPlanCoverage }) {
 
 /**
  * Onde o usuário corrige a pendência; `null` quando o risco já está coberto. A medida nova
- * volta para este PGR depois de salva (G-17, `returnTo` validado na página da medida).
+ * volta para o Inventário deste PGR depois de salva (G-17, `returnTo` validado na página
+ * da medida; a aba vem de `?tab=consolidated`).
  */
 export function coverageFixLink(
   risk: ConsolidatedRisk,
@@ -73,7 +74,7 @@ export function coverageFixLink(
       return {
         href:
           `/risks/${risk.id}/control-measures/new` +
-          `?returnTo=${encodeURIComponent(`/pgr/${pgrId}`)}`,
+          `?returnTo=${encodeURIComponent(`/pgr/${pgrId}?tab=consolidated`)}`,
         label: "Cadastrar medida",
       };
     case "incomplete":

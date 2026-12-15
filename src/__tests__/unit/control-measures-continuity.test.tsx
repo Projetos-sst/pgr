@@ -152,7 +152,7 @@ describe("PGR → nova medida", () => {
   it("'Cadastrar medida' leva o returnTo do PGR", () => {
     const risk = { id: RISK_ID, planCoverage: "no_measure" } as ConsolidatedRisk;
     expect(coverageFixLink(risk, PGR_ID)).toEqual({
-      href: `/risks/${RISK_ID}/control-measures/new?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}`)}`,
+      href: `/risks/${RISK_ID}/control-measures/new?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=consolidated`)}`,
       label: "Cadastrar medida",
     });
   });
