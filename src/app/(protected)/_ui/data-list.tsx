@@ -344,39 +344,9 @@ export function AvatarBadge({ name }: { name: string }) {
 
 // ── Badge de status (pill com bolinha) ──────────────────────────────────────
 
-export type StatusTone = "green" | "amber" | "red" | "neutral" | "indigo" | "blue";
-
-const TONE: Record<StatusTone, { bg: string; fg: string; dot: string }> = {
-  green: { bg: "rgba(16,185,129,0.14)", fg: "#0e9f6e", dot: "#0e9f6e" },
-  amber: { bg: "rgba(245,165,36,0.16)", fg: "#c9820a", dot: "#c9820a" },
-  red: { bg: "rgba(229,72,77,0.14)", fg: "#d33a3f", dot: "#d33a3f" },
-  neutral: { bg: "rgba(120,120,150,0.12)", fg: "#8c91a8", dot: "#8c91a8" },
-  indigo: { bg: "rgba(91,99,245,0.12)", fg: "#5b63f5", dot: "#5b63f5" },
-  blue: { bg: "rgba(14,165,233,0.14)", fg: "#0284c7", dot: "#0ea5e9" },
-};
-
-export function StatusBadge({
-  tone,
-  children,
-}: {
-  tone: StatusTone;
-  children: ReactNode;
-}) {
-  const c = TONE[tone];
-  return (
-    <span
-      className="inline-flex w-fit items-center gap-1.5 rounded-[20px] px-[11px] py-1 text-[11px] font-bold"
-      style={{ background: c.bg, color: c.fg }}
-    >
-      <span
-        className="h-1.5 w-1.5 rounded-full"
-        style={{ background: c.dot }}
-        aria-hidden="true"
-      />
-      {children}
-    </span>
-  );
-}
+// O `StatusBadge` único vive em `status-badge.tsx` (F8 · P6); reexportado aqui para os
+// importadores do kit de listagem.
+export { StatusBadge, type StatusTone } from "./status-badge";
 
 // ── Footer (contagem + paginação numerada) ──────────────────────────────────
 

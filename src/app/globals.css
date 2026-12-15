@@ -38,6 +38,8 @@
   --color-accent-amber: #f5a524;
   /* variante escura do âmbar: contraste legível de texto sobre fundo claro */
   --color-accent-amber-strong: #c9820a;
+  /* azul de "Prévia" (estado de documento, F8 · P6) */
+  --color-accent-blue: #0284c7;
 
   /* raio */
   --radius-field: 11px;
