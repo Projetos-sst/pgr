@@ -1,0 +1,254 @@
+/**
+ * Hub da empresa `/companies/[id]` (F8 · P5): render por papel e por módulo. Serviço sem módulo
+ * não tem links; serviço fora do acesso não aparece; CTA só para quem pode agir; erro de leitura
+ * nunca vira vazio e fica isolado na parte dele; outro tenant/fora do escopo → `notFound()`.
+ * Dados fictícios.
+ */
+import { render, screen, within } from "@testing-library/react";
+
+import CompanyHubLoading from "@/app/(protected)/companies/[id]/(hub)/loading";
+import CompanyHubPage from "@/app/(protected)/companies/[id]/(hub)/page";
+import type { AccessArea } from "@/shared/domains/platform/access-scopes";
+import {
+  companyDocumentStates,
+  trackStatesOf,
+} from "@/shared/domains/platform/company-hub";
+import { officeTrailViewer } from "@/shared/domains/platform/onboarding";
+import {
+  deriveCompanyTracks,
+  type CompanyTrailCounts,
+} from "@/shared/domains/platform/trail-tracks";
+import { getCompanyTrailAction } from "@/shared/server/actions/platform/onboarding";
+import type { CompanyTrail } from "@/shared/server/platform/onboarding-core";
+import type { DomainRole } from "@/shared/tenant/roles";
+
+const mockNotFound = jest.fn(() => {
+  throw new Error("NEXT_NOT_FOUND");
+});
+jest.mock("next/navigation", () => ({ notFound: () => mockNotFound() }));
+jest.mock("@/shared/auth/page-guards", () => ({
+  requireOfficeStaffPage: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/platform/onboarding", () => ({
+  getOnboardingProgressAction: jest.fn(),
+  getOfficeTrailBadgeAction: jest.fn(),
+  listTrailCompaniesAction: jest.fn(),
+  getCompanyTrailAction: jest.fn(),
+}));
+// O hub reusa `companyTrailHref` de `/getting-started`, cujo módulo importa a conferência do PGR.
+jest.mock("@/shared/server/actions/pgr/pgr-readiness", () => ({
+  getPgrReadinessAction: jest.fn(),
+}));
+
+const mockedTrail = getCompanyTrailAction as jest.MockedFunction<
+  typeof getCompanyTrailAction
+>;
+
+const ID = "c1111111-1111-4111-8111-111111111111";
+const PGR = "c1111111-1111-4111-8111-1111111111f1";
+
+const BOTH = { pgrEnabled: 1, medicineEnabled: 1 };
+const PGR_DRAFT: Partial<CompanyTrailCounts> = {
+  ...BOTH,
+  workUnits: 1,
+  ges: 1,
+  gesWithRoles: 1,
+  employees: 1,
+  risks: 1,
+  pgrs: 1,
+  refLinkedGes: 1,
+  pcmsoPreviews: 1,
+};
+
+type Opts = { role?: DomainRole; areas?: AccessArea[]; failed?: string[] };
+
+function trailOf(counts: Partial<CompanyTrailCounts>, opts: Opts = {}): CompanyTrail {
+  const { role = "owner", areas = ["safety", "health"], failed = [] } = opts;
+  const facts = { counts, failed, refs: { pgrId: counts.pgrs ? PGR : null } };
+  const tracks = deriveCompanyTracks(facts, officeTrailViewer(role, areas), ID, {
+    optional: true,
+  });
+  const pgrActive = tracks[0]!.state === "active";
+  return {
+    companyId: ID,
+    name: "Construtora Fictícia Ltda",
+    pgrId: pgrActive && counts.pgrs ? PGR : null,
+    tracks,
+    documents: companyDocumentStates(facts, trackStatesOf(tracks)),
+  };
+}
+
+async function renderHub(trail: CompanyTrail) {
+  mockedTrail.mockResolvedValue({ ok: true, data: trail });
+  render(await CompanyHubPage({ params: Promise.resolve({ id: ID }) }));
+}
+
+const links = () =>
+  screen.queryAllByRole("link").map((link) => link.getAttribute("href") ?? "");
+
+beforeEach(() => {
+  mockedTrail.mockReset();
+  mockNotFound.mockClear();
+});
+
+describe("hub da empresa — administrador", () => {
+  it("serviços ativos: estado, documento, próximo passo e as páginas de cada serviço", async () => {
+    await renderHub(trailOf(PGR_DRAFT));
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Construtora Fictícia Ltda" }),
+    ).toBeInTheDocument();
+
+    const pgr = screen.getByTestId("hub-service-pgr");
+    expect(within(pgr).getByText("Habilitado")).toBeInTheDocument();
+    expect(screen.getByTestId("hub-document-pgr")).toHaveAttribute("data-state", "draft");
+    expect(screen.getByTestId("hub-document-pgr")).toHaveAccessibleName(
+      /Estado do PGR: Rascunho/,
+    );
+    // Próximo passo real da trilha (assinar), com CTA para quem pode agir.
+    expect(within(pgr).getByTestId("trail-step-pgr.signed")).toBeInTheDocument();
+    expect(
+      within(pgr).getByRole("link", { name: /Ver a trilha completa/ }),
+    ).toHaveAttribute("href", `/getting-started?company=${ID}#trilha-da-empresa`);
+
+    expect(screen.getByTestId("hub-document-pcmso")).toHaveAttribute(
+      "data-state",
+      "preview",
+    );
+    expect(screen.getByTestId("hub-link-pgr.pgr")).toHaveAttribute("href", `/pgr/${PGR}`);
+    expect(screen.getByTestId("hub-link-pgr.risks")).toHaveAttribute(
+      "href",
+      `/risks?companyId=${ID}`,
+    );
+    expect(screen.getByTestId("hub-section-medicine")).toHaveAttribute("id", "medicina");
+    expect(screen.getByTestId("hub-link-medicine.pcmso")).toHaveAttribute(
+      "href",
+      `/companies/${ID}/pcmso`,
+    );
+    expect(screen.queryByTestId("hub-restricted")).not.toBeInTheDocument();
+  });
+
+  it("empresa sem módulo: sem links dos serviços, só os cadastros; owner habilita", async () => {
+    await renderHub(trailOf({}));
+    expect(screen.queryByTestId("hub-section-pgr")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hub-section-medicine")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hub-section-registry")).toBeInTheDocument();
+    expect(screen.queryByTestId("hub-document-pgr")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hub-document-pcmso")).not.toBeInTheDocument();
+    const hrefs = links();
+    expect(hrefs.some((h) => h.startsWith("/risks") || h.startsWith("/pgr"))).toBe(false);
+    expect(hrefs.some((h) => /\/(pcmso|exam-plan|medical-risks)/.test(h))).toBe(false);
+    expect(hrefs.some((h) => h.startsWith("/health-exams"))).toBe(false);
+    for (const key of ["pgr", "medicine"]) {
+      const card = screen.getByTestId(`hub-service-${key}`);
+      expect(within(card).getByText("Não habilitado")).toBeInTheDocument();
+      expect(
+        within(card).getByRole("link", { name: /Gerenciar serviços/ }),
+      ).toHaveAttribute("href", `/companies/${ID}/services?onboarding=1`);
+    }
+  });
+
+  it("serviço sem PGR ainda: o link cria o PGR da empresa e o documento é 'Nenhum'", async () => {
+    await renderHub(trailOf({ pgrEnabled: 1 }));
+    expect(screen.getByTestId("hub-link-pgr.pgr")).toHaveAttribute(
+      "href",
+      `/pgr/new?companyId=${ID}`,
+    );
+    expect(screen.getByTestId("hub-document-pgr")).toHaveAttribute("data-state", "none");
+    expect(screen.queryByTestId("hub-section-medicine")).not.toBeInTheDocument();
+  });
+});
+
+describe("hub da empresa — colaborador", () => {
+  it("sem módulo: aguarda o administrador, sem CTA de habilitar", async () => {
+    await renderHub(trailOf({}, { role: "collaborator" }));
+    for (const key of ["pgr", "medicine"]) {
+      const card = screen.getByTestId(`hub-service-${key}`);
+      expect(within(card).queryByRole("link")).not.toBeInTheDocument();
+      expect(within(card).getByText(/Aguardando/)).toBeInTheDocument();
+    }
+    expect(screen.queryByRole("link", { name: /Gerenciar serviços/ })).toBeNull();
+  });
+
+  it("só Segurança no escopo: a Medicina não aparece (nem documento nem páginas)", async () => {
+    await renderHub(trailOf(PGR_DRAFT, { role: "collaborator", areas: ["safety"] }));
+    expect(screen.getByTestId("hub-service-pgr")).toBeInTheDocument();
+    expect(screen.queryByTestId("hub-service-medicine")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hub-section-medicine")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hub-document-pcmso")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hub-restricted")).toHaveTextContent(
+      "Fora do seu acesso: Medicina do Trabalho",
+    );
+    expect(links().some((h) => h.startsWith("/health-exams"))).toBe(false);
+  });
+
+  it("só Saúde no escopo: o PGR não aparece", async () => {
+    await renderHub(trailOf(PGR_DRAFT, { role: "collaborator", areas: ["health"] }));
+    expect(screen.queryByTestId("hub-service-pgr")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("hub-section-pgr")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hub-section-medicine")).toBeInTheDocument();
+    expect(links().some((h) => h.startsWith("/pgr") || h.startsWith("/risks"))).toBe(
+      false,
+    );
+  });
+});
+
+describe("hub da empresa — erros", () => {
+  it("falha dos serviços: erro em cada serviço e nas seções dele; cadastros seguem", async () => {
+    await renderHub(trailOf(PGR_DRAFT, { failed: ["services"] }));
+    for (const key of ["pgr", "medicine"]) {
+      expect(screen.getByTestId(`hub-service-${key}`)).toHaveAttribute(
+        "data-state",
+        "error",
+      );
+      const section = screen.getByTestId(`hub-section-${key}`);
+      expect(within(section).getByRole("alert")).toHaveTextContent(
+        /Não foi possível verificar/,
+      );
+      expect(within(section).queryByTestId(/hub-link-/)).not.toBeInTheDocument();
+    }
+    expect(screen.queryByText("Não habilitado")).not.toBeInTheDocument();
+    expect(screen.getByTestId("hub-link-registry.employees")).toBeInTheDocument();
+  });
+
+  it("falha só do PCMSO: 'Não verificado' nele, o PGR continua", async () => {
+    await renderHub(trailOf(PGR_DRAFT, { failed: ["documents"] }));
+    expect(screen.getByTestId("hub-document-pcmso")).toHaveAttribute(
+      "data-state",
+      "error",
+    );
+    expect(screen.getByTestId("hub-document-pcmso")).toHaveAttribute("role", "alert");
+    expect(screen.getByTestId("hub-document-pgr")).toHaveAttribute("data-state", "draft");
+  });
+
+  it("outro tenant ou fora do escopo → notFound()", async () => {
+    mockedTrail.mockResolvedValue({
+      ok: false,
+      error: { code: "NOT_FOUND", message: "Não encontrado." },
+    });
+    await expect(CompanyHubPage({ params: Promise.resolve({ id: ID }) })).rejects.toThrow(
+      "NEXT_NOT_FOUND",
+    );
+    expect(mockNotFound).toHaveBeenCalled();
+  });
+
+  it("falha de leitura não é 'não encontrada': erro com Tentar novamente", async () => {
+    mockedTrail.mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "Falha." },
+    });
+    render(await CompanyHubPage({ params: Promise.resolve({ id: ID }) }));
+    expect(mockNotFound).not.toHaveBeenCalled();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Não foi possível carregar a empresa",
+    );
+    expect(screen.getByRole("link", { name: "Tentar novamente" })).toHaveAttribute(
+      "href",
+      `/companies/${ID}`,
+    );
+  });
+});
+
+it("loading do hub anuncia a espera", () => {
+  render(<CompanyHubLoading />);
+  expect(screen.getByRole("status")).toHaveTextContent("Carregando a empresa");
+});
