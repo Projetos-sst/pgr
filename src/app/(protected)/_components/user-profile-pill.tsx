@@ -25,7 +25,8 @@ function getAvatarInitial(name: string): string {
 /**
  * Menu do avatar por papel (F8 · P8). O papel vem da sessão, passado pelo layout. Perfil,
  * Segurança, Equipe e Plano são telas do escritório (`requireOfficeStaffPage`): para o
- * `client` sobra só o nome, o papel e "Sair" (G-03).
+ * `client` sobra só o nome, o papel e "Sair" (G-03). A Equipe tem uma tela só, `/team`
+ * (G-29); "Plano e cobrança" diz o que a tela faz (G-31).
  */
 export function UserProfilePill({ role }: { role: string }) {
   const { user } = useUser();
@@ -141,7 +142,7 @@ export function UserProfilePill({ role }: { role: string }) {
                 </Link>
 
                 <Link
-                  href="/profile?tab=team"
+                  href="/team"
                   onClick={() => setOpen(false)}
                   className="flex items-center gap-2.5 rounded-xl px-3 py-2 transition-all duration-150 hover:bg-[#5b63f5]/10 hover:text-[#5b63f5]"
                 >
@@ -159,7 +160,7 @@ export function UserProfilePill({ role }: { role: string }) {
                     <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
                     <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                   </svg>
-                  <span>Equipe e Acessos</span>
+                  <span>Equipe</span>
                 </Link>
 
                 <div className="my-1 border-t border-slate-100" />
@@ -181,7 +182,7 @@ export function UserProfilePill({ role }: { role: string }) {
                     <rect x="2" y="5" width="20" height="14" rx="2" />
                     <line x1="2" y1="10" x2="22" y2="10" />
                   </svg>
-                  <span>Assinatura</span>
+                  <span>Plano e cobrança</span>
                 </Link>
               </>
             ) : null}

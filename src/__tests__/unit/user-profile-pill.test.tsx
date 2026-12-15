@@ -24,6 +24,19 @@ describe("menu do avatar por papel (F8 · P8)", () => {
     expect(screen.queryByText(/ADMINISTRADOR/)).toBeNull();
   });
 
+  it("leva a Equipe para /team e chama a cobrança de 'Plano e cobrança' (G-29, G-31)", () => {
+    openMenu("owner");
+
+    expect(screen.getByText("Administrador")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Equipe" })).toHaveAttribute("href", "/team");
+    expect(screen.getByRole("link", { name: "Plano e cobrança" })).toHaveAttribute(
+      "href",
+      "/plans",
+    );
+    expect(menuHrefs()).not.toContain("/profile?tab=team");
+    expect(screen.queryByText("Assinatura")).toBeNull();
+  });
+
   it("para o client, só o nome, o papel e Sair (G-03)", () => {
     openMenu("client");
 
