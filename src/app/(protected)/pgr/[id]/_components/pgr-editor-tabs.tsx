@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import type { Pgr } from "@/shared/domains/pgr/pgr";
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
@@ -11,12 +11,16 @@ import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
 import { isPgrEditLocked } from "@/shared/domains/pgr/pgr-lock";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import type { DocumentListItem } from "@/shared/domains/documents/documents";
-import {
-  documentStateLabel,
-  pgrSignatureLifecycle,
-} from "@/shared/domains/documents/lifecycle";
+import { documentStateLabel } from "@/shared/domains/documents/lifecycle";
 import type { Nr18ChecklistSummary } from "@/shared/domains/documents/nr18";
 import type { PgrEpiRelationItem } from "@/shared/domains/pgr/epi-relation";
+import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
+import {
+  pgrEmissionView,
+  pgrStepChecked,
+  type PgrEmissionApproval,
+  type PgrEmissionCta,
+} from "@/shared/domains/pgr/pgr-emission";
 import { publishPgrAction } from "@/shared/server/actions/pgr/pgr";
 
 import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
@@ -25,8 +29,8 @@ import { PgrGesTab } from "./pgr-ges-tab";
 import { PgrRevisionsTab } from "./pgr-revisions-tab";
 import { PgrConsolidatedTab } from "./pgr-consolidated-tab";
 import { PgrSignaturePanel } from "./pgr-signature-panel";
-import { PgrDocumentsTab } from "./pgr-documents-tab";
-import type { PgrEditorTab } from "./pgr-editor-tab";
+import { PgrDocumentsTab, type PgrFinalIssueItem } from "./pgr-documents-tab";
+import { parsePgrEditorTab, type PgrEditorTab } from "./pgr-editor-tab";
 
 type TabKey = PgrEditorTab;
 
@@ -36,8 +40,23 @@ interface StepItem {
   subtitle: string;
   stepNumber: number;
   completed: boolean;
+  /** Etapa opcional: aparece marcada e não entra na conta do progresso (D-4). */
+  optional?: boolean;
   unlocked: boolean;
   lockReason?: string;
+}
+
+const PRIMARY_BUTTON =
+  "btn-primary shadow-primary rounded-card flex w-fit shrink-0 items-center gap-2 px-4 py-2.5 text-xs font-bold text-white sm:text-sm";
+const SECONDARY_BUTTON =
+  "glass-panel text-text-muted hover:text-text rounded-card flex items-center gap-2 px-4 py-2 text-xs font-bold transition-all sm:text-sm";
+
+function readinessSubtitle(readiness: PgrReadinessReport | null): string {
+  if (!readiness) return "Conferência não verificada";
+  if (readiness.blockingCount === 0) return "Conferência sem pendências";
+  return readiness.blockingCount === 1
+    ? "1 pendência de preenchimento"
+    : `${readiness.blockingCount} pendências de preenchimento`;
 }
 
 export function PgrEditorTabs({
@@ -57,6 +76,9 @@ export function PgrEditorTabs({
   technicianDocumentsTotal,
   nr18Checklist,
   epiRelation,
+  approval,
+  finalIssues = [],
+  readiness,
   initialTab = "basic",
 }: {
   pgrId: string;
@@ -77,11 +99,31 @@ export function PgrEditorTabs({
   nr18Checklist: Nr18ChecklistSummary | null;
   /** Relação de EPIs derivada do cadastro (#48) — nunca digitada. */
   epiRelation: PgrEpiRelationItem[];
+  /** Fatos da aprovação deste PGR; `null` quando a leitura falhou (nunca "sem aprovação"). */
+  approval: PgrEmissionApproval | null;
+  /** Emissões finais já persistidas, da mais nova para a mais antiga. */
+  finalIssues?: PgrFinalIssueItem[];
+  /** Conferência de preenchimento; `null` quando falhou (nunca "sem pendências"). */
+  readiness: PgrReadinessReport | null;
   /** Aba pedida pela URL (`?tab=`, já validada); bloqueada cai na Identificação. */
   initialTab?: TabKey;
 }) {
   const router = useRouter();
-  const [requested, setActive] = useState<TabKey>(initialTab);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  // A aba vive na URL (G-18). O clique troca a aba na hora e reescreve `?tab=` com
+  // `history.replaceState` — integrado ao roteador do Next (`useSearchParams` acompanha), sem
+  // nova renderização no servidor, sem rolar a página e sem empilhar entradas: o "voltar" do
+  // navegador sai do editor em vez de passear pelas abas. Se a URL mudar por fora (link com
+  // `?tab=`, voltar/avançar), a aba acompanha; URL sem `?tab=` (ex.: link de pendência para
+  // `/pgr/{id}`) é a Identificação, como no servidor (revisão P2-2).
+  const urlTab = searchParams?.get("tab") ?? null;
+  const [requested, setRequested] = useState<TabKey>(initialTab);
+  const [seenUrlTab, setSeenUrlTab] = useState(urlTab);
+  if (urlTab !== seenUrlTab) {
+    setSeenUrlTab(urlTab);
+    setRequested(parsePgrEditorTab(urlTab));
+  }
   const [lockNotice, setLockNotice] = useState<string | null>(null);
   const [liveSignature, setLiveSignature] = useState<PgrSignatureView | undefined>(
     signature,
@@ -133,44 +175,49 @@ export function PgrEditorTabs({
     }
   }
 
-  // Progresso & Trava sequencial de etapas (Guided Workflow)
-  const stepBasicDone = Boolean(pgr.companyId && pgr.issuedAt && pgr.validUntil);
-  const stepGesDone = gesLinks.length > 0;
-  const stepRisksDone = totalRisks > 0;
-  const stepSignatureDone = liveSignature?.state === "signed";
-  const headerState = pgrSignatureLifecycle(liveSignature?.state ?? "none", isPublished);
+  // Liberação das abas: fatos do cadastro (inalterado), para navegar enquanto preenche.
+  const signatureState = liveSignature?.state ?? "none";
+  const stepBasicFilled = Boolean(pgr.companyId && pgr.issuedAt && pgr.validUntil);
+  const stepGesLinked = gesLinks.length > 0;
+  const signatureStarted =
+    isPublished || signatureState === "pending" || signatureState === "signed";
+
+  // Conclusão das etapas e progresso (G-19): a MESMA conferência do painel
+  // (`getPgrReadinessAction`), etapa por etapa — o editor nunca dá como concluído o que a
+  // conferência acusa, nem o contrário. Conferência indisponível → nada concluído por ela.
+  const stepBasicDone = stepBasicFilled && pgrStepChecked("basic", readiness);
+  const stepGesDone = stepGesLinked && pgrStepChecked("ges", readiness);
+  const stepRisksDone = stepGesLinked && pgrStepChecked("consolidated", readiness);
+  const stepCheckDone = readiness?.ready === true;
+  // D-1: o PGR só está concluído publicado; assinado sem publicação ainda não.
+  const stepSignatureDone = isPublished;
+
+  // Estado do PGR e o ÚNICO CTA primário do momento (U-15). Só apresentação: os gates do
+  // servidor decidem; aqui o CTA só aparece para quem pode executá-lo.
+  const emission = pgrEmissionView(pgrId, {
+    signature: signatureState,
+    isPublished,
+    approval,
+    readiness,
+  });
 
   // Regras de liberação gradual:
   // 1. Identificação -> sempre liberada
   // 2. Vínculos de GES -> liberado após Identificação
   // 3. Inventário de Riscos -> liberado após Vínculos de GES
   // 4. Revisões -> liberado após Identificação
-  // 5. Assinatura -> liberado APENAS após Identificação, GES e Inventário concluídos
+  // 5. Conferência e documentos -> liberado após Identificação
+  // 6. Assinatura -> após Identificação e GES, com riscos mapeados ou conferência sem
+  //    pendências (a mesma que libera a geração); sempre liberada com pedido aberto, assinado
+  //    ou publicado, para acompanhar e publicar.
   const isBasicUnlocked = true;
-  const isGesUnlocked = stepBasicDone;
-  const isRisksUnlocked = stepBasicDone && stepGesDone;
-  const isRevisionsUnlocked = stepBasicDone;
-  const isSignatureUnlocked = stepBasicDone && stepGesDone && stepRisksDone;
-  const isDocumentsUnlocked = stepBasicDone;
-
-  let completedStepsCount = 0;
-  if (stepBasicDone) completedStepsCount++;
-  if (stepGesDone) completedStepsCount++;
-  if (stepRisksDone) completedStepsCount++;
-  if (stepSignatureDone) completedStepsCount++;
-
-  const progressPercent = Math.round((completedStepsCount / 4) * 100);
-
-  const documentsStep: StepItem = {
-    key: "documents",
-    label: "Documentos e PDF",
-    subtitle: `${linkedDocumentsTotal} ${linkedDocumentsTotal === 1 ? "anexo no GED" : "anexos no GED"}`,
-    stepNumber: 6,
-    completed: linkedDocumentsTotal > 0,
-    unlocked: isDocumentsUnlocked,
-    lockReason:
-      "Para gerar o PDF, preencha empresa, data de emissão e validade na etapa 1 (Identificação) e salve.",
-  };
+  const isGesUnlocked = stepBasicFilled;
+  const isRisksUnlocked = stepBasicFilled && stepGesLinked;
+  const isRevisionsUnlocked = stepBasicFilled;
+  const isSignatureUnlocked =
+    signatureStarted ||
+    (stepBasicFilled && stepGesLinked && (totalRisks > 0 || stepCheckDone));
+  const isDocumentsUnlocked = stepBasicFilled;
 
   const steps: StepItem[] = [
     {
@@ -204,16 +251,27 @@ export function PgrEditorTabs({
     {
       key: "revisions",
       label: "Revisões",
-      subtitle: `${revisions.length} ${revisions.length === 1 ? "registrada" : "registradas"}`,
+      subtitle: `Opcional · ${revisions.length} ${revisions.length === 1 ? "registrada" : "registradas"}`,
       stepNumber: 4,
       completed: revisions.length > 0,
+      optional: true,
       unlocked: isRevisionsUnlocked,
       lockReason:
         "Preencha a etapa 1 (Identificação) para liberar o histórico de revisões.",
     },
     {
+      key: "documents",
+      label: "Conferência e documentos",
+      subtitle: readinessSubtitle(readiness),
+      stepNumber: 5,
+      completed: stepCheckDone,
+      unlocked: isDocumentsUnlocked,
+      lockReason:
+        "Para conferir e gerar o documento, preencha empresa, data de emissão e validade na etapa 1 (Identificação) e salve.",
+    },
+    {
       key: "signature",
-      label: "Assinatura",
+      label: "Assinatura e publicação",
       // Rótulo do vocabulário único (§7.2): publicado → Disponível; assinado → Assinado.
       subtitle:
         liveSignature?.state === "signed"
@@ -221,14 +279,18 @@ export function PgrEditorTabs({
           : liveSignature?.state === "pending"
             ? documentStateLabel("awaiting_signature")
             : "Responsável técnico",
-      stepNumber: 5,
+      stepNumber: 6,
       completed: stepSignatureDone,
       unlocked: isSignatureUnlocked,
       lockReason:
-        "Conclua a Identificação, os Vínculos de GES e o Inventário de Riscos para liberar a assinatura.",
+        "Conclua a Identificação e os Vínculos de GES, e mapeie os riscos ou deixe a conferência sem pendências, para liberar a assinatura.",
     },
-    documentsStep,
   ];
+
+  // A mesma conta nos dois (G-19): o progresso conta as etapas obrigatórias que a tela mostra.
+  const requiredSteps = steps.filter((s) => !s.optional);
+  const completedStepsCount = requiredSteps.filter((s) => s.completed).length;
+  const progressPercent = Math.round((completedStepsCount / requiredSteps.length) * 100);
 
   // A aba pedida (URL ou clique) só abre se estiver liberada; senão, a Identificação.
   const active: TabKey = steps.find((s) => s.key === requested)?.unlocked
@@ -244,6 +306,13 @@ export function PgrEditorTabs({
     });
   }
 
+  function selectTab(key: TabKey) {
+    setRequested(key);
+    const params = new URLSearchParams(searchParams?.toString() ?? "");
+    params.set("tab", key);
+    window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
+  }
+
   function handleSelectStep(step: StepItem) {
     if (!step.unlocked) {
       setLockNotice(
@@ -253,18 +322,17 @@ export function PgrEditorTabs({
       return;
     }
     setLockNotice(null);
-    setActive(step.key);
+    selectTab(step.key);
   }
 
-  // Lista de etapas jogáveis para o rodapé "Avançar"
-  const playableStepsKeys: TabKey[] = [
-    "basic",
-    "ges",
-    "consolidated",
-    "revisions",
-    "signature",
-    "documents",
-  ];
+  // O CTA primário do cabeçalho some quando a pessoa já está na aba dele: lá, o botão do painel
+  // é o primário (um só por vez na tela).
+  const primary: PgrEmissionCta | null = emission.primary;
+  const primaryTab = primary && "tab" in primary.target ? primary.target.tab : null;
+  const showHeaderCta = primary !== null && primaryTab !== active;
+
+  // Lista de etapas jogáveis para o rodapé "Avançar" (a ordem da tela)
+  const playableStepsKeys: TabKey[] = steps.map((s) => s.key);
   const currentStepIdx = playableStepsKeys.indexOf(active);
   const prevKey = currentStepIdx > 0 ? playableStepsKeys[currentStepIdx - 1] : null;
   const nextKey =
@@ -314,42 +382,56 @@ export function PgrEditorTabs({
               <h1 className="text-text text-xl font-extrabold tracking-tight sm:text-2xl">
                 PGR — {companyName}
               </h1>
-              {/* Mesmo estado do painel de assinatura: só nos estados de assinatura
-                  (Aguardando assinatura, Assinado, Disponível). Sem pedido em aberto o editor
-                  não sabe se o PGR aguarda aprovação: nenhum badge (nunca "Rascunho"). */}
-              {headerState ? (
-                <DocumentStatusBadge
-                  {...headerState}
-                  subject="PGR"
-                  data-testid="pgr-header-state"
-                />
-              ) : null}
+              {/* Estado com os fatos da assinatura, da aprovação e da conferência
+                  (`pgrEmissionView`). Assinatura e aprovação seguem a regra do hub; a
+                  conferência o hub não tem: com pendência bloqueante, o editor mostra "Em
+                  conferência" (§7.3) e o hub, "Rascunho" (revisão P2-5). Leitura que falhou →
+                  "Não verificado", nunca "Rascunho". */}
+              <DocumentStatusBadge
+                {...emission.lifecycle}
+                // A situação aparece escrita logo abaixo; o `aria-label` não a repete.
+                detail={null}
+                subject="PGR"
+                data-testid="pgr-header-state"
+              />
             </div>
             <div className="text-text-subtle mt-1 font-mono text-xs">
               Doc. {pgr.id.slice(0, 8).toUpperCase()} ·{" "}
               {workUnitName ?? "Sem obra/contrato"} · Emitido em {brDate(pgr.issuedAt)}
             </div>
+            {emission.lifecycle.detail ? (
+              <p
+                className="text-text-muted mt-1 text-xs font-medium"
+                data-testid="pgr-header-situation"
+              >
+                {emission.lifecycle.detail}
+              </p>
+            ) : null}
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => handleSelectStep(documentsStep)}
-          className="btn-primary shadow-primary rounded-card flex w-fit shrink-0 items-center gap-2 px-4 py-2.5 text-xs font-bold text-white sm:text-sm"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="M7 10l5 5 5-5M12 15V3" />
-          </svg>
-          Gerar PDF do PGR
-        </button>
+        {showHeaderCta && primary ? (
+          "href" in primary.target ? (
+            <Link
+              href={primary.target.href}
+              className={PRIMARY_BUTTON}
+              data-testid="pgr-primary-cta"
+            >
+              {primary.label}
+            </Link>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                const target = steps.find((s) => s.key === primaryTab);
+                if (target) handleSelectStep(target);
+              }}
+              className={PRIMARY_BUTTON}
+              data-testid="pgr-primary-cta"
+            >
+              {primary.label}
+            </button>
+          )
+        ) : null}
       </div>
 
       {/* Alerta de Etapa Bloqueada */}
@@ -425,6 +507,7 @@ export function PgrEditorTabs({
                   type="button"
                   onClick={() => handleSelectStep(s)}
                   title={isLocked ? s.lockReason : undefined}
+                  aria-current={isActive ? "step" : undefined}
                   className={`flex items-center gap-3 rounded-[13px] p-3 text-left transition-all ${
                     isActive
                       ? "bg-primary shadow-primary text-white"
@@ -493,7 +576,10 @@ export function PgrEditorTabs({
           </nav>
 
           {/* Barra de Progresso */}
-          <div className="mt-2 border-t border-black/5 px-2 pt-3 pb-1">
+          <div
+            className="mt-2 border-t border-black/5 px-2 pt-3 pb-1"
+            data-testid="pgr-progress"
+          >
             <div className="text-text-subtle mb-1.5 flex justify-between text-[11px] font-semibold">
               <span>Progresso</span>
               <span className="text-primary font-bold">{progressPercent}%</span>
@@ -504,6 +590,15 @@ export function PgrEditorTabs({
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
+            <p className="text-text-subtle mt-1.5 text-[11px]">
+              {completedStepsCount} de {requiredSteps.length} etapas obrigatórias
+              {readiness ? null : (
+                <span role="alert" className="mt-1 block font-semibold text-red-800">
+                  Não foi possível conferir o preenchimento agora: as etapas não foram
+                  verificadas.
+                </span>
+              )}
+            </p>
           </div>
         </aside>
 
@@ -579,6 +674,9 @@ export function PgrEditorTabs({
               isPublished={isPublished}
               onPublish={handlePublish}
               publishPending={publishPending}
+              signPrimary={emission.primary?.action === "sign"}
+              signatureBlock={emission.signatureBlock}
+              reviewsHref={`/pgr/${pgrId}/reviews`}
             />
           ) : null}
           {active === "documents" ? (
@@ -589,16 +687,21 @@ export function PgrEditorTabs({
               linkedTotal={linkedDocumentsTotal}
               nr18Checklist={nr18Checklist}
               epiRelation={epiRelation}
+              readiness={readiness}
+              primaryAction={emission.primary?.action ?? null}
+              issueBlock={emission.issueBlock}
+              finalIssue={approval?.status === "approved"}
+              finalIssues={finalIssues}
             />
           ) : null}
 
-          {/* Rodapé de Navegação Guiada por Etapas */}
+          {/* Rodapé de Navegação Guiada por Etapas (secundário: o primário é o do estado) */}
           <div className="glass-card flex items-center justify-between p-4">
             {prevKey ? (
               <button
                 type="button"
-                onClick={() => setActive(prevKey)}
-                className="glass-panel text-text-muted hover:text-text rounded-card flex items-center gap-2 px-4 py-2 text-xs font-bold transition-all sm:text-sm"
+                onClick={() => selectTab(prevKey)}
+                className={SECONDARY_BUTTON}
               >
                 &larr; Etapa anterior
               </button>
@@ -610,21 +713,13 @@ export function PgrEditorTabs({
               <button
                 type="button"
                 onClick={() => {
-                  if (nextStepObj.unlocked) {
-                    setActive(nextKey);
-                    setLockNotice(null);
-                  } else {
-                    setLockNotice(
-                      nextStepObj.lockReason ??
-                        "Esta etapa está bloqueada até a conclusão dos pré-requisitos.",
-                    );
-                  }
+                  handleSelectStep(nextStepObj);
                 }}
-                className={`rounded-card flex items-center gap-2 px-4 py-2 text-xs font-bold transition-all sm:text-sm ${
+                className={
                   nextStepObj.unlocked
-                    ? "btn-primary shadow-primary text-white"
-                    : "text-text-subtle cursor-not-allowed bg-black/10"
-                }`}
+                    ? SECONDARY_BUTTON
+                    : "rounded-card text-text-subtle flex cursor-not-allowed items-center gap-2 bg-black/10 px-4 py-2 text-xs font-bold transition-all sm:text-sm"
+                }
               >
                 Próxima etapa: {nextStepObj.label} &rarr;
               </button>

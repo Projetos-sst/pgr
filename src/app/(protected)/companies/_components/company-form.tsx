@@ -94,12 +94,15 @@ export function CompanyForm({
   company,
   logoUrl = null,
   onboarding = false,
+  returnTo = null,
 }: {
   company?: Company;
   /** URL assinada do logo já persistido (calculada no server, ver edit/page.tsx). */
   logoUrl?: string | null;
   /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
   onboarding?: boolean;
+  /** Destino depois de salvar a edição (já validado por `safeReturnTo` na página). */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -190,6 +193,7 @@ export function CompanyForm({
             mode: company ? "update" : "create",
             id: result.data.id,
             onboarding,
+            returnTo,
           }),
         );
         router.refresh();

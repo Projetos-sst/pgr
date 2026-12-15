@@ -35,6 +35,8 @@ jest.mock("@/shared/server/actions/pgr/work-units", () => ({
 jest.mock("@/shared/server/actions/pgr/pgr", () => ({
   createPgrAction: jest.fn(),
   updatePgrAction: jest.fn(),
+  // O formulário consulta os PGRs anteriores da empresa para sugerir o responsável (U-14).
+  listPgrAction: jest.fn().mockResolvedValue({ ok: true, data: { rows: [], total: 0 } }),
 }));
 jest.mock("@/app/(protected)/_components/onboarding-tip", () => ({
   OnboardingTip: () => null,

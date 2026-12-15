@@ -74,6 +74,13 @@ const failed = (facts: TrailFacts, ...groups: string[]) =>
  * assinatura; aprovação exigida e ainda não válida para a versão atual → Aguardando aprovação;
  * senão Rascunho. Grupo que decide o estado e falhou → `error`.
  *
+ * Diferença conhecida com o editor do PGR (F8 · P7, revisão P2-5): o §7.3 põe "conferência com
+ * bloqueio" em Em conferência, mas o hub não tem a conferência de preenchimento — ela exige o
+ * snapshot de geração de cada PGR (`getPgrGenerationSnapshot`), uma leitura pesada por empresa
+ * que os fatos da trilha não carregam. Aqui, pendência de preenchimento fica em Rascunho; o
+ * editor (`pgrEmissionView`), que carrega a conferência, mostra Em conferência. Os dois
+ * concordam em todos os outros estados (assinatura e aprovação: mesma regra).
+ *
  * `facts` devem vir já com a conferência da aprovação aplicada (`withApprovalVersion`): parecer
  * favorável não conferido contra a versão atual marca `approval_version` como falha.
  */

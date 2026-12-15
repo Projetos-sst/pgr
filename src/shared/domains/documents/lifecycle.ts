@@ -204,10 +204,10 @@ type SignatureRequestState = "none" | SignatureStatusView;
 /**
  * PGR pelo estado da assinatura (painel e cabeçalho do editor): publicado → Disponível; assinado
  * sem publicação → Assinado (D-1); pedido aberto → Aguardando assinatura. Sem pedido em aberto
- * (nenhum, expirado ou cancelado) → `null`: o editor não tem os fatos da aprovação, e o PGR pode
- * estar aguardando aprovação ou em conferência — só o hub (`pgrDocumentState`, regra de
- * `pgrApprovalStep`) decide entre Rascunho, Aguardando aprovação e Em conferência. Nunca
- * "Rascunho" por falta de dado (revisão P2-3).
+ * (nenhum, expirado ou cancelado) → `null`: só com os fatos da aprovação dá para decidir entre
+ * Rascunho, Aguardando aprovação e Em conferência — no hub, `pgrDocumentState` (regra de
+ * `pgrApprovalStep`); no editor do PGR, `pgrEmissionView` (a mesma regra, mais a conferência de
+ * preenchimento, que o hub não tem). Nunca "Rascunho" por falta de dado (revisão P2-3).
  */
 export function pgrSignatureLifecycle(
   signature: SignatureRequestState,

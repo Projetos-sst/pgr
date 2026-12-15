@@ -146,3 +146,16 @@ describe("returnTo inseguro cai no destino padrão", () => {
     );
   });
 });
+
+describe("empresa editada a partir de uma pendência do PGR (revisão P2-3)", () => {
+  it("returnTo seguro vence a lista; inseguro cai na lista", () => {
+    const back = `/pgr/${ID}?tab=basic`;
+    expect(companyAfterSave({ mode: "update", id: ID, returnTo: back })).toBe(back);
+    expect(
+      companyAfterSave({ mode: "update", id: ID, returnTo: "https://evil.example" }),
+    ).toBe("/companies");
+    expect(companyAfterSave({ mode: "update", id: ID, returnTo: "//evil" })).toBe(
+      "/companies",
+    );
+  });
+});

@@ -213,3 +213,41 @@ it("keeps a legacy unit outside the catalog valid and readable, with a warning o
   expect(legacy.blockingCount).toBe(usual.blockingCount);
   expect(usual.issues.map((i) => i.code)).not.toContain("unit_outside_catalog");
 });
+
+describe("links das pendências levam à aba ou ao cadastro certo (revisão P2-2/P2-3)", () => {
+  const COMPANY = "c1111111-1111-4111-8111-111111111111";
+  const broken = {
+    ...data,
+    pgr: {
+      ...data.pgr,
+      companyName: " ",
+      responsible: null,
+      company: { ...data.pgr.company!, cnpj: "invalid" },
+    },
+    ges: [],
+  };
+  const machines = {
+    ...extras,
+    machines: [{ catalogName: "Serra", safetyMeasures: null } as never],
+  };
+  const hrefOf = (issues: { code: string; href: string }[], code: string) =>
+    issues.find((i) => i.code === code)?.href;
+
+  it("dados da empresa → edição da empresa, voltando à Identificação do PGR", () => {
+    const r = checkPgrReadiness(broken, machines, bands, { companyId: COMPANY });
+    const back = `/companies/${COMPANY}/edit?returnTo=${encodeURIComponent("/pgr/pgr?tab=basic")}`;
+    expect(hrefOf(r.issues, "company_cnpj")).toBe(back);
+    expect(hrefOf(r.issues, "company_name")).toBe(back);
+    expect(hrefOf(r.issues, "responsible")).toBe("/pgr/pgr?tab=basic");
+    expect(hrefOf(r.issues, "no_ges")).toBe("/pgr/pgr?tab=ges");
+    expect(hrefOf(r.issues, "machine_safety_missing")).toBe(
+      `/companies/${COMPANY}/machines`,
+    );
+  });
+
+  it("sem a empresa conhecida, nunca um link que não leva a lugar nenhum: a Identificação", () => {
+    const r = checkPgrReadiness(broken, machines, bands);
+    expect(hrefOf(r.issues, "company_cnpj")).toBe("/pgr/pgr?tab=basic");
+    expect(hrefOf(r.issues, "machine_safety_missing")).toBe("/pgr/pgr?tab=basic");
+  });
+});
