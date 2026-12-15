@@ -37,6 +37,8 @@ export function PgrRevisionsTab({
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // Erro de arquivar fica fora do `<form>` (vale também na leitura, sem formulário).
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const today = new Date().toISOString().slice(0, 10);
@@ -54,14 +56,14 @@ export function PgrRevisionsTab({
   }
 
   function handleArchive(revisionId: string) {
-    setFormError(null);
+    setArchiveError(null);
     startTransition(async () => {
       const res = await archivePgrRevisionAction(pgrId, revisionId);
       if (res.ok) {
         router.refresh();
         return;
       }
-      setFormError(res.error.message);
+      setArchiveError(res.error.message);
     });
   }
 
@@ -97,20 +99,32 @@ export function PgrRevisionsTab({
         </div>
       </div>
 
-      <FormError message={formError} fields={errors} />
+      <FormError message={archiveError} />
 
       {!readOnly ? (
         <form
           onSubmit={handleSubmit}
           className="glass-card grid gap-4 p-6 sm:grid-cols-2"
         >
+          {/* Dentro do `<form>`: os links do resumo levam o foco ao campo (P2-2). */}
+          <div className="empty:hidden sm:col-span-2">
+            <FormError
+              message={formError}
+              fields={errors}
+              focusOnError
+              pending={pending}
+            />
+          </div>
           <label className="flex flex-col gap-1.5">
             <span className="text-text-muted text-xs font-bold tracking-wider uppercase">
               Data da revisão *
             </span>
             <input
+              id="revisedAt"
               type="date"
               name="revisedAt"
+              aria-required="true"
+              aria-invalid={errors.revisedAt ? true : undefined}
               defaultValue={today}
               className={inputClass}
             />
@@ -124,7 +138,9 @@ export function PgrRevisionsTab({
               Notas da revisão
             </span>
             <input
+              id="notes"
               name="notes"
+              aria-invalid={errors.notes ? true : undefined}
               placeholder="Descreva as alterações ou motivos desta revisão…"
               className={inputClass}
             />
