@@ -320,31 +320,38 @@ async function readSafety(tx: FactTx, orgId: string, ids: string[]) {
       const inIds = idList(ids);
       const [plans, catalog, orders, trainings, inspectionRows] = await Promise.all([
         // Plano de ação: a empresa vem da origem (risco → GES, medida → risco → GES, incidente).
+        // Cancelado não conta (mesmo filtro de OS e inspeção).
         sp.execute(sql`
           select x.company_id as "companyId", count(*)::int as "n" from (
             select g.company_id from public.action_plans ap
               join public.risks r on r.id = ap.origin_id and r.org_id = ap.org_id
               join public.ges g on g.id = r.ges_id and g.org_id = ap.org_id
               where ap.org_id = ${orgId} and ap.origin_type = 'risk'
+                and ap.status <> 'cancelled'
             union all
             select g.company_id from public.action_plans ap
               join public.control_measures cm on cm.id = ap.origin_id and cm.org_id = ap.org_id
               join public.risks r on r.id = cm.risk_id and r.org_id = ap.org_id
               join public.ges g on g.id = r.ges_id and g.org_id = ap.org_id
               where ap.org_id = ${orgId} and ap.origin_type = 'control_measure'
+                and ap.status <> 'cancelled'
             union all
             select a.company_id from public.action_plans ap
               join public.accidents a on a.id = ap.origin_id and a.org_id = ap.org_id
               where ap.org_id = ${orgId} and ap.origin_type = 'incident'
+                and ap.status <> 'cancelled'
           ) x where x.company_id in (${inIds}) group by x.company_id
         `),
-        // Catálogo de EPI: da empresa ou geral do escritório (`company_id` nulo).
+        // Catálogo de EPI: só itens do tipo EPI (máquina não conta), da empresa ou gerais do
+        // escritório (`company_id` nulo). O geral vale para todas porque o formulário normal de
+        // EPI oferece "escritório (todas)" como empresa — decisão registrada para o Carlos.
         sp
           .select({ companyId: epiCatalog.companyId, n: countExpr })
           .from(epiCatalog)
           .where(
             and(
               eq(epiCatalog.orgId, orgId),
+              eq(epiCatalog.type, "epi"),
               or(inArray(epiCatalog.companyId, ids), isNull(epiCatalog.companyId)),
             ),
           )

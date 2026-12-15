@@ -211,6 +211,47 @@ const detail = (id: string, userId: string, role: string, tenant?: string) =>
     }
   });
 
+  // Revisão P4 · P2-1: item de máquina não conclui a etapa de EPI. O catálogo geral do
+  // escritório (sem empresa) continua valendo para todas: o formulário oferece essa opção.
+  it("EPI: só itens do tipo EPI contam (da empresa ou gerais); máquina não", async () => {
+    const MACHINE_CATEGORY = "11111111-1111-1111-1111-1111111111c5";
+    await admin`update epi_catalog set company_id = ${I.companyA} where id = ${I.epiCatalogA}`;
+    await admin`insert into categories (id, org_id, type, name)
+      values (${MACHINE_CATEGORY}, 'org_a', 'machine', 'Prensa')`;
+    await admin`insert into epi_catalog (org_id, type, category_id, name, company_id)
+      values ('org_a', 'machine', ${MACHINE_CATEGORY}, 'Prensa 10t', ${X.companyA2})`;
+    try {
+      const a = await as(OWNER, (c) => getCompanyTrail(c, I.companyA));
+      const a2 = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
+      expect(status(a.tracks, "safety.epi")).toBe("done");
+      expect(status(a2.tracks, "safety.epi")).toBe("todo");
+      await admin`update epi_catalog set company_id = null where id = ${I.epiCatalogA}`;
+      const general = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
+      expect(status(general.tracks, "safety.epi")).toBe("done");
+    } finally {
+      await admin`update epi_catalog set company_id = null where id = ${I.epiCatalogA}`;
+      await admin`delete from epi_catalog where category_id = ${MACHINE_CATEGORY}`;
+      await admin`delete from categories where id = ${MACHINE_CATEGORY}`;
+    }
+  });
+
+  // Revisão P4 · Nit-1: plano de ação cancelado não conta (mesmo filtro de OS e inspeção).
+  it("plano de ação cancelado não conclui a etapa; o ativo conclui", async () => {
+    await admin`insert into action_plans
+      (org_id, origin_type, origin_id, what, why, who, "where", how, status)
+      values ('org_a', 'risk', ${I.riskA}, 'Ação fictícia', 'Motivo', 'Equipe', 'Obra',
+              'Como', 'cancelled')`;
+    try {
+      const cancelled = await as(OWNER, (c) => getCompanyTrail(c, I.companyA));
+      expect(status(cancelled.tracks, "safety.action_plan")).toBe("todo");
+      await admin`update action_plans set status = 'planned' where origin_id = ${I.riskA}`;
+      const planned = await as(OWNER, (c) => getCompanyTrail(c, I.companyA));
+      expect(status(planned.tracks, "safety.action_plan")).toBe("done");
+    } finally {
+      await admin`delete from action_plans where origin_id = ${I.riskA}`;
+    }
+  });
+
   it("recorte Escritório: só o PGR publicado conta como documento disponível", async () => {
     const withPublished = await runAsActor(X.owner, () => getOnboardingFacts("org_a"));
     expect(withPublished.counts.publishedPgrs).toBe(1);
