@@ -19,9 +19,8 @@ export default async function RelatoriosPage() {
 
       {!pdfEnabled ? (
         <p className="rounded-card border border-dashed border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-          A geração de PDF ainda não está configurada neste ambiente (
-          <code>GOTENBERG_URL</code>). Os relatórios disponíveis aparecem abaixo e serão
-          gerados assim que o serviço estiver ativo.
+          A geração de PDF está indisponível no momento. Os relatórios aparecem abaixo e
+          poderão ser gerados assim que o serviço voltar; se persistir, avise o suporte.
         </p>
       ) : null}
 

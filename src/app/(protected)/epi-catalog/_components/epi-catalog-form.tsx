@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { epiCatalogInputSchema } from "@/shared/domains/pgr/epi-catalog";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -19,7 +18,12 @@ import {
   uploadEpiCatalogPhotoAction,
   getEpiCatalogPhotoUrlAction,
 } from "@/shared/server/actions/pgr/epi-catalog";
-import type { EpiCatalog, EpiCatalogInput } from "@/shared/domains/pgr/epi-catalog";
+import {
+  epiCatalogInputSchema,
+  type EpiCatalog,
+  type EpiCatalogInput,
+} from "@/shared/domains/pgr/epi-catalog";
+import type { CategoryType } from "@/shared/domains/pgr/validation";
 import { CaField } from "@/shared/integrations/caepi/client/ca-field";
 import type { CaFound } from "@/shared/integrations/caepi/client/use-caepi-validation";
 
@@ -54,14 +58,17 @@ function EpiCatalogFormFields({
   item,
   companies = [],
   initialCompanyId,
+  initialType,
 }: {
   item?: EpiCatalog;
   companies?: CompanyPick[];
   /** Empresa pré-selecionada num item novo (já conferida contra a lista da sessão). */
   initialCompanyId?: string;
+  /** Tipo pré-selecionado num item novo (ex.: "machine" vindo da inspeção, G-24). */
+  initialType?: CategoryType;
 }) {
   const router = useRouter();
-  const [type, setType] = useState<string>(item?.type ?? "");
+  const [type, setType] = useState<string>(item?.type ?? initialType ?? "");
   const [categoryId, setCategoryId] = useState<string>(item?.categoryId ?? "");
   // Controlados por causa do autofill do CAEPI (US1/012): `onFound` escreve
   // fabricante/norma/validade no estado; os quatro campos seguem editáveis.
