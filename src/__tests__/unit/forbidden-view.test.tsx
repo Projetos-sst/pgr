@@ -21,6 +21,15 @@ describe("403 por papel (F8 · P8, G-02)", () => {
     expect(hrefs).not.toContain("/dashboard");
   });
 
+  // Revisão da P8 (P2-2): o item "Minha identidade profissional" aparece para todo client
+  // (sem leitura extra no layout), então o 403 não pode prometer que ele "acompanha" uma
+  // identidade que talvez não exista.
+  it("client: texto neutro, sem prometer identidade profissional", () => {
+    const { container } = render(<ForbiddenView role="client" />);
+
+    expect(container.textContent).not.toMatch(/identidade profissional/i);
+  });
+
   it.each(["owner", "collaborator"])("%s: volta ao painel e diz a quem pedir", (role) => {
     render(<ForbiddenView role={role} />);
 

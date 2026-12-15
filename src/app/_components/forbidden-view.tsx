@@ -20,7 +20,7 @@ export function ForbiddenView({ role }: { role: string | null }) {
         code="403"
         eyebrow="Permissão"
         title="Esta tela é da equipe do escritório"
-        description="Seu acesso é de cliente: aqui você indica quem autoriza os riscos da sua empresa e acompanha a sua identidade profissional. As demais telas são usadas pelo escritório de SST que atende você."
+        description="Seu acesso é de cliente. As telas de gestão são usadas pelo escritório de SST que atende a sua empresa; no início você encontra o que está disponível para você."
         actions={[
           { label: "Ir para o início", href: home },
           {
