@@ -2,7 +2,11 @@ import "server-only";
 
 import { cache } from "react";
 
-import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+import {
+  getCompanyTrailAction,
+  getOnboardingProgressAction,
+  listTrailCompaniesAction,
+} from "@/shared/server/actions/platform/onboarding";
 
 /**
  * Progresso da Trilha de Sucesso memoizado por request (`React.cache`): o layout
@@ -13,3 +17,14 @@ import { getOnboardingProgressAction } from "@/shared/server/actions/platform/on
  * erro. Fora de Server Components (testes em jsdom), `cache` é só repasse.
  */
 export const loadOnboardingProgress = cache(getOnboardingProgressAction);
+
+/**
+ * F8 · P4: lista de empresas e trilha de uma empresa, memoizadas por request com os mesmos
+ * argumentos (`React.cache` compara por valor só primitivos: por isso a página por número).
+ */
+export const loadTrailCompanies = cache((page: number, search?: string) =>
+  listTrailCompaniesAction({ page, search }),
+);
+export const loadCompanyTrail = cache((companyId: string) =>
+  getCompanyTrailAction(companyId),
+);

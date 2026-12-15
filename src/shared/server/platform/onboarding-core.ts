@@ -2,12 +2,33 @@ import "server-only";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as dashboardRepo from "@/shared/db/repositories/dashboard";
+import * as trailRepo from "@/shared/db/repositories/success-trail";
+import type {
+  CompanyTrailFactsResult,
+  CompanyTrailFactsRow,
+  TrailCompanyListParams,
+} from "@/shared/db/repositories/success-trail";
 import { ACCESS_AREAS, allowedAreas } from "@/shared/domains/platform/access-scopes";
 import {
   deriveOnboardingProgress,
   officeTrailViewer,
   type OnboardingProgress,
 } from "@/shared/domains/platform/onboarding";
+import { requiredUuid } from "@/shared/domains/pgr/form-fields";
+import {
+  ACCESS_FACT_GROUP,
+  type TrailViewer,
+} from "@/shared/domains/platform/success-trail";
+import {
+  briefTrack,
+  companyTrailFacts,
+  deriveCompanyTracks,
+  PGR_REF,
+  type TrailTrackBrief,
+  type TrailTrackView,
+} from "@/shared/domains/platform/trail-tracks";
+import { NotFoundError } from "@/shared/errors/not-found-error";
+import type { Paginated } from "@/shared/pagination";
 import { isTeamManagementAvailable } from "@/shared/tenant/plan";
 import { toDomainRole } from "@/shared/tenant/roles";
 
@@ -39,4 +60,108 @@ export async function getOnboardingProgress(
     teamAvailable: isTeamManagementAvailable(ctx.plan) ? 1 : 0,
   };
   return deriveOnboardingProgress({ ...facts, counts }, officeTrailViewer(role, areas));
+}
+
+// ---------------------------------------------------------------------------------------
+// F8 · P4 — recortes Empresa e Serviço
+// ---------------------------------------------------------------------------------------
+
+/** Empresa da lista de `/getting-started`, com o resumo de cada serviço (sem as etapas). */
+export type TrailCompanySummary = {
+  companyId: string;
+  name: string;
+  tracks: TrailTrackBrief[];
+};
+
+/** Trilha completa de uma empresa: serviço PGR (P1–P16) e Medicina (só "Habilitar"). */
+export type CompanyTrail = {
+  companyId: string;
+  name: string;
+  /**
+   * PGR de referência (o publicado mais recente, ou o mais recente), para a conferência de
+   * preenchimento da etapa de assinatura. `null` sem PGR ou com o serviço fora da trilha ativa.
+   */
+  pgrId: string | null;
+  tracks: TrailTrackView[];
+};
+
+type FactsResult = CompanyTrailFactsResult<object>;
+
+function companyTrailOf(
+  ctx: TenantContext,
+  row: CompanyTrailFactsRow,
+  result: FactsResult,
+  optional: boolean,
+): { tracks: TrailTrackView[]; pgrId: string | null } {
+  const role = toDomainRole(ctx.role);
+  const own = result.scopes?.get(row.id) ?? [];
+  // Escopo do colaborador por empresa: sem nenhuma linha de escopo, ele não é restrito.
+  const areas = allowedAreas(
+    role,
+    result.scopeCount === 0 ? [] : own.map((area) => ({ area })),
+  );
+  const isReviewer = row.reviewerUserId === ctx.userId && row.pgrCreatedBy !== ctx.userId;
+  const viewer: TrailViewer = {
+    ...officeTrailViewer(role, areas),
+    reviewerOf: isReviewer ? [row.id] : [],
+  };
+  const facts = companyTrailFacts(row.id, row.reads);
+  const withAccess = result.accessFailed
+    ? { ...facts, failed: [...facts.failed, ACCESS_FACT_GROUP] }
+    : facts;
+  const tracks = deriveCompanyTracks(withAccess, viewer, row.id, { optional });
+  const pgrActive = tracks.find((track) => track.key === "pgr")?.state === "active";
+  return {
+    tracks,
+    pgrId: pgrActive ? (facts.refs?.[PGR_REF] ?? null) : null,
+  };
+}
+
+const memberOf = (ctx: TenantContext) =>
+  toDomainRole(ctx.role) === "owner" ? undefined : ctx.userId;
+
+/**
+ * Empresas visíveis (RLS: tenant da sessão e escopo do colaborador), paginadas, com o resumo
+ * de cada serviço. Núcleo comum da Server Action e da REST `GET /api/v1/onboarding/companies`.
+ */
+export async function listTrailCompanies(
+  ctx: TenantContext,
+  params: TrailCompanyListParams = {},
+): Promise<Paginated<TrailCompanySummary>> {
+  const result = await trailRepo.listTrailCompanyFacts(
+    ctx.tenantId,
+    params,
+    memberOf(ctx),
+  );
+  return {
+    total: result.total,
+    rows: result.rows.map((row) => ({
+      companyId: row.id,
+      name: row.name,
+      tracks: companyTrailOf(ctx, row, result, false).tracks.map(briefTrack),
+    })),
+  };
+}
+
+const companyIdSchema = requiredUuid("Empresa inválida.");
+
+/**
+ * Trilha completa de uma empresa. O `companyId` é só um filtro: empresa inexistente, de outro
+ * tenant ou fora do escopo do colaborador → `NOT_FOUND` (a RLS a esconde). Núcleo comum da
+ * Server Action e da REST `GET /api/v1/onboarding/companies/{id}`.
+ */
+export async function getCompanyTrail(
+  ctx: TenantContext,
+  companyId: string,
+): Promise<CompanyTrail> {
+  const id = companyIdSchema.safeParse(companyId);
+  if (!id.success) throw new NotFoundError();
+  const result = await trailRepo.getCompanyTrailFacts(
+    ctx.tenantId,
+    id.data,
+    memberOf(ctx),
+  );
+  if (!result) throw new NotFoundError();
+  const { row } = result;
+  return { companyId: row.id, name: row.name, ...companyTrailOf(ctx, row, result, true) };
 }
