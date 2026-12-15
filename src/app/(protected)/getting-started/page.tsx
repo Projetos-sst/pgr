@@ -3,11 +3,17 @@ import Link from "next/link";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
 import { getTenantSwitcher } from "@/shared/tenant/switcher";
-import type { OnboardingStepView } from "@/shared/domains/platform/onboarding";
+import type {
+  OnboardingProgress,
+  OnboardingStepView,
+} from "@/shared/domains/platform/onboarding";
+
+import { ListErrorState } from "../_ui/list-error-state";
 
 export const dynamic = "force-dynamic";
 
-function StepCard({ step, idx }: { step: OnboardingStepView; idx: number }) {
+/** `number` é a posição na Trilha inteira: os opcionais continuam a contagem dos essenciais. */
+function StepCard({ step, number }: { step: OnboardingStepView; number: number }) {
   return (
     <div
       className={`glass-panel flex flex-col gap-3 rounded-2xl border p-5 shadow-md transition-all sm:flex-row sm:items-center sm:justify-between ${
@@ -16,13 +22,14 @@ function StepCard({ step, idx }: { step: OnboardingStepView; idx: number }) {
     >
       <div className="flex items-start gap-4">
         <span
+          data-testid="trail-step-number"
           className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
             step.done
               ? "bg-[#5b63f5] text-white shadow-md shadow-[#5b63f5]/30"
               : "bg-[#5b63f5]/15 text-[#5b63f5]"
           }`}
         >
-          {step.done ? "✓" : idx + 1}
+          {step.done ? "✓" : number}
         </span>
         <div>
           <h3 className="text-base font-bold text-[#1b1f2e]">{step.title}</h3>
@@ -47,9 +54,10 @@ function StepCard({ step, idx }: { step: OnboardingStepView; idx: number }) {
       ) : (
         <Link
           href={step.href}
+          aria-label={`Abrir formulário: ${step.title}`}
           className="self-start rounded-xl bg-[#5b63f5] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#5b63f5]/30 transition-all hover:scale-[1.02] hover:bg-[#4a52e3] sm:self-auto"
         >
-          Iniciar Guia →
+          Abrir formulário →
         </Link>
       )}
     </div>
@@ -62,19 +70,6 @@ export default async function PrimeirosPassosPage() {
   const activeOrg = switcher?.options.find((o) => o.isActive);
   const orgName = activeOrg?.name ?? "sua organização";
   const result = await getOnboardingProgressAction();
-
-  const progress = result.ok
-    ? result.data
-    : {
-        total: 0,
-        completed: 0,
-        percent: 0,
-        allDone: false,
-        steps: [] as OnboardingStepView[],
-        bonusSteps: [] as OnboardingStepView[],
-      };
-
-  const bonusDone = progress.bonusSteps.filter((s) => s.done).length;
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -105,6 +100,25 @@ export default async function PrimeirosPassosPage() {
         </div>
       </div>
 
+      {result.ok ? (
+        <TrailProgress progress={result.data} />
+      ) : (
+        <ListErrorState
+          code={result.error.code}
+          title="Não foi possível carregar a Trilha de Sucesso"
+          description="Isso não significa que nenhum passo foi concluído. Tente novamente."
+          retryHref="/getting-started"
+        />
+      )}
+    </div>
+  );
+}
+
+function TrailProgress({ progress }: { progress: OnboardingProgress }) {
+  const bonusDone = progress.bonusSteps.filter((s) => s.done).length;
+
+  return (
+    <>
       {progress.allDone ? (
         <div className="glass-panel flex items-center gap-4 rounded-2xl border border-[#10b981]/30 bg-[#10b981]/10 p-5 shadow-lg">
           <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#10b981] text-lg font-bold text-white shadow-md shadow-[#10b981]/30">
@@ -141,25 +155,29 @@ export default async function PrimeirosPassosPage() {
 
       {/* Passos essenciais — cadeia núcleo do PGR */}
       <div className="flex flex-col gap-3">
-        <span className="text-[11px] font-extrabold tracking-wider text-[#9095ad] uppercase">
+        <span className="text-text-muted text-[11px] font-extrabold tracking-wider uppercase">
           Essenciais
         </span>
         {progress.steps.map((step, idx) => (
-          <StepCard key={step.key} step={step} idx={idx} />
+          <StepCard key={step.key} step={step} number={idx + 1} />
         ))}
       </div>
 
       {/* Passos opcionais — módulos de alto uso fora da cadeia núcleo */}
       {progress.bonusSteps.length > 0 ? (
         <div className="flex flex-col gap-3">
-          <span className="text-[11px] font-extrabold tracking-wider text-[#9095ad] uppercase">
+          <span className="text-text-muted text-[11px] font-extrabold tracking-wider uppercase">
             Opcionais — {bonusDone} de {progress.bonusSteps.length} concluídos
           </span>
           {progress.bonusSteps.map((step, idx) => (
-            <StepCard key={step.key} step={step} idx={idx} />
+            <StepCard
+              key={step.key}
+              step={step}
+              number={progress.steps.length + idx + 1}
+            />
           ))}
         </div>
       ) : null}
-    </div>
+    </>
   );
 }
