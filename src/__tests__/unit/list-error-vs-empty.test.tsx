@@ -5,10 +5,17 @@
  * novamente") e nenhuma mensagem de vazio; com a Action devolvendo vazio, aparece o
  * `EmptyState` (com o CTA quando quem vê pode criar) e nenhum alerta.
  *
- * As Actions são mockadas por módulo com um Proxy: qualquer função exportada vira um
- * `jest.fn` que, sem configuração, devolve falha — cada caso configura só o que a
- * página precisa ler com sucesso.
+ * As Actions são mockadas por módulo (`_helpers/action-mocks`): qualquer função
+ * exportada devolve falha sem configuração — cada caso configura só o que a página
+ * precisa ler com sucesso.
  */
+// Primeiro import: as fábricas de `jest.mock` abaixo usam `mockActionModule`.
+import {
+  ACTION_FAIL as FAIL,
+  actionMock,
+  mockActionModule,
+  resetActionMocks,
+} from "./_helpers/action-mocks";
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
 
@@ -47,28 +54,6 @@ import ServiceOrdersPage from "@/app/(protected)/service-orders/page";
 import VehiclesPage from "@/app/(protected)/vehicles/page";
 import VehicularInspectionsPage from "@/app/(protected)/vehicular-inspections/page";
 import WorkPermitsPage from "@/app/(protected)/work-permits/page";
-
-const FAIL = { ok: false, error: { code: "INTERNAL", message: "falha" } } as const;
-
-function mockActionModule(): Record<string, unknown> {
-  const registry = ((globalThis as Record<string, unknown>).__p10ActionMocks ??=
-    []) as jest.Mock[];
-  const target: Record<string | symbol, unknown> = { __esModule: true };
-  return new Proxy(target, {
-    get(obj, prop) {
-      if (prop in obj) return obj[prop];
-      if (typeof prop === "symbol" || prop === "then") return undefined;
-      // Criada sob demanda (inclusive durante o render): sem configuração, falha.
-      const fn = jest.fn(async () => ({
-        ok: false,
-        error: { code: "INTERNAL", message: "falha" },
-      }));
-      registry.push(fn);
-      obj[prop] = fn;
-      return fn;
-    },
-  }) as Record<string, unknown>;
-}
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn(), replace: jest.fn() }),
@@ -132,9 +117,6 @@ jest.mock("@/shared/server/actions/psychosocial/campaigns", () => mockActionModu
 jest.mock("@/shared/server/actions/psychosocial/risk-factors", () => mockActionModule());
 jest.mock("@/shared/server/actions/platform/scheduling", () => mockActionModule());
 jest.mock("@/shared/server/actions/esocial/events", () => mockActionModule());
-
-type Mocked = Record<string, jest.Mock>;
-const actions = (path: string) => jest.requireMock(path) as Mocked;
 
 const PAGED_EMPTY = { ok: true, data: { rows: [], total: 0 } } as const;
 const LIST_EMPTY = { ok: true, data: [] } as const;
@@ -597,22 +579,13 @@ const CASES: Case[] = [
   },
 ];
 
-function resetActions() {
-  const registry = ((globalThis as Record<string, unknown>).__p10ActionMocks ??
-    []) as jest.Mock[];
-  for (const fn of registry) {
-    fn.mockReset();
-    fn.mockResolvedValue(FAIL);
-  }
-}
-
 function arrange(c: Case, mode: "error" | "empty") {
-  resetActions();
+  resetActionMocks();
   for (const [module, fn, value] of c.ok ?? []) {
-    actions(module)[fn]!.mockResolvedValue(value);
+    actionMock(module, fn).mockResolvedValue(value);
   }
   const [module, fn] = c.target;
-  actions(module)[fn]!.mockResolvedValue(mode === "error" ? FAIL : c.empty);
+  actionMock(module, fn).mockResolvedValue(mode === "error" ? FAIL : c.empty);
 }
 
 describe.each(CASES.map((c) => [c.name, c] as const))("%s — erro ≠ vazio", (_name, c) => {

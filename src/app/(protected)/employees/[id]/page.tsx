@@ -36,6 +36,7 @@ import {
   OccupationalHealthSection,
   type MedicineModuleState,
 } from "./_components/occupational-health-section";
+import { SectionLoadError } from "../../_ui/section-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -188,7 +189,9 @@ export default async function EmployeeDetailPage({
           <DeliverEpi employeeId={employee.id} />
         </div>
 
-        {deliveries.length === 0 ? (
+        {!deliveriesResult.ok ? (
+          <SectionLoadError what="as entregas de EPI" retryHref={`/employees/${id}`} />
+        ) : deliveries.length === 0 ? (
           <p className="glass-card text-text-subtle px-4 py-6 text-center text-sm">
             Nenhuma entrega registrada para este funcionário.
           </p>
@@ -253,11 +256,15 @@ export default async function EmployeeDetailPage({
 
       <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
         <h2 className="text-text text-lg font-semibold">Ficha de EPI</h2>
-        <EpiRecordTable
-          employeeId={employee.id}
-          employeeName={employee.fullName}
-          initial={recordResult.ok ? recordResult.data : { rows: [], total: 0 }}
-        />
+        {recordResult.ok ? (
+          <EpiRecordTable
+            employeeId={employee.id}
+            employeeName={employee.fullName}
+            initial={recordResult.data}
+          />
+        ) : (
+          <SectionLoadError what="a ficha de EPI" retryHref={`/employees/${id}`} />
+        )}
       </section>
 
       <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
@@ -266,7 +273,9 @@ export default async function EmployeeDetailPage({
         </div>
         <RegisterTraining employeeId={employee.id} options={trainingOptions} />
 
-        {trainingRows.length === 0 ? (
+        {!trainingRecordsResult.ok ? (
+          <SectionLoadError what="os treinamentos" retryHref={`/employees/${id}`} />
+        ) : trainingRows.length === 0 ? (
           <p className="glass-card text-text-subtle px-4 py-6 text-center text-sm">
             Nenhum treinamento registrado para este funcionário.
           </p>
@@ -304,7 +313,12 @@ export default async function EmployeeDetailPage({
 
       <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
         <h2 className="text-text text-lg font-semibold">Treinamentos obrigatórios</h2>
-        {complianceRows.length === 0 ? (
+        {!complianceResult.ok ? (
+          <SectionLoadError
+            what="os treinamentos obrigatórios"
+            retryHref={`/employees/${id}`}
+          />
+        ) : complianceRows.length === 0 ? (
           <p className="glass-card text-text-subtle px-4 py-6 text-center text-sm">
             {jobRoleTitle
               ? "A função deste funcionário não tem treinamentos obrigatórios."

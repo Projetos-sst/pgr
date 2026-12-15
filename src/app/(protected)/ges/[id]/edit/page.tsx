@@ -49,7 +49,7 @@ export default async function EditGesPage({
         onboarding={sp.onboarding === "1"}
       />
       <SuggestRisksSection gesId={gesRow.id} />
-      <ExposedEmployeesSection gesId={gesRow.id} />
+      <ExposedEmployeesSection gesId={gesRow.id} retryHref={`/ges/${gesRow.id}/edit`} />
       <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />
     </div>
   );
