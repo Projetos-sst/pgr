@@ -97,7 +97,7 @@ export function PgrRevisionsTab({
         </div>
       </div>
 
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       {!readOnly ? (
         <form

@@ -1,7 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
+import type { z } from "zod";
+
+import { requiredFieldsOf } from "./required-fields";
 
 /**
  * Classe única de campo do sistema (altura, raio, tipografia, foco). Exportada
@@ -40,6 +51,35 @@ function focusField(from: HTMLElement, name: string): boolean {
   return true;
 }
 
+const RequiredFieldsContext = createContext<ReadonlySet<string> | null>(null);
+
+/**
+ * Obrigatórios derivados do schema zod do formulário (§6; G-20, G-39): dentro deste
+ * provedor, `TextField`/`TextAreaField`/`SelectField` mostram "*" e `aria-required`
+ * quando o schema exige o `name` deles — a tela nunca diverge da validação. Um
+ * `required` explícito no campo continua valendo (inclusive `required={false}`).
+ */
+export function RequiredFields({
+  schema,
+  children,
+}: {
+  schema: z.ZodType;
+  children: ReactNode;
+}) {
+  const fields = useMemo(() => requiredFieldsOf(schema), [schema]);
+  return (
+    <RequiredFieldsContext.Provider value={fields}>
+      {children}
+    </RequiredFieldsContext.Provider>
+  );
+}
+
+/** `required` explícito ou, sem ele, o que o schema do `RequiredFields` diz. */
+export function useFieldRequired(name: string, required?: boolean): boolean {
+  const fromSchema = useContext(RequiredFieldsContext);
+  return required ?? fromSchema?.has(name) ?? false;
+}
+
 /**
  * Resumo de erro do formulário (§6, "Validação"). Aparece no topo e, quando o envio
  * falha, **recebe o foco** — o leitor de tela anuncia (`role="alert"`) e quem usa teclado
@@ -68,7 +108,11 @@ export function FormError({
     message || hasList ? JSON.stringify([message, details, fieldEntries]) : "";
 
   useEffect(() => {
-    if (signature) ref.current?.focus();
+    if (!signature) return;
+    // Fora do commit: focar dentro dele dispara um evento discreto no meio de uma
+    // transição (o envio é `startTransition(async …)`) e o React a re-renderiza.
+    const timer = setTimeout(() => ref.current?.focus(), 0);
+    return () => clearTimeout(timer);
   }, [signature]);
 
   if (!signature) return null;
@@ -331,17 +375,18 @@ export function TextField({
   isFullWidth?: boolean;
 }) {
   const controlled = value !== undefined;
+  const isRequired = useFieldRequired(name, required);
   const listId = suggestions ? `${name}-suggestions` : undefined;
   const errorId = useId();
   return (
     <label className={`block ${isFullWidth ? "sm:col-span-full" : ""}`}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel label={label} required={isRequired} />
       <input
         name={name}
         type={type}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
-        aria-required={required ? true : undefined}
+        aria-required={isRequired ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={`${fieldClass} ${isMono ? "font-mono" : ""}`}
         readOnly={readOnly}
@@ -389,17 +434,18 @@ export function TextAreaField({
   isFullWidth?: boolean;
 }) {
   const controlled = value !== undefined;
+  const isRequired = useFieldRequired(name, required);
   const errorId = useId();
   return (
     <label className={`block ${isFullWidth ? "sm:col-span-full" : ""}`}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel label={label} required={isRequired} />
       <textarea
         name={name}
         rows={rows}
         placeholder={placeholder}
         readOnly={readOnly}
         aria-invalid={error ? true : undefined}
-        aria-required={required ? true : undefined}
+        aria-required={isRequired ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className="glass-input text-text placeholder:text-text-subtle rounded-field min-h-[88px] w-full resize-y px-3.5 py-3 text-[13px] outline-none"
         {...(controlled
@@ -437,16 +483,17 @@ export function SelectField({
   isFullWidth?: boolean;
 }) {
   const controlled = value !== undefined;
+  const isRequired = useFieldRequired(name, required);
   const errorId = useId();
   return (
     <label className={`block ${isFullWidth ? "sm:col-span-full" : ""}`}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel label={label} required={isRequired} />
       <span className="relative block">
         <select
           name={name}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
-          aria-required={required ? true : undefined}
+          aria-required={isRequired ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           className={`${fieldClass} appearance-none pr-9 font-semibold disabled:opacity-60`}
           {...(controlled

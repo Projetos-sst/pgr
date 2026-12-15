@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { epiCatalogInputSchema } from "@/shared/domains/pgr/epi-catalog";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -28,6 +29,7 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -48,7 +50,7 @@ type CategoriesStatus = "idle" | "loading" | "loaded" | "error";
 /** Empresa para o select — tipo local (evita importar o repositório no client). */
 type CompanyPick = { id: string; razaoSocial: string };
 
-export function EpiCatalogForm({
+function EpiCatalogFormFields({
   item,
   companies = [],
   initialCompanyId,
@@ -254,7 +256,7 @@ export function EpiCatalogForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       {item?.createdBy ? (
         <p className="text-text-subtle text-xs">
@@ -266,7 +268,6 @@ export function EpiCatalogForm({
         <SelectField
           label="Tipo"
           name="type"
-          required
           value={type}
           onChange={handleTypeChange}
           options={TYPE_OPTIONS}
@@ -276,7 +277,6 @@ export function EpiCatalogForm({
           <SelectField
             label="Categoria"
             name="categoryId"
-            required
             value={categoryId}
             onChange={setCategoryId}
             options={categories}
@@ -330,7 +330,6 @@ export function EpiCatalogForm({
         <TextField
           label="Nome"
           name="name"
-          required
           isFullWidth
           placeholder="Ex.: Capacete de segurança aba frontal"
           defaultValue={item?.name}
@@ -462,5 +461,14 @@ export function EpiCatalogForm({
         />
       </FormActions>
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function EpiCatalogForm(props: Parameters<typeof EpiCatalogFormFields>[0]) {
+  return (
+    <RequiredFields schema={epiCatalogInputSchema}>
+      <EpiCatalogFormFields {...props} />
+    </RequiredFields>
   );
 }

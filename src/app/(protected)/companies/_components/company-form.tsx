@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { companyInputSchema } from "@/shared/domains/pgr/companies";
 import { useState, useTransition, type ChangeEvent, type FormEvent } from "react";
 
 import {
@@ -22,6 +23,7 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -90,7 +92,7 @@ function addressFrom(company?: Company): AddressValue {
   };
 }
 
-export function CompanyForm({
+function CompanyFormFields({
   company,
   logoUrl = null,
   onboarding = false,
@@ -206,13 +208,12 @@ export function CompanyForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       <FormSection title="Identificação">
         <TextField
           label="Razão social"
           name="razaoSocial"
-          required
           isFullWidth
           value={fields.razaoSocial}
           onChange={setField("razaoSocial")}
@@ -241,7 +242,6 @@ export function CompanyForm({
         <SelectField
           label="Grau de Risco (NR-04)"
           name="riskGrade"
-          required
           defaultValue={company?.riskGrade != null ? String(company.riskGrade) : ""}
           options={RISK_GRADE_OPTIONS}
           error={errors.riskGrade}
@@ -379,4 +379,13 @@ function CnpjStatus({
     );
   }
   return null;
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function CompanyForm(props: Parameters<typeof CompanyFormFields>[0]) {
+  return (
+    <RequiredFields schema={companyInputSchema}>
+      <CompanyFormFields {...props} />
+    </RequiredFields>
+  );
 }

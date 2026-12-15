@@ -4,7 +4,7 @@
  * Mudar só o que o usuário digita não rouba o foco de volta.
  */
 import { useState } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
 
@@ -48,7 +48,7 @@ describe("FormError — foco e links (F8 · P10)", () => {
 
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("Não foi possível salvar.");
-    expect(alert).toHaveFocus();
+    await waitFor(() => expect(alert).toHaveFocus());
   });
 
   it("erros por campo viram links que levam o foco ao campo", async () => {
@@ -62,7 +62,7 @@ describe("FormError — foco e links (F8 · P10)", () => {
     await user.click(screen.getByRole("button", { name: "Salvar" }));
 
     const alert = screen.getByRole("alert");
-    expect(alert).toHaveFocus();
+    await waitFor(() => expect(alert).toHaveFocus());
     const link = screen.getByRole("link", { name: "Nome é obrigatório" });
     expect(alert).toContainElement(link);
 
@@ -87,6 +87,7 @@ describe("FormError — foco e links (F8 · P10)", () => {
     const nick = screen.getByRole("textbox", { name: "Apelido" });
     await user.type(nick, "abc");
 
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(nick).toHaveFocus();
     expect(nick).toHaveValue("abc");
   });

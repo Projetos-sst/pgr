@@ -94,7 +94,7 @@ export function RegisterTraining({
       onSubmit={handleSubmit}
       className="glass-card flex w-full max-w-xl flex-col gap-4 p-4"
     >
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
       <SelectField
         label="Treinamento"
         name="trainingId"

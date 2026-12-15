@@ -161,7 +161,7 @@ export function ControlMeasureForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-[22px]">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       <FormSection title="Medida de controle (NR-01)">
         <SelectField

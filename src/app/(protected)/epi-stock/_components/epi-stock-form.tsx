@@ -56,7 +56,7 @@ export function EpiStockForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex max-w-xl flex-col gap-4">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       {isEdit ? (
         <div className="flex flex-col gap-1">

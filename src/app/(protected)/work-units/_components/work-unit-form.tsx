@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { workUnitInputSchema } from "@/shared/domains/pgr/work-units";
 import { useMemo, useState, useTransition, type FormEvent } from "react";
 
 import {
@@ -22,6 +23,7 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -62,7 +64,7 @@ function companyHasAddress(company?: CompanyOption): boolean {
   );
 }
 
-export function WorkUnitForm({
+function WorkUnitFormFields({
   companies,
   workUnit,
   initialCompanyId,
@@ -149,13 +151,12 @@ export function WorkUnitForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       <FormSection title="Identificação">
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={setCompanyId}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
@@ -164,7 +165,6 @@ export function WorkUnitForm({
         <TextField
           label="Nome"
           name="name"
-          required
           defaultValue={workUnit?.name}
           error={errors.name}
         />
@@ -193,7 +193,6 @@ export function WorkUnitForm({
         <TextField
           label="Escopo do Contrato"
           name="description"
-          required
           isFullWidth
           defaultValue={workUnit?.description}
           error={errors.description}
@@ -272,5 +271,14 @@ export function WorkUnitForm({
         />
       </FormActions>
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function WorkUnitForm(props: Parameters<typeof WorkUnitFormFields>[0]) {
+  return (
+    <RequiredFields schema={workUnitInputSchema}>
+      <WorkUnitFormFields {...props} />
+    </RequiredFields>
   );
 }

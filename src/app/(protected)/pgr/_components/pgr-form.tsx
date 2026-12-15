@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { pgrCreateSchema } from "@/shared/domains/pgr/pgr";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type FormEvent } from "react";
 
@@ -21,6 +22,7 @@ import {
 import {
   FieldError,
   FormError,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -54,7 +56,7 @@ const NO_TECHNICIAN: ResponsibleSuggestion = {
   registrationNumber: "",
 };
 
-export function PgrForm({
+function PgrFormFields({
   companies,
   pgr,
   initialCompanyId,
@@ -209,7 +211,7 @@ export function PgrForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       {/* Seção 1: Empresa & Obra */}
       <div className="glass-panel flex flex-col gap-4 rounded-[16px] p-5">
@@ -218,9 +220,8 @@ export function PgrForm({
         </h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField
-            label="Empresa *"
+            label="Empresa"
             name="companyId"
-            required
             value={companyId}
             onChange={selectCompany}
             options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
@@ -265,9 +266,8 @@ export function PgrForm({
         />
         <div className="grid gap-4 sm:grid-cols-2">
           <SelectField
-            label="Tipo de registro profissional *"
+            label="Tipo de registro profissional"
             name="registrationType"
-            required
             value={technician.registrationType}
             onChange={(registrationType) =>
               editTechnician({
@@ -294,18 +294,16 @@ export function PgrForm({
         </h3>
         <div className="grid gap-4 sm:grid-cols-2">
           <TextField
-            label="Data de emissão *"
+            label="Data de emissão"
             name="issuedAt"
             type="date"
-            required
             defaultValue={pgr?.issuedAt}
             error={errors.issuedAt}
           />
           <TextField
-            label="Data de validade *"
+            label="Data de validade"
             name="validUntil"
             type="date"
-            required
             defaultValue={pgr?.validUntil}
             error={errors.validUntil}
           />
@@ -336,5 +334,14 @@ export function PgrForm({
         />
       ) : null}
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function PgrForm(props: Parameters<typeof PgrFormFields>[0]) {
+  return (
+    <RequiredFields schema={pgrCreateSchema}>
+      <PgrFormFields {...props} />
+    </RequiredFields>
   );
 }

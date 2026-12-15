@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 import { useState, useTransition, type FormEvent } from "react";
 
 import {
@@ -26,7 +27,13 @@ import {
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
 
-import { FormActions, FormError, SubmitButton, TextField } from "../../_ui/form";
+import {
+  FormActions,
+  FormError,
+  RequiredFields,
+  SubmitButton,
+  TextField,
+} from "../../_ui/form";
 import { serviceOrderAfterSave } from "../../_ui/after-save";
 
 type Option = { value: string; label: string };
@@ -74,7 +81,7 @@ const SOURCE_LABELS: Record<ServiceOrderItemSource, string> = {
   epi: "EPI",
 };
 
-export function ServiceOrderForm({
+function ServiceOrderFormFields({
   id,
   employees,
   workUnits,
@@ -237,12 +244,10 @@ export function ServiceOrderForm({
     <form onSubmit={onSubmit} className="flex max-w-2xl flex-col gap-4">
       <FormError message={formError} />
 
-      <TextField label="Título" name="title" required defaultValue={initial?.title} />
+      <TextField label="Título" name="title" defaultValue={initial?.title} />
 
       <label className="flex flex-col gap-1">
-        <span className="text-text-muted text-sm font-semibold">
-          Funcionário (opcional)
-        </span>
+        <span className="text-text-muted text-sm font-semibold">Funcionário</span>
         <select
           name="assignedEmployeeId"
           value={employeeId}
@@ -297,11 +302,10 @@ export function ServiceOrderForm({
           label="Data de abertura"
           name="openedAt"
           type="date"
-          required
           defaultValue={initial?.openedAt}
         />
         <TextField
-          label="Prazo (opcional)"
+          label="Prazo"
           name="dueDate"
           type="date"
           defaultValue={initial?.dueDate}
@@ -310,9 +314,12 @@ export function ServiceOrderForm({
 
       {id ? (
         <label className="flex flex-col gap-1">
-          <span className="text-text-muted text-sm font-semibold">Status *</span>
+          <span className="text-text-muted text-sm font-semibold">
+            Status<span className="text-danger"> *</span>
+          </span>
           <select
             name="status"
+            aria-required
             defaultValue={initial?.status ?? "open"}
             className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
           >
@@ -418,5 +425,14 @@ export function ServiceOrderForm({
         onCancel={() => setPendingForm(null)}
       />
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function ServiceOrderForm(props: Parameters<typeof ServiceOrderFormFields>[0]) {
+  return (
+    <RequiredFields schema={serviceOrderCreateSchema}>
+      <ServiceOrderFormFields {...props} />
+    </RequiredFields>
   );
 }

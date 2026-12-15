@@ -101,7 +101,7 @@ export function JobRoleForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} />
 
       <FormSection title="Função">
         <SelectField
