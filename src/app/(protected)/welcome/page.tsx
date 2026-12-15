@@ -1,6 +1,16 @@
 import Link from "next/link";
 import { currentUser } from "@clerk/nextjs/server";
 
+import { isFirstAccess } from "@/shared/domains/platform/first-access";
+import {
+  nextOnboardingStep,
+  type OnboardingProgress,
+} from "@/shared/domains/platform/onboarding";
+import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+import type { ActionResult } from "@/shared/server/result";
+
+import { ListErrorState } from "../_ui/list-error-state";
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -9,12 +19,12 @@ export const dynamic = "force-dynamic";
  * faixa informativa, "Ações rápidas" (3 cards) e "Inovações em segurança" (3 cards,
  * o do meio destacado em indigo).
  *
- * Dados: nome e último acesso vêm do Clerk (reais). Os dois indicadores do hero
- * ("Precisão da IA", "Saúde da modelagem") **não têm fonte no produto** — não há
- * telemetria de acurácia do LLM nem score de modelagem em lugar nenhum do schema —
- * então a estrutura visual do card é preservada com estado honesto ("—" / "Sem
- * dados") em vez de número fabricado. Mesmo motivo para os selos percentuais dos
- * cards de inovação, substituídos por descritores factuais das features.
+ * Dados: nome, último acesso e primeiro acesso vêm do Clerk (reais). F8 · P1 (U-08,
+ * G-05, G-06): no lugar dos dois indicadores sem fonte ("Precisão da IA", "Saúde da
+ * modelagem", que só mostravam "—"), o hero traz o cartão da Trilha de Sucesso com o
+ * progresso e o próximo passo reais. O cartão só aparece para quem pode abrir a Trilha
+ * (staff): para os demais papéis a action responde `FORBIDDEN` e nada é mostrado. Os
+ * selos percentuais dos cards de inovação seguem trocados por descritores factuais.
  */
 const lastAccessFormatter = new Intl.DateTimeFormat("pt-BR", {
   day: "2-digit",
@@ -28,20 +38,28 @@ const lastAccessFormatter = new Intl.DateTimeFormat("pt-BR", {
 const glassCard =
   "rounded-[18px] border border-white/55 bg-white/24 p-[22px] shadow-[0_14px_34px_rgba(50,55,100,0.16),inset_0_1px_1px_rgba(255,255,255,0.85)] saturate-[190%] backdrop-blur-[30px]";
 
-const indicatorCard =
-  "flex flex-col justify-between gap-4 rounded-[20px] border border-white/55 bg-white/24 p-[22px] sm:gap-0 shadow-[0_16px_38px_rgba(50,55,100,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] saturate-[190%] backdrop-blur-[32px] lg:w-[236px]";
+/** Códigos em que o usuário simplesmente não tem a Trilha — não é falha de leitura. */
+const NO_TRAIL_ACCESS = new Set(["FORBIDDEN", "NO_TENANT_CONTEXT", "UNAUTHORIZED"]);
 
-const eyebrow = "mb-3.5 font-mono text-[11px] tracking-[0.16em] text-[#9095ad] uppercase";
+const eyebrow =
+  "mb-3.5 font-mono text-[11px] tracking-[0.16em] text-text-muted uppercase";
 
 const chip =
   "rounded-[9px] border border-white/60 bg-white/40 px-[11px] py-[7px] text-[11px] font-semibold text-text-muted";
 
 export default async function BoasVindasPage() {
-  const user = await currentUser();
+  const [user, trail] = await Promise.all([currentUser(), getOnboardingProgressAction()]);
   const firstName = user?.firstName?.trim();
-  const lastAccess = user?.lastSignInAt
-    ? lastAccessFormatter.format(new Date(user.lastSignInAt))
-    : null;
+  const firstAccess = user
+    ? isFirstAccess({ createdAt: user.createdAt, lastSignInAt: user.lastSignInAt })
+    : false;
+  const lastAccess =
+    !firstAccess && user?.lastSignInAt
+      ? lastAccessFormatter.format(new Date(user.lastSignInAt))
+      : null;
+  const greeting = firstAccess ? "Bem-vindo" : "Bem-vindo de volta";
+  const showTrail = trail.ok || !NO_TRAIL_ACCESS.has(trail.error.code);
+  const trailPending = trail.ok && !trail.data.allDone;
 
   return (
     /* `leading-[normal]` na raiz: o mockup não declara line-height fora dos
@@ -57,12 +75,12 @@ export default async function BoasVindasPage() {
           <h1 className="text-text text-[30px] leading-[1.05] font-extrabold tracking-[-0.025em] sm:text-[38px]">
             {firstName ? (
               <>
-                Bem-vindo de volta,
+                {greeting},
                 <br />
                 {firstName}
               </>
             ) : (
-              "Bem-vindo de volta"
+              greeting
             )}
           </h1>
           {lastAccess ? (
@@ -72,68 +90,7 @@ export default async function BoasVindasPage() {
           ) : null}
         </div>
 
-        <div className="grid gap-[18px] sm:grid-cols-2 lg:flex lg:shrink-0">
-          <div className={indicatorCard}>
-            <span
-              className="bg-primary-ring text-primary flex size-[42px] items-center justify-center rounded-[13px]"
-              aria-hidden
-            >
-              <svg
-                width="21"
-                height="21"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.7"
-              >
-                <rect x="5" y="8" width="14" height="11" rx="2" />
-                <path d="M12 8V5M9 13h.01M15 13h.01" />
-              </svg>
-            </span>
-            <div>
-              <div className="text-primary-strong text-[42px] leading-none font-extrabold tracking-[-0.03em]">
-                —
-              </div>
-              <div className="mt-1 text-[12px] font-semibold text-[#797e96]">
-                Precisão da IA · sem medição
-              </div>
-            </div>
-          </div>
-
-          <div className={indicatorCard}>
-            <div className="flex items-start justify-between gap-2">
-              <span
-                className="bg-primary-ring text-primary flex size-[42px] items-center justify-center rounded-[13px]"
-                aria-hidden
-              >
-                <svg
-                  width="21"
-                  height="21"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.9"
-                >
-                  <path d="M3 12h4l3 7 4-14 3 7h4" />
-                </svg>
-              </span>
-              {/* O mockup traz um selo verde "AO VIVO"; sem telemetria real seria
-                  uma afirmação falsa, então o selo assume o estado honesto. */}
-              <span className="flex items-center gap-[5px] rounded-[20px] bg-white/45 px-[9px] py-1 text-[10px] font-bold tracking-[0.04em] text-[#797e96]">
-                <span className="size-1.5 rounded-full bg-[#b4b8ca]" aria-hidden />
-                SEM DADOS
-              </span>
-            </div>
-            <div>
-              <div className="text-text text-[42px] leading-none font-extrabold tracking-[-0.03em]">
-                —
-              </div>
-              <div className="mt-1 text-[12px] font-semibold text-[#797e96]">
-                Saúde da modelagem · sem medição
-              </div>
-            </div>
-          </div>
-        </div>
+        {showTrail ? <TrailCard trail={trail} /> : null}
       </div>
 
       {/* Faixa informativa */}
@@ -149,50 +106,49 @@ export default async function BoasVindasPage() {
       {/* Ações rápidas */}
       <h2 className={eyebrow}>Ações rápidas</h2>
       <div className="mb-[34px] grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-        {QUICK_ACTIONS.map((action) => (
-          <Link
-            key={action.href}
-            href={action.href}
-            className={`${glassCard} group hover:border-primary/40 flex flex-col gap-3.5 transition-colors`}
-          >
-            <span
-              className={
-                action.solid
-                  ? "bg-primary flex size-[46px] items-center justify-center rounded-[13px] text-white shadow-[0_6px_16px_rgba(91,99,245,0.4)]"
-                  : "bg-primary-ring text-primary flex size-[46px] items-center justify-center rounded-[13px]"
-              }
-              aria-hidden
+        {QUICK_ACTIONS.map((action) => {
+          // Com a Trilha pendente, o destaque é dela (cartão acima), não de "Acessar PGRs".
+          const solid = action.solid && !trailPending;
+          return (
+            <Link
+              key={action.href}
+              href={action.href}
+              className={`${glassCard} group hover:border-primary/40 flex flex-col gap-3.5 transition-colors`}
             >
-              {action.icon}
-            </span>
-            <span>
-              <span className="text-text block text-[16px] font-bold">
-                {action.title}
+              <span
+                className={
+                  solid
+                    ? "bg-primary flex size-[46px] items-center justify-center rounded-[13px] text-white shadow-[0_6px_16px_rgba(91,99,245,0.4)]"
+                    : "bg-primary-ring text-primary flex size-[46px] items-center justify-center rounded-[13px]"
+                }
+                aria-hidden
+              >
+                {action.icon}
               </span>
-              <span className="mt-[3px] block text-[13px] text-[#797e96]">
-                {action.hint}
+              <span>
+                <span className="text-text block text-[16px] font-bold">
+                  {action.title}
+                </span>
+                <span className="mt-[3px] block text-[13px] text-[#797e96]">
+                  {action.hint}
+                </span>
               </span>
-            </span>
-            <span
-              aria-hidden
-              className="text-primary mt-auto flex items-center gap-1.5 text-[13px] font-bold"
-            >
-              Abrir
-              <span className="transition-transform group-hover:translate-x-0.5">→</span>
-            </span>
-          </Link>
-        ))}
+              <span
+                aria-hidden
+                className="text-primary mt-auto flex items-center gap-1.5 text-[13px] font-bold"
+              >
+                Abrir
+                <span className="transition-transform group-hover:translate-x-0.5">
+                  →
+                </span>
+              </span>
+            </Link>
+          );
+        })}
       </div>
 
       {/* Inovações em segurança */}
-      <div className="mb-3.5 flex items-center justify-between gap-4">
-        <h2 className="font-mono text-[11px] tracking-[0.16em] text-[#9095ad] uppercase">
-          Inovações em segurança
-        </h2>
-        <Link href="/getting-started" className="text-primary text-[12px] font-semibold">
-          Ver todas →
-        </Link>
-      </div>
+      <h2 className={eyebrow}>Inovações em segurança</h2>
       <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         <article className={glassCard}>
           <div className="mb-[18px] flex items-start justify-between gap-2">
@@ -305,6 +261,83 @@ export default async function BoasVindasPage() {
         </article>
       </div>
     </div>
+  );
+}
+
+/**
+ * Cartão da Trilha de Sucesso no hero: progresso e próximo passo reais (derivados dos
+ * dados do tenant), ou o estado de erro — nunca um número inventado.
+ */
+function TrailCard({ trail }: { trail: ActionResult<OnboardingProgress> }) {
+  if (!trail.ok) {
+    return (
+      <div className="lg:w-[380px]">
+        <ListErrorState
+          code={trail.error.code}
+          title="Não foi possível carregar a Trilha de Sucesso"
+          description="Isso não significa que nenhum passo foi concluído. Tente novamente."
+          retryHref="/welcome"
+        />
+      </div>
+    );
+  }
+
+  const progress = trail.data;
+  const next = nextOnboardingStep(progress);
+
+  return (
+    <section
+      aria-labelledby="welcome-trail-title"
+      className="flex flex-col gap-4 rounded-[20px] border border-white/55 bg-white/24 p-[22px] shadow-[0_16px_38px_rgba(50,55,100,0.18),inset_0_1px_1px_rgba(255,255,255,0.9)] saturate-[190%] backdrop-blur-[32px] lg:w-[380px]"
+    >
+      <div>
+        <h2
+          id="welcome-trail-title"
+          className="text-primary font-mono text-[11px] tracking-[0.16em] uppercase"
+        >
+          Trilha de Sucesso
+        </h2>
+        <p className="text-text mt-2 text-[15px] font-bold">
+          {progress.completed} de {progress.total} passos essenciais concluídos
+        </p>
+        <div
+          className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-black/5"
+          role="progressbar"
+          aria-label="Progresso da Trilha de Sucesso"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={progress.percent}
+        >
+          <div
+            className="bg-primary h-full rounded-full"
+            style={{ width: `${progress.percent}%` }}
+          />
+        </div>
+      </div>
+
+      {next ? (
+        <>
+          <p className="text-text-muted text-[13px]">
+            Próximo passo: <strong className="text-text">{next.title}</strong>
+          </p>
+          <Link
+            href={next.href}
+            aria-label={`Continuar a Trilha: ${next.title}`}
+            className="btn-primary rounded-card shadow-primary inline-flex w-fit items-center gap-1.5 px-4 py-2.5 text-[13px] font-bold"
+          >
+            Continuar a Trilha →
+          </Link>
+        </>
+      ) : (
+        <p className="text-text-muted text-[13px]">
+          Os passos essenciais da Trilha estão concluídos.
+        </p>
+      )}
+
+      <Link href="/getting-started" className="text-primary text-[13px] font-semibold">
+        Ver a Trilha de Sucesso →
+      </Link>
+    </section>
   );
 }
 

@@ -1,0 +1,194 @@
+/**
+ * F8 · P1 (U-08, G-05, G-06): no primeiro acesso a `/welcome` diz "Bem-vindo" (não "de
+ * volta") e mostra o cartão da Trilha com o próximo passo real; os indicadores vazios
+ * ("—") saem; o link "Ver todas" sob "Inovações" deixa de apontar para a Trilha; quem não
+ * pode abrir a Trilha (FORBIDDEN) não vê o cartão; falha de leitura vira alerta. Fictício.
+ */
+import { render, screen, within } from "@testing-library/react";
+import { currentUser } from "@clerk/nextjs/server";
+
+import WelcomePage from "@/app/(protected)/welcome/page";
+import {
+  FIRST_ACCESS_WINDOW_MS,
+  isFirstAccess,
+} from "@/shared/domains/platform/first-access";
+import {
+  deriveOnboardingProgress,
+  type OnboardingCounts,
+} from "@/shared/domains/platform/onboarding";
+import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+
+jest.mock("@clerk/nextjs/server", () => ({
+  currentUser: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/platform/onboarding", () => ({
+  getOnboardingProgressAction: jest.fn(),
+}));
+
+const mockedUser = currentUser as unknown as jest.Mock;
+const mockedProgress = getOnboardingProgressAction as jest.MockedFunction<
+  typeof getOnboardingProgressAction
+>;
+
+const CREATED = Date.UTC(2026, 11, 1, 12, 0, 0);
+
+function counts(overrides: Partial<OnboardingCounts> = {}): OnboardingCounts {
+  return {
+    companies: 0,
+    employees: 0,
+    workUnits: 0,
+    ges: 0,
+    risks: 0,
+    pgrs: 0,
+    epiCatalogItems: 0,
+    serviceOrders: 0,
+    ...overrides,
+  };
+}
+
+function user(lastSignInAt: number | null) {
+  return { firstName: "Ana", createdAt: CREATED, lastSignInAt };
+}
+
+async function renderPage() {
+  render(await WelcomePage());
+}
+
+describe("isFirstAccess", () => {
+  it("login que acompanha o cadastro (dentro da janela) → primeiro acesso", () => {
+    expect(isFirstAccess({ createdAt: CREATED, lastSignInAt: CREATED + 30_000 })).toBe(
+      true,
+    );
+    expect(isFirstAccess({ createdAt: CREATED, lastSignInAt: null })).toBe(true);
+  });
+
+  it("login depois da janela → o usuário voltou", () => {
+    expect(
+      isFirstAccess({
+        createdAt: CREATED,
+        lastSignInAt: CREATED + FIRST_ACCESS_WINDOW_MS + 1,
+      }),
+    ).toBe(false);
+  });
+
+  it("sem data de criação → não presume primeiro acesso", () => {
+    expect(isFirstAccess({ createdAt: null, lastSignInAt: null })).toBe(false);
+  });
+});
+
+describe("/welcome", () => {
+  beforeEach(() => {
+    mockedUser.mockReset();
+    mockedProgress.mockReset();
+  });
+
+  it("primeiro acesso: 'Bem-vindo' e cartão 'Continuar a Trilha' com o próximo passo real", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 5_000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: deriveOnboardingProgress(counts()),
+    });
+    await renderPage();
+
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading).toHaveTextContent("Bem-vindo,");
+    expect(heading).not.toHaveTextContent(/de volta/);
+    expect(screen.queryByText(/Último acesso/)).not.toBeInTheDocument();
+
+    const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
+    expect(
+      within(card).getByText("0 de 5 passos essenciais concluídos"),
+    ).toBeInTheDocument();
+    expect(within(card).getByText("Cadastrar a primeira empresa")).toBeInTheDocument();
+    expect(
+      within(card).getByRole("link", {
+        name: "Continuar a Trilha: Cadastrar a primeira empresa",
+      }),
+    ).toHaveAttribute("href", "/companies/new?onboarding=1");
+    expect(
+      within(card).getByRole("link", { name: "Ver a Trilha de Sucesso →" }),
+    ).toHaveAttribute("href", "/getting-started");
+  });
+
+  it("os indicadores sem fonte ('—') e o 'Ver todas' sob Inovações saíram", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 5_000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: deriveOnboardingProgress(counts()),
+    });
+    await renderPage();
+
+    expect(screen.queryByText(/Precisão da IA/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Saúde da modelagem/)).not.toBeInTheDocument();
+    expect(screen.queryByText("—")).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ver todas/)).not.toBeInTheDocument();
+  });
+
+  it("usuário que voltou: 'Bem-vindo de volta' com o último acesso", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: deriveOnboardingProgress(counts({ companies: 1 })),
+    });
+    await renderPage();
+
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Bem-vindo de volta,",
+    );
+    expect(screen.getByText(/Último acesso/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Continuar a Trilha: Cadastrar um funcionário" }),
+    ).toHaveAttribute("href", "/employees/new?onboarding=1");
+  });
+
+  it("essenciais concluídos: sem 'Continuar', com o link para a Trilha", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 3 * 24 * 3600 * 1000));
+    mockedProgress.mockResolvedValue({
+      ok: true,
+      data: deriveOnboardingProgress(
+        counts({ companies: 1, employees: 1, ges: 1, risks: 1, pgrs: 1 }),
+      ),
+    });
+    await renderPage();
+
+    const card = screen.getByRole("region", { name: "Trilha de Sucesso" });
+    expect(
+      within(card).queryByRole("link", { name: /Continuar a Trilha/ }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(card).getByText("Os passos essenciais da Trilha estão concluídos."),
+    ).toBeInTheDocument();
+  });
+
+  it("sem acesso à Trilha (FORBIDDEN, ex.: papel client): nenhum cartão nem link para ela", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 5_000));
+    mockedProgress.mockResolvedValue({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "Acesso restrito" },
+    });
+    await renderPage();
+
+    expect(screen.queryByRole("region", { name: "Trilha de Sucesso" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("link", { name: /Trilha/ })).toBeNull();
+  });
+
+  it("falha de leitura: alerta com Tentar novamente (erro ≠ vazio)", async () => {
+    mockedUser.mockResolvedValue(user(CREATED + 5_000));
+    mockedProgress.mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "falha" },
+    });
+    await renderPage();
+
+    const alert = screen.getByRole("alert");
+    expect(
+      within(alert).getByText(/Não foi possível carregar a Trilha/),
+    ).toBeInTheDocument();
+    expect(within(alert).getByRole("link", { name: "Tentar novamente" })).toHaveAttribute(
+      "href",
+      "/welcome",
+    );
+    expect(screen.queryByText(/passos essenciais concluídos/)).toBeNull();
+  });
+});
