@@ -12,10 +12,90 @@ import { ListErrorState } from "../_ui/list-error-state";
 
 export const dynamic = "force-dynamic";
 
-/** `number` é a posição na Trilha inteira: os opcionais continuam a contagem dos essenciais. */
-function StepCard({ step, number }: { step: OnboardingStepView; number: number }) {
+function stepTitles(keys: readonly string[], all: readonly OnboardingStepView[]): string {
+  return keys.map((key) => all.find((s) => s.key === key)?.title ?? key).join(", ");
+}
+
+/**
+ * Ação (ou motivo de não haver ação) de um passo pendente. Só `todo` tem link para o
+ * formulário: quem não pode concluir o passo vê "Aguardando…", sem botão (princípio 5);
+ * passo bloqueado mostra o pré-requisito; falha de leitura mostra "Tentar novamente".
+ */
+function StepAction({
+  step,
+  all,
+}: {
+  step: OnboardingStepView;
+  all: readonly OnboardingStepView[];
+}) {
+  const pill =
+    "self-start rounded-full border px-3.5 py-1 text-xs font-bold sm:self-auto sm:text-right";
+  switch (step.status) {
+    case "done":
+      return (
+        <span className={`${pill} border-[#5b63f5]/30 bg-[#5b63f5]/10 text-[#5b63f5]`}>
+          ✓ Concluído
+        </span>
+      );
+    case "todo":
+      return step.cta ? (
+        <Link
+          href={step.cta.href}
+          aria-label={`${step.cta.label}: ${step.title}`}
+          className="self-start rounded-xl bg-[#5b63f5] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#5b63f5]/30 transition-all hover:scale-[1.02] hover:bg-[#4a52e3] sm:self-auto"
+        >
+          {step.cta.label} →
+        </Link>
+      ) : null;
+    case "waiting":
+      return (
+        <span className={`${pill} border-amber-300 bg-amber-50 text-amber-800`}>
+          {step.reason}
+        </span>
+      );
+    case "blocked":
+      return (
+        <span className={`${pill} text-text-muted border-black/10 bg-black/5`}>
+          Depende de: {stepTitles(step.blockedBy ?? [], all)}
+        </span>
+      );
+    case "not_applicable":
+      return (
+        <span className={`${pill} text-text-muted border-black/10 bg-black/5`}>
+          Não se aplica{step.reason ? ` — ${step.reason}` : ""}
+        </span>
+      );
+    case "error":
+      return (
+        <span
+          role="alert"
+          className="flex flex-col items-start gap-1 text-xs sm:items-end"
+        >
+          <span className="font-semibold text-red-800">{step.reason}</span>
+          <Link href="/getting-started" className="font-bold text-red-800 underline">
+            Tentar novamente
+          </Link>
+        </span>
+      );
+    case "restricted":
+      return null;
+  }
+}
+
+/** `number` é a posição na Trilha visível: os opcionais continuam a contagem dos essenciais. */
+function StepCard({
+  step,
+  number,
+  all,
+}: {
+  step: OnboardingStepView;
+  number: number;
+  all: readonly OnboardingStepView[];
+}) {
   return (
     <div
+      data-testid={`trail-step-${step.key}`}
+      data-status={step.status}
       className={`glass-panel flex flex-col gap-3 rounded-2xl border p-5 shadow-md transition-all sm:flex-row sm:items-center sm:justify-between ${
         step.done ? "border-[#5b63f5]/20 bg-[#5b63f5]/5" : "border-white/60"
       }`}
@@ -47,19 +127,7 @@ function StepCard({ step, number }: { step: OnboardingStepView; number: number }
         </div>
       </div>
 
-      {step.done ? (
-        <span className="rounded-full border border-[#5b63f5]/30 bg-[#5b63f5]/10 px-3.5 py-1 text-xs font-bold text-[#5b63f5]">
-          ✓ Concluído
-        </span>
-      ) : (
-        <Link
-          href={step.href}
-          aria-label={`Abrir formulário: ${step.title}`}
-          className="self-start rounded-xl bg-[#5b63f5] px-4 py-2 text-xs font-bold text-white shadow-md shadow-[#5b63f5]/30 transition-all hover:scale-[1.02] hover:bg-[#4a52e3] sm:self-auto"
-        >
-          Abrir formulário →
-        </Link>
-      )}
+      <StepAction step={step} all={all} />
     </div>
   );
 }
@@ -115,7 +183,12 @@ export default async function PrimeirosPassosPage() {
 }
 
 function TrailProgress({ progress }: { progress: OnboardingProgress }) {
-  const bonusDone = progress.bonusSteps.filter((s) => s.done).length;
+  const all = [...progress.steps, ...progress.bonusSteps];
+  // Passo fora da área de acesso do colaborador não aparece (§3.3, regra 6).
+  const steps = progress.steps.filter((s) => s.status !== "restricted");
+  const bonusSteps = progress.bonusSteps.filter((s) => s.status !== "restricted");
+  const restricted = all.length - steps.length - bonusSteps.length;
+  const bonusDone = bonusSteps.filter((s) => s.done).length;
 
   return (
     <>
@@ -129,8 +202,10 @@ function TrailProgress({ progress }: { progress: OnboardingProgress }) {
               Tudo pronto! Os passos essenciais estão concluídos.
             </h2>
             <p className="mt-0.5 text-xs font-medium text-[#3d4258]">
-              Sua organização já tem a cadeia completa do PGR cadastrada.{" "}
-              {bonusDone < progress.bonusSteps.length
+              {restricted > 0
+                ? "Os passos essenciais dentro do seu acesso estão concluídos."
+                : "Sua organização já tem a cadeia completa do PGR cadastrada."}{" "}
+              {bonusDone < bonusSteps.length
                 ? "Os passos opcionais abaixo cobrem outros módulos de alto uso."
                 : "Você também concluiu os passos opcionais — bom trabalho."}
             </p>
@@ -158,25 +233,35 @@ function TrailProgress({ progress }: { progress: OnboardingProgress }) {
         <span className="text-text-muted text-[11px] font-extrabold tracking-wider uppercase">
           Essenciais
         </span>
-        {progress.steps.map((step, idx) => (
-          <StepCard key={step.key} step={step} number={idx + 1} />
+        {steps.map((step, idx) => (
+          <StepCard key={step.key} step={step} number={idx + 1} all={all} />
         ))}
       </div>
 
       {/* Passos opcionais — módulos de alto uso fora da cadeia núcleo */}
-      {progress.bonusSteps.length > 0 ? (
+      {bonusSteps.length > 0 ? (
         <div className="flex flex-col gap-3">
           <span className="text-text-muted text-[11px] font-extrabold tracking-wider uppercase">
-            Opcionais — {bonusDone} de {progress.bonusSteps.length} concluídos
+            Opcionais — {bonusDone} de {bonusSteps.length} concluídos
           </span>
-          {progress.bonusSteps.map((step, idx) => (
+          {bonusSteps.map((step, idx) => (
             <StepCard
               key={step.key}
               step={step}
-              number={progress.steps.length + idx + 1}
+              number={steps.length + idx + 1}
+              all={all}
             />
           ))}
         </div>
+      ) : null}
+
+      {restricted > 0 ? (
+        <p className="text-text-muted text-xs font-medium">
+          {restricted === 1
+            ? "1 passo da Trilha está fora do seu acesso."
+            : `${restricted} passos da Trilha estão fora do seu acesso.`}{" "}
+          Se precisar deles, fale com o administrador do escritório.
+        </p>
       ) : null}
     </>
   );

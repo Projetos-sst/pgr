@@ -25,6 +25,7 @@ import {
   ToolbarSelect,
 } from "../_ui/data-list";
 import { EmptyState, PageHeader } from "../_ui/list";
+import { OnboardingTip } from "../_components/onboarding-tip";
 import { CompanyIcon } from "./_components/company-icon";
 import { DeleteCompany } from "./_components/delete-company";
 import { CompanyServicesSummary } from "./_components/service-status";
@@ -64,7 +65,12 @@ const UF_OPTIONS = [
   "TO",
 ].map((uf) => ({ value: uf, label: uf }));
 
-type SearchParams = Promise<{ search?: string; state?: string; page?: string }>;
+type SearchParams = Promise<{
+  search?: string;
+  state?: string;
+  page?: string;
+  onboarding?: string;
+}>;
 
 export default async function CompaniesPage({
   searchParams,
@@ -91,6 +97,7 @@ export default async function CompaniesPage({
         title="Empresas"
         description={`Empresas-cliente do escritório — ${total} cadastrada(s)`}
       />
+      <OnboardingTip stepKey="service_enabled" show={sp.onboarding === "1"} />
 
       <ListCard>
         <ListToolbar>
