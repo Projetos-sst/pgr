@@ -64,6 +64,21 @@ export async function getOnboardingProgress(
   return deriveOnboardingProgress({ ...facts, counts }, officeTrailViewer(role, areas));
 }
 
+/** Badge do header da Trilha: aparece enquanto o escritório não tem documento disponível. */
+export type OfficeTrailBadge = { show: boolean };
+
+/**
+ * Badge do header (revisão da P4, P2-5). O layout protegido roda em toda navegação: lê só se
+ * há documento disponível (uma consulta, um savepoint), nunca o progresso inteiro — a equipe e
+ * o resto do recorte Escritório ficam para a página. Falha de leitura mantém o badge (nunca
+ * "concluído"). Núcleo da Server Action `getOfficeTrailBadgeAction` (gate de staff: `client`
+ * não recebe badge).
+ */
+export async function getOfficeTrailBadge(ctx: TenantContext): Promise<OfficeTrailBadge> {
+  const read = await dashboardRepo.readOfficeDocumentAvailable(ctx.tenantId);
+  return { show: !(read.ok && read.value) };
+}
+
 // ---------------------------------------------------------------------------------------
 // F8 · P4 — recortes Empresa e Serviço
 // ---------------------------------------------------------------------------------------

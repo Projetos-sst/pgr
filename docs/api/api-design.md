@@ -47,7 +47,10 @@ Atualizado conforme o código em `src/shared/server/actions/` e `src/app/api/`.
    A etapa `pgr.approval` segue o gate da assinatura: no detalhe, o parecer favorável é conferido
    contra a versão atual do PGR (`stale` → "Aprovação desatualizada", ator `reviewer`); na lista,
    que não confere a versão, ele fica `error` (não verificado), nunca concluído; parecer
-   rejeitado → ator `author` (o elaborador corrige o PGR).
+   rejeitado → ator `author` (o elaborador corrige o PGR). O badge do header (layout, toda
+   navegação) usa só a Server Action `getOfficeTrailBadgeAction` (`{show}`: há PGR publicado ou
+   PCMSO assinado vigente?, uma consulta), não o progresso inteiro; sem REST própria — a mesma
+   informação está na etapa `first_document` de `GET /api/v1/onboarding`.
 
 ### Endpoints HTTP de verdade (Route Handlers)
 

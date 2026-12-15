@@ -38,7 +38,7 @@ import {
   workUnits,
 } from "../schema";
 import { withOrg } from "../with-org";
-import { readFactGroup } from "./fact-group";
+import { readFactGroup, type FactRead } from "./fact-group";
 import { getTrainingDueSummary } from "./training-compliance";
 import {
   fillActionPlansByLevel,
@@ -89,6 +89,58 @@ async function computeCoreKpis(tx: Tx, orgId: string): Promise<DashboardKpis> {
   };
 }
 
+/** PGR publicado: documento disponível (rascunho e só assinado não contam — D-1). */
+const publishedPgrWhere = (orgId: string) =>
+  and(eq(pgr.orgId, orgId), isNotNull(pgr.publishedAt));
+
+/** PCMSO assinado vigente: nenhum outro assinado o substituiu. */
+function currentSignedPcmsoWhere(tx: Tx, orgId: string) {
+  const replacement = alias(pcmsoSignedDocuments, "replacement");
+  return and(
+    eq(pcmsoSignedDocuments.orgId, orgId),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(replacement)
+        .where(
+          and(
+            eq(replacement.orgId, pcmsoSignedDocuments.orgId),
+            eq(replacement.replacesId, pcmsoSignedDocuments.id),
+          ),
+        ),
+    ),
+  );
+}
+
+/**
+ * Badge do header da Trilha (F8 · P4, revisão P2-5): o escritório já tem um documento
+ * disponível — PGR publicado ou PCMSO assinado vigente? Roda em TODA navegação autenticada
+ * (layout protegido), então é só isto: uma consulta (`exists … or exists …`) num savepoint da
+ * transação `withOrg` (tenant + ator: as policies `*_actor_scope` valem). Mesmo critério do
+ * grupo `documents` de `getOnboardingFacts`. Falha → `ok:false`, nunca `false`/`true`.
+ */
+export async function readOfficeDocumentAvailable(
+  orgId: string,
+): Promise<FactRead<boolean>> {
+  return withOrg(orgId, async (tx) => {
+    const t = tx as Tx;
+    return readFactGroup(t, "documents", async (sp) => {
+      const published = sp
+        .select({ one: sql`1` })
+        .from(pgr)
+        .where(publishedPgrWhere(orgId));
+      const pcmso = sp
+        .select({ one: sql`1` })
+        .from(pcmsoSignedDocuments)
+        .where(currentSignedPcmsoWhere(sp, orgId));
+      const rows = (await sp.execute(
+        sql`select (exists (${published}) or exists (${pcmso})) as "available"`,
+      )) as unknown as { available: boolean }[];
+      return rows[0]?.available === true;
+    });
+  });
+}
+
 /**
  * Fatos da Trilha de Sucesso — recorte Escritório (`/getting-started`, `/welcome` e o
  * badge do header). Só `count(*)` simples, sem as agregações do dashboard, porque roda em
@@ -134,31 +186,12 @@ export async function getOnboardingFacts(
       return { epiCatalogItems: count(catalog), serviceOrders: count(orders) };
     });
     const documents = await readFactGroup(t, "documents", async (sp) => {
-      const replacement = alias(pcmsoSignedDocuments, "replacement");
       const [published, pcmso] = await Promise.all([
-        sp
-          .select({ n: countExpr })
-          .from(pgr)
-          .where(and(eq(pgr.orgId, orgId), isNotNull(pgr.publishedAt))),
+        sp.select({ n: countExpr }).from(pgr).where(publishedPgrWhere(orgId)),
         sp
           .select({ n: countExpr })
           .from(pcmsoSignedDocuments)
-          .where(
-            and(
-              eq(pcmsoSignedDocuments.orgId, orgId),
-              notExists(
-                sp
-                  .select({ one: sql`1` })
-                  .from(replacement)
-                  .where(
-                    and(
-                      eq(replacement.orgId, pcmsoSignedDocuments.orgId),
-                      eq(replacement.replacesId, pcmsoSignedDocuments.id),
-                    ),
-                  ),
-              ),
-            ),
-          ),
+          .where(currentSignedPcmsoWhere(sp, orgId)),
       ]);
       return { publishedPgrs: count(published), currentSignedPcmsos: count(pcmso) };
     });

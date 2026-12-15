@@ -5,8 +5,7 @@ import { headers } from "next/headers";
 import { NoTenantContextError, UnauthorizedError } from "@/shared/auth/errors";
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";
 import { getOwnAccessAreasAction } from "@/shared/server/actions/platform/access-scopes";
-import { showOfficeTrailBadge } from "@/shared/domains/platform/onboarding";
-import { loadOnboardingProgress } from "@/shared/server/platform/onboarding-progress";
+import { loadOfficeTrailBadge } from "@/shared/server/platform/onboarding-progress";
 
 import { TenantSwitcher } from "../_components/tenant-switcher";
 import { UserProfilePill } from "./_components/user-profile-pill";
@@ -40,9 +39,10 @@ export default async function ProtectedLayout({
 
   // Badge da Trilha de Sucesso (recorte Escritório, D-11): some sozinho quando o
   // escritório tem o primeiro documento disponível — PGR publicado ou PCMSO assinado
-  // vigente (sem flag persistida; `client` recebe `ok:false`, sem badge).
-  const onboarding = await loadOnboardingProgress();
-  const showOnboardingBadge = onboarding.ok && showOfficeTrailBadge(onboarding.data);
+  // vigente (sem flag persistida; `client` recebe `ok:false`, sem badge). Roda em toda
+  // navegação: lê só isso (uma consulta), nunca o progresso inteiro da Trilha.
+  const badge = await loadOfficeTrailBadge();
+  const showOnboardingBadge = badge.ok && badge.data.show;
   const accessAreas = await getOwnAccessAreasAction();
   const areas = accessAreas.ok ? accessAreas.data : [];
 

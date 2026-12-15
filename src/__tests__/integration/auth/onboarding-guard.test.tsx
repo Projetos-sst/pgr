@@ -40,6 +40,7 @@ jest.mock("@/shared/server/actions/platform/onboarding", () => ({
     ok: true,
     data: { allDone: true, tracks: [] },
   })),
+  getOfficeTrailBadgeAction: jest.fn(async () => ({ ok: true, data: { show: false } })),
 }));
 
 jest.mock("@/shared/server/actions/platform/access-scopes", () => ({

@@ -5,9 +5,11 @@ import type { Paginated } from "@/shared/pagination";
 import { officeAction } from "@/shared/server/office-action";
 import {
   getCompanyTrail,
+  getOfficeTrailBadge,
   getOnboardingProgress,
   listTrailCompanies,
   type CompanyTrail,
+  type OfficeTrailBadge,
   type TrailCompanySummary,
 } from "@/shared/server/platform/onboarding-core";
 import type { ActionResult } from "@/shared/server/result";
@@ -16,6 +18,16 @@ export async function getOnboardingProgressAction(): Promise<
   ActionResult<OnboardingProgress>
 > {
   return officeAction("platform.onboarding.progress", getOnboardingProgress);
+}
+
+/**
+ * F8 · P4 (revisão P2-5): badge do header — só "há documento disponível?", em toda navegação.
+ * O progresso inteiro da Trilha fica para a página.
+ */
+export async function getOfficeTrailBadgeAction(): Promise<
+  ActionResult<OfficeTrailBadge>
+> {
+  return officeAction("platform.onboarding.badge", getOfficeTrailBadge);
 }
 
 /** F8 · P4: empresas visíveis com o resumo da trilha de cada serviço (paginado). */
