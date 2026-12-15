@@ -211,7 +211,7 @@ function PgrFormFields({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-6">
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       {/* Seção 1: Empresa & Obra */}
       <div className="glass-panel flex flex-col gap-4 rounded-[16px] p-5">

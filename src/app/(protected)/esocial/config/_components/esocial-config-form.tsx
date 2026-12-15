@@ -153,7 +153,7 @@ export function EsocialConfigForm({
         </button>
       </div>
 
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <div className="grid gap-5 lg:grid-cols-[1.5fr_1fr] lg:items-start">
         {/* LEFT — forms */}

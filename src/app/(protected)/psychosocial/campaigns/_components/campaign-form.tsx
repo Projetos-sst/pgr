@@ -97,7 +97,7 @@ export function CampaignForm({
 
   return (
     <form onSubmit={onSubmit} className="flex max-w-2xl flex-col gap-4">
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
       <TextField
         label="Nome da campanha"
         name="name"

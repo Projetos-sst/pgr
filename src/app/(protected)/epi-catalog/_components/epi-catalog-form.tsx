@@ -263,7 +263,7 @@ function EpiCatalogFormFields({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       {item?.createdBy ? (
         <p className="text-text-subtle text-xs">

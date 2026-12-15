@@ -142,7 +142,7 @@ function ActionPlanFormFields({
 
   return (
     <form onSubmit={onSubmit} className="flex max-w-2xl flex-col gap-5">
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <section className="glass-card grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
         {id ? (

@@ -205,9 +205,10 @@ describe("G-20: erro por campo no plano de ação", () => {
       fireEvent.submit(container.querySelector("form")!);
     });
 
-    const summary = screen.getByRole("alert");
-    await waitFor(() => expect(summary).toHaveFocus());
+    // Com `focusOnError` o resumo anuncia pelo foco, sem `role="alert"` (um anúncio só).
     const link = screen.getByRole("link", { name: "Selecione a origem do plano." });
+    const summary = link.closest("[tabindex]");
+    await waitFor(() => expect(summary).toHaveFocus());
     fireEvent.click(link);
     expect(container.querySelector('select[name="originId"]')).toHaveFocus();
   });
@@ -250,6 +251,6 @@ describe("G-20: erro por campo no plano de ação", () => {
     const what = screen.getByRole("textbox", { name: /O quê/ });
     expect(what).toHaveAttribute("aria-invalid", "true");
     expect(within(what.closest("label")!).getByText("O quê é obrigatório")).toBeTruthy();
-    expect(screen.getByRole("alert")).toHaveTextContent("Quem é obrigatório");
+    expect(screen.getByRole("link", { name: "Quem é obrigatório" })).toBeTruthy();
   });
 });

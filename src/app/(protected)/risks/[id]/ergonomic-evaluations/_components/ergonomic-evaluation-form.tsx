@@ -138,7 +138,7 @@ export function ErgonomicEvaluationForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-[22px]">
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação da avaliação">
         <TextField

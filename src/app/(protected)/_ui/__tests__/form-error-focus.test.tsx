@@ -1,10 +1,11 @@
 /**
- * F8 · P10 (§6, "Validação"): o resumo de erro recebe o foco quando o envio falha,
- * anuncia com `role="alert"` e lista os erros por campo como links que levam ao campo.
- * Mudar só o que o usuário digita não rouba o foco de volta.
+ * F8 · P10 (§6, "Validação"): com `focusOnError`, o resumo de erro recebe o foco depois
+ * de um envio que falhou — nunca na montagem — e lista os erros por campo como links
+ * que levam ao campo. Um mecanismo de anúncio só: foco (sem `role="alert"`) quando
+ * `focusOnError` está ligado; `role="alert"` sem foco no padrão (formulários fora da P10).
  */
-import { useState } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { useState, useTransition } from "react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { z } from "zod";
 
@@ -12,21 +13,29 @@ import { FormError, SelectField, TextAreaField, TextField } from "../form";
 import { requiredFieldsOf } from "../required-fields";
 import { companyInputSchema } from "@/shared/domains/pgr/companies";
 
-function DemoForm({
-  fail,
-}: {
-  fail: { message?: string; fields?: Record<string, string> };
-}) {
-  const [error, setError] = useState<typeof fail | null>(null);
+type Failure = { message?: string; fields?: Record<string, string> };
+
+/** Formulário como os da P10: envio assíncrono num `startTransition`. */
+function DemoForm({ fail, initial }: { fail: Failure; initial?: Failure }) {
+  const [error, setError] = useState<Failure | null>(initial ?? null);
   const [text, setText] = useState("");
+  const [pending, startTransition] = useTransition();
   return (
     <form
       onSubmit={(event) => {
         event.preventDefault();
-        setError({ ...fail });
+        startTransition(async () => {
+          await Promise.resolve();
+          setError({ ...fail });
+        });
       }}
     >
-      <FormError message={error?.message} fields={error?.fields} />
+      <FormError
+        message={error?.message}
+        fields={error?.fields}
+        focusOnError
+        pending={pending}
+      />
       <TextField label="Nome" name="name" required error={error?.fields?.name} />
       <TextField label="Apelido" name="nick" value={text} onChange={setText} />
       <button type="submit">Salvar</button>
@@ -34,21 +43,75 @@ function DemoForm({
   );
 }
 
+const summary = (text: string) =>
+  screen.getByText(text).closest("[tabindex]") as HTMLElement;
+const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
 describe("FormError — foco e links (F8 · P10)", () => {
   it("sem erro não renderiza nada", () => {
-    render(<FormError message={null} />);
-    expect(screen.queryByRole("alert")).toBeNull();
+    const { container } = render(<FormError message={null} focusOnError />);
+    expect(container).toBeEmptyDOMElement();
   });
 
-  it("ao falhar o envio, o resumo recebe o foco", async () => {
+  it("ao falhar o envio, o resumo recebe o foco (sem role=alert: um anúncio só)", async () => {
     const user = userEvent.setup();
     render(<DemoForm fail={{ message: "Não foi possível salvar." }} />);
 
     await user.click(screen.getByRole("button", { name: "Salvar" }));
 
-    const alert = screen.getByRole("alert");
-    expect(alert).toHaveTextContent("Não foi possível salvar.");
-    await waitFor(() => expect(alert).toHaveFocus());
+    await waitFor(() => expect(summary("Não foi possível salvar.")).toHaveFocus());
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(summary("Não foi possível salvar.")).toHaveAttribute("tabindex", "-1");
+  });
+
+  it("o mesmo erro no segundo envio devolve o foco ao resumo", async () => {
+    const user = userEvent.setup();
+    render(<DemoForm fail={{ message: "Não foi possível salvar." }} />);
+    const button = screen.getByRole("button", { name: "Salvar" });
+
+    await user.click(button);
+    await waitFor(() => expect(summary("Não foi possível salvar.")).toHaveFocus());
+
+    await user.click(button);
+    expect(button).toHaveFocus();
+    await waitFor(() => expect(summary("Não foi possível salvar.")).toHaveFocus());
+  });
+
+  it("erro presente na montagem não rouba o foco", async () => {
+    render(
+      <>
+        <button type="button" autoFocus>
+          Outro
+        </button>
+        <DemoForm fail={{}} initial={{ message: "Erro do servidor." }} />
+      </>,
+    );
+    await tick();
+    expect(screen.getByRole("button", { name: "Outro" })).toHaveFocus();
+  });
+
+  it("sem focusOnError (padrão de sempre): role=alert e o foco nunca se move", async () => {
+    function Plain() {
+      const [message, setMessage] = useState<string | null>("Erro inicial.");
+      return (
+        <>
+          <FormError message={message} />
+          <button type="button" onClick={() => setMessage("Outro erro.")}>
+            Trocar
+          </button>
+        </>
+      );
+    }
+    const user = userEvent.setup();
+    render(<Plain />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Erro inicial.");
+    expect(screen.getByRole("alert")).not.toHaveAttribute("tabindex");
+
+    const button = screen.getByRole("button", { name: "Trocar" });
+    await user.click(button);
+    await tick();
+    expect(screen.getByRole("alert")).toHaveTextContent("Outro erro.");
+    expect(button).toHaveFocus();
   });
 
   it("erros por campo viram links que levam o foco ao campo", async () => {
@@ -61,10 +124,13 @@ describe("FormError — foco e links (F8 · P10)", () => {
 
     await user.click(screen.getByRole("button", { name: "Salvar" }));
 
-    const alert = screen.getByRole("alert");
-    await waitFor(() => expect(alert).toHaveFocus());
+    const box = await waitFor(() => {
+      const element = summary("Dados inválidos.");
+      expect(element).toHaveFocus();
+      return element;
+    });
     const link = screen.getByRole("link", { name: "Nome é obrigatório" });
-    expect(alert).toContainElement(link);
+    expect(box).toContainElement(link);
 
     await user.click(link);
     expect(screen.getByRole("textbox", { name: /Nome/ })).toHaveFocus();
@@ -76,18 +142,19 @@ describe("FormError — foco e links (F8 · P10)", () => {
 
     await user.click(screen.getByRole("button", { name: "Salvar" }));
 
-    expect(screen.getByRole("alert")).toHaveTextContent("Revise os campos destacados.");
+    expect(await screen.findByText("Revise os campos destacados.")).toBeTruthy();
   });
 
   it("digitar depois do erro não devolve o foco ao resumo", async () => {
     const user = userEvent.setup();
     render(<DemoForm fail={{ message: "Não foi possível salvar." }} />);
     await user.click(screen.getByRole("button", { name: "Salvar" }));
+    await waitFor(() => expect(summary("Não foi possível salvar.")).toHaveFocus());
 
     const nick = screen.getByRole("textbox", { name: "Apelido" });
     await user.type(nick, "abc");
 
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await tick();
     expect(nick).toHaveFocus();
     expect(nick).toHaveValue("abc");
   });

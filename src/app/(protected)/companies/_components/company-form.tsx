@@ -208,7 +208,7 @@ function CompanyFormFields({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação">
         <TextField

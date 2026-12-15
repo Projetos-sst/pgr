@@ -81,23 +81,35 @@ export function useFieldRequired(name: string, required?: boolean): boolean {
 }
 
 /**
- * Resumo de erro do formulário (§6, "Validação"). Aparece no topo e, quando o envio
- * falha, **recebe o foco** — o leitor de tela anuncia (`role="alert"`) e quem usa teclado
- * começa dali. `fields` (os erros por campo devolvidos pela Action) vira uma lista de
- * links que levam o foco a cada campo, pelo `name` dentro do mesmo `<form>`. `details`
- * lista, em texto, erros que não têm campo próprio na tela (item de lista, seção).
+ * Resumo de erro do formulário (§6, "Validação"), no topo do `<form>`. `fields` (os erros
+ * por campo devolvidos pela Action) vira uma lista de links que levam o foco a cada
+ * campo, pelo `name` dentro do mesmo `<form>`. `details` lista, em texto, erros que não
+ * têm campo próprio na tela (item de lista, seção).
  *
- * O foco só se move quando o conteúdo muda (mesma mensagem re-renderizada não rouba o
- * foco de quem está digitando).
+ * Um mecanismo de anúncio só, nunca os dois (senão o leitor de tela lê duas vezes):
+ * - padrão: `role="alert"` (região viva), sem mexer no foco — o comportamento de sempre,
+ *   que os formulários fora da P10 (Medicina incluída) mantêm;
+ * - `focusOnError` (opt-in, formulários da P10): o resumo **recebe o foco** depois de um
+ *   envio que falhou — quem usa teclado começa dali e o leitor de tela lê o conteúdo ao
+ *   focar. Sem `role="alert"`. O foco nunca se move na montagem (erro vindo do servidor
+ *   no primeiro render não rouba o foco da página); move quando o erro muda ou quando um
+ *   envio termina (`pending` de true → false) com erro — inclusive o mesmo erro de novo.
+ *   Re-renderizar a mesma mensagem enquanto o usuário digita não rouba o foco.
  */
 export function FormError({
   message,
   details,
   fields,
+  focusOnError = false,
+  pending = false,
 }: {
   message?: string | null;
   details?: readonly string[];
   fields?: FieldErrors;
+  /** Move o foco para o resumo após um envio que falhou (em vez de `role="alert"`). */
+  focusOnError?: boolean;
+  /** Envio em andamento (o `pending` do `useTransition` do formulário). */
+  pending?: boolean;
 }) {
   const ref = useRef<HTMLElement | null>(null);
   const fieldEntries = Object.entries(fields ?? {}).filter(
@@ -107,38 +119,35 @@ export function FormError({
   const signature =
     message || hasList ? JSON.stringify([message, details, fieldEntries]) : "";
 
+  // Valores do commit anterior: a montagem não conta como "erro novo".
+  const previous = useRef({ signature, pending });
   useEffect(() => {
-    if (!signature) return;
+    const changed = signature !== previous.current.signature;
+    const settled = previous.current.pending && !pending;
+    previous.current = { signature, pending };
+    if (!focusOnError || !signature || pending || (!changed && !settled)) return;
     // Fora do commit: focar dentro dele dispara um evento discreto no meio de uma
     // transição (o envio é `startTransition(async …)`) e o React a re-renderiza.
     const timer = setTimeout(() => ref.current?.focus(), 0);
     return () => clearTimeout(timer);
-  }, [signature]);
+  }, [signature, pending, focusOnError]);
 
   if (!signature) return null;
+  const announce = focusOnError
+    ? { tabIndex: -1, "data-form-error": "" }
+    : { role: "alert" as const };
+  const setRef = (node: HTMLElement | null) => {
+    ref.current = node;
+  };
   if (!hasList) {
     return (
-      <p
-        ref={(node) => {
-          ref.current = node;
-        }}
-        role="alert"
-        tabIndex={-1}
-        className={formErrorClass}
-      >
+      <p ref={setRef} {...announce} className={formErrorClass}>
         {message}
       </p>
     );
   }
   return (
-    <div
-      ref={(node) => {
-        ref.current = node;
-      }}
-      role="alert"
-      tabIndex={-1}
-      className={formErrorClass}
-    >
+    <div ref={setRef} {...announce} className={formErrorClass}>
       <p>{message || "Revise os campos destacados."}</p>
       <ul className="mt-1 list-disc pl-5">
         {fieldEntries.map(([name, fieldMessage]) => (

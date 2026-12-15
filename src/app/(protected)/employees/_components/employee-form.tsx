@@ -285,7 +285,7 @@ function EmployeeFormFields({
         invalidSteps={stepsWithError(STEP_FIELDS, errors)}
       />
 
-      <FormError message={formError} fields={errors} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Dados pessoais" hidden={step !== 0}>
         <TextField
