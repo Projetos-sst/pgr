@@ -16,7 +16,7 @@ import {
   listAvailableJobRolesAction,
   listGesJobRolesAction,
 } from "@/shared/server/actions/pgr/ges";
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
@@ -41,7 +41,7 @@ jest.mock("@/shared/server/actions/pgr/job-roles", () => ({
   updateJobRoleAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/work-units", () => ({
-  listWorkUnitsAction: jest.fn(),
+  searchWorkUnitOptionsAction: jest.fn(),
 }));
 jest.mock("@/app/(protected)/risks/_components/risk-form", () => ({
   RiskForm: ({ companies }: { companies: { razaoSocial: string }[] }) => (
@@ -131,7 +131,13 @@ describe("Novo risco — empresas sem o serviço PGR", () => {
 });
 
 describe("GES — unidade de obra como pré-requisito", () => {
-  const mockedUnits = listWorkUnitsAction as jest.Mock;
+  // F8 · P11: a unidade de obra virou Combobox com busca no servidor; a 1ª página da mesma
+  // busca diz se a empresa tem alguma unidade (pré-requisito do GES).
+  const mockedUnits = searchWorkUnitOptionsAction as jest.Mock;
+  const unitsPage = (items: { value: string; label: string }[]) => ({
+    ok: true,
+    data: { items, hasMore: false },
+  });
   beforeEach(() => mockedUnits.mockReset());
 
   async function chooseCompany() {
@@ -144,7 +150,7 @@ describe("GES — unidade de obra como pré-requisito", () => {
   }
 
   it("empresa sem unidade: link para cadastrar a unidade e botão desabilitado com o motivo", async () => {
-    mockedUnits.mockResolvedValue({ ok: true, data: { rows: [], total: 0 } });
+    mockedUnits.mockResolvedValue(unitsPage([]));
     await chooseCompany();
 
     expect(
@@ -177,10 +183,9 @@ describe("GES — unidade de obra como pré-requisito", () => {
     expect(screen.queryByText(/ainda não tem unidade de obra/)).toBeNull();
     expect(screen.getByRole("button", { name: "Criar GES" })).toBeDisabled();
 
-    mockedUnits.mockResolvedValueOnce({
-      ok: true,
-      data: { rows: [{ id: "wu1", name: "Obra Fictícia" }], total: 1 },
-    });
+    mockedUnits.mockResolvedValueOnce(
+      unitsPage([{ value: "wu1", label: "Obra Fictícia" }]),
+    );
     await act(async () => {
       fireEvent.click(within(alert).getByRole("button", { name: "Tentar novamente" }));
     });
@@ -189,13 +194,16 @@ describe("GES — unidade de obra como pré-requisito", () => {
   });
 
   it("empresa com unidade: sem aviso e botão habilitado", async () => {
-    mockedUnits.mockResolvedValue({
-      ok: true,
-      data: { rows: [{ id: "wu1", name: "Obra Fictícia" }], total: 1 },
-    });
+    mockedUnits.mockResolvedValue(unitsPage([{ value: "wu1", label: "Obra Fictícia" }]));
     await chooseCompany();
 
+    await waitFor(() => expect(mockedUnits).toHaveBeenCalledWith({ companyId: A.id }));
+    // As opções vêm do Combobox, filtradas pela empresa escolhida.
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: /^Unidade de obra/ }));
+    });
     await screen.findByRole("option", { name: "Obra Fictícia" });
+    expect(mockedUnits).toHaveBeenLastCalledWith({ q: "", companyId: A.id });
     expect(screen.queryByText(/ainda não tem unidade de obra/)).toBeNull();
     const button = screen.getByRole("button", { name: "Criar GES" });
     expect(button).toBeEnabled();

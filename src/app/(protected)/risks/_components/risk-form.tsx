@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 
 import { createRiskAction, updateRiskAction } from "@/shared/server/actions/pgr/risks";
 import { fillRisk } from "@/shared/server/actions/pgr/ai-risk-suggestion";
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import {
   riskAgentTypeSchema,
   exposureTimeSchema,
@@ -45,6 +45,7 @@ import {
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
 import { riskAfterSave } from "../../_ui/after-save";
+import { Combobox } from "../../_ui/combobox";
 
 const AGENT_TYPE_OPTIONS = riskAgentTypeSchema.options.map((v) => ({
   value: v,
@@ -54,8 +55,6 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
   value: v,
   label: exposureTimeLabel(v),
 }));
-
-type Option = { id: string; name: string };
 
 export type RiskFormInitial = {
   companyId?: string;
@@ -111,51 +110,16 @@ function RiskFormFields({
   const [pendingInput, setPendingInput] = useState<RiskInput | null>(null);
   const [filling, startFill] = useTransition();
   const agentType = draft.agentType;
-  const [workUnitOptions, setWorkUnitOptions] = useState<Option[]>([]);
-  const [gesOptions, setGesOptions] = useState<Option[]>([]);
-
-  useEffect(() => {
-    if (!companyId) return;
-    let active = true;
-    (async () => {
-      const result = await listWorkUnitsAction({ companyId, pageSize: 100 });
-      if (!active) return;
-      setWorkUnitOptions(
-        result.ok ? result.data.rows.map((w) => ({ id: w.id, name: w.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [companyId]);
-
-  useEffect(() => {
-    if (!workUnitId) return;
-    let active = true;
-    (async () => {
-      const result = await listGesAction({ workUnitId, pageSize: 100 });
-      if (!active) return;
-      setGesOptions(
-        result.ok ? result.data.rows.map((g) => ({ id: g.id, name: g.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [workUnitId]);
 
   function selectCompany(value: string) {
     setCompanyId(value);
     setWorkUnitId("");
     setGesId("");
-    setWorkUnitOptions([]);
-    setGesOptions([]);
   }
 
   function selectWorkUnit(value: string) {
     setWorkUnitId(value);
     setGesId("");
-    setGesOptions([]);
   }
 
   function editField(field: RiskDraftField, value: string) {
@@ -268,27 +232,29 @@ function RiskFormFields({
           onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
         />
-        <SelectField
+        {/* F8 · P11: obra e GES com busca no servidor (sem o teto de 100); o contexto
+            (empresa, obra) só restringe — um GES de outra obra nunca aparece aqui. */}
+        <Combobox
           label="Obra/Contrato"
           name="workUnitId"
           value={workUnitId}
           onChange={selectWorkUnit}
-          options={workUnitOptions.map((w) => ({ value: w.id, label: w.name }))}
-          emptyLabel={
-            companyId && workUnitOptions.length === 0
-              ? "Empresa sem obras"
-              : "— selecione —"
-          }
+          search={(query) => searchWorkUnitOptionsAction({ ...query, companyId })}
+          contextKey={companyId}
+          disabled={!companyId}
+          disabledReason="Escolha a empresa primeiro."
+          emptyMessage="Empresa sem obras."
         />
-        <SelectField
+        <Combobox
           label="GES"
           name="gesId"
           value={gesId}
           onChange={setGesId}
-          options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
-          emptyLabel={
-            workUnitId && gesOptions.length === 0 ? "Obra sem GES" : "— selecione —"
-          }
+          search={(query) => searchGesOptionsAction({ ...query, companyId, workUnitId })}
+          contextKey={`${companyId}:${workUnitId}`}
+          disabled={!workUnitId}
+          disabledReason="Escolha a obra primeiro."
+          emptyMessage="Obra sem GES."
           error={errors.gesId}
         />
       </FormSection>

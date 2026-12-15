@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useState, useTransition, type FormEvent } from "react";
 
 import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 import { roofLabel, type GesInput, type Ges } from "@/shared/domains/pgr/ges";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 
@@ -23,9 +23,8 @@ import {
   TextField,
 } from "../../_ui/form";
 import { FieldHint } from "../../_ui/field-hint";
+import { Combobox } from "../../_ui/combobox";
 import { gesAfterSave, withOnboarding } from "../../_ui/after-save";
-
-type WorkUnitOption = { id: string; name: string };
 
 const ROOF_OPTIONS = [
   { value: "none", label: roofLabel.none },
@@ -80,7 +79,8 @@ function GesFormFields({
   const [pending, startTransition] = useTransition();
   const [companyId, setCompanyId] = useState(ges?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(ges?.workUnitId ?? "");
-  const [workUnits, setWorkUnits] = useState<WorkUnitOption[]>([]);
+  // A empresa tem alguma unidade? (pré-requisito do GES). As opções vêm do Combobox.
+  const [unitCount, setUnitCount] = useState<number | null>(null);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   const [loadFailedFor, setLoadFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -90,15 +90,16 @@ function GesFormFields({
     if (!companyId) return;
     let active = true;
     (async () => {
-      const result = await listWorkUnitsAction({ companyId, pageSize: 100 });
+      // Primeira página da busca do seletor (F8 · P11): basta saber se há alguma.
+      const result = await searchWorkUnitOptionsAction({ companyId });
       if (!active) return;
       // Falha de leitura nunca vira "a empresa não tem unidades" (erro ≠ vazio).
       if (!result.ok) {
-        setWorkUnits([]);
+        setUnitCount(null);
         setLoadFailedFor(companyId);
         return;
       }
-      setWorkUnits(result.data.rows.map((w) => ({ id: w.id, name: w.name })));
+      setUnitCount(result.data.items.length);
       setLoadFailedFor(null);
       setLoadedFor(companyId);
     })();
@@ -110,14 +111,14 @@ function GesFormFields({
   function selectCompany(value: string) {
     setCompanyId(value);
     setWorkUnitId("");
-    setWorkUnits([]);
+    setUnitCount(null);
     setLoadedFor(null);
     setLoadFailedFor(null);
   }
 
   const loadFailed = loadFailedFor === companyId && companyId !== "";
   const noWorkUnits =
-    !loadFailed && loadedFor === companyId && companyId !== "" && workUnits.length === 0;
+    !loadFailed && loadedFor === companyId && companyId !== "" && unitCount === 0;
   // Pré-requisito faltando: o botão fica desabilitado com o motivo, não em "Salvando…".
   const blockedReason = loadFailed
     ? "Não foi possível carregar as unidades de obra desta empresa."
@@ -176,12 +177,16 @@ function GesFormFields({
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
           error={errors.companyId}
         />
-        <SelectField
+        <Combobox
           label="Unidade de obra"
           name="workUnitId"
           value={workUnitId}
           onChange={setWorkUnitId}
-          options={workUnits.map((w) => ({ value: w.id, label: w.name }))}
+          search={(query) => searchWorkUnitOptionsAction({ ...query, companyId })}
+          contextKey={`${companyId}:${reloadKey}`}
+          disabled={!companyId}
+          disabledReason="Escolha a empresa primeiro."
+          emptyMessage="Esta empresa ainda não tem unidade de obra."
           error={errors.workUnitId}
         />
         {loadFailed ? (

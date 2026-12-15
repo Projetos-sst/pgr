@@ -113,21 +113,35 @@ beforeEach(() => {
   resetActionMocks();
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
+  // F8 · P11: unidade de obra e GES vêm da busca do seletor (Combobox).
+  const empty = { ok: true, data: { items: [], hasMore: false } };
   actionMock(
     "@/shared/server/actions/pgr/work-units",
-    "listWorkUnitsAction",
-  ).mockResolvedValue({
-    ok: true,
-    data: { rows: [], total: 0 },
-  });
-  actionMock("@/shared/server/actions/pgr/ges", "listGesAction").mockResolvedValue({
-    ok: true,
-    data: { rows: [], total: 0 },
-  });
+    "searchWorkUnitOptionsAction",
+  ).mockResolvedValue(empty);
+  actionMock(
+    "@/shared/server/actions/pgr/ges",
+    "searchGesOptionsAction",
+  ).mockResolvedValue(empty);
 });
 
 function schemaKeys(schema: AnySchema): string[] {
   return Object.keys(schema.shape ?? {});
+}
+
+/**
+ * Nome do campo de um controle. O Combobox (F8 · P11) envia pelo `<input type="hidden">`;
+ * o campo visível (`role="combobox"`) tem `id` = `name` e é ele que leva o "*".
+ */
+function fieldName(el: HTMLElement): string | null {
+  return (
+    el.getAttribute("name") ?? (el.getAttribute("role") === "combobox" ? el.id : null)
+  );
+}
+
+function labelText(el: HTMLElement): string {
+  const labels = (el as HTMLInputElement).labels;
+  return (labels?.[0] ?? el.closest("label"))?.textContent ?? "";
 }
 
 describe.each(FORMS)(
@@ -139,11 +153,11 @@ describe.each(FORMS)(
       const keys = new Set(schemaKeys(schema));
       const controls = Array.from(
         container.querySelectorAll<HTMLElement>(
-          "input[name], select[name], textarea[name]",
+          'input[name], select[name], textarea[name], input[role="combobox"]',
         ),
       ).filter(
         (el) =>
-          keys.has(el.getAttribute("name")!) &&
+          keys.has(fieldName(el) ?? "") &&
           !["hidden", "file", "checkbox", "radio"].includes(
             el.getAttribute("type") ?? "",
           ),
@@ -152,7 +166,7 @@ describe.each(FORMS)(
 
       const mismatches = controls
         .map((el) => {
-          const name = el.getAttribute("name")!;
+          const name = fieldName(el)!;
           const ui = el.getAttribute("aria-required") === "true";
           return { name, ui, schema: required.has(name) };
         })
@@ -160,11 +174,11 @@ describe.each(FORMS)(
       expect(mismatches).toEqual([]);
 
       // Todo obrigatório do schema que tem controle na tela aparece com "*".
-      const shown = new Set(controls.map((el) => el.getAttribute("name")!));
+      const shown = new Set(controls.map((el) => fieldName(el)!));
       for (const name of required) {
         if (!shown.has(name)) continue;
-        const el = controls.find((c) => c.getAttribute("name") === name)!;
-        expect(el.closest("label")?.textContent ?? "").toMatch(/\*/);
+        const el = controls.find((c) => fieldName(c) === name)!;
+        expect(labelText(el)).toMatch(/\*/);
       }
     });
 
@@ -181,7 +195,8 @@ it("G-39: no risco, Empresa (filtro do GES) não é obrigatória; o GES é", () 
   expect(container.querySelector('select[name="companyId"]')).not.toHaveAttribute(
     "aria-required",
   );
-  expect(container.querySelector('select[name="gesId"]')).toHaveAttribute(
+  // F8 · P11: o GES virou Combobox (campo visível com id = name).
+  expect(container.querySelector('input[role="combobox"]#gesId')).toHaveAttribute(
     "aria-required",
     "true",
   );

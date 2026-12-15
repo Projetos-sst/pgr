@@ -16,7 +16,7 @@ import {
   listGesFunctionsAction,
   uploadEmployeePhotoAction,
 } from "@/shared/server/actions/pgr/employees";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import type { EmployeeInput, Employee } from "@/shared/domains/pgr/employees";
 import { maskCpfInput } from "@/shared/domains/pgr/employees";
 import type { JobRoleOption } from "@/shared/domains/pgr/ges";
@@ -39,6 +39,7 @@ import {
   type FormStep,
 } from "../../_ui/form";
 import { stepsWithError } from "../../_ui/form-steps";
+import { Combobox } from "../../_ui/combobox";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
 import { employeeAfterSave } from "../../_ui/after-save";
 
@@ -71,8 +72,6 @@ const STATUS_OPTIONS = [
   { value: "on_leave", label: "Afastado" },
   { value: "dismissed", label: "Desligado" },
 ];
-
-type Option = { id: string; name: string };
 
 const STEPS: FormStep[] = [
   { title: "Dados pessoais", hint: "Nome, CPF e contato" },
@@ -124,11 +123,11 @@ function EmployeeFormFields({
   const [cpf, setCpf] = useState(employee?.cpf ?? "");
   const [gesId, setGesId] = useState(employee?.gesId ?? "");
   const [jobRoleId, setJobRoleId] = useState(employee?.jobRoleId ?? "");
-  const [gesOptions, setGesOptions] = useState<Option[]>([]);
   const [functionOptions, setFunctionOptions] = useState<JobRoleOption[]>([]);
   // Só afirma "sem GES"/"sem funções" depois de uma leitura bem-sucedida (erro ≠ vazio).
-  const [gesLoadedFor, setGesLoadedFor] = useState<string | null>(null);
+  const [emptyGesFor, setEmptyGesFor] = useState<string | null>(null);
   const [functionsLoadedFor, setFunctionsLoadedFor] = useState<string | null>(null);
+  const [functionsFailedFor, setFunctionsFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [address, setAddress] = useState<AddressValue>(addressFrom(employee));
   const [step, setStep] = useState(0);
@@ -172,16 +171,15 @@ function EmployeeFormFields({
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
 
+  // G-13: a empresa tem algum GES? Basta a primeira página da busca do seletor (F8 · P11);
+  // as opções em si vêm do próprio Combobox, com busca no servidor (G-14, sem teto de 100).
   useEffect(() => {
     if (!companyId) return;
     let active = true;
     (async () => {
-      const result = await listGesAction({ companyId, pageSize: 100 });
+      const result = await searchGesOptionsAction({ companyId });
       if (!active) return;
-      setGesOptions(
-        result.ok ? result.data.rows.map((g) => ({ id: g.id, name: g.name })) : [],
-      );
-      setGesLoadedFor(result.ok ? companyId : null);
+      setEmptyGesFor(result.ok && result.data.items.length === 0 ? companyId : null);
     })();
     return () => {
       active = false;
@@ -196,22 +194,23 @@ function EmployeeFormFields({
       if (!active) return;
       setFunctionOptions(result.ok ? result.data : []);
       setFunctionsLoadedFor(result.ok ? gesId : null);
+      setFunctionsFailedFor(result.ok ? null : gesId);
     })();
     return () => {
       active = false;
     };
   }, [gesId, reloadKey]);
 
-  const companyWithoutGes =
-    companyId !== "" && gesLoadedFor === companyId && gesOptions.length === 0;
+  const companyWithoutGes = companyId !== "" && emptyGesFor === companyId;
   const gesWithoutFunctions =
     gesId !== "" && functionsLoadedFor === gesId && functionOptions.length === 0;
+  const functionsFailed = gesId !== "" && functionsFailedFor === gesId;
 
   function selectCompany(value: string) {
     setCompanyId(value);
     setGesId("");
     setJobRoleId("");
-    setGesOptions([]);
+    setEmptyGesFor(null);
     setFunctionOptions([]);
   }
 
@@ -349,13 +348,17 @@ function EmployeeFormFields({
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
           error={errors.companyId}
         />
-        <SelectField
+        <Combobox
           label="GES"
           name="gesId"
           value={gesId}
           onChange={selectGes}
-          options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
-          emptyLabel="— sem GES —"
+          search={(query) => searchGesOptionsAction({ ...query, companyId })}
+          contextKey={`${companyId}:${reloadKey}`}
+          disabled={!companyId}
+          disabledReason="Escolha a empresa primeiro."
+          placeholder="— sem GES — (digite para buscar)"
+          emptyMessage="Esta empresa ainda não tem GES."
           error={errors.gesId}
         />
         <SelectField
@@ -365,10 +368,30 @@ function EmployeeFormFields({
           onChange={setJobRoleId}
           options={functionOptions.map((f) => ({ value: f.jobRoleId, label: f.title }))}
           emptyLabel={
-            gesId && functionOptions.length === 0 ? "GES sem funções" : "— sem função —"
+            functionsFailed
+              ? "Funções não carregadas"
+              : gesWithoutFunctions
+                ? "GES sem funções"
+                : "— sem função —"
           }
           error={errors.jobRoleId}
         />
+        {functionsFailed ? (
+          <p
+            role="alert"
+            className="rounded-field border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-900 sm:col-span-full"
+          >
+            Não foi possível carregar as funções deste GES. Isso não significa que ele não
+            tenha funções.{" "}
+            <button
+              type="button"
+              onClick={() => setReloadKey((k) => k + 1)}
+              className="font-semibold underline"
+            >
+              Tentar novamente
+            </button>
+          </p>
+        ) : null}
         {companyWithoutGes || gesWithoutFunctions ? (
           // G-13: seletor vazio explica e oferece o cadastro. Abre em outra aba para não
           // perder o que já foi digitado aqui; "Atualizar" relê GES e funções.
