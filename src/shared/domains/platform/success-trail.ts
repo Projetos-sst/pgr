@@ -16,7 +16,9 @@ export type TrailActor =
   | "examiner"
   | "platform"
   | "risk_authorizer"
-  | "linked_doctor";
+  | "linked_doctor"
+  /** Revisor designado para aprovar o PGR (F8 · P4, P10a). */
+  | "reviewer";
 
 export type TrailStepStatus =
   | "done"
@@ -43,6 +45,11 @@ export type TrailFactGroup = string;
 export type TrailFacts = {
   counts: Readonly<Record<string, number | undefined>>;
   failed: readonly TrailFactGroup[];
+  /**
+   * Ids que só servem para montar o link da etapa (ex.: o PGR de referência da empresa).
+   * Nunca decidem o estado: o estado vem só de `counts` e `failed`.
+   */
+  refs?: Readonly<Record<string, string | null | undefined>>;
 };
 
 /** Grupo de fatos implícito das etapas com `area`: o escopo de acesso do viewer. */
@@ -67,7 +74,7 @@ export type TrailStepDef = {
    * serviço PGR, não qualquer serviço.
    */
   requires?: readonly TrailRequirement[];
-  href: (companyId?: string) => string;
+  href: (companyId?: string, facts?: TrailFacts) => string;
   ctaLabel: string;
   /** Falso ⇒ `not_applicable`, com `notApplicableReason` (regra 2). */
   appliesWhen?: (facts: TrailFacts) => boolean;
@@ -88,6 +95,11 @@ export type TrailViewer = {
   linkedMedicoId: string | null;
   /** Ids das empresas em que o viewer é o médico coordenador. */
   coordinatorOf: readonly string[];
+  /**
+   * Ids das empresas em que o viewer é o revisor designado do PGR de referência (e não o
+   * elaborador, que não aprova o próprio PGR). Ausente = nenhuma.
+   */
+  reviewerOf?: readonly string[];
 };
 
 export type TrailCta = { href: string; label: string };
@@ -111,6 +123,7 @@ export const TRAIL_WAITING_LABELS: Record<TrailActor, string> = {
   platform: "Aguardando a verificação pela plataforma",
   risk_authorizer: "Aguardando o responsável pela autorização de riscos",
   linked_doctor: "Aguardando o médico vinculado",
+  reviewer: "Aguardando o revisor designado",
 };
 
 export const TRAIL_ERROR_REASON =
@@ -138,6 +151,8 @@ export function canActAs(
     case "examiner":
     case "linked_doctor":
       return viewer.linkedMedicoId !== null;
+    case "reviewer":
+      return companyId !== undefined && (viewer.reviewerOf ?? []).includes(companyId);
     case "platform":
     case "risk_authorizer":
       return false;
@@ -210,7 +225,7 @@ export function deriveTrail(
     return {
       ...base,
       status: "todo",
-      cta: { href: def.href(companyId), label: def.ctaLabel },
+      cta: { href: def.href(companyId, facts), label: def.ctaLabel },
     };
   };
 

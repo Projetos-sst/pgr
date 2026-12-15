@@ -269,6 +269,7 @@ describe("canActAs", () => {
     "platform",
     "risk_authorizer",
     "linked_doctor",
+    "reviewer",
   ];
 
   it("administrador: escritório e administrador; nunca a plataforma", () => {
@@ -291,6 +292,14 @@ describe("canActAs", () => {
     expect(canActAs(doctor, "coordinator")).toBe(false);
     expect(canActAs(doctor, "linked_doctor")).toBe(true);
     expect(canActAs(COLLABORATOR, "linked_doctor")).toBe(false);
+  });
+
+  it("P4: revisor só na empresa em que é o revisor designado do PGR", () => {
+    const reviewer = { ...COLLABORATOR, reviewerOf: ["c1"] };
+    expect(canActAs(reviewer, "reviewer", "c1")).toBe(true);
+    expect(canActAs(reviewer, "reviewer", "c2")).toBe(false);
+    expect(canActAs(reviewer, "reviewer")).toBe(false);
+    expect(canActAs(OWNER, "reviewer", "c1")).toBe(false);
   });
 
   it("todo ator tem um rótulo de espera", () => {
