@@ -7,6 +7,8 @@ import {
 import { resolvePageParams } from "@/shared/pagination";
 import Link from "next/link";
 import { listCompaniesAction } from "@/shared/server/actions/pgr/companies";
+import { listAccessScopesAction } from "@/shared/server/actions/platform/access-scopes";
+import { isScopeRestricted } from "@/shared/domains/platform/access-scopes";
 
 import {
   AvatarBadge,
@@ -72,12 +74,24 @@ type SearchParams = Promise<{
   onboarding?: string;
 }>;
 
+/**
+ * "Nova Empresa" só para quem pode criar (F8 · P10, P2-4). O colaborador com escopo
+ * restrito não cria empresa: a policy restritiva `companies_actor_scope` barra o INSERT
+ * fora do escopo dele. Mesmo critério da Trilha (`isScopeRestricted`). O owner nunca é
+ * restrito e não consulta nada; se a leitura do escopo falhar, não oferece o botão.
+ */
+async function canCreateCompany(ctx: { role: string; userId: string }): Promise<boolean> {
+  if (ctx.role === "owner") return true;
+  const scopes = await listAccessScopesAction(ctx.userId);
+  return scopes.ok && !isScopeRestricted(ctx.role, scopes.data.length);
+}
+
 export default async function CompaniesPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -87,6 +101,7 @@ export default async function CompaniesPage({
     state: sp.state,
     page,
   });
+  const canCreate = await canCreateCompany(ctx);
   // Falha de consulta nunca vira "nenhuma empresa" nem "sem serviços" (NOB-170).
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
 
@@ -119,7 +134,9 @@ export default async function CompaniesPage({
             emptyLabel="Todos os Estados"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/companies/new">Nova Empresa</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/companies/new">Nova Empresa</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -142,7 +159,11 @@ export default async function CompaniesPage({
                   ? "Nenhuma empresa encontrada para os filtros."
                   : "Nenhuma empresa cadastrada."
               }
-              action={<EmptyStateLink href="/companies/new">Nova Empresa</EmptyStateLink>}
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/companies/new">Nova Empresa</EmptyStateLink>
+                ) : undefined
+              }
             />
           </div>
         ) : (

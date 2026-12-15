@@ -86,6 +86,7 @@ jest.mock("@/shared/server/actions/pgr/ges", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/job-roles", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/work-units", () => mockActionModule());
 jest.mock("@/shared/server/actions/platform/team", () => mockActionModule());
+jest.mock("@/shared/server/actions/platform/access-scopes", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/epi-catalog", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/epi-returns", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/epi-stock", () => mockActionModule());
