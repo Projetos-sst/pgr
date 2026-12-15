@@ -283,7 +283,7 @@ export const ONBOARDING_STEP_DEFS: OnboardingStepDef[] = [
         requires: ["risks.agentType", "risks.description"],
       },
       {
-        text: "Depois de criar o risco, abra o detalhe dele e use “Medidas de controle”.",
+        text: "As medidas de controle de cada risco ficam no detalhe dele e na ação “Medidas de controle” da linha, na lista de riscos.",
       },
     ],
     href: "/risks/new?onboarding=1",

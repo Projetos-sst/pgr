@@ -7,7 +7,7 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 import { riskAgentTypeLabel, exposureTimeLabel } from "@/shared/domains/pgr/risks";
 
 import { EmptyState, PageHeader, Pagination, PrimaryLink, Table } from "../_ui/list";
-import { EditRowAction, RowActions } from "../_ui/row-actions";
+import { ChecklistRowAction, EditRowAction, RowActions } from "../_ui/row-actions";
 import { RiskFilters } from "./_components/risk-filters";
 import { DeleteRisk } from "./_components/delete-risk";
 
@@ -77,6 +77,11 @@ export default async function RisksPage({
               <td className="px-4 py-2">{row.gesName}</td>
               <td className="px-4 py-2">
                 <RowActions>
+                  {/* G-16: medidas a 2 cliques da lista (antes: detalhe → medidas). */}
+                  <ChecklistRowAction
+                    href={`/risks/${row.id}/control-measures`}
+                    label="Medidas de controle"
+                  />
                   <EditRowAction href={`/risks/${row.id}/edit`} />
                   <DeleteRisk id={row.id} />
                 </RowActions>
