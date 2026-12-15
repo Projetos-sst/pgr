@@ -202,10 +202,15 @@ describe("mapeamento por entidade (§7.3)", () => {
     [{ status: "generating", isCurrent: true }, "Rascunho"],
     [{ status: "ready", isCurrent: true }, "Disponível"],
     [{ status: "ready", isCurrent: false }, "Substituído"],
-    [{ isCurrent: true }, "Disponível"],
-    [{ isCurrent: false }, "Substituído"],
+    [{ status: "generating", isCurrent: false }, "Rascunho"],
   ] as const)("GED %o → %s", (doc, text) => {
     expect(label(gedDocumentLifecycle(doc))).toBe(text);
+  });
+
+  it("GED sem status conhecido → Não verificado, nunca Disponível", () => {
+    expect(label(gedDocumentLifecycle({ status: "x" as "ready", isCurrent: true }))).toBe(
+      "Não verificado",
+    );
   });
 
   it.each([

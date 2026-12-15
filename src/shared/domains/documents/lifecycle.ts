@@ -328,15 +328,18 @@ export function signatureRequestLifecycle(
 }
 
 /**
- * GED (§7.3): gerando → Rascunho; pronto e versão atual do grupo → Disponível; versão anterior →
- * Substituído. Qual é a versão atual continua decidido no repositório (`isCurrent`).
+ * GED (§7.3): gerando → Rascunho; pronto e versão atual do grupo → Disponível; pronta e anterior
+ * → Substituído. `status` é obrigatório (revisão P2-4): sem ele, uma versão em geração viraria
+ * "Disponível". Valor desconhecido → Não verificado. Qual é a versão atual continua decidido no
+ * repositório (`isCurrent`).
  */
 export function gedDocumentLifecycle(doc: {
-  status?: "generating" | "ready";
+  status: "generating" | "ready";
   isCurrent: boolean;
 }): DocumentLifecycle {
   if (doc.status === "generating")
     return { state: "draft", detail: "O arquivo está sendo gerado." };
+  if (doc.status !== "ready") return { state: "unverified" };
   return doc.isCurrent ? { state: "available" } : { state: "superseded" };
 }
 

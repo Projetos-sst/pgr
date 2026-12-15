@@ -102,9 +102,12 @@ export function VersionHistoryModal({
                           <span className="text-text font-mono text-sm font-bold">
                             v{version.version}
                           </span>
-                          {/* Versão atual → Disponível; anterior → Substituído (§7.3). */}
+                          {/* Em geração → Rascunho; atual → Disponível; anterior → Substituído (§7.3). */}
                           <DocumentStatusBadge
-                            {...gedDocumentLifecycle({ isCurrent: version.isCurrent })}
+                            {...gedDocumentLifecycle({
+                              status: version.status,
+                              isCurrent: version.isCurrent,
+                            })}
                           />
                         </div>
                         <p className="text-text-subtle mt-0.5 text-xs">
