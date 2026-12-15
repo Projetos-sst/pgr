@@ -294,10 +294,14 @@ async function readApproval(
       const reviewer = new Map<string, string | null>();
       for (const [companyId, ref] of refs) {
         const review = reduceApprovalReview(events.filter((e) => e.pgrId === ref.id));
+        // Sem a versão do documento: o parecer favorável aqui é só "decidido"; quem confere se
+        // ainda vale (mesmo critério do gate da assinatura) é o núcleo, no detalhe.
         byCompany.set(companyId, {
           approvalRequired: review.required ? 1 : 0,
           approvalAssigned: review.assignment ? 1 : 0,
-          approvalApproved: review.decision?.kind === "approved" ? 1 : 0,
+          approvalDecidedApproved: review.decision?.kind === "approved" ? 1 : 0,
+          approvalRejected: review.decision?.kind === "rejected" ? 1 : 0,
+          refHasAuthor: ref.createdBy ? 1 : 0,
         });
         reviewer.set(companyId, review.assignment?.reviewerUserId ?? null);
       }

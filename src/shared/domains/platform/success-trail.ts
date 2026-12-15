@@ -18,7 +18,9 @@ export type TrailActor =
   | "risk_authorizer"
   | "linked_doctor"
   /** Revisor designado para aprovar o PGR (F8 · P4, P10a). */
-  | "reviewer";
+  | "reviewer"
+  /** Elaborador do PGR (quem o criou): corrige depois de um parecer rejeitado. */
+  | "author";
 
 export type TrailStepStatus =
   | "done"
@@ -100,6 +102,8 @@ export type TrailViewer = {
    * elaborador, que não aprova o próprio PGR). Ausente = nenhuma.
    */
   reviewerOf?: readonly string[];
+  /** Ids das empresas em que o viewer é o elaborador do PGR de referência. */
+  authorOf?: readonly string[];
 };
 
 export type TrailCta = { href: string; label: string };
@@ -124,6 +128,7 @@ export const TRAIL_WAITING_LABELS: Record<TrailActor, string> = {
   risk_authorizer: "Aguardando o responsável pela autorização de riscos",
   linked_doctor: "Aguardando o médico vinculado",
   reviewer: "Aguardando o revisor designado",
+  author: "Aguardando o elaborador do PGR",
 };
 
 export const TRAIL_ERROR_REASON =
@@ -153,6 +158,8 @@ export function canActAs(
       return viewer.linkedMedicoId !== null;
     case "reviewer":
       return companyId !== undefined && (viewer.reviewerOf ?? []).includes(companyId);
+    case "author":
+      return companyId !== undefined && (viewer.authorOf ?? []).includes(companyId);
     case "platform":
     case "risk_authorizer":
       return false;

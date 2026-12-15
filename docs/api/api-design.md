@@ -44,6 +44,10 @@ Atualizado conforme o código em `src/shared/server/actions/` e `src/app/api/`.
    que é derivada dos dados do tenant, sem tabela: Server Action `getOnboardingProgressAction` e
    REST `GET /api/v1/onboarding` (ver "Sumário" e o Postman, pasta "Trilha de Sucesso"). Desde a
    F8 · P4, `/getting-started` também mostra a trilha por empresa e serviço (`?company=<id>`).
+   A etapa `pgr.approval` segue o gate da assinatura: no detalhe, o parecer favorável é conferido
+   contra a versão atual do PGR (`stale` → "Aprovação desatualizada", ator `reviewer`); na lista,
+   que não confere a versão, ele fica `error` (não verificado), nunca concluído; parecer
+   rejeitado → ator `author` (o elaborador corrige o PGR).
 
 ### Endpoints HTTP de verdade (Route Handlers)
 

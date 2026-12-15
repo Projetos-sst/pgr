@@ -7,6 +7,7 @@ import {
   type TrailStepDef,
   type TrailStepView,
   type TrailSummary,
+  type TrailActor,
   type TrailTrack,
   type TrailViewer,
 } from "./success-trail";
@@ -202,8 +203,22 @@ export type CompanyTrailCounts = {
   approvalRequired: number;
   /** 1 quando há revisor designado em vigor. */
   approvalAssigned: number;
-  /** 1 quando o parecer da designação em vigor é favorável. */
+  /**
+   * 1 quando o parecer da designação em vigor é favorável — lido só dos eventos, SEM conferir
+   * a versão do documento. Sozinho nunca conclui a P10a.
+   */
+  approvalDecidedApproved: number;
+  /**
+   * 1 quando o parecer favorável vale para a versão ATUAL do PGR (`deriveApprovalState` com a
+   * versão corrente, o mesmo critério do gate da assinatura). Só o detalhe da empresa confere.
+   */
   approvalApproved: number;
+  /** 1 quando o parecer favorável ficou velho: o PGR mudou depois dele (`stale`). */
+  approvalStale: number;
+  /** 1 quando o parecer da designação em vigor é de reprovação. */
+  approvalRejected: number;
+  /** 1 quando o PGR de referência tem elaborador registrado (`created_by`). */
+  refHasAuthor: number;
   actionPlans: number;
   epiItems: number;
   serviceOrders: number;
@@ -218,6 +233,8 @@ export type CompanyTrailFactGroup =
   | "risks"
   | "pgr"
   | "approval"
+  /** Conferência da aprovação contra a versão atual do PGR (só no detalhe da empresa). */
+  | "approval_version"
   | "safety"
   | "access";
 
@@ -291,15 +308,82 @@ const SAFETY_STEPS: TrackStepDef[] = [
   doneWhen: has(key),
 }));
 
+const closed = (facts: TrailFacts) =>
+  count(facts, "refSigned") > 0 || count(facts, "refPublished") > 0;
+
+type ApprovalSituation = "unassigned" | "assigned" | "rejected" | "stale";
+
+/** Situação da aprovação exigida que decide quem age na P10a (revisão da P4: P1 e P2-2). */
+function approvalSituation(facts: TrailFacts): ApprovalSituation {
+  if (count(facts, "approvalRejected") > 0) return "rejected";
+  if (count(facts, "approvalStale") > 0) return "stale";
+  return count(facts, "approvalAssigned") > 0 ? "assigned" : "unassigned";
+}
+
+const APPROVAL_STEP: Record<
+  ApprovalSituation,
+  { description: string; actor: TrailActor; suffix: string; ctaLabel: string }
+> = {
+  unassigned: {
+    description:
+      "A aprovação foi exigida: o administrador do escritório designa o revisor.",
+    actor: "owner",
+    suffix: "/reviews",
+    ctaLabel: "Designar revisor",
+  },
+  assigned: {
+    description: "O revisor designado registra o parecer sobre a versão atual do PGR.",
+    actor: "reviewer",
+    suffix: "/reviews",
+    ctaLabel: "Registrar parecer",
+  },
+  // Parecer rejeitado: quem age é o elaborador (corrige os apontamentos); depois, o revisor
+  // dá novo parecer na mesma designação.
+  rejected: {
+    description:
+      "O revisor rejeitou o PGR. O elaborador corrige os apontamentos e pede novo parecer.",
+    actor: "author",
+    suffix: "",
+    ctaLabel: "Corrigir o PGR",
+  },
+  // Aprovado e depois alterado: o gate da assinatura recusa a aprovação antiga.
+  stale: {
+    description:
+      "Aprovação desatualizada. Peça nova aprovação: o PGR mudou depois do parecer, e o revisor designado registra um novo parecer sobre a versão atual.",
+    actor: "reviewer",
+    suffix: "/reviews",
+    ctaLabel: "Registrar novo parecer",
+  },
+};
+
+/**
+ * Parecer favorável que ninguém conferiu contra a versão atual (a lista de empresas não monta
+ * o snapshot do PGR, ou a conferência falhou no detalhe): a P10a fica "não verificada" — nunca
+ * concluída. Com o PGR assinado ou publicado, a conferência não importa mais.
+ */
+function withApprovalVersion(facts: TrailFacts): TrailFacts {
+  const unverified =
+    count(facts, "approvalDecidedApproved") > 0 &&
+    count(facts, "approvalApproved") === 0 &&
+    count(facts, "approvalStale") === 0 &&
+    !closed(facts);
+  return unverified && !facts.failed.includes("approval_version")
+    ? { ...facts, failed: [...facts.failed, "approval_version"] }
+    : facts;
+}
+
 /**
  * Etapas P1–P16 do serviço PGR de uma empresa (§3.4). A P10a (aprovação do revisor) só se
  * aplica quando a aprovação é exigida; quem age nela é o administrador (designar o revisor)
  * ou o revisor designado (dar o parecer).
  */
 export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
-  const assigned = count(facts, "approvalAssigned") > 0;
-  const closed = (facts: TrailFacts) =>
-    count(facts, "refSigned") > 0 || count(facts, "refPublished") > 0;
+  const situation = approvalSituation(facts);
+  // PGR sem elaborador registrado (dado antigo): qualquer pessoa da equipe corrige.
+  const approval =
+    situation === "rejected" && count(facts, "refHasAuthor") === 0
+      ? { ...APPROVAL_STEP.rejected, actor: "office" as const }
+      : APPROVAL_STEP[situation];
   const step = (
     def: Omit<TrackStepDef, "track" | "area" | "actor" | "group"> &
       Partial<Pick<TrackStepDef, "actor" | "group">>,
@@ -414,18 +498,16 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
     step({
       key: "pgr.approval",
       title: "Aprovação do revisor",
-      description: assigned
-        ? "O revisor designado registra o parecer sobre a versão atual do PGR."
-        : "A aprovação foi exigida: o administrador do escritório designa o revisor.",
-      actor: assigned ? "reviewer" : "owner",
-      facts: ["pgr", "approval"],
+      description: approval.description,
+      actor: approval.actor,
+      facts: ["pgr", "approval", "approval_version"],
       dependsOn: ["pgr.ges_linked"],
-      href: (companyId, facts) => pgrPath(facts, "/reviews", companyId),
-      ctaLabel: assigned ? "Registrar parecer" : "Designar revisor",
+      href: (companyId, facts) => pgrPath(facts, approval.suffix, companyId),
+      ctaLabel: approval.ctaLabel,
       appliesWhen: has("approvalRequired"),
       notApplicableReason: "A aprovação por revisor não foi exigida para este PGR.",
-      // Assinatura e publicação só acontecem com a aprovação em dia; depois delas, a etapa
-      // fica concluída.
+      // Só o parecer favorável que vale para a versão ATUAL conclui (mesmo critério do gate da
+      // assinatura). Assinado ou publicado, a aprovação já passou pelo gate: concluída.
       doneWhen: (facts) => count(facts, "approvalApproved") > 0 || closed(facts),
     }),
     step({
@@ -525,8 +607,9 @@ export function deriveCompanyTracks(
 ): TrailTrackView[] {
   const pick = (defs: TrackStepDef[]) =>
     options.optional ? defs : defs.filter((def) => def.group === "essential");
-  const pgrDefs = pick(pgrTrackDefs(facts));
-  const pgr = items(pgrDefs, deriveTrail(pgrDefs, facts, viewer, companyId));
+  const pgrFacts = withApprovalVersion(facts);
+  const pgrDefs = pick(pgrTrackDefs(pgrFacts));
+  const pgr = items(pgrDefs, deriveTrail(pgrDefs, pgrFacts, viewer, companyId));
   const medicine = items(
     MEDICINE_TRACK_DEFS,
     deriveTrail(MEDICINE_TRACK_DEFS, facts, viewer, companyId),

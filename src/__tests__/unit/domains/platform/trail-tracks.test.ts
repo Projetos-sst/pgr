@@ -223,6 +223,80 @@ describe("P10a — aprovação do revisor", () => {
     expect(status(pgr, "pgr.approval")).toBe("done");
     expect(status(pgr, "pgr.signed")).toBe("todo");
   });
+
+  // Revisão P4 · P1: aprovado e depois editado — o gate da assinatura recusa (`stale`).
+  it("aprovação desatualizada: não conclui; o revisor dá novo parecer e a assinatura espera", () => {
+    const stale = facts({
+      ...required,
+      approvalAssigned: 1,
+      approvalDecidedApproved: 1,
+      approvalStale: 1,
+    });
+    const owner = step(tracks(stale).pgr, "pgr.approval");
+    expect(owner).toMatchObject({
+      status: "waiting",
+      actor: "reviewer",
+      reason: "Aguardando o revisor designado",
+      cta: null,
+    });
+    expect(owner?.description).toMatch(/Aprovação desatualizada\. Peça nova aprovação/);
+    expect(step(tracks(stale).pgr, "pgr.signed")?.status).toBe("blocked");
+    const reviewer = { ...COLLABORATOR, reviewerOf: [A] };
+    expect(step(tracks(stale, reviewer).pgr, "pgr.approval")).toMatchObject({
+      status: "todo",
+      cta: { label: "Registrar novo parecer" },
+    });
+  });
+
+  it("parecer favorável sem conferir a versão (lista): nunca conclui; fica 'não verificado'", () => {
+    const { pgr } = tracks(
+      facts({ ...required, approvalAssigned: 1, approvalDecidedApproved: 1 }, [
+        "approval_version",
+      ]),
+    );
+    expect(status(pgr, "pgr.approval")).toBe("error");
+    expect(status(pgr, "pgr.signed")).toBe("error");
+    expect(pgr.summary?.allDone).toBe(false);
+  });
+
+  it("a versão não conferida não importa com o PGR já assinado ou publicado", () => {
+    const { pgr } = tracks(
+      facts({ ...required, approvalDecidedApproved: 1, refSigned: 1, refPublished: 1 }),
+    );
+    expect(status(pgr, "pgr.approval")).toBe("done");
+    expect(pgr.summary?.allDone).toBe(true);
+  });
+
+  // Revisão P4 · P2-2: com parecer rejeitado, quem age é o elaborador.
+  it("parecer rejeitado: o elaborador corrige o PGR; o revisor aguarda", () => {
+    const rejected = facts({
+      ...required,
+      approvalAssigned: 1,
+      approvalRejected: 1,
+      refHasAuthor: 1,
+    });
+    const author = { ...COLLABORATOR, authorOf: [A] };
+    expect(step(tracks(rejected, author).pgr, "pgr.approval")).toMatchObject({
+      status: "todo",
+      actor: "author",
+      cta: { href: `/pgr/${PGR_A}`, label: "Corrigir o PGR" },
+    });
+    const reviewer = { ...COLLABORATOR, reviewerOf: [A] };
+    expect(step(tracks(rejected, reviewer).pgr, "pgr.approval")).toMatchObject({
+      status: "waiting",
+      reason: "Aguardando o elaborador do PGR",
+      cta: null,
+    });
+  });
+
+  it("parecer rejeitado em PGR sem elaborador registrado: a equipe do escritório corrige", () => {
+    const rejected = facts({ ...required, approvalAssigned: 1, approvalRejected: 1 });
+    expect(step(tracks(rejected, COLLABORATOR).pgr, "pgr.approval")).toMatchObject({
+      status: "todo",
+      actor: "office",
+      cta: { label: "Corrigir o PGR" },
+    });
+  });
 });
 
 describe("erro isolado por serviço e por grupo", () => {

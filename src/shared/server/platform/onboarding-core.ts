@@ -28,6 +28,8 @@ import {
   type TrailTrackView,
 } from "@/shared/domains/platform/trail-tracks";
 import { NotFoundError } from "@/shared/errors/not-found-error";
+import { currentPgrApprovalState } from "@/shared/server/pgr/document-approval-core";
+import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import type { Paginated } from "@/shared/pagination";
 import { isTeamManagementAvailable } from "@/shared/tenant/plan";
 import { toDomainRole } from "@/shared/tenant/roles";
@@ -101,9 +103,11 @@ function companyTrailOf(
     result.scopeCount === 0 ? [] : own.map((area) => ({ area })),
   );
   const isReviewer = row.reviewerUserId === ctx.userId && row.pgrCreatedBy !== ctx.userId;
+  const isAuthor = row.pgrCreatedBy !== null && row.pgrCreatedBy === ctx.userId;
   const viewer: TrailViewer = {
     ...officeTrailViewer(role, areas),
     reviewerOf: isReviewer ? [row.id] : [],
+    authorOf: isAuthor ? [row.id] : [],
   };
   const facts = companyTrailFacts(row.id, row.reads);
   const withAccess = result.accessFailed
@@ -162,6 +166,52 @@ export async function getCompanyTrail(
     memberOf(ctx),
   );
   if (!result) throw new NotFoundError();
-  const { row } = result;
+  const row = await withApprovalVersion(ctx, result.row);
   return { companyId: row.id, name: row.name, ...companyTrailOf(ctx, row, result, true) };
+}
+
+/**
+ * Revisão da P4 (P1): no detalhe, um parecer favorável ainda não assinado é conferido contra a
+ * versão ATUAL do PGR por `currentPgrApprovalState` — o mesmo critério do gate da assinatura
+ * (`assertPgrApprovalCurrent`), reusado e não reimplementado. Roda depois da leitura dos fatos
+ * (sequencial, sem segunda conexão) e só quando o parecer é favorável e o PGR não foi assinado
+ * nem publicado. Falha → o grupo `approval_version` fica em erro ("não verificada"), nunca
+ * "concluída".
+ */
+async function withApprovalVersion(
+  ctx: TenantContext,
+  row: CompanyTrailFactsRow,
+): Promise<CompanyTrailFactsRow> {
+  const facts = companyTrailFacts(row.id, row.reads);
+  const counts = facts.counts;
+  const pgrId = facts.refs?.[PGR_REF];
+  const pending =
+    (counts.approvalDecidedApproved ?? 0) > 0 &&
+    (counts.refSigned ?? 0) === 0 &&
+    (counts.refPublished ?? 0) === 0;
+  if (!pending || !pgrId) return row;
+  try {
+    const state = await currentPgrApprovalState(ctx.tenantId, pgrId);
+    const byCompany = new Map([
+      [
+        row.id,
+        {
+          approvalApproved: state?.status === "approved" ? 1 : 0,
+          approvalStale: state?.status === "stale" ? 1 : 0,
+        },
+      ],
+    ]);
+    return {
+      ...row,
+      reads: [...row.reads, { group: "approval_version", ok: true, byCompany }],
+    };
+  } catch (error) {
+    logTenantEvent("error", {
+      operation: "platform.onboarding.company_facts",
+      outcome: "rejected",
+      reason: "fact_group_approval_version",
+      error: safeErrorMessage(error),
+    });
+    return { ...row, reads: [...row.reads, { group: "approval_version", ok: false }] };
+  }
 }
