@@ -32,6 +32,21 @@ import RiskAssessmentsPage from "@/app/(protected)/risks/[id]/assessments/page";
 import ControlMeasuresPage from "@/app/(protected)/risks/[id]/control-measures/page";
 import ErgonomicEvaluationsPage from "@/app/(protected)/risks/[id]/ergonomic-evaluations/page";
 import RisksPage from "@/app/(protected)/risks/page";
+import ActionPlansPage from "@/app/(protected)/action-plans/page";
+import EquipmentInspectionsPage from "@/app/(protected)/equipment-inspections/page";
+import EsocialPage from "@/app/(protected)/esocial/page";
+import FormControlsPage from "@/app/(protected)/form-controls/page";
+import IncidentsManagementPage from "@/app/(protected)/incidents/management/page";
+import IncidentsPage from "@/app/(protected)/incidents/page";
+import InspectionPlansPage from "@/app/(protected)/inspection-plans/page";
+import CampaignsPage from "@/app/(protected)/psychosocial/campaigns/page";
+import RiskFactorsPage from "@/app/(protected)/psychosocial/risk-factors/page";
+import SafetyInspectionsPage from "@/app/(protected)/safety-inspections/page";
+import SchedulePage from "@/app/(protected)/schedule/page";
+import ServiceOrdersPage from "@/app/(protected)/service-orders/page";
+import VehiclesPage from "@/app/(protected)/vehicles/page";
+import VehicularInspectionsPage from "@/app/(protected)/vehicular-inspections/page";
+import WorkPermitsPage from "@/app/(protected)/work-permits/page";
 
 const FAIL = { ok: false, error: { code: "INTERNAL", message: "falha" } } as const;
 
@@ -97,6 +112,26 @@ jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => mockActionMod
 jest.mock("@/shared/server/actions/pgr/ergonomic-evaluations", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/pgr", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/risk-audits", () => mockActionModule());
+jest.mock("@/shared/server/actions/safety/action-plans", () => mockActionModule());
+jest.mock("@/shared/server/actions/safety/accidents", () => mockActionModule());
+jest.mock("@/shared/server/actions/safety/service-orders", () => mockActionModule());
+jest.mock("@/shared/server/actions/inspections/safety-inspections", () =>
+  mockActionModule(),
+);
+jest.mock("@/shared/server/actions/inspections/equipment-inspections", () =>
+  mockActionModule(),
+);
+jest.mock("@/shared/server/actions/inspections/vehicular-inspections", () =>
+  mockActionModule(),
+);
+jest.mock("@/shared/server/actions/inspections/plans", () => mockActionModule());
+jest.mock("@/shared/server/actions/inspections/vehicles", () => mockActionModule());
+jest.mock("@/shared/server/actions/work-permits/work-permits", () => mockActionModule());
+jest.mock("@/shared/server/actions/documents/form-controls", () => mockActionModule());
+jest.mock("@/shared/server/actions/psychosocial/campaigns", () => mockActionModule());
+jest.mock("@/shared/server/actions/psychosocial/risk-factors", () => mockActionModule());
+jest.mock("@/shared/server/actions/platform/scheduling", () => mockActionModule());
+jest.mock("@/shared/server/actions/esocial/events", () => mockActionModule());
 
 type Mocked = Record<string, jest.Mock>;
 const actions = (path: string) => jest.requireMock(path) as Mocked;
@@ -379,6 +414,186 @@ const CASES: Case[] = [
     ],
     errorTitle: /Não foi possível carregar as auditorias/,
     emptyText: /Nenhuma auditoria\./,
+  },
+  {
+    name: "Planos de ação",
+    render: () => ActionPlansPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/safety/action-plans", "listActionPlansAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/safety/action-plans",
+        "listActionPlanKpisAction",
+        {
+          ok: true,
+          data: {
+            planned: 0,
+            inProgress: 0,
+            completed: 0,
+            cancelled: 0,
+            dueSoon: 0,
+            total: 0,
+          },
+        },
+      ],
+    ],
+    errorTitle: /Não foi possível carregar os planos de ação/,
+    emptyText: /Nenhum plano de ação encontrado/,
+    cta: { name: "Novo plano de ação", href: "/action-plans/new" },
+  },
+  {
+    name: "Incidentes",
+    render: () => IncidentsPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/safety/accidents", "listAccidentsAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar os incidentes/,
+    emptyText: /Nenhum incidente\/acidente encontrado/,
+    cta: { name: "Novo Registro", href: "/incidents/new" },
+  },
+  {
+    name: "Gestão de incidentes",
+    render: () => IncidentsManagementPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/safety/accidents", "listIncidentsManagementAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar os incidentes/,
+    emptyText: /Nenhum incidente neste estágio/,
+  },
+  {
+    name: "Ordens de Serviço",
+    render: () => ServiceOrdersPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/safety/service-orders", "listServiceOrdersAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as Ordens de Serviço/,
+    emptyText: /Nenhuma Ordem de Serviço encontrada/,
+    cta: { name: "Nova OS", href: "/service-orders/new" },
+  },
+  {
+    name: "Inspeções de segurança",
+    render: () => SafetyInspectionsPage({ searchParams: sp() }),
+    target: [
+      "@/shared/server/actions/inspections/safety-inspections",
+      "listSafetyInspectionsAction",
+    ],
+    empty: PAGED_EMPTY,
+    ok: [
+      ["@/shared/server/actions/pgr/companies", "listCompanyOptionsAction", LIST_EMPTY],
+    ],
+    errorTitle: /Não foi possível carregar as inspeções de segurança/,
+    emptyText: /Nenhuma inspeção de segurança registrada/,
+  },
+  {
+    name: "Inspeções de equipamentos",
+    render: () => EquipmentInspectionsPage({ searchParams: sp() }),
+    target: [
+      "@/shared/server/actions/inspections/equipment-inspections",
+      "listEquipmentInspectionsAction",
+    ],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as inspeções de equipamentos/,
+    emptyText: /Nenhuma inspeção de equipamento/,
+  },
+  {
+    name: "Inspeções veiculares",
+    render: () => VehicularInspectionsPage({ searchParams: sp() }),
+    target: [
+      "@/shared/server/actions/inspections/vehicular-inspections",
+      "listVehicularInspectionsAction",
+    ],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as inspeções veiculares/,
+    emptyText: /Nenhuma inspeção veicular registrada/,
+  },
+  {
+    name: "Planos de inspeção",
+    render: () => InspectionPlansPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/inspections/plans", "listPlansAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/inspections/plans",
+        "listPlanCategoriesAction",
+        LIST_EMPTY,
+      ],
+    ],
+    errorTitle: /Não foi possível carregar os planos de inspeção/,
+    emptyText: /Nenhum plano de inspeção/,
+    cta: { name: "Novo Plano", href: "/inspection-plans/new" },
+  },
+  {
+    name: "Veículos",
+    render: () => VehiclesPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/inspections/vehicles", "listVehiclesAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/inspections/vehicles",
+        "listVehicleCompanyOptionsAction",
+        LIST_EMPTY,
+      ],
+    ],
+    errorTitle: /Não foi possível carregar os veículos/,
+    emptyText: /Nenhum veículo cadastrado/,
+    cta: { name: "Novo Veículo", href: "/vehicles/new" },
+  },
+  {
+    name: "Permissões de trabalho",
+    render: () => WorkPermitsPage({ searchParams: sp() }),
+    target: [
+      "@/shared/server/actions/work-permits/work-permits",
+      "listWorkPermitsAction",
+    ],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as permissões de trabalho/,
+    emptyText: /Nenhuma permissão de trabalho/,
+    cta: { name: "Nova PT", href: "/work-permits/new" },
+  },
+  {
+    name: "Controle de formulários",
+    render: () => FormControlsPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/documents/form-controls", "listFormControlsAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar os controles de formulário/,
+    emptyText: /Nenhum controle de formulário cadastrado/,
+    cta: { name: "Novo Controle", href: "/form-controls/new" },
+  },
+  {
+    name: "Campanhas psicossociais",
+    render: () => CampaignsPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/psychosocial/campaigns", "listCampaignsAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar as campanhas/,
+    emptyText: /Nenhuma campanha psicossocial cadastrada/,
+    cta: { name: "Nova Campanha", href: "/psychosocial/campaigns/new" },
+  },
+  {
+    name: "Fatores de risco psicossociais",
+    render: () => RiskFactorsPage({ searchParams: sp() }),
+    target: [
+      "@/shared/server/actions/psychosocial/risk-factors",
+      "listPsychosocialRiskFactorsAction",
+    ],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar os fatores de risco psicossociais/,
+    emptyText: /Nenhum fator de risco psicossocial cadastrado/,
+    cta: { name: "Novo Fator", href: "/psychosocial/risk-factors/new" },
+  },
+  {
+    name: "Agenda",
+    render: () => SchedulePage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/platform/scheduling", "listScheduleEventsAction"],
+    empty: PAGED_EMPTY,
+    errorTitle: /Não foi possível carregar a agenda/,
+    emptyText: /Nenhum evento na agenda/,
+    cta: { name: "Novo evento", href: "/schedule/new" },
+  },
+  {
+    name: "eSocial",
+    render: () => EsocialPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/esocial/events", "listEventsAction"],
+    empty: PAGED_EMPTY,
+    ok: [["@/shared/server/actions/esocial/events", "listBatchesAction", LIST_EMPTY]],
+    errorTitle: /Não foi possível carregar os eventos do eSocial/,
+    emptyText: /Nenhum evento eSocial/,
   },
 ];
 

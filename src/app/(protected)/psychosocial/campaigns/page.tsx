@@ -4,7 +4,8 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
 import { listCampaignsAction } from "@/shared/server/actions/psychosocial/campaigns";
 
-import { EmptyState, PageHeader } from "../../_ui/list";
+import { hrefWithParams, ListErrorState } from "../../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -71,7 +72,17 @@ export default async function CampanhasPsicossociaisPage({
           <ToolbarButton href="/psychosocial/campaigns/new">Nova Campanha</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as campanhas"
+              description="A leitura falhou; isso não quer dizer que não haja campanhas cadastradas."
+              code={result.error.code}
+              retryHref={hrefWithParams("/psychosocial/campaigns", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               isFlat
@@ -79,6 +90,11 @@ export default async function CampanhasPsicossociaisPage({
                 sp.status
                   ? "Nenhuma campanha encontrada para o filtro."
                   : "Nenhuma campanha psicossocial cadastrada."
+              }
+              action={
+                <EmptyStateLink href="/psychosocial/campaigns/new">
+                  Nova Campanha
+                </EmptyStateLink>
               }
             />
           </div>

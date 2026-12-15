@@ -22,7 +22,8 @@ import {
   type StatusTone,
 } from "../_ui/data-list";
 import { DocumentStatusBadge } from "../_ui/document-status-badge";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteServiceOrder } from "./_components/delete-service-order";
 import { ServiceOrderIcon } from "./_components/service-order-icon";
 
@@ -96,9 +97,22 @@ export default async function ServiceOrdersPage({
           <ToolbarButton href="/service-orders/new">Nova OS</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState message="Nenhuma Ordem de Serviço encontrada." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as Ordens de Serviço"
+              description="A leitura falhou; isso não quer dizer que não haja OS registradas."
+              code={result.error.code}
+              retryHref={hrefWithParams("/service-orders", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              message="Nenhuma Ordem de Serviço encontrada."
+              action={<EmptyStateLink href="/service-orders/new">Nova OS</EmptyStateLink>}
+            />
           </div>
         ) : (
           <>

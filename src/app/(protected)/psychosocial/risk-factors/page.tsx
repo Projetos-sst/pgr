@@ -10,7 +10,8 @@ import {
 } from "@/shared/domains/psychosocial/risk-factors";
 import { listPsychosocialRiskFactorsAction } from "@/shared/server/actions/psychosocial/risk-factors";
 
-import { EmptyState, PageHeader } from "../../_ui/list";
+import { hrefWithParams, ListErrorState } from "../../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -87,13 +88,26 @@ export default async function PsychosocialRiskFactorsPage({
           <ToolbarButton href={`${BASE_PATH}/new`}>Novo Fator</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os fatores de risco psicossociais"
+              description="A leitura falhou; isso não quer dizer que não haja fatores cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/psychosocial/risk-factors", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
                 sp.search || sp.level
                   ? "Nenhum fator de risco encontrado para o filtro."
                   : "Nenhum fator de risco psicossocial cadastrado."
+              }
+              action={
+                <EmptyStateLink href={`${BASE_PATH}/new`}>Novo Fator</EmptyStateLink>
               }
             />
           </div>

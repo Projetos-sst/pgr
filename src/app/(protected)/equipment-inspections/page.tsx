@@ -4,6 +4,7 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
 import { listEquipmentInspectionsAction } from "@/shared/server/actions/inspections/equipment-inspections";
 
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import { EmptyState, PageHeader, Pagination, PrimaryLink, Table } from "../_ui/list";
 import { ChecklistRowAction, EditRowAction, RowActions } from "../_ui/row-actions";
 import { DeleteInspection } from "./_components/delete-inspection";
@@ -35,7 +36,14 @@ export default async function InspecoesEquipamentosPage({
         }
       />
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as inspeções de equipamentos"
+          description="A leitura falhou; isso não quer dizer que não haja inspeções registradas."
+          code={result.error.code}
+          retryHref={hrefWithParams("/equipment-inspections", sp)}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState message="Nenhuma inspeção de equipamento." />
       ) : (
         <Table headers={["Data", "Equipamento", "Plano", "Responsável", "Status", ""]}>
