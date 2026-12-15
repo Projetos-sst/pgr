@@ -11,6 +11,7 @@ import {
   deriveMeasureState,
 } from "@/shared/domains/pgr/control-measure";
 
+import { ListErrorState } from "../../../_ui/list-error-state";
 import { EmptyState, PageHeader, PrimaryLink, Table } from "../../../_ui/list";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { DeleteControlMeasure } from "./_components/delete-control-measure";
@@ -71,7 +72,14 @@ export default async function ControlMeasuresPage({
 
       <SuggestMeasuresSection riskId={riskId} />
 
-      {rows.length === 0 ? (
+      {!listResult.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as medidas de controle"
+          description="A leitura falhou; isso não quer dizer que não haja medidas registradas."
+          code={listResult.error.code}
+          retryHref={`/risks/${riskId}/control-measures`}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState message="Nenhuma medida de controle registrada. Crie a primeira medida por nível NR-01." />
       ) : (
         <Table headers={["Nível NR-01", "Estado", "Status", "Responsável", "Prazo", ""]}>

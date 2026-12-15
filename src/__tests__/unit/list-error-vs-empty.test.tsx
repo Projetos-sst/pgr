@@ -26,6 +26,12 @@ import EpiCatalogPage from "@/app/(protected)/epi-catalog/page";
 import EpiReturnsPage from "@/app/(protected)/epi-returns/page";
 import EpiStockHistoryPage from "@/app/(protected)/epi-stock/[id]/history/page";
 import EpiStockPage from "@/app/(protected)/epi-stock/page";
+import PgrPage from "@/app/(protected)/pgr/page";
+import RiskAuditsPage from "@/app/(protected)/risk-audits/page";
+import RiskAssessmentsPage from "@/app/(protected)/risks/[id]/assessments/page";
+import ControlMeasuresPage from "@/app/(protected)/risks/[id]/control-measures/page";
+import ErgonomicEvaluationsPage from "@/app/(protected)/risks/[id]/ergonomic-evaluations/page";
+import RisksPage from "@/app/(protected)/risks/page";
 
 const FAIL = { ok: false, error: { code: "INTERNAL", message: "falha" } } as const;
 
@@ -37,7 +43,11 @@ function mockActionModule(): Record<string, unknown> {
     get(obj, prop) {
       if (prop in obj) return obj[prop];
       if (typeof prop === "symbol" || prop === "then") return undefined;
-      const fn = jest.fn();
+      // Criada sob demanda (inclusive durante o render): sem configuração, falha.
+      const fn = jest.fn(async () => ({
+        ok: false,
+        error: { code: "INTERNAL", message: "falha" },
+      }));
       registry.push(fn);
       obj[prop] = fn;
       return fn;
@@ -80,6 +90,13 @@ jest.mock("@/shared/server/actions/pgr/epi-catalog", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/epi-returns", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/epi-stock", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/stock-movements", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/risks", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/risk-assessments", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/control-measures", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/ergonomic-evaluations", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/pgr", () => mockActionModule());
+jest.mock("@/shared/server/actions/safety/risk-audits", () => mockActionModule());
 
 type Mocked = Record<string, jest.Mock>;
 const actions = (path: string) => jest.requireMock(path) as Mocked;
@@ -263,6 +280,106 @@ const CASES: Case[] = [
     errorTitle: /Não foi possível carregar as devoluções pendentes/,
     emptyText: /Nenhum EPI pendente de devolução/,
   },
+
+  {
+    name: "Riscos",
+    render: () => RisksPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/risks", "listRisksAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      ["@/shared/server/actions/pgr/companies", "listCompanyOptionsAction", LIST_EMPTY],
+    ],
+    errorTitle: /Não foi possível carregar os riscos/,
+    emptyText: /Nenhum risco encontrado/,
+    cta: { name: "Novo risco", href: "/risks/new" },
+  },
+  {
+    name: "Avaliações do risco",
+    render: () =>
+      RiskAssessmentsPage({
+        params: Promise.resolve({ id: "risk-1" }),
+        searchParams: sp(),
+      }),
+    target: ["@/shared/server/actions/pgr/risk-assessments", "listRiskAssessmentsAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/pgr/risks",
+        "getRiskAction",
+        { ok: true, data: { id: "risk-1", description: "Ruído contínuo" } },
+      ],
+    ],
+    errorTitle: /Não foi possível carregar as avaliações/,
+    emptyText: /Nenhuma avaliação registrada/,
+  },
+  {
+    name: "Medidas de controle do risco",
+    render: () => ControlMeasuresPage({ params: Promise.resolve({ id: "risk-1" }) }),
+    target: ["@/shared/server/actions/pgr/control-measures", "listControlMeasuresAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/pgr/risks",
+        "getRiskAction",
+        { ok: true, data: { id: "risk-1", description: "Ruído contínuo" } },
+      ],
+    ],
+    errorTitle: /Não foi possível carregar as medidas de controle/,
+    emptyText: /Nenhuma medida de controle registrada/,
+  },
+  {
+    name: "Avaliações ergonômicas do risco",
+    render: () =>
+      ErgonomicEvaluationsPage({
+        params: Promise.resolve({ id: "risk-1" }),
+        searchParams: sp(),
+      }),
+    target: [
+      "@/shared/server/actions/pgr/ergonomic-evaluations",
+      "listErgonomicEvaluationsAction",
+    ],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/pgr/risks",
+        "getRiskAction",
+        { ok: true, data: { id: "risk-1", description: "Ruído contínuo" } },
+      ],
+    ],
+    errorTitle: /Não foi possível carregar as avaliações ergonômicas/,
+    emptyText: /Sem avaliação ergonômica registrada/,
+    cta: { name: "Nova avaliação", href: "/risks/risk-1/ergonomic-evaluations/new" },
+  },
+  {
+    name: "PGRs",
+    render: () => PgrPage({ searchParams: sp() }),
+    target: ["@/shared/server/actions/pgr/pgr", "listPgrAction"],
+    empty: PAGED_EMPTY,
+    ok: [["@/shared/server/actions/platform/team", "listTeamMembers", PAGED_EMPTY]],
+    errorTitle: /Não foi possível carregar os PGRs/,
+    emptyText: /Nenhum PGR cadastrado ainda/,
+    cta: { name: "Novo PGR", href: "/pgr/new" },
+  },
+  {
+    name: "Auditorias de risco",
+    render: () => RiskAuditsPage(),
+    target: ["@/shared/server/actions/safety/risk-audits", "listRiskAuditsAction"],
+    empty: PAGED_EMPTY,
+    ok: [
+      [
+        "@/shared/server/actions/safety/risk-audits",
+        "listRiskAuditRiskOptionsAction",
+        LIST_EMPTY,
+      ],
+      [
+        "@/shared/server/actions/safety/risk-audits",
+        "listRiskAuditIncidentOptionsAction",
+        LIST_EMPTY,
+      ],
+    ],
+    errorTitle: /Não foi possível carregar as auditorias/,
+    emptyText: /Nenhuma auditoria\./,
+  },
 ];
 
 function resetActions() {
@@ -302,7 +419,7 @@ describe.each(CASES.map((c) => [c.name, c] as const))("%s — erro ≠ vazio", (
     arrange(c, "empty");
     render(await c.render());
 
-    expect(screen.getByText(c.emptyText)).toBeInTheDocument();
+    expect(screen.getAllByText(c.emptyText).length).toBeGreaterThan(0);
     expect(screen.queryByText(c.errorTitle)).toBeNull();
     if (c.cta) {
       const links = screen.getAllByRole("link", { name: c.cta.name });
