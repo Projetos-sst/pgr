@@ -119,7 +119,11 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
       <PageHeader
         icon={<ShieldIcon />}
         title="PGR"
-        description={`Programas de Gerenciamento de Riscos (NR-01/GRO) — ${total} documento(s).`}
+        description={
+          listResult.ok
+            ? `Programas de Gerenciamento de Riscos (NR-01/GRO) — ${total} documento(s).`
+            : "Programas de Gerenciamento de Riscos (NR-01/GRO) — total: —"
+        }
         action={
           <button
             type="button"

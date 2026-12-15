@@ -77,7 +77,11 @@ export default async function EmployeesPage({
       <PageHeader
         icon={<EmployeeIcon />}
         title="Funcionários"
-        description={`Pessoas vinculadas às empresas-cliente — ${total} colaborador(es)`}
+        description={
+          listResult.ok
+            ? `Pessoas vinculadas às empresas-cliente — ${total} colaborador(es)`
+            : "Pessoas vinculadas às empresas-cliente — total: —"
+        }
       />
 
       <ListCard>

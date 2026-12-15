@@ -95,7 +95,11 @@ export default async function CompaniesPage({
       <PageHeader
         icon={<CompanyIcon />}
         title="Empresas"
-        description={`Empresas-cliente do escritório — ${total} cadastrada(s)`}
+        description={
+          result.ok
+            ? `Empresas-cliente do escritório — ${total} cadastrada(s)`
+            : "Empresas-cliente do escritório — total: —"
+        }
       />
       <OnboardingTip stepKey="service_enabled" show={sp.onboarding === "1"} />
 

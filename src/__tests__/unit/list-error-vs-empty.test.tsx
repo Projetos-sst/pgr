@@ -132,6 +132,11 @@ type Case = {
   errorTitle: RegExp;
   emptyText: RegExp;
   cta?: { name: string; href: string };
+  /**
+   * Contagem no cabeçalho (revisão da P10, P2-3): na falha, "—" (`error`), nunca o 0
+   * do vazio (`zero`, que só aparece quando a leitura volta vazia de verdade).
+   */
+  header?: { error: RegExp; zero: RegExp };
 };
 
 const sp = <T extends object>(value: T = {} as T) => Promise.resolve(value);
@@ -198,6 +203,10 @@ const CASES: Case[] = [
     errorTitle: /Não foi possível carregar as empresas/,
     emptyText: /Nenhuma empresa cadastrada/,
     cta: { name: "Nova Empresa", href: "/companies/new" },
+    header: {
+      error: /Empresas-cliente do escritório — total: —/,
+      zero: /— 0 cadastrada\(s\)/,
+    },
   },
   {
     name: "Funcionários",
@@ -210,6 +219,10 @@ const CASES: Case[] = [
     errorTitle: /Não foi possível carregar os funcionários/,
     emptyText: /Nenhum funcionário encontrado/,
     cta: { name: "Novo funcionário", href: "/employees/new" },
+    header: {
+      error: /Pessoas vinculadas às empresas-cliente — total: —/,
+      zero: /— 0 colaborador\(es\)/,
+    },
   },
   {
     name: "GES",
@@ -376,6 +389,10 @@ const CASES: Case[] = [
     errorTitle: /Não foi possível carregar os PGRs/,
     emptyText: /Nenhum PGR cadastrado ainda/,
     cta: { name: "Novo PGR", href: "/pgr/new" },
+    header: {
+      error: /Programas de Gerenciamento de Riscos \(NR-01\/GRO\) — total: —/,
+      zero: /— 0 documento\(s\)/,
+    },
   },
   {
     name: "Auditorias de risco",
@@ -601,6 +618,10 @@ describe.each(CASES.map((c) => [c.name, c] as const))("%s — erro ≠ vazio", (
     expect(
       screen.queryByRole("heading", { level: 3, name: "Nenhum registro encontrado" }),
     ).toBeNull();
+    if (c.header) {
+      expect(screen.getByText(c.header.error)).toBeTruthy();
+      expect(screen.queryByText(c.header.zero)).toBeNull();
+    }
   });
 
   it("leitura vazia: estado vazio, sem alerta de falha", async () => {
@@ -609,6 +630,7 @@ describe.each(CASES.map((c) => [c.name, c] as const))("%s — erro ≠ vazio", (
 
     expect(screen.getAllByText(c.emptyText).length).toBeGreaterThan(0);
     expect(screen.queryByText(c.errorTitle)).toBeNull();
+    if (c.header) expect(screen.getByText(c.header.zero)).toBeTruthy();
     if (c.cta) {
       const links = screen.getAllByRole("link", { name: c.cta.name });
       expect(links.some((l) => l.getAttribute("href") === c.cta!.href)).toBe(true);
