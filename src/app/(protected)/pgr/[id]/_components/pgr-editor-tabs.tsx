@@ -11,11 +11,15 @@ import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
 import { isPgrEditLocked } from "@/shared/domains/pgr/pgr-lock";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import type { DocumentListItem } from "@/shared/domains/documents/documents";
-import { documentStateLabel } from "@/shared/domains/documents/lifecycle";
+import {
+  documentStateLabel,
+  pgrSignatureLifecycle,
+} from "@/shared/domains/documents/lifecycle";
 import type { Nr18ChecklistSummary } from "@/shared/domains/documents/nr18";
 import type { PgrEpiRelationItem } from "@/shared/domains/pgr/epi-relation";
 import { publishPgrAction } from "@/shared/server/actions/pgr/pgr";
 
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { PgrBasicInfoTab } from "./pgr-basic-info-tab";
 import { PgrGesTab } from "./pgr-ges-tab";
 import { PgrRevisionsTab } from "./pgr-revisions-tab";
@@ -309,29 +313,13 @@ export function PgrEditorTabs({
               <h1 className="text-text text-xl font-extrabold tracking-tight sm:text-2xl">
                 PGR — {companyName}
               </h1>
-              {liveSignature?.state === "signed" ? (
-                isPublished ? (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-xs font-bold text-emerald-700">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                    Assinado e Publicado
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-0.5 text-xs font-bold text-emerald-700">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-600" />
-                    Assinado (Aguardando publicação)
-                  </span>
-                )
-              ) : liveSignature?.state === "pending" ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-0.5 text-xs font-bold text-amber-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
-                  Aguardando assinatura
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-0.5 text-xs font-bold text-amber-700">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-600" />
-                  Em elaboração
-                </span>
-              )}
+              {/* Mesmo estado do painel de assinatura (§7.2): publicado → Disponível;
+                  assinado → Assinado; pedido aberto → Aguardando assinatura; senão Rascunho. */}
+              <DocumentStatusBadge
+                {...pgrSignatureLifecycle(liveSignature?.state ?? "none", isPublished)}
+                subject="PGR"
+                data-testid="pgr-header-state"
+              />
             </div>
             <div className="text-text-subtle mt-1 font-mono text-xs">
               Doc. {pgr.id.slice(0, 8).toUpperCase()} ·{" "}
