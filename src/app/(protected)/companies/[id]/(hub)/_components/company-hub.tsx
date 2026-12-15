@@ -2,7 +2,7 @@ import Link from "next/link";
 
 import {
   companyHubSections,
-  hubDocumentLabel,
+  hubDocumentLifecycle,
   hubSectionVisibility,
   trackStatesOf,
   type CompanyHubSection,
@@ -14,6 +14,7 @@ import type { TrailTrackView } from "@/shared/domains/platform/trail-tracks";
 import type { CompanyTrail } from "@/shared/server/platform/onboarding-core";
 
 import { StatusBadge } from "../../../../_ui/data-list";
+import { DocumentStatusBadge } from "../../../../_ui/document-status-badge";
 import { companyTrailHref } from "../../../../getting-started/_components/company-trail";
 import {
   TrailProgressBar,
@@ -33,25 +34,25 @@ const SERVICE_STATE: Record<
 const DOCUMENT_NAME: Record<string, string> = { pgr: "PGR", medicine: "PCMSO" };
 
 /**
- * Pílula do estado de um documento, com o significado completo para leitores de tela. Quando
- * alguém precisa agir (aprovação, correção), o rótulo diz quem ("{estado} · {ator}"), com o
- * mesmo ator e texto da etapa da trilha.
+ * Estado de um documento no hub: o nome do documento e o `DocumentStatusBadge` único (P6), com
+ * o significado completo para leitores de tela ("Estado do PGR: …"). Quando alguém precisa agir
+ * (aprovação, correção), o rótulo diz quem ("{estado} · {ator}"), com o mesmo ator e texto da
+ * etapa da trilha.
  */
 export function HubDocumentBadge({ name, doc }: { name: string; doc: HubDocumentView }) {
-  const { label, tone, meaning } = hubDocumentLabel(doc);
   return (
-    <span
-      data-testid={`hub-document-${name.toLowerCase()}`}
-      data-state={doc.state}
-      data-actor={doc.actor ?? undefined}
-      role={doc.state === "error" ? "alert" : undefined}
-      aria-label={`Estado do ${name}: ${label}. ${meaning}`}
-      className="flex flex-wrap items-center gap-2"
-    >
+    <span className="flex flex-wrap items-center gap-2">
       <span aria-hidden className="text-text-muted text-xs font-bold">
         {name}
       </span>
-      <StatusBadge tone={tone}>{label}</StatusBadge>
+      <DocumentStatusBadge
+        {...hubDocumentLifecycle(doc)}
+        subject={name}
+        role={doc.state === "error" ? "alert" : "img"}
+        data-testid={`hub-document-${name.toLowerCase()}`}
+        data-state={doc.state}
+        data-actor={doc.actor ?? undefined}
+      />
     </span>
   );
 }
