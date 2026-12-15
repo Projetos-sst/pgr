@@ -131,6 +131,7 @@ export function PgrSignaturePanel({
         <DocumentStatusBadge
           {...pgrSignatureLifecycle(state, isPublished)}
           subject="PGR"
+          showDetail
           data-testid="pgr-signature-state"
         />
       </div>

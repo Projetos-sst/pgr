@@ -96,6 +96,7 @@ export function ServiceOrderSignaturePanel({
           <DocumentStatusBadge
             {...serviceOrderLifecycle(state)}
             subject="documento da OS"
+            showDetail
             data-testid="service-order-signature-state"
           />
           {signed && signerName ? (

@@ -11,6 +11,12 @@ import { StatusBadge } from "./status-badge";
 type DocumentStatusBadgeProps = DocumentLifecycle & {
   /** Sujeito do `aria-label` ("Estado do {subject}: …"). Padrão: "documento". */
   subject?: string;
+  /**
+   * Mostra o texto da situação (`detail`) ao lado do badge. Use quando ele traz informação que
+   * a pessoa precisa ver (link expirado, pedido cancelado, falta a assinatura): o que só está
+   * no `aria-label` não existe para quem enxerga a tela.
+   */
+  showDetail?: boolean;
 } & Omit<HTMLAttributes<HTMLSpanElement>, "children" | "className" | "aria-label">;
 
 /**
@@ -25,22 +31,34 @@ export function DocumentStatusBadge({
   reason,
   detail,
   subject,
+  showDetail = false,
   role = "img",
   ...rest
 }: DocumentStatusBadgeProps) {
   const doc: DocumentLifecycle = { state, actor, reason, detail };
   const { label, tone, meaning } = describeDocumentState(doc);
-  return (
+  const visibleDetail = showDetail && detail ? detail : null;
+  // Com o texto visível ao lado, o `aria-label` fica com o significado padrão (sem repetir).
+  const spoken = visibleDetail ? { ...doc, detail: null } : doc;
+  const badge = (
     <StatusBadge
       {...rest}
       role={role}
       tone={tone}
       wrap
       data-document-state={state}
-      aria-label={documentStateAriaLabel(doc, subject)}
+      aria-label={documentStateAriaLabel(spoken, subject)}
       title={meaning}
     >
       {label}
     </StatusBadge>
+  );
+  return visibleDetail ? (
+    <span className="flex flex-wrap items-center gap-2">
+      {badge}
+      <span className="text-text-muted text-xs font-medium">{visibleDetail}</span>
+    </span>
+  ) : (
+    badge
   );
 }

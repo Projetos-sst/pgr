@@ -95,7 +95,7 @@ export function SignaturePanel() {
         <div className="glass-card flex flex-col gap-4 p-4">
           <div className="flex items-center gap-2">
             <span className="text-sm font-medium">Status:</span>
-            <DocumentStatusBadge {...signatureRequestLifecycle(status)} />
+            <DocumentStatusBadge {...signatureRequestLifecycle(status)} showDetail />
           </div>
 
           <div className="flex flex-col gap-2">

@@ -69,7 +69,7 @@ export function InspectionSignaturePanel({ inspectionId }: { inspectionId: strin
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-2">
             <span className="text-text text-sm font-semibold">Status:</span>
-            <DocumentStatusBadge {...signatureRequestLifecycle(status)} />
+            <DocumentStatusBadge {...signatureRequestLifecycle(status)} showDetail />
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <code className="glass-panel text-text-muted rounded-card max-w-md truncate px-2 py-1 text-xs">

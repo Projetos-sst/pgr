@@ -80,11 +80,12 @@ export function DeliverySignature({
   if (signatureStatus !== "pending") {
     return (
       <span className="flex flex-wrap items-center gap-2">
-        <DocumentStatusBadge {...lifecycle} subject="registro de entrega" />
-        <span className="text-text-muted text-xs">
-          {lifecycle.detail}
-          {signedAt ? ` Em ${new Date(signedAt).toLocaleString("pt-BR")}.` : ""}
-        </span>
+        <DocumentStatusBadge {...lifecycle} subject="registro de entrega" showDetail />
+        {signedAt ? (
+          <span className="text-text-muted text-xs">
+            Em {new Date(signedAt).toLocaleString("pt-BR")}.
+          </span>
+        ) : null}
       </span>
     );
   }
@@ -92,7 +93,7 @@ export function DeliverySignature({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <DocumentStatusBadge {...lifecycle} subject="registro de entrega" />
+        <DocumentStatusBadge {...lifecycle} subject="registro de entrega" showDetail />
         <button
           type="button"
           onClick={signManual}
