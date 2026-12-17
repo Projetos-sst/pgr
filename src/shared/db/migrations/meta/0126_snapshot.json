@@ -1,6 +1,6 @@
 {
-  "id": "bff1c3df-56cb-4d17-bc57-d783d0dcdd8a",
-  "prevId": "0b4477ac-53bf-40b3-b0e3-325969ed848a",
+  "id": "a336cafb-1cd5-4e99-8d6b-e23ce439d424",
+  "prevId": "87f4eb66-e103-49e4-b052-10042122427f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2895,7 +2895,7 @@
         },
         "ck_aso_signed_external_doc": {
           "name": "ck_aso_signed_external_doc",
-          "value": "(\"aso_signed_documents\".\"origin\" = 'external_clinic' or \"aso_signed_documents\".\"doc_worker_name\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_worker_cpf\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_company_cnpj\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_exam_type\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_exam_date\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null or char_length(btrim(\"aso_signed_documents\".\"doc_worker_name\")) > 0)\n        and (\"aso_signed_documents\".\"doc_worker_cpf\" is null or \"aso_signed_documents\".\"doc_worker_cpf\" ~ '^[0-9]{11}$')\n        and (\"aso_signed_documents\".\"doc_company_cnpj\" is null or \"aso_signed_documents\".\"doc_company_cnpj\" ~ '^[0-9]{14}$')\n        and (\"aso_signed_documents\".\"doc_exam_type\" is null or \"aso_signed_documents\".\"doc_exam_type\" in ('admissional','periodic','change_of_function','return_to_work','dismissal'))"
+          "value": "(\"aso_signed_documents\".\"origin\" = 'external_clinic' or \"aso_signed_documents\".\"doc_worker_name\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_worker_cpf\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_company_cnpj\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_exam_type\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null) = (\"aso_signed_documents\".\"doc_exam_date\" is null)\n        and (\"aso_signed_documents\".\"doc_worker_name\" is null or char_length(btrim(\"aso_signed_documents\".\"doc_worker_name\")) > 0)\n        and (\"aso_signed_documents\".\"doc_worker_cpf\" is null or \"aso_signed_documents\".\"doc_worker_cpf\" ~ '^[0-9]{11}$')\n        and (\"aso_signed_documents\".\"doc_company_cnpj\" is null or \"aso_signed_documents\".\"doc_company_cnpj\" ~ '^[A-Z0-9]{12}[0-9]{2}$')\n        and (\"aso_signed_documents\".\"doc_exam_type\" is null or \"aso_signed_documents\".\"doc_exam_type\" in ('admissional','periodic','change_of_function','return_to_work','dismissal'))"
         },
         "ck_aso_signed_doc_registration_type": {
           "name": "ck_aso_signed_doc_registration_type",
@@ -8271,8 +8271,8 @@
           "to": [
             "app_runtime"
           ],
-          "using": "(case \"documents\".\"related_entity_type\"\n    when 'pgr' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when 'responsible_technician' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when 'ges' then exists (select 1 from public.ges g where g.id = \"documents\".\"related_entity_id\" and g.org_id = \"documents\".\"org_id\")\n    when 'risk' then exists (select 1 from public.risks r where r.id = \"documents\".\"related_entity_id\" and r.org_id = \"documents\".\"org_id\")\n    else true end)",
-          "withCheck": "(case \"documents\".\"related_entity_type\"\n    when 'pgr' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when 'responsible_technician' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when 'ges' then exists (select 1 from public.ges g where g.id = \"documents\".\"related_entity_id\" and g.org_id = \"documents\".\"org_id\")\n    when 'risk' then exists (select 1 from public.risks r where r.id = \"documents\".\"related_entity_id\" and r.org_id = \"documents\".\"org_id\")\n    else true end)"
+          "using": "(case\n    when \"documents\".\"related_entity_type\" is null then true\n    when \"documents\".\"related_entity_type\" = 'pgr' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'responsible_technician' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'ges' then exists (select 1 from public.ges g where g.id = \"documents\".\"related_entity_id\" and g.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'risk' then exists (select 1 from public.risks r where r.id = \"documents\".\"related_entity_id\" and r.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'machine_installation' then true\n    else false end)",
+          "withCheck": "(case\n    when \"documents\".\"related_entity_type\" is null then true\n    when \"documents\".\"related_entity_type\" = 'pgr' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'responsible_technician' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'ges' then exists (select 1 from public.ges g where g.id = \"documents\".\"related_entity_id\" and g.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'risk' then exists (select 1 from public.risks r where r.id = \"documents\".\"related_entity_id\" and r.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'machine_installation' then true\n    else false end)"
         },
         "documents_isolation": {
           "name": "documents_isolation",
@@ -22826,27 +22826,6 @@
           "method": "btree",
           "with": {}
         },
-        "uq_medicos_org_crm": {
-          "name": "uq_medicos_org_crm",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "crm",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
         "uq_medicos_id_org": {
           "name": "uq_medicos_id_org",
           "columns": [
@@ -22885,7 +22864,18 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "uq_medicos_org_registration": {
+          "name": "uq_medicos_org_registration",
+          "nullsNotDistinct": true,
+          "columns": [
+            "org_id",
+            "profession",
+            "registration_uf",
+            "crm"
+          ]
+        }
+      },
       "policies": {
         "medicos_isolation": {
           "name": "medicos_isolation",
@@ -29587,6 +29577,10 @@
         "ck_identity_verifications_source": {
           "name": "ck_identity_verifications_source",
           "value": "btrim(\"professional_identity_verifications\".\"registry_source\") <> ''"
+        },
+        "ck_identity_verifications_evidence_ref": {
+          "name": "ck_identity_verifications_evidence_ref",
+          "value": "\"professional_identity_verifications\".\"evidence_ref\" is not null and btrim(\"professional_identity_verifications\".\"evidence_ref\") <> ''"
         }
       },
       "isRLSEnabled": true

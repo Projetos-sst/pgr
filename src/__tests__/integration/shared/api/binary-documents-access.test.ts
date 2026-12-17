@@ -108,7 +108,11 @@ import { runAsActor } from "@/shared/db/session-actor";
 import { withOrg } from "@/shared/db/with-org";
 import { analyticalReportHash } from "@/shared/domains/medicine/analytical-report";
 import { toActionError } from "@/shared/server/action-error";
-import { processPdfBatchJob } from "@/shared/server/platform/pdf-batch-core";
+import {
+  discardPdfBatchDocument,
+  processPdfBatchJob,
+} from "@/shared/server/platform/pdf-batch-core";
+import { removeDocumentObject } from "@/shared/integrations/storage/documents-storage";
 
 import {
   ACCESS_IDS as X,
@@ -470,7 +474,10 @@ const ROUTES: RouteCase[] = [
         };
         expect((await upload(I.pgrA)).status).toBe(201);
         expect((await upload()).status).toBe(201);
+        jest.mocked(removeDocumentObject).mockClear();
         expect((await upload(X.pgrA2)).status).toBe(403);
+        // O objeto já enviado ao Storage é removido quando o banco recusa a linha (sem órfão).
+        expect(removeDocumentObject).toHaveBeenCalledTimes(1);
         const [{ n }] = await admin`select count(*)::int as n from documents
           where related_entity_type = 'pgr' and related_entity_id = ${X.pgrA2}`;
         expect(n).toBe(1);
@@ -505,6 +512,34 @@ const ROUTES: RouteCase[] = [
         await processPdfBatchJob(job as unknown as Job);
         const [doc] = await admin`select status from documents where id = ${documentId}`;
         expect(doc.status).toBe("ready");
+      });
+
+      it("worker: descarte com o serviço desligado não vê a linha e avisa (false)", async () => {
+        const { documentId, jobId } = await enqueuePgrPdf("org_a", X.pgrA2, {
+          format: "docx",
+        });
+        const [job] =
+          await admin`select id, org_id as "orgId", payload from jobs where id = ${jobId}`;
+        await admin`update company_modules set enabled = false
+          where company_id = ${X.companyA2} and module = 'pgr'`;
+        await expect(discardPdfBatchDocument(job as unknown as Job)).resolves.toBe(false);
+        // Fica em generating até o serviço voltar; o worker registra `discard_skipped`.
+        const [doc] = await admin`select status from documents where id = ${documentId}`;
+        expect(doc.status).toBe("generating");
+      });
+
+      it("tipo de vínculo sem regra própria fica invisível (else false)", async () => {
+        const future = "33333333-3333-4333-8333-0000000002c9";
+        await seedLinked(future, "future_entity", I.pgrA);
+        expect(await listIds(OWNER)).not.toContain(future);
+        expect(
+          (
+            await documentDownload(
+              request(`documents/${future}/download`, OWNER),
+              params({ id: future }),
+            )
+          ).status,
+        ).toBe(404);
       });
     });
 

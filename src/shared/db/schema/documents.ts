@@ -123,12 +123,17 @@ function linkedEntityVisible(t: {
   relatedEntityId: AnyPgColumn;
 }) {
   const pgrVisible = sql`exists (select 1 from public.pgr p where p.id = ${t.relatedEntityId} and p.org_id = ${t.orgId})`;
-  return sql`(case ${t.relatedEntityType}
-    when 'pgr' then ${pgrVisible}
-    when 'responsible_technician' then ${pgrVisible}
-    when 'ges' then exists (select 1 from public.ges g where g.id = ${t.relatedEntityId} and g.org_id = ${t.orgId})
-    when 'risk' then exists (select 1 from public.risks r where r.id = ${t.relatedEntityId} and r.org_id = ${t.orgId})
-    else true end)`;
+  // Cada tipo de vínculo é tratado de propósito: um tipo novo fica invisível (else false) até
+  // ganhar a sua regra. Sem vínculo, o arquivo é do escritório inteiro. Máquina já tem a policy
+  // `documents_machine_attachment_scope` (0089), por isso aqui é true.
+  return sql`(case
+    when ${t.relatedEntityType} is null then true
+    when ${t.relatedEntityType} = 'pgr' then ${pgrVisible}
+    when ${t.relatedEntityType} = 'responsible_technician' then ${pgrVisible}
+    when ${t.relatedEntityType} = 'ges' then exists (select 1 from public.ges g where g.id = ${t.relatedEntityId} and g.org_id = ${t.orgId})
+    when ${t.relatedEntityType} = 'risk' then exists (select 1 from public.risks r where r.id = ${t.relatedEntityId} and r.org_id = ${t.orgId})
+    when ${t.relatedEntityType} = 'machine_installation' then true
+    else false end)`;
 }
 
 export type Folder = InferSelectModel<typeof folders>;
