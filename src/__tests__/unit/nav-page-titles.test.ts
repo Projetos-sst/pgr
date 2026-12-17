@@ -18,14 +18,13 @@ const TITLE_SOURCE: Record<string, string> = {
 /**
  * Fora da comparação, cada um com o motivo:
  * - `/welcome`: o título é uma saudação com o nome da pessoa;
- * - telas da Medicina (M3, fora da F8 na develop): Painel, Autorizações de riscos, Riscos
- *   para PCMSO e Exames e ASO. Os atalhos da Medicina para telas de Segurança entram.
+ * - telas da Medicina (M3, fora da F8 na develop): Painel, Autorizações de riscos e Exames e
+ *   ASO ("PCMSO por empresa" já segue a regra, M2). Os atalhos da Medicina para telas de Segurança entram.
  */
 const OUT_OF_SCOPE = new Set([
   "/welcome",
   "/medicine",
   "/risk-authorizations",
-  "/medical-risks",
   "/health-exams",
 ]);
 

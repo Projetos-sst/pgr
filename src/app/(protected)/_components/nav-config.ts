@@ -186,7 +186,7 @@ export const NAV: NavEntry[] = [
         iconName: "shield",
         audiences: OFFICE_AND_CLIENT,
       },
-      { href: "/medical-risks", label: "Riscos para PCMSO", iconName: "alert-triangle" },
+      { href: "/medical-risks", label: "PCMSO por empresa", iconName: "alert-triangle" },
       { href: "/health-exams", label: "Exames e ASO", iconName: "activity" },
       {
         href: "/health-exams/complementares",
