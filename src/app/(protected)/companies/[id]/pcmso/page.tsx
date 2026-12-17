@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
+import { signedVersionLifecycle } from "@/shared/domains/documents/lifecycle";
 import { formatCampaignPeriod } from "@/shared/domains/medicine/health-campaigns";
 import type { PcmsoContent } from "@/shared/domains/medicine/pcmso-composition";
 import { PCMSO_TEXT_SOURCE_LABELS } from "@/shared/domains/medicine/pcmso-text-template";
@@ -21,6 +22,7 @@ import {
   listSignedPcmsosAction,
 } from "@/shared/server/actions/medicine/pcmso-documents";
 
+import { DocumentTimeline } from "../../../_ui/document-timeline";
 import { PageHeader } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import { GeneratePcmsoForm } from "./generate-form";
@@ -528,35 +530,43 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
         {!signedDocs.ok ? (
           <SectionLoadError what="os PCMSOs assinados" retryHref={retryHref} />
         ) : signed?.items.length ? (
-          <ul className="flex flex-col gap-2">
-            {signed.items.map((doc) => (
-              <li key={doc.id} className="text-text-subtle flex flex-col gap-1">
-                <span className="text-text font-semibold">
-                  {doc.id === signed.currentId ? "Vigente" : "Substituído"} · prévia
-                  versão {doc.previewVersion} · ciclo {doc.cycleStart} a {doc.cycleEnd} ·
-                  assinado em {doc.signedOn}
-                </span>
-                <span>
-                  {doc.signerName} · CRM {doc.signerRegistration}/{doc.signerUf} ·{" "}
-                  {PCMSO_SIGNATURE_METHOD_LABELS[doc.signatureMethod]}
-                </span>
-                <span>
-                  {PCMSO_VERIFICATION_LABEL}: {doc.verificationReference} ·{" "}
-                  {PCMSO_SIGNED_ORIGIN_LABELS[doc.origin]}
-                </span>
-                {doc.changeKind ? (
+          // F8 · M3: estado de cada versão no vocabulário único (§7.3): a vigente é
+          // "Disponível", a substituída "Substituído"; legado com mais de uma vigente fica
+          // "Não verificado" (nunca "Disponível").
+          <DocumentTimeline
+            label="Versões do PCMSO assinado"
+            events={signed.items.map((doc) => ({
+              id: doc.id,
+              when: `assinado em ${doc.signedOn}`,
+              title: `PCMSO da prévia versão ${doc.previewVersion} · ciclo ${doc.cycleStart} a ${doc.cycleEnd}`,
+              lifecycle: signedVersionLifecycle(
+                { id: doc.id, replaced: doc.replacedById !== null },
+                signed.currentId,
+              ),
+              children: (
+                <div className="text-text-subtle flex flex-col gap-1">
                   <span>
-                    {PCMSO_CHANGE_KIND_LABELS[doc.changeKind]}: {doc.replaceReason}
+                    {doc.signerName} · CRM {doc.signerRegistration}/{doc.signerUf} ·{" "}
+                    {PCMSO_SIGNATURE_METHOD_LABELS[doc.signatureMethod]}
                   </span>
-                ) : null}
-                <span className="text-xs">
-                  SHA-256 {doc.fileSha256.slice(0, 16)}… · registrado em{" "}
-                  {formatInstantDate(doc.registeredAt)}{" "}
-                  <DownloadSignedPcmsoButton id={doc.id} />
-                </span>
-              </li>
-            ))}
-          </ul>
+                  <span>
+                    {PCMSO_VERIFICATION_LABEL}: {doc.verificationReference} ·{" "}
+                    {PCMSO_SIGNED_ORIGIN_LABELS[doc.origin]}
+                  </span>
+                  {doc.changeKind ? (
+                    <span>
+                      {PCMSO_CHANGE_KIND_LABELS[doc.changeKind]}: {doc.replaceReason}
+                    </span>
+                  ) : null}
+                  <span className="text-xs">
+                    SHA-256 {doc.fileSha256.slice(0, 16)}… · registrado em{" "}
+                    {formatInstantDate(doc.registeredAt)}{" "}
+                    <DownloadSignedPcmsoButton id={doc.id} />
+                  </span>
+                </div>
+              ),
+            }))}
+          />
         ) : (
           <p className="text-amber-900">
             Nenhum PCMSO assinado registrado. Até lá, a empresa não tem versão oficial do

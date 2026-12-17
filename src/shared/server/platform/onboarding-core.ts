@@ -34,6 +34,7 @@ import {
   type TrailTrackView,
 } from "@/shared/domains/platform/trail-tracks";
 import { NotFoundError } from "@/shared/errors/not-found-error";
+import { getPcmsoExemption } from "@/shared/server/medicine/pcmso-exemption-core";
 import { currentPgrApprovalState } from "@/shared/server/pgr/document-approval-core";
 import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import type { Paginated } from "@/shared/pagination";
@@ -96,7 +97,7 @@ export type TrailCompanySummary = {
   tracks: TrailTrackBrief[];
 };
 
-/** Trilha completa de uma empresa: serviço PGR (P1–P16) e Medicina (só "Habilitar"). */
+/** Trilha completa de uma empresa: serviço PGR (P1–P16) e Medicina (F8 · M1). */
 export type CompanyTrail = {
   companyId: string;
   name: string;
@@ -115,6 +116,15 @@ export type CompanyTrail = {
 
 type FactsResult = CompanyTrailFactsResult<object>;
 
+/** Áreas de quem pede nesta empresa (escopo do colaborador; sem linha de escopo, sem restrição). */
+function viewerAreas(ctx: TenantContext, row: CompanyTrailFactsRow, result: FactsResult) {
+  const own = result.scopes?.get(row.id) ?? [];
+  return allowedAreas(
+    toDomainRole(ctx.role),
+    result.scopeCount === 0 ? [] : own.map((area) => ({ area })),
+  );
+}
+
 function companyTrailOf(
   ctx: TenantContext,
   row: CompanyTrailFactsRow,
@@ -122,18 +132,15 @@ function companyTrailOf(
   optional: boolean,
 ): { tracks: TrailTrackView[]; pgrId: string | null; documents: CompanyDocumentStates } {
   const role = toDomainRole(ctx.role);
-  const own = result.scopes?.get(row.id) ?? [];
-  // Escopo do colaborador por empresa: sem nenhuma linha de escopo, ele não é restrito.
-  const areas = allowedAreas(
-    role,
-    result.scopeCount === 0 ? [] : own.map((area) => ({ area })),
-  );
+  const areas = viewerAreas(ctx, row, result);
   const isReviewer = row.reviewerUserId === ctx.userId && row.pgrCreatedBy !== ctx.userId;
   const isAuthor = row.pgrCreatedBy !== null && row.pgrCreatedBy === ctx.userId;
   const viewer: TrailViewer = {
     ...officeTrailViewer(role, areas),
     reviewerOf: isReviewer ? [row.id] : [],
     authorOf: isAuthor ? [row.id] : [],
+    // F8 · M1: a conta vinculada do coordenador em vigor age nas etapas do coordenador.
+    coordinatorOf: row.coordinatorUserId === ctx.userId ? [row.id] : [],
   };
   const facts = companyTrailFacts(row.id, row.reads);
   const withAccess = result.accessFailed
@@ -193,7 +200,15 @@ export async function getCompanyTrail(
     memberOf(ctx),
   );
   if (!result) throw new NotFoundError();
-  const row = await withApprovalVersion(ctx, result.row);
+  // Sem a área Saúde (ou com o escopo não confirmado), a trilha da Medicina nem aparece: a
+  // conferência da dispensa não é lida.
+  const health =
+    !result.accessFailed && viewerAreas(ctx, result.row, result).includes("health");
+  const row = await withPcmsoExemption(
+    ctx,
+    await withApprovalVersion(ctx, result.row),
+    health,
+  );
   return { companyId: row.id, name: row.name, ...companyTrailOf(ctx, row, result, true) };
 }
 
@@ -240,5 +255,50 @@ async function withApprovalVersion(
       error: safeErrorMessage(error),
     });
     return { ...row, reads: [...row.reads, { group: "approval_version", ok: false }] };
+  }
+}
+
+/**
+ * F8 · M1: situação da dispensa do PCMSO (NR-01 1.8.6) no detalhe da empresa. Só uma declaração
+ * dentro do prazo pode dispensar; nesse caso a situação é conferida por `getPcmsoExemption` — a
+ * mesma regra da tela da dispensa, com as condições vivas (GR e inventário). Sem declaração no
+ * prazo, nenhuma consulta a mais. Falha da leitura (ou do grupo `medicine`) → `exemption` em erro:
+ * as etapas do PCMSO ficam "não verificadas", nunca dispensadas nem pendentes.
+ */
+async function withPcmsoExemption(
+  ctx: TenantContext,
+  row: CompanyTrailFactsRow,
+  health: boolean,
+): Promise<CompanyTrailFactsRow> {
+  const medicine = row.reads.find((read) => read.group === "medicine");
+  if (!medicine) return row;
+  const exemption = (exempt: boolean | null) => ({
+    ...row,
+    reads: [
+      ...row.reads,
+      exempt === null
+        ? ({ group: "exemption", ok: false } as const)
+        : ({
+            group: "exemption",
+            ok: true,
+            byCompany: new Map([[row.id, { pcmsoExempt: exempt ? 1 : 0 }]]),
+          } as const),
+    ],
+  });
+  // Fora da área Saúde a trilha é `restricted` (a regra vem antes do erro): `null` só garante que
+  // nada vira "dispensado" sem conferência.
+  if (!medicine.ok || !health) return exemption(null);
+  if ((medicine.byCompany.get(row.id)?.medExemptionDeclared ?? 0) === 0)
+    return exemption(false);
+  try {
+    return exemption((await getPcmsoExemption(ctx, row.id)).exempt);
+  } catch (error) {
+    logTenantEvent("error", {
+      operation: "platform.onboarding.company_facts",
+      outcome: "rejected",
+      reason: "fact_group_exemption",
+      error: safeErrorMessage(error),
+    });
+    return exemption(null);
   }
 }

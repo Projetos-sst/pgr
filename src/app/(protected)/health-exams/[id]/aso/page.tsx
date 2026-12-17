@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatCivilDate, formatInstantDate } from "@/shared/dates";
+import { signedVersionLifecycle } from "@/shared/domains/documents/lifecycle";
 import {
   ASO_WAIVER_BASIS_LABELS,
   ASO_WAIVER_REASON_LABELS,
@@ -78,6 +79,7 @@ import {
 import { getS2220ForSignedAsoAction } from "@/shared/server/actions/esocial/s2220";
 import { AUDIOMETRY_PROCEDURE_CODE } from "@/shared/domains/esocial/s2220";
 
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { PageHeader } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import {
@@ -804,8 +806,21 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
           <ul className="flex flex-col gap-2">
             {signedRows.map((doc) => (
               <li key={doc.id} className="text-text-subtle flex flex-col gap-1">
-                <span className="text-text font-semibold">
-                  {doc.id === currentSigned?.id ? "Vigente" : "Substituído"} ·{" "}
+                {/* F8 · M3: estado da versão no vocabulário único (§7.3). A disponibilização
+                    e a entrega ao trabalhador seguem na seção própria (outros eixos). */}
+                <span className="text-text flex flex-wrap items-center gap-2 font-semibold">
+                  <DocumentStatusBadge
+                    {...signedVersionLifecycle(
+                      {
+                        id: doc.id,
+                        replaced: signedRows.some((other) => other.replacesId === doc.id),
+                      },
+                      currentSigned?.id ?? null,
+                      { voided: Boolean(exam.data.annulledAt) },
+                    )}
+                    subject="ASO assinado"
+                    data-testid={`aso-signed-state-${doc.id}`}
+                  />
                   {ASO_SIGNED_CONCLUSION_LABELS[doc.conclusion]} · assinado em{" "}
                   {doc.signedOn}
                 </span>

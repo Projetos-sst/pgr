@@ -348,19 +348,305 @@ describe("área de acesso do colaborador", () => {
   });
 });
 
-describe("Medicina (a trilha M1–M24 é de outra entrega)", () => {
+describe("Medicina (F8 · M1)", () => {
+  /** Medicina completa até o ASO entregue, com o PCMSO assinado há menos de 12 meses. */
+  const MED_DONE: Partial<CompanyTrailCounts> = {
+    medicineEnabled: 1,
+    medPhysicians: 1,
+    medCoordinatorsInForce: 1,
+    medCoordinatorLinked: 1,
+    medCoordinatorVerified: 1,
+    medRiskSources: 1,
+    medRiskEntries: 3,
+    medRisksValidated: 2,
+    medRiskAuthorizer: 1,
+    medRiskProfessionals: 1,
+    medPlansPrepared: 1,
+    medPlansApproved: 1,
+    medCriteriaMissing: 0,
+    medTextsPending: 0,
+    medActionCycles: 1,
+    pcmsoPreviews: 1,
+    pcmsoCurrentSigned: 1,
+    medExams: 1,
+    medAsoCurrent: 1,
+    medAsoDelivered: 1,
+  };
+  const KEYS = [
+    "med.enable",
+    "med.doctors",
+    "med.coordinator",
+    "med.coordinator_account",
+    "med.coordinator_identity",
+    "med.risk_source",
+    "med.risk_authorizer",
+    "med.risks_validated",
+    "med.pcmso_texts",
+    "med.exam_plan_draft",
+    "med.exam_plan_approved",
+    "med.criteria",
+    "med.pcmso_preview",
+    "med.pcmso_signed",
+    "med.first_exam",
+    "med.first_aso",
+    "med.delivery",
+    "med.action_schedule",
+    "med.analytical_report",
+  ];
+  const PCMSO_ONLY = [
+    "med.coordinator",
+    "med.coordinator_account",
+    "med.coordinator_identity",
+    "med.pcmso_texts",
+    "med.exam_plan_draft",
+    "med.exam_plan_approved",
+    "med.criteria",
+    "med.pcmso_preview",
+    "med.pcmso_signed",
+    "med.action_schedule",
+    "med.analytical_report",
+  ];
+  const statusOf = (track: TrailTrackView) =>
+    Object.fromEntries(track.steps.map((s) => [s.key, s.status]));
+
   it("desabilitada: só 'Habilitar a Medicina do Trabalho'", () => {
     const { medicine } = tracks(facts());
     expect(medicine).toMatchObject({ state: "not_enabled", summary: null });
     expect(medicine.steps.map((s) => s.key)).toEqual(["med.enable"]);
   });
 
-  it("habilitada: só a etapa 'Habilitar' concluída, sem percentual nem próximo passo", () => {
-    const { medicine } = tracks(facts({ medicineEnabled: 1 }));
+  it("lista de empresas: só o estado do serviço, sem ler os fatos da Medicina", () => {
+    const { medicine } = tracks(facts({ medicineEnabled: 1 }), OWNER, false);
     expect(medicine).toMatchObject({ state: "active", summary: null, next: null });
     expect(medicine.steps.map((s) => [s.key, s.status])).toEqual([
       ["med.enable", "done"],
     ]);
+  });
+
+  it("habilitada sem nenhum fato: trilha inteira, nada concluído além de habilitar", () => {
+    const { medicine } = tracks(facts({ medicineEnabled: 1 }));
+    expect(medicine.steps.map((s) => s.key)).toEqual(KEYS);
+    const status = statusOf(medicine);
+    expect(status["med.enable"]).toBe("done");
+    expect(status["med.doctors"]).toBe("todo");
+    expect(status["med.coordinator"]).toBe("blocked");
+    expect(status["med.risk_source"]).toBe("todo");
+    expect(status["med.risk_authorizer"]).toBe("todo");
+    expect(status["med.first_exam"]).toBe("todo");
+    // Relatório analítico só depois de 12 meses do primeiro PCMSO assinado.
+    expect(status["med.analytical_report"]).toBe("not_applicable");
+    expect(medicine.next?.key).toBe("med.doctors");
+    expect(medicine.summary).toMatchObject({ completed: 1, allDone: false });
+  });
+
+  it("cadastro insuficiente não conclui: sobreposição de coordenador, plano só em rascunho, ASO sem entrega", () => {
+    const { medicine } = tracks(
+      facts({
+        ...MED_DONE,
+        medCoordinatorsInForce: 2,
+        medPlansApproved: 0,
+        medAsoDelivered: 0,
+        pcmsoCurrentSigned: 2,
+      }),
+    );
+    const status = statusOf(medicine);
+    expect(status["med.coordinator"]).toBe("todo");
+    expect(step(medicine, "med.coordinator")?.description).toMatch(
+      /mais de uma designação/,
+    );
+    expect(status["med.exam_plan_draft"]).toBe("done");
+    expect(status["med.exam_plan_approved"]).not.toBe("done");
+    expect(status["med.delivery"]).toBe("todo");
+    // Dois assinados vigentes (legado ambíguo): nunca "concluído".
+    expect(status["med.pcmso_signed"]).not.toBe("done");
+  });
+
+  it("critérios: plano aprovado com exame sem critério não conclui", () => {
+    const { medicine } = tracks(facts({ ...MED_DONE, medCriteriaMissing: 2 }));
+    expect(statusOf(medicine)["med.criteria"]).toBe("waiting");
+    expect(step(medicine, "med.criteria")?.waitingFor).toBe("coordinator");
+  });
+
+  it("tudo feito antes de 12 meses: essenciais concluídas, relatório não se aplica", () => {
+    const { medicine } = tracks(facts(MED_DONE));
+    const status = statusOf(medicine);
+    for (const key of KEYS.filter((k) => k !== "med.analytical_report"))
+      expect([key, status[key]]).toEqual([key, "done"]);
+    expect(status["med.analytical_report"]).toBe("not_applicable");
+    expect(medicine.summary?.allDone).toBe(true);
+  });
+
+  it("12 meses depois do primeiro PCMSO assinado: o relatório analítico passa a ser exigido", () => {
+    const { medicine } = tracks(facts({ ...MED_DONE, medSignedOver12Months: 1 }));
+    expect(step(medicine, "med.analytical_report")).toMatchObject({
+      status: "waiting",
+      waitingFor: "coordinator",
+    });
+    expect(medicine.summary?.allDone).toBe(false);
+    const done = tracks(
+      facts({ ...MED_DONE, medSignedOver12Months: 1, medReportsFinalized: 1 }),
+    ).medicine;
+    expect(done.summary?.allDone).toBe(true);
+  });
+
+  it("dispensa do PCMSO em vigor: etapas do PCMSO não se aplicam; exames, ASO e entrega seguem", () => {
+    const { medicine } = tracks(
+      facts({
+        medicineEnabled: 1,
+        medPhysicians: 1,
+        medRiskSources: 1,
+        medRisksValidated: 1,
+        medRiskEntries: 1,
+        medRiskAuthorizer: 1,
+        medRiskProfessionals: 1,
+        medSignedOver12Months: 1,
+        pcmsoExempt: 1,
+      }),
+    );
+    const status = statusOf(medicine);
+    // A validação de riscos sustenta a própria dispensa: indicação e validação seguem exigidas.
+    expect(status["med.risk_authorizer"]).toBe("done");
+    for (const key of PCMSO_ONLY)
+      expect([key, status[key]]).toEqual([key, "not_applicable"]);
+    expect(step(medicine, "med.pcmso_signed")?.reason).toMatch(/NR-01 1\.8\.6/);
+    expect(status["med.first_exam"]).toBe("todo");
+    expect(status["med.first_aso"]).toBe("blocked");
+    expect(medicine.next?.key).toBe("med.first_exam");
+  });
+
+  it("dispensa só declarada (sem conferência) não dispensa nada", () => {
+    const { medicine } = tracks(facts({ ...MED_DONE, medExemptionDeclared: 1 }));
+    expect(statusOf(medicine)["med.pcmso_signed"]).toBe("done");
+  });
+
+  it("falha na conferência da dispensa: etapas do PCMSO não verificadas, as outras seguem", () => {
+    const { medicine } = tracks(facts(MED_DONE, ["exemption"]));
+    const status = statusOf(medicine);
+    for (const key of PCMSO_ONLY) expect([key, status[key]]).toEqual([key, "error"]);
+    expect(status["med.first_aso"]).toBe("done");
+    expect(status["med.risk_source"]).toBe("done");
+  });
+
+  it("falha no grupo da Medicina: nenhuma etapa vira pendente nem concluída", () => {
+    const { medicine } = tracks(facts({ medicineEnabled: 1 }, ["medicine", "exemption"]));
+    const status = statusOf(medicine);
+    expect(status["med.enable"]).toBe("done");
+    for (const key of KEYS.slice(1)) expect([key, status[key]]).toEqual([key, "error"]);
+  });
+
+  it("inexistência de riscos declarada sem risco na fonte: validar riscos não se aplica", () => {
+    const { medicine } = tracks(
+      facts({ ...MED_DONE, medRiskEntries: 0, medRisksValidated: 0, medRiskAbsences: 2 }),
+    );
+    expect(step(medicine, "med.risks_validated")).toMatchObject({
+      status: "not_applicable",
+    });
+    // Com risco pendente na fonte, a declaração não basta.
+    const pending = tracks(
+      facts({ ...MED_DONE, medRiskEntries: 1, medRisksValidated: 0, medRiskAbsences: 2 }),
+    ).medicine;
+    expect(step(pending, "med.risks_validated")?.status).toBe("waiting");
+  });
+
+  it("atores: administrador designa; equipe aguarda o administrador e a plataforma", () => {
+    const base = facts({ medicineEnabled: 1, medPhysicians: 1 });
+    const owner = tracks(base).medicine;
+    expect(step(owner, "med.coordinator")).toMatchObject({ status: "todo" });
+    expect(step(owner, "med.coordinator")?.cta).not.toBeNull();
+    const staff = tracks(base, COLLABORATOR).medicine;
+    expect(step(staff, "med.coordinator")).toMatchObject({
+      status: "waiting",
+      waitingFor: "owner",
+      cta: null,
+    });
+    const linked = tracks(
+      facts({
+        medicineEnabled: 1,
+        medPhysicians: 1,
+        medCoordinatorsInForce: 1,
+        medCoordinatorLinked: 1,
+      }),
+    ).medicine;
+    expect(step(linked, "med.coordinator_identity")).toMatchObject({
+      status: "waiting",
+      waitingFor: "platform",
+      cta: null,
+    });
+  });
+
+  it("autorizador de riscos: o administrador indica (CTA para a tela existente); depois, aguarda o autorizador", () => {
+    const base = { medicineEnabled: 1, medRiskSources: 1, medRiskEntries: 1 };
+    const owner = tracks(facts(base)).medicine;
+    expect(step(owner, "med.risk_authorizer")).toMatchObject({
+      status: "todo",
+      actor: "owner",
+      cta: { href: `/risk-authorizations/${A}` },
+    });
+    // Sem autorizador, validar riscos fica bloqueado pela indicação (nunca "aguardando" sem saída).
+    expect(step(owner, "med.risks_validated")).toMatchObject({
+      status: "blocked",
+      blockedBy: ["med.risk_authorizer"],
+    });
+    expect(
+      step(tracks(facts(base), COLLABORATOR).medicine, "med.risk_authorizer"),
+    ).toMatchObject({
+      status: "waiting",
+      waitingFor: "owner",
+      cta: null,
+    });
+    // Indicado, sem autorização profissional ativa: quem age é o autorizador indicado.
+    const appointed = tracks(facts({ ...base, medRiskAuthorizer: 1 })).medicine;
+    expect(step(appointed, "med.risk_authorizer")).toMatchObject({
+      status: "waiting",
+      waitingFor: "risk_authorizer",
+      cta: null,
+    });
+    const authorized = tracks(
+      facts({ ...base, medRiskAuthorizer: 1, medRiskProfessionals: 1 }),
+    ).medicine;
+    expect(step(authorized, "med.risk_authorizer")?.status).toBe("done");
+    expect(step(authorized, "med.risks_validated")).toMatchObject({
+      status: "waiting",
+      waitingFor: "risk_authorizer",
+    });
+  });
+
+  it("o coordenador (conta vinculada) age nas etapas dele; a equipe aguarda", () => {
+    const f = facts({ ...MED_DONE, medPlansApproved: 0 });
+    const coordinator: TrailViewer = { ...COLLABORATOR, coordinatorOf: [A] };
+    expect(step(tracks(f, coordinator).medicine, "med.exam_plan_approved")).toMatchObject(
+      {
+        status: "todo",
+      },
+    );
+    expect(
+      step(tracks(f, COLLABORATOR).medicine, "med.exam_plan_approved"),
+    ).toMatchObject({
+      status: "waiting",
+      waitingFor: "coordinator",
+      cta: null,
+    });
+    // Coordenador de OUTRA empresa não age nesta.
+    const other: TrailViewer = { ...COLLABORATOR, coordinatorOf: [B] };
+    expect(step(tracks(f, other).medicine, "med.exam_plan_approved")?.status).toBe(
+      "waiting",
+    );
+  });
+
+  it("só Segurança: a trilha da Medicina fica fora do acesso, sem etapas", () => {
+    const { medicine } = tracks(facts(MED_DONE), { ...COLLABORATOR, areas: ["safety"] });
+    expect(medicine).toMatchObject({ state: "restricted", steps: [] });
+  });
+
+  it("todo CTA da Medicina leva a uma rota da empresa ou da lista filtrada por ela", () => {
+    const { medicine } = tracks(facts({ medicineEnabled: 1 }));
+    for (const s of medicine.steps.filter((x) => x.cta)) {
+      expect(s.cta!.href).toMatch(
+        new RegExp(
+          `^/(companies/${A}|medicos|health-exams\\?companyId=${A}|risk-authorizations/${A}$)`,
+        ),
+      );
+    }
   });
 });
 

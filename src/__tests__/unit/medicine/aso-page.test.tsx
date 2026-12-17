@@ -288,8 +288,19 @@ describe("AsoPage", () => {
       ],
     });
     await renderPage();
-    expect(screen.getByText(/^Vigente/)).toBeInTheDocument();
-    expect(screen.getByText(/^Substituído/)).toBeInTheDocument();
+    // F8 · M3: estado da versão pelo vocabulário único (§7.3).
+    expect(screen.getByTestId("aso-signed-state-s2")).toHaveAttribute(
+      "data-document-state",
+      "available",
+    );
+    expect(screen.getByTestId("aso-signed-state-s1")).toHaveAttribute(
+      "data-document-state",
+      "superseded",
+    );
+    expect(
+      screen.getByRole("img", { name: /^Estado do ASO assinado: Disponível\./ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Vigente/)).not.toBeInTheDocument();
     expect(screen.getByText(/Conferência: Original na pasta 2/)).toBeInTheDocument();
     expect(screen.getByText(/Motivo: Data corrigida pela clínica/)).toBeInTheDocument();
     expect(
@@ -489,7 +500,9 @@ describe("AsoPage", () => {
       data: [{ ...signed, outdated: false }],
     });
     await renderPage();
-    expect(screen.getByText(/^Vigente/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("img", { name: /^Estado do ASO assinado: Disponível\./ }),
+    ).toBeInTheDocument();
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
   });
 
