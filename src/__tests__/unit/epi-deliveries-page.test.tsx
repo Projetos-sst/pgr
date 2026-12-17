@@ -36,6 +36,11 @@ const row = (overrides: Partial<DeliveryRow> = {}): DeliveryRow => ({
   deliveryDate: "2026-12-01",
   signatureStatus: "pending",
   signatureLabel: "Pendente",
+  lifecycleState: {
+    state: "awaiting_signature",
+    reason: null,
+    label: "Aguardando assinatura",
+  },
   itemCount: 2,
   ...overrides,
 });

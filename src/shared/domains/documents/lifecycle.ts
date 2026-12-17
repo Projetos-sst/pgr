@@ -156,6 +156,27 @@ export function describeDocumentState(doc: DocumentLifecycle): StatePresentation
   };
 }
 
+/**
+ * Estado estruturado exposto na REST como `lifecycleState` (§16, decisão aprovada): acrescentado
+ * **ao lado** dos rótulos legados (`signatureLabel`/`statusLabel`), que continuam no contrato.
+ * `state` é o vocabulário de `DOCUMENT_STATES` (ou `unverified`); `reason` só existe em
+ * `history`; `label` é o mesmo texto que a tela mostra. Sem `detail` nem ator: o contrato da API
+ * não depende de texto livre.
+ */
+export type LifecycleStateDto = {
+  state: DocumentBadgeState;
+  reason: HistoryReason | null;
+  label: string;
+};
+
+export function toLifecycleState(doc: DocumentLifecycle): LifecycleStateDto {
+  return {
+    state: doc.state,
+    reason: doc.state === "history" ? (doc.reason ?? null) : null,
+    label: describeDocumentState({ state: doc.state, reason: doc.reason }).label,
+  };
+}
+
 /** `aria-label` completo: "Estado do documento: Prévia. Gerada para conferir; sem valor de emissão." */
 export function documentStateAriaLabel(
   doc: DocumentLifecycle,

@@ -19,6 +19,7 @@ import {
   pgrSignatureNotice,
   serviceOrderLifecycle,
   signatureRequestLifecycle,
+  toLifecycleState,
   validityAriaLabel,
   type DocumentLifecycle,
 } from "@/shared/domains/documents/lifecycle";
@@ -222,5 +223,44 @@ describe("mapeamento por entidade (§7.3)", () => {
   ])("controle de formulário %s → %s", (status, text) => {
     expect(label(formControlLifecycle(status))).toBe(text);
     expect(formControlStatusOptionLabel(status)).toBe(text);
+  });
+});
+
+describe("lifecycleState na REST (§16): estado estruturado ao lado do rótulo legado", () => {
+  it("entrega de EPI: pendente → aguardando assinatura; assinada → entregue", () => {
+    expect(toLifecycleState(epiDeliveryLifecycle("pending"))).toEqual({
+      state: "awaiting_signature",
+      reason: null,
+      label: "Aguardando assinatura",
+    });
+    expect(toLifecycleState(epiDeliveryLifecycle("signed_qr"))).toEqual({
+      state: "delivered",
+      reason: null,
+      label: "Entregue",
+    });
+  });
+
+  it("controle de formulário arquivado leva o motivo; valor desconhecido → unverified", () => {
+    expect(toLifecycleState(formControlLifecycle("archived"))).toEqual({
+      state: "history",
+      reason: "archived",
+      label: "Histórico · arquivado",
+    });
+    expect(toLifecycleState(formControlLifecycle("published"))).toEqual({
+      state: "available",
+      reason: null,
+      label: "Disponível",
+    });
+    expect(toLifecycleState(formControlLifecycle("xyz"))).toEqual({
+      state: "unverified",
+      reason: null,
+      label: "Não verificado",
+    });
+  });
+
+  it("só tem estado, motivo e rótulo: nada de texto livre nem ator", () => {
+    expect(
+      Object.keys(toLifecycleState({ state: "draft", detail: "x", actor: null })).sort(),
+    ).toEqual(["label", "reason", "state"]);
   });
 });

@@ -683,8 +683,23 @@ muda. Desde a F8 · P6 a UI **não** os lê; ela deriva o estado do campo cru (`
 `signatureStatus`, `status`) com o vocabulário único de
 `src/shared/domains/documents/lifecycle.ts` ("Aguardando assinatura", "Disponível", "Entregue",
 "Histórico · arquivado"…). Por isso o rótulo da REST pode diferir do que a tela mostra; para
-exibir, use o campo cru e o mesmo vocabulário. Substituir esses rótulos (ou acrescentar um
-`lifecycleState`) é uma decisão em aberto e, se vier, será mudança de contrato documentada aqui.
+exibir, use o campo cru e o mesmo vocabulário.
+
+**`lifecycleState` (§16, decisão aprovada; mudança aditiva).** Os rótulos legados **ficam**; ao
+lado deles, as respostas abaixo trazem `lifecycleState: { state, reason, label }`, montado por
+`toLifecycleState` do `lifecycle.ts`: `state` ∈ `draft|preview|checking|awaiting_approval|
+awaiting_signature|signed|available|delivered|superseded|history|unverified`; `reason`
+(`archived|cancelled|expired|voided`) só em `history`, senão `null`; `label` = o texto da tela.
+
+| Resposta                                                        | Mapeador               |
+| --------------------------------------------------------------- | ---------------------- |
+| `GET /epi-deliveries` (cada linha) · `GET /epi-deliveries/{id}` | `epiDeliveryLifecycle` |
+| `GET /employees/{id}/epi-record` (cada linha)                   | `epiDeliveryLifecycle` |
+| `GET /form-controls` (cada linha)                               | `formControlLifecycle` |
+
+Ordens de serviço (`signatureLabel` em `/service-orders`) ainda **não** têm `lifecycleState`:
+falta aplicar `serviceOrderLifecycle(signatureState)` na listagem e no detalhe do repositório de
+OS (fora desta entrega, que não toca a REST de OS).
 
 ## Pré-condições comuns (toda action de CRUD)
 
