@@ -2929,8 +2929,17 @@ nome de trabalhador, CID, diagnóstico, texto do médico nem assunto da comunica
 Gravidade `high` só com atraso. A comunicação ao PGR não tem área: a equipe do PGR (Segurança)
 dá ciência e responde, a Medicina é a autora; a RLS (Medicina **ou** PGR + escopo) recorta as
 empresas. Notificações: um aviso por provedor (chave = a do provedor; título, destino e gravidade
-do provedor). No sino, os provedores da Medicina somam as leituras das funções `org*Tx` ao comando
-único (sem savepoint).
+do provedor). No sino, cada provedor da Medicina entra no comando único como um `exists` de
+candidato (condição necessária e barata; exato na CAT), e a função `org*Tx` só roda quando há
+candidato (sem savepoint). Sem dado da Medicina: 1 comando (owner) ou 2 (colaborador). Follow-up:
+filtrar os estados terminais dentro das `org*Tx` (vale também para os grupos legados).
+
+- **UUID no `href`:** com `focus`, o `href` de `cat_notices_pending` e
+  `risk_change_exams_pending` leva o id do trabalhador (`/employees/{id}`) em `providers[]` e em
+  `/notifications`. É o mesmo público que já recebe o nome dele nos grupos legados; o nome nunca
+  vai no provedor.
+- **Comunicação sem Medicina:** a comunicação continua pendente quando a empresa desliga a
+  Medicina e mantém o PGR (RLS `medicineOrPgr`), como no grupo legado.
 
 **Grupos médicos legados e a área `health` (decisão M4):** ficam como estão, sem filtro de área no
 núcleo. A RLS já aplica a área ao colaborador com escopo: as policies `*_module_access` leem
