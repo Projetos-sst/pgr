@@ -11,16 +11,21 @@ import userEvent from "@testing-library/user-event";
 import { ActionPlanForm } from "@/app/(protected)/action-plans/_components/action-plan-form";
 import { EmployeeForm } from "@/app/(protected)/employees/_components/employee-form";
 import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
+import { IncidentForm } from "@/app/(protected)/incidents/_components/incident-form";
 import { PgrForm } from "@/app/(protected)/pgr/_components/pgr-form";
 import { CreateRiskAudit } from "@/app/(protected)/risk-audits/_components/create-risk-audit";
 import { RiskFilters } from "@/app/(protected)/risks/_components/risk-filters";
 import { RiskForm } from "@/app/(protected)/risks/_components/risk-form";
 import TrainingExpiryPage from "@/app/(protected)/training-expiry/page";
+import { searchCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
 import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import { searchRiskOptionsAction } from "@/shared/server/actions/pgr/risks";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
-import { searchIncidentOptionsAction } from "@/shared/server/actions/safety/accidents";
+import {
+  createAccidentAction,
+  searchIncidentOptionsAction,
+} from "@/shared/server/actions/safety/accidents";
 import { createActionPlanAction } from "@/shared/server/actions/safety/action-plans";
 import { createRiskAuditAction } from "@/shared/server/actions/safety/risk-audits";
 import {
@@ -70,6 +75,11 @@ jest.mock("@/shared/server/actions/pgr/pgr", () => ({
 }));
 jest.mock("@/shared/server/actions/safety/accidents", () => ({
   searchIncidentOptionsAction: jest.fn(),
+  createAccidentAction: jest.fn(),
+  updateAccidentAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/companies", () => ({
+  searchCompanyOptionsAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/safety/action-plans", () => ({
   createActionPlanAction: jest.fn(),
@@ -369,6 +379,73 @@ describe("§18 — origem da auditoria de risco", () => {
     await user.click(screen.getByRole("button", { name: "Criar auditoria" }));
     expect(createRiskAuditAction).not.toHaveBeenCalled();
     expect(screen.getByText("Selecione a origem da auditoria.")).toBeInTheDocument();
+  });
+});
+
+describe("§18 — empresa e funcionário do incidente", () => {
+  const initial = {
+    companyId: null,
+    employeeId: null,
+    occurredAt: "2026-12-01T10:00",
+    type: "typical",
+    category: "without_leave",
+    severity: "minor",
+    location: null,
+    description: null,
+    awayFromWork: null,
+    workedHours: null,
+    hospital: null,
+    injuryNatureCode: null,
+    injuryNatureDescription: null,
+    bodyPartCode: null,
+    bodyPartDescription: null,
+    causativeAgentCode: null,
+    causativeAgentDescription: null,
+    causes: null,
+    environmentalImpact: null,
+    materialLoss: null,
+    thirdParties: null,
+    fatalityPotential: null,
+    responsibleArea: null,
+    activityProcedure: null,
+    witnesses: null,
+    investigationNotes: null,
+    catNumber: null,
+    catIssuedAt: null,
+  };
+
+  it("busca no servidor; o funcionário fica desabilitado sem empresa e busca só nela", async () => {
+    jest
+      .mocked(searchCompanyOptionsAction)
+      .mockResolvedValue(page([{ value: A.id, label: A.razaoSocial }]) as never);
+    jest.mocked(searchEmployeeOptionsAction).mockResolvedValue(page([EMPLOYEE]) as never);
+    jest
+      .mocked(createAccidentAction)
+      .mockResolvedValue({ ok: false, error: { code: "VALIDATION", message: "x" } });
+    const user = userEvent.setup();
+    render(<IncidentForm initial={initial} />);
+    expect(screen.getByRole("combobox", { name: /^Funcionário/ })).toBeDisabled();
+
+    await user.type(screen.getByRole("combobox", { name: /^Empresa/ }), "Alfa");
+    await waitFor(() =>
+      expect(searchCompanyOptionsAction).toHaveBeenLastCalledWith({ q: "Alfa" }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Alfa Fictícia/ }));
+
+    await user.type(screen.getByRole("combobox", { name: /^Funcionário/ }), "Ful");
+    await waitFor(() =>
+      expect(searchEmployeeOptionsAction).toHaveBeenLastCalledWith({
+        q: "Ful",
+        companyId: A.id,
+      }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Fulana Fictícia/ }));
+    await user.click(screen.getByRole("button", { name: /Registrar|Salvar/ }));
+    await waitFor(() =>
+      expect(createAccidentAction).toHaveBeenCalledWith(
+        expect.objectContaining({ companyId: A.id, employeeId: EMPLOYEE.value }),
+      ),
+    );
   });
 });
 

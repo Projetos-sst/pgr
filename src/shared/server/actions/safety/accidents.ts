@@ -3,8 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import * as repo from "@/shared/db/repositories/accidents";
-import { listCompanies } from "@/shared/db/repositories/companies";
-import { listEmployees } from "@/shared/db/repositories/employees";
 import {
   accidentCreateSchema,
   accidentFiltersSchema,
@@ -28,24 +26,6 @@ import {
 } from "@/shared/domains/platform/select-options";
 
 const BASE = "/incidents";
-
-export type SelectOption = { value: string; label: string };
-
-/** Empresas do tenant (origem obrigatória do incidente). */
-export async function listCompanyOptionsAction(): Promise<ActionResult<SelectOption[]>> {
-  return officeAction("safety.accidents.company_options", async ({ tenantId }) => {
-    const { rows } = await listCompanies(tenantId, { pageSize: 100 });
-    return rows.map((c) => ({ value: c.id, label: c.razaoSocial }));
-  });
-}
-
-/** Funcionários do tenant (vínculo opcional do incidente). */
-export async function listEmployeeOptionsAction(): Promise<ActionResult<SelectOption[]>> {
-  return officeAction("safety.accidents.employee_options", async ({ tenantId }) => {
-    const { rows } = await listEmployees(tenantId, { pageSize: 100 });
-    return rows.map((e) => ({ value: e.id, label: e.fullName }));
-  });
-}
 
 /**
  * Seletor de incidente com busca (§18, padrão F8 · P11): origem do plano de ação e da auditoria
