@@ -65,6 +65,9 @@ export type RequestStatusRow = {
   status: SignatureRequest["status"];
   expiresAt: Date;
   signedAt: Date | null;
+  /** Alvo da solicitação: a camada de servidor confere se a sessão enxerga o alvo (NOB-110). */
+  targetType: string;
+  targetId: string | null;
 };
 
 export type LatestRequestRow = {
@@ -118,6 +121,8 @@ export async function getRequestStatusById(
         status: signatureRequests.status,
         expiresAt: signatureRequests.expiresAt,
         signedAt: signatureCaptures.signedAt,
+        targetType: signatureRequests.targetType,
+        targetId: signatureRequests.targetId,
       })
       .from(signatureRequests)
       .leftJoin(signatureCaptures, eq(signatureCaptures.requestId, signatureRequests.id))
