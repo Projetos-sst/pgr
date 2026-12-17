@@ -261,10 +261,11 @@ export async function createAccident(
       // Lock da linha do tenant em `orgs`: serializa a numeração POR tenant (max+1) sem lock
       // global; tenants distintos não bloqueiam entre si. `UNIQUE(org_id, number)` é o backstop.
       await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
-      const [{ max }] = await tx
-        .select({ max: sql<number | null>`max(${accidents.number})` })
-        .from(accidents)
-        .where(eq(accidents.orgId, orgId));
+      // Maior número do ESCRITÓRIO, não só dos acidentes visíveis ao ator (0127): sob o escopo
+      // por empresa (`accidents_actor_scope`), max(number) colidiria com o de um acidente oculto.
+      const [{ max }] = (await tx.execute(
+        sql`select public.accidents_max_number(${orgId}) as max`,
+      )) as unknown as { max: number | null }[];
       const number = nextAccidentNumber(max);
 
       const [row] = await tx
