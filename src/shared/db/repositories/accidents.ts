@@ -2,7 +2,20 @@ import "server-only";
 
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 
+import { dateInSaoPaulo } from "@/shared/dates";
+
 import {
+  SELECT_OPTIONS_LIMIT,
+  containsPattern,
+  joinDescription,
+  toOptionsPage,
+  type IncidentOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
+
+import {
+  accidentTypeLabel,
+  formatIncidentNumber,
   nextAccidentNumber,
   toAccidentListItem,
   type AccidentCreateValues,
@@ -127,7 +140,8 @@ export async function listAccidents(
   if (q) {
     // Busca apenas em campos NÃO sensíveis (nº do incidente/local/área/nº CAT) — nunca em
     // funcionário/saúde/investigação (privacidade P3). Nº aceita dígitos ou o formato "INC-0001".
-    const term = `%${q}%`;
+    // `%`/`_` digitados são texto literal (mesmo escape do seletor, P11).
+    const term = containsPattern(q);
     const digits = q.replace(/\D/g, "");
     const numeric = digits.length > 0 ? Number(digits) : null;
     const textMatch = or(
@@ -164,6 +178,61 @@ export async function listAccidents(
       .where(where);
     return { rows: rows.map(toAccidentListItem), total };
   });
+}
+
+/** O nº como a tela mostra (`INC-0007`, sem truncar acima de 9999): busca pelo rótulo visível. */
+const incidentNumberLabel = sql<string>`'INC-' || lpad(${accidents.number}::text, greatest(4, length(${accidents.number}::text)), '0')`;
+
+/**
+ * Seletor de incidente com busca (§18, padrão F8 · P11): origem do plano de ação e da auditoria
+ * de risco. Incidente é dado de saúde (P0): busca e rótulo só com campos **não sensíveis** — nº
+ * (`INC-0007`), local, área responsável e nº da CAT; rótulo = nº · tipo — data; linha de apoio =
+ * empresa · local. Nunca funcionário, descrição, lesão ou investigação. Mais recentes primeiro;
+ * `companyId` só restringe; o escopo do colaborador vem da RLS (`accidents_actor_scope`).
+ */
+export async function searchIncidentOptions(
+  orgId: string,
+  query: IncidentOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(accidents.orgId, orgId)];
+  if (query.companyId) filters.push(eq(accidents.companyId, query.companyId));
+  if (query.id) filters.push(eq(accidents.id, query.id));
+  if (query.q) {
+    const term = containsPattern(query.q);
+    filters.push(
+      or(
+        ilike(incidentNumberLabel, term),
+        ilike(accidents.location, term),
+        ilike(accidents.responsibleArea, term),
+        ilike(accidents.catNumber, term),
+      )!,
+    );
+  }
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: accidents.id,
+        number: accidents.number,
+        type: accidents.type,
+        occurredAt: accidents.occurredAt,
+        location: accidents.location,
+        companyName: companies.razaoSocial,
+      })
+      .from(accidents)
+      .leftJoin(
+        companies,
+        and(eq(companies.id, accidents.companyId), eq(companies.orgId, orgId)),
+      )
+      .where(and(...filters))
+      .orderBy(desc(accidents.number), desc(accidents.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    // Data no fuso do negócio: às 22h em SP o UTC já está no dia seguinte.
+    label: `${formatIncidentNumber(row.number)} · ${accidentTypeLabel(row.type)} — ${dateInSaoPaulo(row.occurredAt) ?? "—"}`,
+    description: joinDescription(row.companyName, row.location),
+  }));
 }
 
 export async function getAccidentById(

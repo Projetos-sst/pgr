@@ -52,6 +52,7 @@ jest.mock("@/shared/server/actions/pgr/pgr", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/risks", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/work-units", () => mockActionModule());
 jest.mock("@/shared/server/actions/platform/notifications", () => mockActionModule());
+jest.mock("@/shared/server/actions/safety/accidents", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/action-plans", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/ai-service-order-instructions", () =>
   mockActionModule(),
@@ -93,7 +94,6 @@ const FORMS: [string, () => ReactElement, AnySchema][] = [
     "Plano de ação (G-20)",
     () => (
       <ActionPlanForm
-        incidentOptions={[]}
         initial={{
           type: null,
           what: "",
@@ -247,7 +247,6 @@ describe("G-20: erro por campo no plano de ação", () => {
     const { container } = render(
       <ActionPlanForm
         id="p1"
-        incidentOptions={[]}
         initial={{
           type: null,
           what: "",

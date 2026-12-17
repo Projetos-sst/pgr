@@ -72,6 +72,11 @@ export const vehicleOptionsQuerySchema = z.object({
   ...baseQuery,
   companyId: optionalUuid,
 });
+/** §18: incidente como origem (plano de ação, auditoria de risco). Dado de saúde P0. */
+export const incidentOptionsQuerySchema = z.object({
+  ...baseQuery,
+  companyId: optionalUuid,
+});
 
 /** O que o seletor envia (antes da validação): texto e, para resolver um rótulo, o id. */
 export type OptionsSearchInput = { q?: string; id?: string };
@@ -93,6 +98,7 @@ export type RiskOptionsInput = OptionsSearchInput & {
   gesId?: string;
 };
 export type VehicleOptionsInput = OptionsSearchInput & { companyId?: string };
+export type IncidentOptionsInput = OptionsSearchInput & { companyId?: string };
 
 /** Já validado (o que o repositório recebe). */
 export type CompanyOptionsQuery = z.output<typeof companyOptionsQuerySchema>;
@@ -101,6 +107,7 @@ export type GesOptionsQuery = z.output<typeof gesOptionsQuerySchema>;
 export type WorkUnitOptionsQuery = z.output<typeof workUnitOptionsQuerySchema>;
 export type RiskOptionsQuery = z.output<typeof riskOptionsQuerySchema>;
 export type VehicleOptionsQuery = z.output<typeof vehicleOptionsQuerySchema>;
+export type IncidentOptionsQuery = z.output<typeof incidentOptionsQuerySchema>;
 
 /**
  * Escapa os curingas do `LIKE`/`ILIKE` (`%`, `_` e a própria barra, o escape padrão do

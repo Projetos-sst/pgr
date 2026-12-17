@@ -168,6 +168,33 @@ describe("Incidente: planos de ação vinculados", () => {
     expect(screen.queryByText(/Planos de ação vinculados \(0\)/)).toBeNull();
   });
 
+  it("§18: empresa e funcionário pelo id (antes: procurados em listas com teto de 100)", async () => {
+    const one = (value: string, label: string) => ({
+      ok: true,
+      data: { items: [{ value, label }], hasMore: false },
+    });
+    actionMock(
+      "@/shared/server/actions/pgr/companies",
+      "searchCompanyOptionsAction",
+    ).mockResolvedValue(one("c1", "Empresa Fictícia 101"));
+    actionMock(EMPLOYEES, "searchEmployeeOptionsAction").mockResolvedValue(
+      one("e1", "Pessoa Fictícia"),
+    );
+    actionMock(ACCIDENTS, "getAccidentAction").mockResolvedValue({
+      ok: true,
+      data: { ...accident, employeeId: "e1" },
+    });
+    render(await IncidentDetailPage({ params: Promise.resolve({ id: "inc-1" }) }));
+    expect(screen.getByText("Empresa Fictícia 101")).toBeInTheDocument();
+    expect(screen.getByText("Pessoa Fictícia")).toBeInTheDocument();
+    expect(
+      actionMock("@/shared/server/actions/pgr/companies", "searchCompanyOptionsAction"),
+    ).toHaveBeenCalledWith({ id: "c1" });
+    expect(actionMock(EMPLOYEES, "searchEmployeeOptionsAction")).toHaveBeenCalledWith({
+      id: "e1",
+    });
+  });
+
   it("vazio: '(0)' e 'Nenhum plano vinculado.'", async () => {
     actionMock(PLANS, "listActionPlansAction").mockResolvedValue(PAGED_EMPTY);
     await renderIncident();

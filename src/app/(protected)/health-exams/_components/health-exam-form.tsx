@@ -21,10 +21,13 @@ import {
   formFeedback,
   pathDescriber,
 } from "@/shared/domains/medicine/form-feedback";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
 import {
   createHealthExamAction,
   updateHealthExamAction,
 } from "@/shared/server/actions/pgr/health-exams";
+
+import { Combobox, type ComboboxSearch } from "../../_ui/combobox";
 
 import {
   CancelLink,
@@ -35,6 +38,20 @@ import {
   SubmitButton,
   TextField,
 } from "../../_ui/form";
+
+/**
+ * §18: funcionário com busca no servidor, só de empresas com a Medicina habilitada (o mesmo
+ * filtro `module` da listagem). Antes era uma lista com `pageSize: 200`, cortada em silêncio
+ * em 100 (`PAGE_SIZE_MAX`): o 101º funcionário não aparecia para registrar exame.
+ */
+function medicineEmployeeSearch(companyId?: string): ComboboxSearch {
+  return (input) =>
+    searchEmployeeOptionsAction(
+      companyId
+        ? { ...input, module: "medicine", companyId }
+        : { ...input, module: "medicine" },
+    );
+}
 
 const TYPE_OPTIONS = EXAM_TYPES.map((value) => ({
   value,
@@ -109,18 +126,22 @@ function clientFieldErrors(input: HealthExamInput): Record<string, string> {
 export function HealthExamForm({
   id,
   initial,
-  employees,
   doctors,
   defaultEmployeeId,
+  defaultEmployeeLabel,
+  employeeCompanyId,
   lockedEmployee,
   returnTo,
 }: {
   id?: string;
   initial?: HealthExamFormInitial;
-  employees: EmployeeOption[];
   doctors: DoctorOption[];
   /** Funcionário pré-selecionado (ex.: vindo da ficha). */
   defaultEmployeeId?: string;
+  /** Nome já conhecido do pré-selecionado; sem ele, o rótulo vem da busca por id. */
+  defaultEmployeeLabel?: string;
+  /** Vindo da ficha (ou `?companyId=`): a busca fica restrita a esta empresa. */
+  employeeCompanyId?: string;
   /**
    * Edição: o funcionário do exame é fixo (identidade do exame) e aparece só
    * para leitura. O servidor recusa qualquer troca de `employeeId`.
@@ -223,15 +244,22 @@ export function HealthExamForm({
             error={errors.employeeId}
           />
         ) : (
-          <SelectField
+          <Combobox
             label="Funcionário"
             name="employeeId"
             required
             isFullWidth
+            search={medicineEmployeeSearch(employeeCompanyId)}
+            contextKey={employeeCompanyId ?? ""}
             defaultValue={initial?.employeeId ?? defaultEmployeeId ?? ""}
-            options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
+            initialOption={
+              defaultEmployeeId && defaultEmployeeLabel
+                ? { value: defaultEmployeeId, label: defaultEmployeeLabel }
+                : null
+            }
+            placeholder="Digite o nome ou a matrícula"
+            emptyMessage="Nenhum funcionário de empresa com a Medicina habilitada."
             error={errors.employeeId}
-            emptyLabel="— selecione o funcionário —"
           />
         )}
         <SelectField

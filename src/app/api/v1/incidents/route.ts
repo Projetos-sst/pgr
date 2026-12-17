@@ -6,11 +6,22 @@ import {
   accidentFiltersSchema,
 } from "@/shared/domains/safety/accident";
 import * as repo from "@/shared/db/repositories/accidents";
+import { incidentOptionsQuerySchema } from "@/shared/domains/platform/select-options";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export function GET(req: NextRequest) {
+  // §18 (padrão F8 · P11): com `?q=` (mesmo vazio) a listagem responde no modo seletor, com o
+  // repositório e o schema da Action `searchIncidentOptionsAction` (até 20 opções + `hasMore`).
+  // A busca textual da listagem continua em `?search=`.
+  if (req.nextUrl.searchParams.has("q"))
+    return restHandler(req, ({ tenantId }) =>
+      repo.searchIncidentOptions(
+        tenantId,
+        incidentOptionsQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams)),
+      ),
+    );
   return restHandler(req, ({ tenantId }) => {
     const { page, pageSize, search } = pageParamsFrom(req);
     const sp = req.nextUrl.searchParams;

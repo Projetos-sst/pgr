@@ -398,19 +398,8 @@ const CASES: Case[] = [
     name: "Auditorias de risco",
     render: () => RiskAuditsPage(),
     target: ["@/shared/server/actions/safety/risk-audits", "listRiskAuditsAction"],
+    // §18: as origens (risco/incidente) são buscadas no servidor pelo `Combobox`.
     empty: PAGED_EMPTY,
-    ok: [
-      [
-        "@/shared/server/actions/safety/risk-audits",
-        "listRiskAuditRiskOptionsAction",
-        LIST_EMPTY,
-      ],
-      [
-        "@/shared/server/actions/safety/risk-audits",
-        "listRiskAuditIncidentOptionsAction",
-        LIST_EMPTY,
-      ],
-    ],
     errorTitle: /Não foi possível carregar as auditorias/,
     emptyText: /Nenhuma auditoria\./,
   },

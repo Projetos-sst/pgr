@@ -441,7 +441,8 @@ description }] }` na voz imperativa, sem repetir os itens que a OS já tem. **N�
   **`no_injury`** ("Sem lesão") para quase-acidentes. Dado de saúde é **P0**: só office staff (`client` →
   `403 FORBIDDEN`), nunca em log/audit/erro. **`GET /incidents`** aceita `?search=` (busca **apenas** em
   campos não-sensíveis: número do incidente, `location`, `responsible_area`, `cat_number` — **nunca** por
-  nome de funcionário/PII, por privacidade) e os filtros `?status`, `?type`, `?category`, `?severity`,
+  nome de funcionário/PII, por privacidade; `%`/`_` literais), `?q=` (modo seletor, ver "Seletor com
+  busca") e os filtros `?status`, `?type`, `?category`, `?severity`,
   `?company_id`, `?employee_id`, `?occurred_from`/`?occurred_to`. Cross-tenant → `404`. `PUT
 /{id}/status` aplica a state machine (`incident-lifecycle`, fonte única); **conclusão** exige justificativa
   e é **bloqueada** enquanto houver plano de ação ativo (→ `422 VALIDATION`). Sem upload de fotos (a aba
@@ -682,8 +683,34 @@ muda. Desde a F8 · P6 a UI **não** os lê; ela deriva o estado do campo cru (`
 `signatureStatus`, `status`) com o vocabulário único de
 `src/shared/domains/documents/lifecycle.ts` ("Aguardando assinatura", "Disponível", "Entregue",
 "Histórico · arquivado"…). Por isso o rótulo da REST pode diferir do que a tela mostra; para
-exibir, use o campo cru e o mesmo vocabulário. Substituir esses rótulos (ou acrescentar um
-`lifecycleState`) é uma decisão em aberto e, se vier, será mudança de contrato documentada aqui.
+exibir, use o campo cru e o mesmo vocabulário.
+
+**`lifecycleState` (§16, decisão aprovada; mudança aditiva).** Os rótulos legados **ficam**; ao
+lado deles, as respostas abaixo trazem `lifecycleState: { state, reason, label }`, montado por
+`toLifecycleState` do `lifecycle.ts`: `state` ∈ `draft|preview|checking|awaiting_approval|
+awaiting_signature|signed|available|delivered|superseded|history|unverified`; `reason`
+(`archived|cancelled|expired|voided`) só em `history`, senão `null`; `label` = o texto da tela.
+
+| Resposta                                                        | Mapeador               |
+| --------------------------------------------------------------- | ---------------------- |
+| `GET /epi-deliveries` (cada linha) · `GET /epi-deliveries/{id}` | `epiDeliveryLifecycle` |
+| `GET /employees/{id}/epi-record` (cada linha)                   | `epiDeliveryLifecycle` |
+| `GET /form-controls` (cada linha)                               | `formControlLifecycle` |
+
+Ordens de serviço (`signatureLabel` em `/service-orders`) ainda **não** têm `lifecycleState`:
+falta aplicar `serviceOrderLifecycle(signatureState)` na listagem e no detalhe do repositório de
+OS (fora desta entrega, que não toca a REST de OS).
+
+### Corpo JSON malformado (toda rota REST)
+
+O `restHandler` lê o corpo pelo `readJsonBody`: JSON malformado em qualquer `POST`/`PUT`/`PATCH`
+de `/api/v1/**` → `422 VALIDATION` ("Corpo JSON inválido."), nunca `500` (§16 F7, Q-07
+generalizado; antes, 93 rotas liam `req.json()` cru). Corpo vazio também é `422` nas rotas que
+exigem corpo. Exceção de contrato: `POST /pgr/{id}/signature` e `POST /service-orders/{id}/signature`
+continuam aceitando ir **sem corpo** (vazio = `{}`, só `ttlSeconds?` é opcional), mas JSON
+malformado nelas também é `422` (`readOptionalJsonBody`; antes era ignorado). Rotas multipart
+(`formData()`) não passam pelo leitor de JSON. Teste:
+`__tests__/integration/shared/api/malformed-json.test.ts`.
 
 ## Pré-condições comuns (toda action de CRUD)
 
@@ -2969,7 +2996,7 @@ mesmas chaves de `/notifications` com pendência, lidas num único `select exist
 Seletores de formulário com busca no servidor (componente `_ui/combobox.tsx`, padrão WAI-ARIA
 "combobox with listbox popup"). Contrato em `domains/platform/select-options.ts`; consulta em
 cada repositório (`search*Options`), dentro de `withOrg` — tenant da sessão e escopo do
-colaborador pelas policies `*_actor_scope`, como na listagem. **Sem rota nova:** as seis
+colaborador pelas policies `*_actor_scope`, como na listagem. **Sem rota nova:** as sete
 listagens abaixo respondem no modo seletor quando a URL traz `q` (mesmo vazio); sem `q`, a
 listagem paginada continua igual.
 
@@ -2991,10 +3018,15 @@ listagem paginada continua igual.
 | `pgr/work-units.searchWorkUnitOptionsAction`      | `/api/v1/work-units`  | `companyId`                        | nome, nº do contrato              | contrato · empresa (sem `companyId`)        |
 | `pgr/risks.searchRiskOptionsAction`               | `/api/v1/risks`       | `companyId`, `workUnitId`, `gesId` | descrição                         | GES · grupo do agente                       |
 | `inspections/vehicles.searchVehicleOptionsAction` | `/api/v1/vehicles`    | `companyId`                        | placa, marca, modelo              | marca modelo                                |
+| `safety/accidents.searchIncidentOptionsAction`    | `/api/v1/incidents`   | `companyId`                        | nº (`INC-0007`), local, área, CAT | empresa · local (sem funcionário/saúde)     |
 
 Exemplos: `GET /api/v1/ges?q=solda&companyId={id}` (só GES da empresa) ·
 `GET /api/v1/employees?q=&id={id}` (rótulo do funcionário escolhido) ·
-`GET /api/v1/companies?q=&module=pgr`. Testes: `__tests__/integration/platform/select-options.test.ts`
+`GET /api/v1/companies?q=&module=pgr` · `GET /api/v1/incidents?q=INC-0007`. Funcionário: sem
+`companyId`, o `label` é `Nome — Razão social` (distingue homônimos; nunca CPF); com `companyId`,
+só o nome. Incidentes (§18): rótulo `INC-0007 · Típico — 2026-03-10` (data no fuso
+`America/Sao_Paulo`), ordem do nº mais recente (não alfabética); a busca textual da
+listagem de incidentes continua em `?search=`. Testes: `__tests__/integration/platform/select-options.test.ts`
 (tenant, escopo, contexto, curingas, limite, sigilo e REST = Action).
 
 ## Rotas de UI (superfície HTTP navegável)

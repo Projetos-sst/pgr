@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readOptionalJsonBody } from "@/shared/api/read-json-body";
 import { restHandler } from "@/shared/api/rest";
 import { pgrSignatureRequestSchema } from "@/shared/domains/pgr/pgr-signature";
 import {
@@ -22,7 +23,8 @@ export function POST(req: NextRequest, { params }: Ctx) {
     req,
     async (ctx) => {
       const { id: pgrId } = await params;
-      const body = await req.json().catch(() => ({}));
+      // Sem corpo continua valendo `{}` (contrato do POST); JSON malformado → 422.
+      const body = await readOptionalJsonBody(req);
       const opts = pgrSignatureRequestSchema.parse(body);
       return createPgrSignature(ctx, pgrId, opts);
     },

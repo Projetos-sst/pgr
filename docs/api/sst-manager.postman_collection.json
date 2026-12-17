@@ -16593,6 +16593,47 @@
           }
         },
         {
+          "name": "GET /incidents?q= (seletor com busca, §18)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/incidents?q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "incidents"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca: nº (INC-0007), local, área ou nº CAT (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}",
+                  "disabled": true,
+                  "description": "só incidentes da empresa (só restringe)"
+                }
+              ]
+            },
+            "description": "Modo seletor (§18, padrão F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções, do nº mais recente para o mais antigo, em vez de { rows, total }. Origem do plano de ação e da auditoria de risco. label = INC-0007 · tipo — data; description = empresa · local. Incidente é dado de saúde (P0): nunca funcionário, descrição, lesão ou investigação, nem na busca nem na resposta. q até 100 caracteres (% e _ literais); id = UUID de um valor já escolhido. Outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. A busca da listagem paginada continua em ?search=."
+          }
+        },
+        {
           "name": "POST /incidents (create, 201; CAT interno)",
           "request": {
             "method": "POST",

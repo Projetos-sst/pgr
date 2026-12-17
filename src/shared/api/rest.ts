@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isDevAuthBypassEnabled } from "@/shared/api/dev-bypass";
+import { readJsonBody } from "@/shared/api/read-json-body";
 import {
   requireOfficeStaff,
   OFFICE_STAFF_ROLES,
@@ -103,6 +104,20 @@ function auditWrite(
 }
 
 /**
+ * O corpo da requisição é sempre lido pelo `readJsonBody`: JSON malformado é erro do cliente
+ * (`422 VALIDATION`, "Corpo JSON inválido."), nunca `500`. §16 F7 (Q-07 generalizado): 93 rotas
+ * liam `req.json()` cru; trocar a leitura aqui vale para todas sem mexer em cada uma. Só a
+ * instância desta requisição muda; `text()`/`formData()` seguem iguais.
+ */
+function withSafeJsonBody(req: NextRequest): void {
+  const json = req.json.bind(req);
+  Object.defineProperty(req, "json", {
+    value: () => readJsonBody({ json }),
+    configurable: true,
+  });
+}
+
+/**
  * Envolve um Route Handler REST: resolve o contexto (auth real ou bypass dev),
  * executa `fn`, serializa o resultado e mapeia erros conhecidos para o status HTTP.
  * Escritas (POST/PUT/PATCH/DELETE) emitem auditoria de fronteira sem PII (FR-064);
@@ -115,6 +130,7 @@ export async function restHandler<T>(
 ): Promise<NextResponse> {
   let ctx: TenantContext | null = null;
   try {
+    withSafeJsonBody(req);
     const resolved = opts.tenantAccess
       ? await resolveTenantContext(req)
       : await resolveContext(req);
