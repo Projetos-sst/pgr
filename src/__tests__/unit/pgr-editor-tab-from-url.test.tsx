@@ -80,7 +80,6 @@ function editor(initialTab: ReturnType<typeof parsePgrEditorTab>, withGes: boole
       isPublished={false}
       companyName="Acme"
       workUnitName={null}
-      availableGes={[]}
       gesLinks={
         withGes
           ? [{ id: "l1", gesId: "g1", gesName: "GES Fictício", createdAt: new Date() }]

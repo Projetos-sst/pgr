@@ -103,7 +103,6 @@ function renderHeader(
       isPublished={isPublished}
       companyName="Acme"
       workUnitName={null}
-      availableGes={[]}
       gesLinks={[]}
       revisions={[]}
       consolidated={{ ges: [] } as unknown as PgrConsolidated}

@@ -65,7 +65,6 @@ export function PgrEditorTabs({
   isPublished,
   companyName,
   workUnitName,
-  availableGes,
   gesLinks,
   revisions,
   consolidated,
@@ -86,7 +85,6 @@ export function PgrEditorTabs({
   isPublished: boolean;
   companyName: string;
   workUnitName: string | null;
-  availableGes: { id: string; name: string }[];
   gesLinks: PgrGesLinkItem[];
   revisions: PgrRevisionListItem[];
   consolidated: PgrConsolidated | null;
@@ -655,8 +653,8 @@ export function PgrEditorTabs({
           {active === "ges" ? (
             <PgrGesTab
               pgrId={pgrId}
+              companyId={pgr.companyId}
               links={gesLinks}
-              availableGes={availableGes}
               readOnly={isLocked}
             />
           ) : null}
