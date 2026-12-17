@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -20,6 +20,7 @@ import {
   type CustodyEventValues,
   type CustodyTransferView,
   type OpenCustodyTransferValues,
+  type StoredCustodyEventKind,
 } from "@/shared/domains/medicine/custody-transfer";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
@@ -511,11 +512,36 @@ export async function listAssignmentsWithoutTransfer(
   });
 }
 
+/**
+ * Último evento do termo (a mesma ordem de `deriveCustodyStatus`: `recorded_at`, depois `id`).
+ * `null` = nenhum evento.
+ */
+function custodyLastEventKind(orgId: string, transferId: SQLWrapper): SQL<string | null> {
+  return sql<string | null>`(
+    select ev.kind from public.medical_record_custody_transfer_events ev
+    where ev.org_id = ${orgId} and ev.transfer_id = ${transferId}
+    order by ev.recorded_at desc, ev.id desc
+    limit 1
+  )`;
+}
+
+/**
+ * Termo pendente (`deriveCustodyStatus` ∈ aguardando aceite, aguardando guarda, não recebido) =
+ * nenhum evento, ou o ÚLTIMO é a designação do sucessor ou o "não recebido". Aceito, aceito com
+ * ressalvas, guarda pela organização e cancelado são terminais. Um predicado só, usado pela lista
+ * abaixo e pelo `exists` do sino (`pending-items.ts`).
+ */
+export function custodyTransferIsPending(orgId: string, transferId: SQLWrapper): SQL {
+  return sql`coalesce(${custodyLastEventKind(orgId, transferId)}, 'none')
+    in ('none', 'successor_designated', 'not_received')`;
+}
+
 /** Termos aguardando aceite, guarda ou com prontuários não recebidos (`/pending-items`). */
 export async function orgPendingCustodyTransfersTx(
   tx: TenantTransaction,
   orgId: string,
 ): Promise<{ id: string; companyId: string; companyName: string; label: string }[]> {
+  // Uma consulta: os terminais saem no WHERE; a situação vem do último evento.
   const rows = await tx
     .select({
       id: transfers.id,
@@ -523,40 +549,25 @@ export async function orgPendingCustodyTransfersTx(
       companyName: companies.razaoSocial,
       toAssignmentId: transfers.toAssignmentId,
       transferOn: transfers.transferOn,
+      lastKind: custodyLastEventKind(orgId, transfers.id),
     })
     .from(transfers)
     .innerJoin(
       companies,
       and(eq(companies.id, transfers.companyId), eq(companies.orgId, transfers.orgId)),
     )
-    .where(eq(transfers.orgId, orgId))
+    .where(and(eq(transfers.orgId, orgId), custodyTransferIsPending(orgId, transfers.id)))
     .orderBy(asc(transfers.transferOn));
-  if (!rows.length) return [];
-  const evs = await tx
-    .select({ transferId: events.transferId, kind: events.kind })
-    .from(events)
-    .where(
-      and(
-        eq(events.orgId, orgId),
-        inArray(
-          events.transferId,
-          rows.map((r) => r.id),
-        ),
-      ),
-    )
-    .orderBy(asc(events.recordedAt), asc(events.id));
-  return rows.flatMap((r) => {
-    const own = evs.filter((e) => e.transferId === r.id);
-    const status = deriveCustodyStatus(hasCustodySuccessor(r.toAssignmentId, own), own);
-    if (!["pending_acceptance", "pending_custody", "not_received"].includes(status))
-      return [];
-    return [
-      {
-        id: r.id,
-        companyId: r.companyId,
-        companyName: r.companyName,
-        label: `${CUSTODY_STATUS_LABELS[status]} · termo de ${r.transferOn.split("-").reverse().join("/")}`,
-      },
-    ];
+  return rows.map((r) => {
+    // Só o último evento importa num termo pendente: ele decide a situação, e o sucessor vem do
+    // termo ou da designação (que, num pendente, só pode ser o último evento).
+    const last = r.lastKind ? [{ kind: r.lastKind as StoredCustodyEventKind }] : [];
+    const status = deriveCustodyStatus(hasCustodySuccessor(r.toAssignmentId, last), last);
+    return {
+      id: r.id,
+      companyId: r.companyId,
+      companyName: r.companyName,
+      label: `${CUSTODY_STATUS_LABELS[status]} · termo de ${r.transferOn.split("-").reverse().join("/")}`,
+    };
   });
 }

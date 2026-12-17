@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, ne } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -525,15 +525,21 @@ async function pendencyFactsTx(
       ),
     );
   if (!reqs.length) return { workers: [], reqs, recordsByEmployee: new Map() };
-  const gesIds = [...new Set(reqs.map((r) => r.gesId))];
+  // Só quem conta, na própria consulta: não desligado, lotado num GES com requisito ATIVO da
+  // MESMA empresa do trabalhador (o requisito aposentado e o GES de outra empresa ficam fora).
   const workers = await tx
     .select({ id: employees.id, companyId: employees.companyId, gesId: employees.gesId })
     .from(employees)
     .where(
       and(
         eq(employees.orgId, orgId),
-        inArray(employees.gesId, gesIds),
         ne(employees.status, "dismissed"),
+        sql`exists (
+          select 1 from public.occupational_immunization_requirements r
+          where r.org_id = ${orgId} and r.status = 'active'
+            and r.ges_id = ${employees.gesId} and r.company_id = ${employees.companyId}
+            ${companyId ? sql`and r.company_id = ${companyId}` : sql``}
+        )`,
       ),
     );
   const recordsByEmployee = new Map<string, ImmunizationRecordFact[]>();
@@ -560,13 +566,9 @@ async function pendencyFactsTx(
 }
 
 function countFacts(facts: PendencyFacts, today: string) {
-  // Só o trabalhador lotado no GES da MESMA empresa do requisito conta.
-  const companyOfGes = new Map(facts.reqs.map((r) => [r.gesId, r.companyId]));
-  const workers = facts.workers.filter(
-    (w) => w.gesId && companyOfGes.get(w.gesId) === w.companyId,
-  );
+  // Os trabalhadores já vêm filtrados pela consulta (GES com requisito ativo da mesma empresa).
   return countPendenciesByGes(
-    workers,
+    facts.workers,
     facts.reqs.map((r) => ({
       gesId: r.gesId,
       vaccineName: r.vaccineName,

@@ -48,6 +48,7 @@ jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
     ok: true,
     data: ["safety", "health"],
   })),
+  listAccessScopesAction: jest.fn(async () => ({ ok: true, data: [] })),
 }));
 
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";

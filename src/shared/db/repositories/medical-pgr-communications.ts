@@ -1,6 +1,16 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, inArray, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -450,8 +460,21 @@ export async function recordCommunicationEvent(
 }
 
 /**
+ * Comunicação em aberto = sem evento de encerramento ou cancelamento (as únicas situações
+ * terminais de `deriveCommunicationStatus`). Um predicado só, usado pela lista abaixo e pelo
+ * `exists` do sino (`pending-items.ts`): os dois contam o mesmo conjunto.
+ */
+export function communicationIsOpen(orgId: string, communicationId: SQLWrapper): SQL {
+  return sql`not exists (
+    select 1 from public.medical_pgr_communication_events ev
+    where ev.org_id = ${orgId} and ev.communication_id = ${communicationId}
+      and ev.kind in ('closed', 'cancelled')
+  )`;
+}
+
+/**
  * Comunicações em aberto do escritório (`/pending-items`), só o que a RLS do ator mostra.
- * Empresa, assunto e situação; nada clínico.
+ * Empresa, assunto e situação; nada clínico. As terminais saem na própria consulta.
  */
 export async function orgOpenCommunicationsTx(
   tx: TenantTransaction,
@@ -473,9 +496,12 @@ export async function orgOpenCommunicationsTx(
       companies,
       and(eq(companies.id, communications.companyId), eq(companies.orgId, orgId)),
     )
-    .where(eq(communications.orgId, orgId))
+    .where(
+      and(eq(communications.orgId, orgId), communicationIsOpen(orgId, communications.id)),
+    )
     .orderBy(asc(communications.createdAt));
   if (!rows.length) return [];
+  // Só a situação (rótulo) das abertas: já filtradas, nenhuma é descartada aqui.
   const evs = await tx
     .select({ communicationId: events.communicationId, kind: events.kind })
     .from(events)
@@ -488,23 +514,19 @@ export async function orgOpenCommunicationsTx(
         ),
       ),
     );
-  return rows
-    .map((r) => {
-      const status = deriveCommunicationStatus(
-        evs.filter((e) => e.communicationId === r.row.id),
-      );
-      return {
-        id: r.row.id,
-        companyId: r.row.companyId,
-        companyName: r.companyName ?? "Empresa",
-        subject: r.row.subject,
-        status,
-        statusLabel: COMMUNICATION_STATUS_LABELS[status],
-        createdAt: r.row.createdAt.toISOString(),
-      };
-    })
-    .filter((r) => OPEN_COMMUNICATION_STATUSES.includes(r.status))
-    .map(({ status: _status, ...rest }) => rest);
+  return rows.map((r) => {
+    const status = deriveCommunicationStatus(
+      evs.filter((e) => e.communicationId === r.row.id),
+    );
+    return {
+      id: r.row.id,
+      companyId: r.row.companyId,
+      companyName: r.companyName ?? "Empresa",
+      subject: r.row.subject,
+      statusLabel: COMMUNICATION_STATUS_LABELS[status],
+      createdAt: r.row.createdAt.toISOString(),
+    };
+  });
 }
 
 /** Origem de plano de ação (D9.5): existe no tenant e é visível ao ator. */
