@@ -61,7 +61,7 @@ export function TenantSwitcherMenu({
   if (!canSwitch) {
     return (
       <span className="flex h-[40px] items-center gap-2 rounded-[12px] border border-white/50 bg-white/34 px-2.5 text-[13px] font-semibold text-[#52576e] shadow-xs saturate-[170%] backdrop-blur-[20px] sm:px-4">
-        <span className="max-w-[4.5rem] truncate text-xs min-[1600px]:max-w-[14rem] sm:max-w-[10rem] sm:text-[13px]">
+        <span className="max-w-[4.5rem] truncate text-xs sm:max-w-[10rem] sm:text-[13px] min-[100rem]:max-w-[14rem]">
           {active.name}
         </span>
         <PlanBadge plan={active.plan} />
@@ -78,7 +78,7 @@ export function TenantSwitcherMenu({
         aria-expanded={open}
         className="flex h-[40px] items-center gap-1.5 rounded-[12px] border border-white/50 bg-white/34 px-2.5 text-[13px] font-semibold text-[#52576e] saturate-[170%] backdrop-blur-[20px] transition-all duration-200 hover:-translate-y-0.5 hover:bg-white/55 focus-visible:outline-none active:scale-[0.97] sm:gap-2 sm:px-4"
       >
-        <span className="max-w-[4.5rem] truncate text-xs min-[1600px]:max-w-[14rem] sm:max-w-[10rem] sm:text-[13px]">
+        <span className="max-w-[4.5rem] truncate text-xs sm:max-w-[10rem] sm:text-[13px] min-[100rem]:max-w-[14rem]">
           {active.name}
         </span>
         <PlanBadge plan={active.plan} />
