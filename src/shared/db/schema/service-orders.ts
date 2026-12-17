@@ -10,18 +10,20 @@ import {
   uniqueIndex,
   pgPolicy,
   pgEnum,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
 
 import { appRuntimeRole } from "../roles";
 import { orgs } from "./orgs";
+import { companies } from "./companies";
 import { employees } from "./employees";
 import { workUnits } from "./work-units";
 // Reuso do enum de tipo de exame ocupacional (health-exams): os valores do mockup
 // de "Tipo de OS" (Admissional/Periódico/Mudança de Função/Retorno/Demissional) são
 // exatamente os tipos de ASO — evita um enum duplicado.
 import { examType } from "./health-exams";
-import { visibleWorkUnit } from "./access-scope-policy";
+import { actorUnrestricted, actorWorkUnitScope } from "./access-scope-policy";
 
 const tenantScope = sql`org_id = current_setting('app.current_org', true)`;
 
@@ -52,6 +54,10 @@ export const serviceOrders = pgTable(
     workUnitId: uuid("work_unit_id").references(() => workUnits.id, {
       onDelete: "set null",
     }),
+    // NOB-110 (0123): empresa da OS, DERIVADA por gatilho da obra ou do funcionário (nunca do
+    // cliente). Base do escopo do ator. NULL = OS sem obra e sem funcionário: só quem não tem
+    // restrição a vê. Na edição não volta a NULL (o gatilho preserva a anterior).
+    companyId: uuid("company_id"),
     openedAt: date("opened_at").notNull(),
     dueDate: date("due_date"),
     closedAt: date("closed_at"),
@@ -60,12 +66,22 @@ export const serviceOrders = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    foreignKey({
+      name: "fk_service_orders_company",
+      columns: [table.companyId, table.orgId],
+      foreignColumns: [companies.id, companies.orgId],
+      // RESTRICT: excluir a empresa não pode apagar OS (assinada é imutável, FR-018) nem deixar
+      // assinaturas órfãs; a exclusão vira IN_USE ("inative a empresa"). SET NULL não serve: o
+      // gatilho repõe a empresa anterior.
+    }).onDelete("restrict"),
+    // NOB-110 (0123): escopo por empresa/obra; sem empresa → só ator sem restrição.
     pgPolicy("service_orders_actor_scope", {
       as: "restrictive",
       for: "all",
       to: appRuntimeRole,
-      using: visibleWorkUnit(table.workUnitId),
+      using: sql`(case when ${table.companyId} is null then ${actorUnrestricted()} else ${actorWorkUnitScope(table.companyId, table.workUnitId)} end)`,
     }),
+    index("idx_service_orders_company").on(table.orgId, table.companyId),
     index("idx_service_orders_org_id").on(table.orgId),
     index("idx_service_orders_org_status").on(table.orgId, table.status),
     index("idx_service_orders_assigned").on(table.orgId, table.assignedEmployeeId),
@@ -101,6 +117,13 @@ export const serviceOrderItems = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    // NOB-110 (0123): o item segue a OS-mãe (a policy dela aplica o escopo do ator).
+    pgPolicy("service_order_items_actor_scope", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: sql`exists (select 1 from public.service_orders so where so.id = ${table.serviceOrderId} and so.org_id = ${table.orgId})`,
+    }),
     index("idx_soi_org_id").on(table.orgId),
     index("idx_soi_order").on(table.orgId, table.serviceOrderId, table.sortOrder),
     pgPolicy("service_order_items_isolation", {

@@ -16,6 +16,14 @@ const areaOfModule = sql.join(
   sql` `,
 );
 
+/**
+ * A conta da sessão não tem restrição de escopo (sem ator, dona/admin ou membro sem nenhum escopo).
+ * Registro sem empresa (ainda) só é visível assim: com escopo, não há empresa para conferir.
+ */
+export function actorUnrestricted(): SQL<boolean> {
+  return sql<boolean>`(${unrestricted})`;
+}
+
 export function actorCompanyScope(companyId: SQLWrapper): SQL<boolean> {
   return sql<boolean>`(${unrestricted} or exists (select 1 from ${actorScopes} and s.company_id = ${companyId}))`;
 }
@@ -44,8 +52,4 @@ export function actorModuleScope(
 
 export function officeWideOr(column: SQLWrapper, scope: SQL<boolean>): SQL<boolean> {
   return sql<boolean>`(${column} is null or ${scope})`;
-}
-
-export function visibleWorkUnit(workUnitId: SQLWrapper): SQL<boolean> {
-  return sql<boolean>`(${workUnitId} is null or exists (select 1 from public.work_units w where w.id = ${workUnitId}))`;
 }

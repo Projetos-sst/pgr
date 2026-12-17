@@ -862,6 +862,13 @@
       "when": 1797287039226,
       "tag": "0122_imunizacao_ocupacional",
       "breakpoints": true
+    },
+    {
+      "idx": 123,
+      "version": "7",
+      "when": 1797523740856,
+      "tag": "0123_os_isolamento_por_empresa",
+      "breakpoints": true
     }
   ]
 }

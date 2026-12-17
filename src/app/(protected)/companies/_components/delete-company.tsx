@@ -12,6 +12,7 @@ const DEPENDENT_LABELS = {
   ges: "GES",
   jobRoles: "Funções",
   employees: "Funcionários",
+  serviceOrders: "Ordens de serviço",
 };
 
 export function DeleteCompany({

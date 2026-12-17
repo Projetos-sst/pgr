@@ -24,6 +24,7 @@ import { workUnits } from "../schema/work-units";
 import { ges } from "../schema/ges";
 import { jobRoles } from "../schema/job-roles";
 import { employees } from "../schema/employees";
+import { serviceOrders } from "../schema/service-orders";
 import { auditedTenantWrite } from "./audited-write";
 import {
   isClinicalHistoryFkViolation,
@@ -47,6 +48,8 @@ export type CompanyDependents = {
   ges: number;
   jobRoles: number;
   employees: number;
+  /** NOB-110 (0123): OS da empresa barram a exclusão (FK RESTRICT) — aviso antes de confirmar. */
+  serviceOrders: number;
 };
 
 /**
@@ -297,6 +300,25 @@ export const COMPANY_WITH_HEALTH_HISTORY_MESSAGE =
 export const COMPANY_WITH_IMMUNIZATION_RECORDS_MESSAGE =
   "Empresa com registros de imunização de trabalhadores (dado de saúde) não é excluída: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação da empresa para inativa.";
 
+/** NOB-110 (0123): OS são registro emitido (a assinada é imutável); a empresa é inativada. */
+export const COMPANY_WITH_SERVICE_ORDERS_MESSAGE =
+  "Empresa com ordens de serviço registradas não é excluída: as OS ficam como registro emitido. Altere a situação da empresa para inativa.";
+
+const SERVICE_ORDERS_COMPANY_FK = "fk_service_orders_company";
+
+function isServiceOrderCompanyFkViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    if (typeof current === "object" && current !== null && "code" in current) {
+      const pg = current as { code: unknown; constraint_name?: unknown };
+      if (pg.code === "23503" && pg.constraint_name === SERVICE_ORDERS_COMPANY_FK)
+        return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 export async function deleteCompany(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.companies.write_rejected", async () => {
     try {
@@ -314,6 +336,8 @@ export async function deleteCompany(orgId: string, id: string): Promise<boolean>
         throw new EntityInUseError(COMPANY_WITH_IMMUNIZATION_RECORDS_MESSAGE);
       if (isClinicalHistoryFkViolation(error))
         throw new EntityInUseError(COMPANY_WITH_HEALTH_HISTORY_MESSAGE);
+      if (isServiceOrderCompanyFkViolation(error))
+        throw new EntityInUseError(COMPANY_WITH_SERVICE_ORDERS_MESSAGE);
       throw error;
     }
   });
@@ -325,7 +349,12 @@ export async function countCompanyDependents(
 ): Promise<CompanyDependents> {
   return withOrg(orgId, async (tx) => {
     const countFor = async (
-      table: typeof workUnits | typeof ges | typeof jobRoles | typeof employees,
+      table:
+        | typeof workUnits
+        | typeof ges
+        | typeof jobRoles
+        | typeof employees
+        | typeof serviceOrders,
     ): Promise<number> => {
       const [{ total }] = await tx
         .select({ total: sql<number>`count(*)::int` })
@@ -338,6 +367,8 @@ export async function countCompanyDependents(
       ges: await countFor(ges),
       jobRoles: await countFor(jobRoles),
       employees: await countFor(employees),
+      // Sob o escopo do ator; a FK RESTRICT barra a exclusão mesmo com OS fora do escopo dele.
+      serviceOrders: await countFor(serviceOrders),
     };
   });
 }
