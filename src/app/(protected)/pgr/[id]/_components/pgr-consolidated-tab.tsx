@@ -151,6 +151,11 @@ function getRiskBadge(riskLevel: number | null, result: string | null) {
 function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: string }) {
   const items: [string, string | null][] = [
     ["Perigo", risk.hazard],
+    ["Severidade", risk.assessment ? formatSeverity(risk.assessment.severity) : null],
+    [
+      "Probabilidade",
+      risk.assessment ? formatProbability(risk.assessment.probability) : null,
+    ],
     ["Fontes geradoras", risk.sources],
     ["Propagação", risk.propagation],
     [
@@ -394,7 +399,7 @@ export const RISK_GRID_COLUMNS =
 
 function RiskCell({
   label,
-  className = "",
+  className = "flex",
   children,
 }: {
   label: string;
@@ -402,7 +407,7 @@ function RiskCell({
   children: ReactNode;
 }) {
   return (
-    <div className={`flex min-w-0 flex-col gap-0.5 ${className}`}>
+    <div className={`min-w-0 flex-col gap-0.5 ${className}`}>
       <span className="text-text-subtle font-mono text-[10px] font-bold tracking-wider uppercase @4xl:hidden">
         {label}
       </span>
@@ -442,12 +447,12 @@ function RiskRow({
             {riskAgentTypeLabel(risk.agentType)}
           </span>
         </RiskCell>
-        <RiskCell label="Agente / Fator" className="col-span-2 @4xl:col-span-1">
+        <RiskCell label="Agente / Fator" className="col-span-2 flex @4xl:col-span-1">
           <span className="text-text text-xs font-bold break-words">
             {risk.description}
           </span>
         </RiskCell>
-        <RiskCell label="Fonte" className="col-span-2 @4xl:col-span-1">
+        <RiskCell label="Fonte" className="hidden @4xl:flex">
           <span
             title={sourceText}
             className="text-text-subtle text-xs font-medium break-words @4xl:line-clamp-2"
@@ -455,10 +460,10 @@ function RiskRow({
             {sourceText}
           </span>
         </RiskCell>
-        <RiskCell label="Severidade">
+        <RiskCell label="Severidade" className="hidden @4xl:flex">
           <span className="text-text text-xs font-medium break-words">{sevText}</span>
         </RiskCell>
-        <RiskCell label="Probabilidade">
+        <RiskCell label="Probabilidade" className="hidden @4xl:flex">
           <span className="text-text text-xs font-medium break-words">{probText}</span>
         </RiskCell>
         <RiskCell label="Nível">
@@ -578,7 +583,6 @@ export function PgrConsolidatedTab({
   consolidated: PgrConsolidated | null;
 }) {
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
-  const [allExpanded, setAllExpanded] = useState(false);
 
   if (!consolidated) {
     return (
@@ -592,6 +596,8 @@ export function PgrConsolidatedTab({
   const allRisks = ges.flatMap((g) => g.risks);
   const totalRisksCount = allRisks.length;
   const coverageSummary = summarizePlanCoverage(allRisks);
+  const allExpanded =
+    totalRisksCount > 0 && allRisks.every((risk) => expandedMap[risk.id]);
 
   function toggleExpand(id: string) {
     setExpandedMap((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -599,7 +605,6 @@ export function PgrConsolidatedTab({
 
   function toggleAll() {
     const next = !allExpanded;
-    setAllExpanded(next);
     const newMap: Record<string, boolean> = {};
     for (const g of ges) {
       for (const r of g.risks) {
@@ -642,7 +647,7 @@ export function PgrConsolidatedTab({
           <button
             type="button"
             onClick={toggleAll}
-            className="glass-panel text-text-muted hover:text-text rounded-card flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold transition-all sm:text-sm"
+            className="glass-panel text-text-muted hover:text-text rounded-card flex items-center justify-center gap-2 px-4 py-2 text-xs font-bold whitespace-nowrap transition-all sm:text-sm"
           >
             <svg
               width="15"
@@ -679,16 +684,12 @@ export function PgrConsolidatedTab({
         ))
       )}
 
-      {/* Card footer espelhado do mockup */}
       {totalRisksCount > 0 ? (
-        <div className="glass-card flex items-center justify-between px-6 py-4 text-xs">
+        <div className="glass-card px-6 py-4 text-xs">
           <span className="text-text-subtle">
             <strong className="text-text font-bold">{totalRisksCount}</strong>{" "}
             {totalRisksCount === 1 ? "risco mapeado" : "riscos mapeados"} em{" "}
             <strong className="text-text font-bold">{ges.length} GES</strong>
-          </span>
-          <span className="text-primary font-bold">
-            Visão Consolidada de Riscos &rarr;
           </span>
         </div>
       ) : null}

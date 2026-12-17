@@ -115,4 +115,32 @@ describe("tabela do inventário (consolidado)", () => {
     );
     expect(screen.getByText("0,5")).toBeInTheDocument();
   });
+
+  it("o botão geral diz Recolher quando todas as linhas foram abertas uma a uma", () => {
+    renderTab();
+    expect(
+      screen.getByRole("button", { name: /Expandir todos os detalhes/ }),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ver detalhes do risco: Ruído de betoneira" }),
+    );
+    expect(
+      screen.getByRole("button", { name: /Recolher todos os detalhes/ }),
+    ).toBeInTheDocument();
+  });
+
+  it("o rodapé não tem o falso link de visão consolidada", () => {
+    renderTab();
+    expect(screen.queryByText(/Visão Consolidada de Riscos/)).toBeNull();
+  });
+
+  it("no cartão estreito fonte, severidade e probabilidade ficam só no detalhe", () => {
+    const { container } = renderTab();
+    const hidden = container.querySelectorAll(".cursor-pointer > .hidden");
+    expect(hidden).toHaveLength(3);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ver detalhes do risco: Ruído de betoneira" }),
+    );
+    expect(screen.getAllByText("Fontes geradoras").length).toBeGreaterThan(0);
+  });
 });
