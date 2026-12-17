@@ -10,11 +10,13 @@ import {
   describeDocumentState,
   documentStateAriaLabel,
   epiDeliveryLifecycle,
+  examPlanLifecycle,
   formControlLifecycle,
   formControlStatusOptionLabel,
   gedDocumentLifecycle,
   pgrFinalIssueLifecycle,
   pgrRevisionLifecycle,
+  signedVersionLifecycle,
   pgrSignatureLifecycle,
   pgrSignatureNotice,
   serviceOrderLifecycle,
@@ -222,5 +224,57 @@ describe("mapeamento por entidade (§7.3)", () => {
   ])("controle de formulário %s → %s", (status, text) => {
     expect(label(formControlLifecycle(status))).toBe(text);
     expect(formControlStatusOptionLabel(status)).toBe(text);
+  });
+});
+
+describe("Medicina (F8 · M3, §7.3)", () => {
+  const label = (doc: Parameters<typeof describeDocumentState>[0]) =>
+    describeDocumentState(doc).label;
+
+  it("plano de exames: aprovado, rascunho, substituído e descartado", () => {
+    expect(label(examPlanLifecycle({ status: "approved", approvedAt: new Date() }))).toBe(
+      "Disponível",
+    );
+    expect(label(examPlanLifecycle({ status: "draft", approvedAt: null }))).toBe(
+      "Aguardando aprovação · médico coordenador",
+    );
+    const stale = examPlanLifecycle(
+      { status: "draft", approvedAt: null },
+      { stale: true },
+    );
+    expect(label(stale)).toBe("Rascunho");
+    expect(stale.detail).toMatch(/riscos que mudaram/);
+    expect(
+      label(examPlanLifecycle({ status: "superseded", approvedAt: "2026-01-02" })),
+    ).toBe("Substituído");
+    expect(label(examPlanLifecycle({ status: "superseded", approvedAt: null }))).toBe(
+      "Histórico · arquivado",
+    );
+    expect(examPlanLifecycle({ status: "x" as never, approvedAt: null }).state).toBe(
+      "unverified",
+    );
+  });
+
+  it("versão assinada (PCMSO/ASO): vigente, substituída, legado ambíguo e anulada", () => {
+    expect(label(signedVersionLifecycle({ id: "a", replaced: false }, "a"))).toBe(
+      "Disponível",
+    );
+    expect(label(signedVersionLifecycle({ id: "b", replaced: true }, "a"))).toBe(
+      "Substituído",
+    );
+    // Mais de uma vigente (legado): nenhuma é "Disponível".
+    const ambiguous = signedVersionLifecycle({ id: "a", replaced: false }, null);
+    expect(label(ambiguous)).toBe("Não verificado");
+    const voided = signedVersionLifecycle({ id: "a", replaced: false }, "a", {
+      voided: true,
+    });
+    expect(describeDocumentState(voided)).toMatchObject({
+      label: "Histórico · anulado",
+      tone: "red",
+    });
+    // Versão substituída continua "Substituído" mesmo com o exame anulado.
+    expect(
+      label(signedVersionLifecycle({ id: "b", replaced: true }, "a", { voided: true })),
+    ).toBe("Substituído");
   });
 });

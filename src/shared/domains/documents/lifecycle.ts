@@ -355,3 +355,76 @@ export function formControlLifecycle(status: string): DocumentLifecycle {
 export function formControlStatusOptionLabel(status: string): string {
   return describeDocumentState(formControlLifecycle(status)).label;
 }
+
+// ---------------------------------------------------------------------------------------
+// Medicina (F8 · M3, §7.3): plano de exames e versões assinadas (PCMSO e ASO)
+// ---------------------------------------------------------------------------------------
+
+export type ExamPlanStatusValue = "draft" | "approved" | "superseded";
+
+/**
+ * Plano de exames (§7.3): aprovado → Disponível; substituído depois de aprovado → Substituído;
+ * substituído sem nunca ter sido aprovado (rascunho descartado por ficar desatualizado) →
+ * Histórico · arquivado; rascunho → Aguardando aprovação · médico coordenador (só ele decide e
+ * aprova); rascunho feito sobre riscos que já mudaram → Rascunho, com o motivo (não se aprova:
+ * um novo rascunho o arquiva). Só apresentação: o gate da aprovação continua no servidor.
+ */
+export function examPlanLifecycle(
+  plan: { status: ExamPlanStatusValue; approvedAt: Date | string | null },
+  options: { stale?: boolean } = {},
+): DocumentLifecycle {
+  switch (plan.status) {
+    case "approved":
+      return { state: "available" };
+    case "superseded":
+      return plan.approvedAt
+        ? { state: "superseded" }
+        : {
+            state: "history",
+            reason: "archived",
+            detail:
+              "Rascunho descartado: ficou desatualizado e foi arquivado sem aprovação.",
+          };
+    case "draft":
+      return options.stale
+        ? {
+            state: "draft",
+            detail:
+              "Feito sobre riscos que mudaram: não se aprova. Prepare uma nova versão.",
+          }
+        : { state: "awaiting_approval", actor: "coordinator" };
+    default:
+      return { state: "unverified" };
+  }
+}
+
+export const SIGNED_VERSION_AMBIGUOUS_DETAIL =
+  "Há mais de uma versão vigente (registro antigo): nenhuma é escolhida como a oficial.";
+
+/**
+ * Uma versão de documento assinado com cadeia de substituição (PCMSO e ASO, §7.3):
+ * - a única versão que ninguém substituiu → Disponível (a versão oficial em vigor);
+ * - versão substituída → Substituído;
+ * - versão não substituída que não é a única vigente (legado ambíguo) → Não verificado, nunca
+ *   Disponível;
+ * - `voided` (ex.: ASO de exame anulado, que não serve mais ao ASO) → Histórico · anulado.
+ *
+ * Assinatura, efetividade, disponibilização ao trabalhador e entrega são eixos diferentes: o
+ * estado aqui é só o da versão; a disponibilização e a entrega aparecem na seção própria.
+ */
+export function signedVersionLifecycle(
+  doc: { id: string; replaced: boolean },
+  currentId: string | null,
+  options: { voided?: boolean } = {},
+): DocumentLifecycle {
+  if (doc.replaced) return { state: "superseded" };
+  if (doc.id !== currentId)
+    return { state: "unverified", detail: SIGNED_VERSION_AMBIGUOUS_DETAIL };
+  if (options.voided)
+    return {
+      state: "history",
+      reason: "voided",
+      detail: "O exame foi anulado: o registro fica no prontuário, mas não serve ao ASO.",
+    };
+  return { state: "available" };
+}

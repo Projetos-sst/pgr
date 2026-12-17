@@ -5,7 +5,7 @@
  * Dois níveis:
  * - em todo `src/app/**`, os rótulos que só existem como estado de documento ("Aguardando
  *   assinatura", "Substituído", "Vigente"…) não aparecem fora do mapeamento — salvo a lista
- *   `PENDING_ADOPTION`, com o motivo de cada tela (Medicina = M3; as outras fora do escopo da P6);
+ *   `PENDING_ADOPTION`, com o motivo de cada tela (as da Medicina adotadas na M3 saíram da lista);
  * - nas áreas já adotadas (PGR, OS, EPI, assinaturas, GED, controle de formulário, hub e `_ui`),
  *   nem os rótulos genéricos ("Rascunho", "Assinado", "Disponível", "Pendente", "Válido"…).
  *
@@ -91,26 +91,15 @@ const ADOPTED = [
 
 /** Telas ainda com rótulo de documento próprio, cada uma com o motivo. */
 const PENDING_ADOPTION: Record<string, { labels: string[]; reason: string }> = {
-  "(protected)/health-exams/[id]/aso/page.tsx": {
-    labels: ["Vigente", "Substituído"],
-    reason: "Medicina (ASO): M3, com validação dos textos clínicos (D-5).",
-  },
-  "(protected)/companies/[id]/pcmso/page.tsx": {
-    labels: ["Vigente", "Substituído"],
-    reason: "Medicina (PCMSO): M3.",
-  },
   "(protected)/health-exams/[id]/clinical-record/page.tsx": {
     labels: ["Vigente"],
-    reason: "Medicina (prontuário): M3.",
+    reason:
+      "Medicina (prontuário, F8 · M3): 'Vigente:' é a restrição ao trabalho comunicada ao RH, não estado de documento; texto clínico mantido até a decisão do Dr. Alcides (D-5).",
   },
   "(protected)/custody-transfers/[id]/page.tsx": {
     labels: ["Substituído"],
     reason:
       "Custódia de prontuários (F6b): 'Substituído o médico…' é frase da descrição (NR-7 7.6.1.2), não rótulo de estado.",
-  },
-  "(protected)/companies/[id]/exam-plan/page.tsx": {
-    labels: ["Substituído"],
-    reason: "Medicina (plano de exames): M3.",
   },
   "(protected)/risks/[id]/assessments/page.tsx": {
     labels: ["Vigente"],

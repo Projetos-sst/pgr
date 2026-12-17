@@ -200,7 +200,8 @@ describe("ExamPlanPage", () => {
     list.mockResolvedValue({ ok: true, data: [approved] });
     get.mockResolvedValue({ ok: true, data: { ...approved, canDecide: true } });
     await renderPage();
-    expect(screen.getByText(/Versão 1 · Aprovado/)).toBeInTheDocument();
+    // F8 · M3: o aprovado é a versão oficial em vigor ("Disponível").
+    expect(screen.getByTestId("exam-plan-state")).toHaveTextContent("Disponível");
     expect(
       screen.queryByRole("button", { name: "Aprovar plano" }),
     ).not.toBeInTheDocument();
@@ -232,7 +233,12 @@ describe("ExamPlanPage", () => {
     expect(
       screen.getByRole("button", { name: "Preparar rascunho a partir da proposta" }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Versão 1 · Rascunho descartado/)).toBeInTheDocument();
+    expect(screen.getByTestId("exam-plan-state")).toHaveTextContent("Rascunho");
+    expect(
+      screen.getByRole("img", {
+        name: /^Estado do plano de exames versão 1: Histórico · arquivado\./,
+      }),
+    ).toBeInTheDocument();
   });
 
   it("atividade crítica da versão anterior: pendente oferece copiar e retirar com motivo", async () => {
