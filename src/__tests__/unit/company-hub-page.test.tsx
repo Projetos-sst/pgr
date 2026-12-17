@@ -35,6 +35,11 @@ jest.mock("@/shared/server/actions/platform/onboarding", () => ({
   listTrailCompaniesAction: jest.fn(),
   getCompanyTrailAction: jest.fn(),
 }));
+// F8 · M2: os links de cadastro da Medicina dependem da capacidade efetiva (§10).
+const mockCanWriteHealth = jest.fn(() => true);
+jest.mock("@/shared/server/platform/capabilities", () => ({
+  loadEffectiveCapabilities: jest.fn(async () => ({ can: () => mockCanWriteHealth() })),
+}));
 // O hub reusa `companyTrailHref` de `/getting-started`, cujo módulo importa a conferência do PGR.
 jest.mock("@/shared/server/actions/pgr/pgr-readiness", () => ({
   getPgrReadinessAction: jest.fn(),
@@ -89,6 +94,7 @@ const links = () =>
 beforeEach(() => {
   mockedTrail.mockReset();
   mockNotFound.mockClear();
+  mockCanWriteHealth.mockReturnValue(true);
 });
 
 describe("hub da empresa — administrador", () => {
@@ -189,6 +195,68 @@ describe("hub da empresa — colaborador", () => {
     expect(links().some((h) => h.startsWith("/pgr") || h.startsWith("/risks"))).toBe(
       false,
     );
+  });
+});
+
+describe("hub da empresa — navegação médica (F8 · M2)", () => {
+  const MEDICINE_SECTIONS = [
+    "medicine",
+    "medicine_exams",
+    "medicine_schedules",
+    "medicine_workers",
+  ];
+
+  it("Medicina habilitada: as telas médicas da empresa agrupadas, com a trilha da Medicina", async () => {
+    await renderHub(trailOf(PGR_DRAFT));
+    for (const key of MEDICINE_SECTIONS)
+      expect(screen.getByTestId(`hub-section-${key}`)).toBeInTheDocument();
+    const expected: Record<string, string> = {
+      "medicine.pcmso_coordinator": `/companies/${ID}/pcmso-coordinator`,
+      "medicine.exam_plan": `/companies/${ID}/exam-plan`,
+      "medicine.interpretation_criteria": `/companies/${ID}/interpretation-criteria`,
+      "medicine.pcmso_text": `/companies/${ID}/pcmso-text`,
+      "medicine.analytical_report": `/companies/${ID}/analytical-report`,
+      "medicine_exams.health_exams": `/health-exams?companyId=${ID}`,
+      "medicine_exams.complementary": `/health-exams/complementares?companyId=${ID}`,
+      "medicine_exams.clinics": "/clinics",
+      "medicine_schedules.pcmso_schedule": `/companies/${ID}/pcmso-schedule`,
+      "medicine_schedules.pcmso_action_schedule": `/companies/${ID}/pcmso-action-schedule`,
+      "medicine_schedules.health_campaigns": `/companies/${ID}/health-campaigns`,
+      "medicine_schedules.immunization": `/companies/${ID}/immunization`,
+      "medicine_schedules.fatigue_program": `/companies/${ID}/fatigue-program`,
+      "medicine_workers.employee_health": `/employees?companyId=${ID}`,
+      "medicine_workers.pgr_communications": `/companies/${ID}/pgr-communications`,
+    };
+    for (const [key, href] of Object.entries(expected))
+      expect(screen.getByTestId(`hub-link-${key}`)).toHaveAttribute("href", href);
+    // Nenhum link leva a prontuário ou a dado clínico individual.
+    expect(links().some((h) => /clinical/.test(h))).toBe(false);
+    // A trilha da Medicina mostra o progresso e o próximo passo.
+    const medicine = screen.getByTestId("hub-service-medicine");
+    expect(within(medicine).getByTestId("trail-step-med.doctors")).toBeInTheDocument();
+  });
+
+  it("sem escrita confirmada na área Saúde: o link de cadastro some, os de leitura ficam", async () => {
+    mockCanWriteHealth.mockReturnValue(false);
+    await renderHub(trailOf(PGR_DRAFT, { role: "collaborator" }));
+    expect(screen.queryByTestId("hub-link-medicine_exams.health_exam_new")).toBeNull();
+    expect(
+      screen.getByTestId("hub-link-medicine_exams.health_exams"),
+    ).toBeInTheDocument();
+  });
+
+  it("com escrita na área Saúde: o link de cadastro aparece", async () => {
+    await renderHub(trailOf(PGR_DRAFT, { role: "collaborator" }));
+    expect(screen.getByTestId("hub-link-medicine_exams.health_exam_new")).toHaveAttribute(
+      "href",
+      "/health-exams/new",
+    );
+  });
+
+  it("só Segurança no escopo: nenhuma seção médica, mesmo com a escrita confirmada", async () => {
+    await renderHub(trailOf(PGR_DRAFT, { role: "collaborator", areas: ["safety"] }));
+    for (const key of MEDICINE_SECTIONS)
+      expect(screen.queryByTestId(`hub-section-${key}`)).toBeNull();
   });
 });
 

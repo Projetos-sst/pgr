@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   companyHubSections,
   hubDocumentLifecycle,
+  hubSectionLinks,
   hubSectionVisibility,
   trackStatesOf,
   type CompanyHubSection,
@@ -184,7 +185,7 @@ function HubSection({
         </p>
       ) : (
         <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-          {section.links.map((link) => (
+          {hubSectionLinks(section, ctx).map((link) => (
             <li key={link.key}>
               <Link
                 href={link.href(ctx)}
@@ -207,11 +208,18 @@ function HubSection({
  * seções da área dele); serviço não habilitado não tem links; leitura que falhou mostra o erro
  * só na parte dela.
  */
-export function CompanyHub({ trail }: { trail: CompanyTrail }) {
+export function CompanyHub({
+  trail,
+  canWriteHealth = false,
+}: {
+  trail: CompanyTrail;
+  /** F8 · M2: escrita na área Saúde confirmada (`loadEffectiveCapabilities`). */
+  canWriteHealth?: boolean;
+}) {
   const states = trackStatesOf(trail.tracks);
   const retryHref = `/companies/${encodeURIComponent(trail.companyId)}`;
   const trailHref = companyTrailHref(trail.companyId);
-  const ctx: HubLinkContext = hubLinkContext(trail);
+  const ctx: HubLinkContext = hubLinkContext(trail, { canWriteHealth });
   const services = trail.tracks.filter((track) => track.key !== "office");
   const restricted = services.filter((track) => track.state === "restricted");
   const documentOf = (key: string) =>
