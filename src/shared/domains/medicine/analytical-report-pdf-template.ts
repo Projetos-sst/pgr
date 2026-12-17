@@ -355,10 +355,11 @@ function onDemand(fc: Rec) {
 function registration(c: Rec): { label: string; value: string } {
   const r = obj(c.registration);
   if (r.type === "caepf") return { label: "CAEPF", value: t(r.number) };
+  // Sem CNPJ cadastrado: "—", como na v1–v6.
   if (r.type === "cnpj")
     return {
       label: "CNPJ",
-      value: escapeHtml(formatInscription(String(r.number ?? ""))),
+      value: has(r.number) ? escapeHtml(formatInscription(String(r.number))) : "—",
     };
   return {
     label: "CNPJ",

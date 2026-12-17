@@ -7,6 +7,7 @@ import {
   TRANSFERRED_RECORDS_LABELS,
   type Percentage,
 } from "@/shared/domains/medicine/analytical-report-v5";
+import { formatCnpj } from "@/shared/domains/medicine/aso-external-conference";
 import type { AnalyticalReportView } from "@/shared/server/medicine/analytical-report-core";
 
 /**
@@ -273,7 +274,13 @@ export function ReportView({ view }: { view: AnalyticalReportView }) {
         </h2>
         <p className="text-text-subtle text-xs">
           {has(registration.label)
-            ? `${s(registration.label)} ${s(registration.number, "não cadastrado")}. `
+            ? `${s(registration.label)} ${
+                !has(registration.number)
+                  ? "não cadastrado"
+                  : registration.type === "cnpj"
+                    ? formatCnpj(String(registration.number))
+                    : s(registration.number)
+              }. `
             : ""}
           {s(period.basis, "")} {s(author.name)} ({s(author.registration)}). Gerada em{" "}
           {formatInstantDate(report.generatedAt)} · conteúdo v{view.schemaVersion} ·

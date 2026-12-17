@@ -189,4 +189,23 @@ describe("relatório analítico v7 (§13, resíduos 9 e 12)", () => {
       "Nenhum termo de transferência de prontuários com data no período.",
     );
   });
+
+  it('PDF v7 sem CNPJ cadastrado: "—", como na v6 (revisão F6, P3)', () => {
+    const v7 = composeAnalyticalReportV7(
+      ANALYTICAL_REPORT_SAMPLES["pequena-empresa"](),
+      noCycle(),
+      {
+        registration: analyticalRegistration({
+          registrationType: "cnpj",
+          cnpj: null,
+          caepf: null,
+        }),
+        custodyTransfers: analyticalCustodyTransfers(PERIOD, []),
+      },
+    );
+    expect(buildAnalyticalReportPdfHtml(v7, pdfOptions)).toContain(
+      "<tr><td>CNPJ</td><td>—</td></tr>",
+    );
+    expect(buildAnalyticalReportPdfHeaderHtml(v7, pdfOptions)).toContain("CNPJ — ·");
+  });
 });

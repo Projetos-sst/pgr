@@ -468,6 +468,30 @@ describe("AnalyticalReportVersionPage", () => {
     expect(screen.queryByText(/CAEPF/)).not.toBeInTheDocument();
   });
 
+  it("conteúdo v7 com CNPJ: com a máscara, inclusive o alfanumérico (revisão F6, P3)", async () => {
+    const period = { periodStart: "2025-11-01", periodEnd: "2026-10-31" };
+    const annex = analyticalScheduleAnnex({
+      period,
+      referenceDate: "2026-10-31",
+      views: [],
+      draftCycles: [],
+    });
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(
+        composeAnalyticalReportV7(multiSectorFixture(), annex, {
+          registration: analyticalRegistration({
+            registrationType: "cnpj",
+            cnpj: "12ABC34501DE35",
+            caepf: null,
+          }),
+          custodyTransfers: analyticalCustodyTransfers(period, []),
+        }),
+      ),
+    );
+    await render2();
+    expect(screen.getByText(/CNPJ 12\.ABC\.345\/01DE-35\./)).toBeInTheDocument();
+  });
+
   it("versão mais recente para quem não é o coordenador: sem o formulário de retificação", async () => {
     const view = viewOf(composeAnalyticalReportV5(withHistoryFixture()), {
       previousReportId: "r0",

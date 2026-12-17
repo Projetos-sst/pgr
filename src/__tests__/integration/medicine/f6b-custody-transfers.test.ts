@@ -534,5 +534,26 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
         process.env.GOTENBERG_URL = originalGotenberg;
       }
     });
+
+    it("PDF do termo (revisão F6, P3): Medicina desligada e colaborador sem acesso à empresa → 404", async () => {
+      await switchToSuccessor();
+      const [{ id }] = await listCompanyCustodyTransfers(owner, I.companyA);
+      // Colaborador com escopo de saúde só em outra empresa do escritório.
+      const OTHER_COMPANY = "33333333-3333-4333-8333-3333333333f1";
+      await admin`insert into companies (id, org_id, cnpj, razao_social) values (${OTHER_COMPANY}, 'org_a', '33444555000181', 'Outra Fictícia Ltda')`;
+      await admin`insert into company_modules (org_id, company_id, module, enabled) values ('org_a', ${OTHER_COMPANY}, 'medicine', true)`;
+      await admin`insert into users (id, email) values ('scoped', 'sc@example.test')`;
+      await admin`insert into org_memberships (org_id, user_id, role) values ('org_a', 'scoped', 'collaborator')`;
+      await admin`insert into member_access_scopes (org_id, user_id, company_id, area, granted_by)
+        values ('org_a', 'scoped', ${OTHER_COMPANY}, 'health', 'owner')`;
+      const scoped: TenantContext = { ...owner, userId: "scoped", role: "collaborator" };
+      expect((await PDF(req(scoped), params(id))).status).toBe(404);
+      expect(jest.mocked(htmlToPdf)).not.toHaveBeenCalled();
+      // Sem Medicina na empresa: nem o owner gera o PDF.
+      await admin`update company_modules set enabled = false where company_id = ${I.companyA} and module = 'medicine'`;
+      expect((await PDF(req(owner), params(id))).status).toBe(404);
+      expect((await PDF(req(staff), params(id))).status).toBe(404);
+      expect(jest.mocked(htmlToPdf)).not.toHaveBeenCalled();
+    });
   },
 );

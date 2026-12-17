@@ -155,6 +155,13 @@ export const openCustodyTransferSchema = z
   .strict();
 export type OpenCustodyTransferValues = z.output<typeof openCustodyTransferSchema>;
 
+/**
+ * Dica dos campos livres do termo (acervo físico e guarda): o texto vai para o termo e o PDF, que
+ * não trazem dado clínico. Só orienta; a regra continua sendo a recusa do CPF.
+ */
+export const CUSTODY_TERM_NOTE_HINT =
+  "Acervo físico e guarda vão para o termo e o PDF: descreva local e responsável; não cite trabalhador nem dado clínico.";
+
 /** Campos do termo aceitos na troca e no encerramento do coordenador (opcionais). */
 export const custodyTermFields = {
   physicalArchiveNote: optionalText("O acervo físico", 1000),
