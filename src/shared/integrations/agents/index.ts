@@ -74,7 +74,7 @@ export async function requestRiskFill(
   return mastraAiService.run(riskSuggestionAgent, { ...ctx, focus });
 }
 
-/** Plano 5W2H sugerido para um risco/incidente já sanitizado. Saída validada no core. */
+/** Plano 5W2H para um risco já sanitizado (incidente nunca vai à IA). Validado no core. */
 export async function requestActionPlanSuggestion(
   input: SuggestionInput,
 ): Promise<unknown> {

@@ -1360,4 +1360,33 @@ describe("AsoPage", () => {
     expect(alert).toHaveTextContent(/Os dados do exame mudaram depois da assinatura/);
     expect(screen.queryByText(/validado no XSD na geração/)).not.toBeInTheDocument();
   });
+
+  it("revisão F12R: S-2220 do fluxo antigo (PROT-) ou da simulação nunca aparece como Enviado/Aceito", () => {
+    const base = { eventId: "ev1", updatedAt: "2026-12-10T10:00:00.000Z" };
+    const { unmount } = render(
+      <S2220Panel
+        examId={EXAM}
+        signedId="s1"
+        audiometries={[]}
+        current={{ ...base, status: "accepted", protocolNumber: "PROT-0123" }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Evento atual: Registro anterior: não houve transmissão · gerado em",
+    );
+    expect(screen.queryByText(/Aceito|Enviado/)).not.toBeInTheDocument();
+    unmount();
+    render(
+      <S2220Panel
+        examId={EXAM}
+        signedId="s1"
+        audiometries={[]}
+        current={{ ...base, status: "sent", protocolNumber: "SIMULADO-abc" }}
+      />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Evento atual: Simulação · gerado em",
+    );
+    expect(screen.queryByText(/Aceito|Enviado/)).not.toBeInTheDocument();
+  });
 });

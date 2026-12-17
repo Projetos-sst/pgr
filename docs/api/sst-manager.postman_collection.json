@@ -15950,7 +15950,7 @@
               "mode": "raw",
               "raw": "{\n  \"eventIds\": [\n    \"{{esocialEventId}}\"\n  ]\n}"
             },
-            "description": "NOB-110 (C-08): S-2220 só entra com carimbo v2, ASO assinado visível e, com o exame travado, elegível e com o carimbo recalculado igual; senão 422 e nenhum evento do lote é enviado."
+            "description": "Sem transmissão real ao eSocial (revisão F9): sem a simulação local ligada, 409 ESOCIAL_NOT_CONTRACTED e nada é gravado. Simulação só com ESOCIAL_TRANSMISSION=simulation em ambiente local/teste (protocolo SIMULADO-). NOB-110 (C-08): S-2220 só entra com carimbo v2, ASO assinado visível e, com o exame travado, elegível e com o carimbo recalculado igual; senão 422 e nenhum evento do lote é enviado."
           }
         },
         {
@@ -15979,7 +15979,8 @@
             "body": {
               "mode": "raw",
               "raw": "{}"
-            }
+            },
+            "description": "Nenhum governo é consultado (revisão F9): sem a simulação local ligada, 409 ESOCIAL_NOT_CONTRACTED e nada muda. Na simulação (ESOCIAL_TRANSMISSION=simulation, ambiente local/teste), marca accepted com a resposta \"Simulação local: nenhum evento foi transmitido ao eSocial.\""
           }
         },
         {
@@ -17392,8 +17393,9 @@
           }
         },
         {
-          "name": "POST /risk-audits/:id/suggest-action-plan (IA; 200; 402 QUOTA / 502 AI_UNAVAILABLE)",
+          "name": "POST /risk-audits/:id/suggest-action-plan (IA; 200; 402 QUOTA / 422 AI_SUGGESTION_NOT_ALLOWED / 502 AI_UNAVAILABLE)",
           "request": {
+            "description": "Só para auditoria de origem risco. Origem incidente/acidente (dado de saúde P0), medida de controle ou comunicação da Medicina → 422 AI_SUGGESTION_NOT_ALLOWED, sem chamar o LLM e sem consumir cota (revisão F12R).",
             "method": "POST",
             "header": [
               {
