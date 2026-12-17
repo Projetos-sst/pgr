@@ -52,6 +52,9 @@ const EMPLOYEE = "66666666-6666-4666-8666-666666666602";
 const DOCTOR = "66666666-6666-4666-8666-666666666603";
 const SOURCE = "66666666-6666-4666-8666-666666666604";
 const PLAN = "66666666-6666-4666-8666-666666666605";
+/** Empresa só da dispensa: GR 1, um GES com risco de acidente validado (fixture determinística). */
+const EXEMPT = "66666666-6666-4666-8666-666666666606";
+const EXEMPT_SOURCE = "66666666-6666-4666-8666-666666666607";
 const DOCTOR_NAME = "Dra. Coordenadora Fictícia M13";
 const DOCTOR_CRM = "CRM-M13-0001";
 
@@ -68,6 +71,18 @@ const trailAs = (c: TenantContext, companyId = COMPANY) =>
 
 const medicine = (trail: CompanyTrail): TrailTrackView =>
   trail.tracks.find((track) => track.key === "medicine")!;
+/** Etapas só do PCMSO (a dispensa as torna "não se aplica"); `med.analytical_report` já não se
+ * aplica sem PCMSO assinado há 12 meses, e `med.action_schedule`/`med.criteria` são opcionais. */
+const PCMSO_ONLY = [
+  "med.coordinator",
+  "med.coordinator_account",
+  "med.coordinator_identity",
+  "med.pcmso_texts",
+  "med.exam_plan_draft",
+  "med.exam_plan_approved",
+  "med.pcmso_preview",
+  "med.pcmso_signed",
+];
 const statusOf = (trail: CompanyTrail) =>
   Object.fromEntries(medicine(trail).steps.map((s) => [s.key, s.status]));
 const stepOf = (trail: CompanyTrail, key: string) =>
@@ -159,6 +174,31 @@ const stepOf = (trail: CompanyTrail, key: string) =>
         '{"description":"Ruído fictício","exposureGroup":"GES Fictício"}'::jsonb, 'pending')`;
     let trail = await trailAs(OWNER);
     expect(statusOf(trail)["med.risk_source"]).toBe("done");
+    // Sem autorizador indicado: o owner indica (CTA para a tela existente); validar fica
+    // bloqueado pela indicação, nunca "aguardando" sem saída.
+    expect(stepOf(trail, "med.risk_authorizer")).toMatchObject({
+      status: "todo",
+      actor: "owner",
+      cta: { href: `/risk-authorizations/${COMPANY}` },
+    });
+    expect(stepOf(trail, "med.risks_validated")).toMatchObject({
+      status: "blocked",
+      blockedBy: ["med.risk_authorizer"],
+    });
+    // Indicado: o autorizador concede a autorização profissional; a equipe aguarda.
+    await admin`insert into company_risk_authorizers
+      (org_id, company_id, user_id, evidence, reason, recorded_by)
+      values ('org_a', ${COMPANY}, ${X.owner}, 'Evidência fictícia', 'Indicação fictícia', ${X.owner})`;
+    expect(stepOf(await trailAs(OWNER), "med.risk_authorizer")).toMatchObject({
+      status: "waiting",
+      waitingFor: "risk_authorizer",
+    });
+    await admin`insert into professional_risk_authorizations
+      (org_id, company_id, user_id, active, identity, authorized_by, reason)
+      values ('org_a', ${COMPANY}, ${X.owner}, true, '{"fullName":"Profissional Fictício"}'::jsonb,
+        ${X.owner}, 'Autorização fictícia')`;
+    trail = await trailAs(OWNER);
+    expect(statusOf(trail)["med.risk_authorizer"]).toBe("done");
     // Só risco pendente: não conclui, e quem valida é o autorizador (sem botão para a equipe).
     expect(stepOf(trail, "med.risks_validated")).toMatchObject({
       status: "waiting",
@@ -225,30 +265,71 @@ const stepOf = (trail: CompanyTrail, key: string) =>
     expect(other["med.coordinator_identity"]).not.toBe("done");
   });
 
-  it("dispensa do PCMSO declarada no prazo: a trilha segue a regra da dispensa (conferida)", async () => {
-    const noDeclaration = { ...mockQueries };
-    await trailAs(OWNER);
-    const baseline = mockQueries.begins - noDeclaration.begins;
-    expect(baseline).toBe(1);
-    // O banco exige o GR do cadastro na declaração.
-    await admin`update companies set risk_grade = 1 where id = ${COMPANY}`;
+  it("dispensa do PCMSO em vigor (fixture própria): etapas do PCMSO não se aplicam; exame, ASO e entrega seguem", async () => {
+    await admin`insert into companies (id, org_id, cnpj, razao_social, risk_grade)
+      values (${EXEMPT}, 'org_a', '66777888000270', 'Dispensa Fictícia ME', 1)`;
+    await admin`insert into company_modules (org_id, company_id, module, enabled)
+      values ('org_a', ${EXEMPT}, 'medicine', true)`;
+    await admin`insert into member_access_scopes
+      (org_id, user_id, company_id, work_unit_id, area, granted_by)
+      values ('org_a', ${X.scoped}, ${EXEMPT}, null, 'safety', ${X.owner})`;
+    await admin`insert into medical_risk_sources
+      (id, org_id, company_id, kind, title, version, reference, fingerprint, registered_by)
+      values (${EXEMPT_SOURCE}, 'org_a', ${EXEMPT}, 'external', 'PGR externo fictício', '1',
+        'Referência fictícia', 'fp-m13-dispensa', ${X.owner})`;
+    // Acidente não é agente do 1.8.6: o GES não bloqueia a dispensa.
+    await admin`insert into medical_risk_entries
+      (org_id, company_id, source_id, content, status, reviewed_by, reviewed_at)
+      values ('org_a', ${EXEMPT}, ${EXEMPT_SOURCE},
+        '{"description":"Queda fictícia no mesmo nível","exposureGroup":"GES Dispensa","agentType":"accident"}'::jsonb,
+        'validated', 'prof-ficticio', now())`;
     await admin`insert into company_pcmso_exemption_declarations
       (org_id, company_id, kind, company_size, size_evidence, digital_declaration_on,
        risk_grade_snapshot, risk_basis_snapshot, valid_from, valid_until, declared_by)
-      values ('org_a', ${COMPANY}, 'declared', 'me', 'Evidência fictícia de porte',
+      values ('org_a', ${EXEMPT}, 'declared', 'me', 'Evidência fictícia de porte',
         current_date, 1, '{}'::jsonb, current_date,
         (current_date + interval '12 months' - interval '1 day')::date, ${X.owner})`;
-    const before = { ...mockQueries };
-    const trail = await trailAs(OWNER);
-    // Só com a declaração no prazo a situação é conferida (leituras próprias da dispensa).
-    expect(mockQueries.begins - before.begins).toBeGreaterThan(1);
-    const rule = await runAsActor(OWNER.userId, () => getPcmsoExemption(OWNER, COMPANY));
-    const status = statusOf(trail);
-    for (const key of ["med.coordinator", "med.pcmso_preview", "med.pcmso_signed"])
-      expect([key, status[key] === "not_applicable"]).toEqual([key, rule.exempt]);
+    const rule = await runAsActor(OWNER.userId, () => getPcmsoExemption(OWNER, EXEMPT));
+    expect(rule.conditions.map((c) => [c.key, c.met])).toEqual([
+      ["size", true],
+      ["risk_grade", true],
+      ["digital_declaration", true],
+      ["exposures", true],
+    ]);
+    expect(rule.exempt).toBe(true);
+    let status = statusOf(await trailAs(OWNER, EXEMPT));
+    for (const key of PCMSO_ONLY)
+      expect([key, status[key]]).toEqual([key, "not_applicable"]);
     // Exames, ASO e entrega nunca são dispensados (NR-01 1.8.7.1).
-    expect(status["med.first_exam"]).toBe("done");
-    expect(status["med.first_aso"]).not.toBe("not_applicable");
+    expect(status["med.first_exam"]).toBe("todo");
+    for (const key of ["med.first_aso", "med.delivery"])
+      expect([key, status[key]]).toEqual([key, "blocked"]);
+
+    // P3: sem a área Saúde, a conferência da dispensa nem é lida (uma transação só).
+    const before = { ...mockQueries };
+    const safety = await trailAs(SAFETY, EXEMPT);
+    expect(medicine(safety).state).toBe("restricted");
+    expect(mockQueries.begins - before.begins).toBe(1);
+
+    // Uma condição deixa de valer (risco físico validado no GES): obrigada de novo.
+    await admin`insert into medical_risk_entries
+      (org_id, company_id, source_id, content, status, reviewed_by, reviewed_at)
+      values ('org_a', ${EXEMPT}, ${EXEMPT_SOURCE},
+        '{"description":"Ruído fictício","exposureGroup":"GES Dispensa","agentType":"physical"}'::jsonb,
+        'validated', 'prof-ficticio', now())`;
+    const changed = await runAsActor(OWNER.userId, () =>
+      getPcmsoExemption(OWNER, EXEMPT),
+    );
+    expect(changed.conditions.find((c) => c.key === "exposures")?.met).toBe(false);
+    expect(changed.exempt).toBe(false);
+    status = statusOf(await trailAs(OWNER, EXEMPT));
+    for (const key of PCMSO_ONLY)
+      expect([key, status[key]]).toEqual([
+        key,
+        expect.not.stringMatching("not_applicable"),
+      ]);
+    expect(status["med.coordinator"]).toBe("todo");
+    expect(status["med.first_exam"]).toBe("todo");
   });
 
   it("sigilo: nenhum nome, CRM, id de conta ou dado clínico no payload", async () => {
