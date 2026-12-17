@@ -5,7 +5,7 @@ import { randomInt } from "node:crypto";
 import { and, desc, eq, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import { eventStatusLabel } from "@/shared/domains/esocial/events";
+import { esocialEventStatusView } from "@/shared/domains/esocial/events";
 import {
   S2220_RETIFICATION_MESSAGE,
   s2220BlockedMessage,
@@ -32,6 +32,7 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import {
   asoSignedDocuments,
   employees,
+  esocialBatches,
   esocialConfig,
   esocialEvents,
   healthExams,
@@ -112,14 +113,21 @@ export async function listOtherS2220DtAsos(
 }
 
 /** Evento S-2220 mais recente ligado ao ASO assinado (qualquer situação); `null` sem evento. */
+/** Lote do evento (many-to-one, escopado ao tenant): o protocolo decide o rótulo honesto. */
+const batchOfEvent = and(
+  eq(esocialBatches.id, esocialEvents.batchId),
+  eq(esocialBatches.orgId, esocialEvents.orgId),
+);
+
 export async function getS2220EventForSignedAso(
   orgId: string,
   signedAsoId: string,
-): Promise<EsocialEvent | null> {
+): Promise<(EsocialEvent & { protocolNumber: string | null }) | null> {
   return withOrg(orgId, async (tx) => {
-    const [row] = await tx
-      .select()
+    const [found] = await tx
+      .select({ event: esocialEvents, protocolNumber: esocialBatches.protocolNumber })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(
         and(
           eq(esocialEvents.orgId, orgId),
@@ -129,7 +137,9 @@ export async function getS2220EventForSignedAso(
       )
       .orderBy(desc(esocialEvents.createdAt))
       .limit(1);
-    return row ?? null;
+    return found
+      ? { ...found.event, protocolNumber: found.protocolNumber ?? null }
+      : null;
   });
 }
 
@@ -360,8 +370,10 @@ export async function saveS2220Draft(
           id: esocialEvents.id,
           status: esocialEvents.status,
           referenceId: esocialEvents.referenceId,
+          protocolNumber: esocialBatches.protocolNumber,
         })
         .from(esocialEvents)
+        .leftJoin(esocialBatches, batchOfEvent)
         .where(
           and(
             isS2220,
@@ -372,7 +384,7 @@ export async function saveS2220Draft(
       const own = rows.filter((r) => r.referenceId === input.signedAsoId);
       const beyondDraft = own.find((r) => r.status !== "draft");
       if (beyondDraft) {
-        const message = `Já existe um S-2220 deste ASO na situação "${eventStatusLabel(beyondDraft.status)}". O rascunho só é gerado de novo enquanto o evento for rascunho.`;
+        const message = `Já existe um S-2220 deste ASO na situação "${esocialEventStatusView(beyondDraft).label}". O rascunho só é gerado de novo enquanto o evento for rascunho.`;
         throw new ValidationError(message, { "event.status": message });
       }
       if (rows.some((r) => r.referenceId !== input.signedAsoId && r.status !== "draft"))

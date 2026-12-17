@@ -61,6 +61,8 @@ export type S2220Draft = {
   eventId: string;
   /** Situação do evento (o rascunho nunca é transmitido por aqui). */
   status: string;
+  /** Protocolo do lote (`null` sem lote): rótulo honesto pela `esocialEventStatusView`. */
+  protocolNumber: string | null;
   xml: string;
   createdAt: string;
   /** Última geração (validação no XSD) do rascunho. */
@@ -261,6 +263,7 @@ export async function getS2220ForSignedAso(
   return {
     eventId: event.id,
     status: event.status,
+    protocolNumber: event.protocolNumber,
     xml: event.payload,
     createdAt: event.createdAt.toISOString(),
     updatedAt: event.updatedAt.toISOString(),

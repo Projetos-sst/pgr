@@ -2,7 +2,11 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import { eventStatusLabel, eventTypeLabel } from "@/shared/domains/esocial/events";
+import {
+  esocialEventStatusView,
+  esocialSystemRecordText,
+  eventTypeLabel,
+} from "@/shared/domains/esocial/events";
 import { getEventAction } from "@/shared/server/actions/esocial/events";
 
 import { PageHeader } from "../../../_ui/list";
@@ -19,12 +23,15 @@ export default async function EsocialDetalhePage({
   const result = await getEventAction(id);
   if (!result.ok) notFound();
   const event = result.data;
+  // Revisão F12R: nada foi transmitido; o rótulo vem da regra única (status + protocolo do lote).
+  const status = esocialEventStatusView(event);
+  const systemRecord = esocialSystemRecordText(event);
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
         title={eventTypeLabel(event.eventType)}
-        description={`Status: ${eventStatusLabel(event.status)}`}
+        description={`Status: ${status.label}`}
       />
 
       {event.stale ? (
@@ -40,10 +47,10 @@ export default async function EsocialDetalhePage({
         </div>
       ) : null}
 
-      {event.governmentResponse ? (
+      {systemRecord ? (
         <div className="glass-card p-4 text-sm">
-          <span className="font-medium">Retorno do governo: </span>
-          {event.governmentResponse}
+          <span className="font-medium">Registro do sistema: </span>
+          {systemRecord}
         </div>
       ) : null}
 

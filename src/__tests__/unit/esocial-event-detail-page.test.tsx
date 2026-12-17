@@ -23,6 +23,7 @@ const event = (overrides: Record<string, unknown> = {}) => ({
     status: "draft",
     payload: "<eSocial>fictício</eSocial>",
     governmentResponse: null,
+    protocolNumber: null,
     stale: false,
     staleReasons: [],
     ...overrides,
@@ -50,6 +51,41 @@ describe("/esocial/detail/[id] (NOB-110, auditoria C-08)", () => {
       "Rascunho desatualizado — gere o S-2220 novamente a partir do ASO assinado.",
     );
     expect(screen.getByRole("alert")).toHaveTextContent("mudaram depois da geração");
+  });
+
+  it("revisão F12R: registro antigo mostra 'Registro do sistema' honesto, sem 'Retorno do governo'", async () => {
+    (getEventAction as jest.Mock).mockResolvedValue(
+      event({
+        status: "accepted",
+        protocolNumber: "PROT-0123",
+        governmentResponse: "Evento aceito pelo eSocial.",
+      }),
+    );
+    await renderPage();
+    expect(
+      screen.getByText("Status: Registro anterior: não houve transmissão"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Registro do sistema:")).toBeInTheDocument();
+    expect(
+      screen.getByText("Registro anterior: não houve transmissão ao eSocial."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Retorno do governo/)).toBeNull();
+    expect(screen.queryByText(/aceito pelo eSocial/)).toBeNull();
+  });
+
+  it("revisão F12R: simulação mostra o selo e o texto rotulado", async () => {
+    (getEventAction as jest.Mock).mockResolvedValue(
+      event({
+        status: "accepted",
+        protocolNumber: "SIMULADO-abc",
+        governmentResponse: "Simulação local: nenhum evento foi transmitido ao eSocial.",
+      }),
+    );
+    await renderPage();
+    expect(screen.getByText("Status: Simulação")).toBeInTheDocument();
+    expect(
+      screen.getByText("Simulação local: nenhum evento foi transmitido ao eSocial."),
+    ).toBeInTheDocument();
   });
 
   it("em dia: sem aviso; sem acesso (404): notFound", async () => {

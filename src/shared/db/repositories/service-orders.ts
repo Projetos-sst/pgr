@@ -39,7 +39,6 @@ import {
   employees,
   epiCatalog,
   epiRisk,
-  orgs,
   risks,
   serviceOrderItems,
   serviceOrders,
@@ -339,10 +338,12 @@ export async function createServiceOrder(
       await assertEmployeeInTenant(tx, orgId, values.assignedEmployeeId);
       await assertWorkUnitInTenant(tx, orgId, values.workUnitId);
 
-      // Lock da linha do tenant em `orgs`: serializa a numeração POR tenant sem
-      // lock global — dois creates concorrentes no mesmo org ganham números
-      // consecutivos; tenants distintos não bloqueiam entre si.
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`service_orders-number:${orgId}`}, 0))`,
+      );
 
       // Maior número do ESCRITÓRIO, não só das OS visíveis ao ator (NOB-110, 0123): sob o escopo
       // por empresa, max(number) colidiria com o de uma OS oculta.

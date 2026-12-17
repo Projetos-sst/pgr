@@ -5,6 +5,7 @@ import {
   listBatchesAction,
   listEventsAction,
 } from "@/shared/server/actions/esocial/events";
+import { esocialTransmissionStatus } from "@/shared/server/esocial/transmission";
 
 import Link from "next/link";
 
@@ -52,13 +53,15 @@ export default async function EsocialPage({
       }))
     : [];
   const retryHref = hrefWithParams("/esocial", sp);
+  // Revisão F9: não há transmissão real; a tela mostra o estado (não contratada ou simulação local).
+  const transmission = esocialTransmissionStatus();
 
   return (
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
       <PageHeader
         icon={<EsocialIcon />}
         title="eSocial — eventos SST"
-        description="Geração, envio em lote e retorno dos eventos SST (S-2190 a S-2300)"
+        description="Geração e XML de rascunho dos eventos SST (S-2190 a S-2300); sem transmissão ao eSocial contratada"
         action={
           <Link
             href="/esocial/config"
@@ -82,7 +85,7 @@ export default async function EsocialPage({
       />
 
       {dashboard ? (
-        <EsocialDashboardPanel data={dashboard} />
+        <EsocialDashboardPanel data={dashboard} transmission={transmission} />
       ) : (
         <SectionLoadError what="o painel do eSocial" retryHref={retryHref} />
       )}
@@ -144,9 +147,13 @@ export default async function EsocialPage({
       ) : (
         <>
           {!batchesResult.ok ? (
-            <SectionLoadError what="os lotes enviados" retryHref={retryHref} />
+            <SectionLoadError what="os lotes registrados" retryHref={retryHref} />
           ) : null}
-          <EventsTable events={eventsResult.data.rows} batches={batches} />
+          <EventsTable
+            events={eventsResult.data.rows}
+            batches={batches}
+            transmission={transmission}
+          />
         </>
       )}
     </div>
