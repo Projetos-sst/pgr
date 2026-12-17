@@ -59,20 +59,21 @@ const itemCountExpr = sql<number>`(
 )`;
 
 // Estado de assinatura derivado da ÚLTIMA solicitação da OS (infra genérica,
-// sem coluna na OS). Dois campos da mesma linha mais recente por created_at.
+// sem coluna na OS). Dois campos da mesma linha mais recente por created_at, com desempate
+// por id (o mesmo `order by` do provedor `service_order_signatures_pending`).
 const latestSigStatusExpr = sql<SignatureStatusValue | null>`(
   select sr.status from signature_requests sr
   where sr.target_type = ${SERVICE_ORDER_TARGET_TYPE}
     and sr.target_id = "service_orders"."id"
     and sr.org_id = "service_orders"."org_id"
-  order by sr.created_at desc limit 1
+  order by sr.created_at desc, sr.id desc limit 1
 )`;
 const latestSigExpiresExpr = sql<Date | null>`(
   select sr.expires_at from signature_requests sr
   where sr.target_type = ${SERVICE_ORDER_TARGET_TYPE}
     and sr.target_id = "service_orders"."id"
     and sr.org_id = "service_orders"."org_id"
-  order by sr.created_at desc limit 1
+  order by sr.created_at desc, sr.id desc limit 1
 )`;
 // EXISTS de captura concluída (usado pelas abas OS Abertas/Assinadas).
 const hasSignedExpr = sql`exists (

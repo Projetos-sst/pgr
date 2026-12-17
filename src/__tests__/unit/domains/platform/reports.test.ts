@@ -118,6 +118,21 @@ describe("buildOrgSummaryHtml", () => {
       "2026-07-14",
     );
     expect(html).toContain("<td>—</td>");
+    expect(html).not.toContain("não puderam ser verificadas");
+  });
+
+  it("§17: pendências não verificadas → o relatório explica o '—'", () => {
+    const html = buildOrgSummaryHtml(
+      "Escritório A",
+      {
+        ...summary,
+        pending: { ...summary.pending, pgrsExpired: null, controlsOverdue: null },
+        pendingUnverified: true,
+      },
+      "2026-07-14",
+    );
+    expect(html).toContain("não puderam ser verificadas");
+    expect(html).toContain("<td>—</td>");
   });
 
   it("escapa HTML do nome da organização (anti-injeção no template)", () => {

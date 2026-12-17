@@ -717,12 +717,22 @@ transação do dashboard). Para o mesmo tenant e o mesmo ator, o número do card
 | `episLowStock`                          | `epi_low_stock.count`                               |
 | `trainingsExpired` · `trainingsDueSoon` | `trainings_validity`: `overdue` · `count − overdue` |
 | `episCaExpired` · `episCaDueSoon`       | `epi_ca_validity`: `overdue` · `count − overdue`    |
-| `episPendingReturn`                     | sem provedor; contado para quem vê a Segurança      |
+| `episPendingReturn`                     | total de `/epi-returns` (sem provedor, ver abaixo)  |
 
-Mudança aditiva no tipo: cada campo passa a `number | null`. `null` = fora do acesso da sessão
-(ex.: colaborador só da Saúde) ou não verificado; nunca `0` falso. `pendingUnverified: boolean`
-indica que as áreas do colaborador não puderam ser lidas. O colaborador conta só o que vê (RLS
-de ator). Os KPIs são os mesmos fatos `registry` da Trilha.
+`episPendingReturn` não é provedor das Pendências de propósito (EPI entregue e não devolvido é
+EPI em uso, sem prazo — revisão P9 · P2-1); o card bate com o total da tela de destino,
+`/epi-returns` (mesma contagem, com join em `employees`: o colaborador só conta as empresas do
+escopo dele), e só é contado para quem vê a Segurança.
+
+**Mudança de tipo (não aditiva).** Cada campo de `pending` passa de `number` a `number | null`:
+o tipo **alarga** e pode quebrar cliente estrito que trate o campo como número (soma, comparação,
+`toFixed`). Motivo: antes, um colaborador sem a área de Segurança (ex.: só da Saúde) recebia os
+números da Segurança do escritório inteiro, fora do acesso dele; devolver `0` seria afirmar
+"nada pendente" sem ter lido. Agora `null` = não contado para esta sessão (fora do acesso ou não
+verificado). Clientes devem tratar `null` como "sem informação" (a UI mostra "—" ou oculta o
+item). Campo novo `pendingUnverified: boolean` (este sim aditivo): as áreas do colaborador não
+puderam ser lidas, então as pendências vêm `null` e nada indica "tudo em dia". O colaborador
+conta só o que vê (RLS de ator). Os KPIs são os mesmos fatos `registry` da Trilha.
 
 ### Corpo JSON malformado (toda rota REST)
 

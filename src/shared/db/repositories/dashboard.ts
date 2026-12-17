@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, isNotNull, isNull, ne, notExists, sql } from "drizzle-orm";
+import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { PgTransaction } from "drizzle-orm/pg-core";
 
@@ -11,8 +11,6 @@ import {
   controlMeasures,
   employees,
   epiCatalog,
-  epiDeliveries,
-  epiDeliveryItems,
   ges,
   memberAccessScopes,
   orgMemberships,
@@ -24,6 +22,7 @@ import {
 } from "../schema";
 import { withOrg } from "../with-org";
 import { readFactGroup, type FactRead } from "./fact-group";
+import { countPendingReturnsTx } from "./epi-returns";
 import { pendingReaderTx, type PendingReader } from "./pending-items";
 import {
   dashboardPendingFrom,
@@ -292,29 +291,13 @@ export async function getDashboardSummary(
     const keys = dashboardPendingKeys(plan);
     const counts = await reader.countMany(keys);
 
-    // EPI a devolver não tem provedor nas Pendências: só para quem vê o EPI (mesmo gate da
-    // Segurança que `epi_low_stock`), sob a mesma RLS de ator.
-    let episPendingReturn: number | null = null;
-    if (keys.includes("epi_low_stock")) {
-      const [row] = await tx
-        .select({ n: countExpr })
-        .from(epiDeliveryItems)
-        .innerJoin(
-          epiDeliveries,
-          and(
-            eq(epiDeliveries.id, epiDeliveryItems.deliveryId),
-            eq(epiDeliveries.orgId, orgId),
-          ),
-        )
-        .where(
-          and(
-            eq(epiDeliveryItems.orgId, orgId),
-            isNull(epiDeliveryItems.returnedAt),
-            ne(epiDeliveries.signatureStatus, "pending"),
-          ),
-        );
-      episPendingReturn = row?.n ?? 0;
-    }
+    // EPI a devolver NÃO é provedor das Pendências de propósito (revisão P9 · P2-1: EPI
+    // entregue e não devolvido é EPI em uso, sem prazo). A fonte é a da tela de destino do card,
+    // `/epi-returns` (`countPendingReturnsTx`, com join em `employees` → RLS de ator), contada
+    // só para quem vê a Segurança (mesmo gate de `epi_low_stock`).
+    const episPendingReturn = keys.includes("epi_low_stock")
+      ? await countPendingReturnsTx(tx as Tx, orgId)
+      : null;
 
     return {
       kpis,

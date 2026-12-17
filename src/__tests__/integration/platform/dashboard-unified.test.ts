@@ -1,8 +1,9 @@
 /**
  * §17 — indicadores unificados: o dashboard lê as MESMAS fontes da tela Pendências (provedores,
  * mesmo plano por papel e área, mesmas consultas) e os KPIs da Trilha. Para o mesmo tenant e o
- * mesmo ator, o número do card é o da tela. O colaborador só conta o que vê (escopo de empresa e
- * área). Mede também os comandos SQL do dashboard (opção `debug` do postgres-js): antes da §17,
+ * mesmo ator, o número do card é o da tela. "EPIs a devolver" não é provedor (EPI em uso, sem
+ * prazo): o card bate com o total da tela de destino, `/epi-returns`. O colaborador só conta o
+ * que vê (escopo de empresa e área). Mede também os comandos SQL do dashboard (opção `debug` do postgres-js): antes da §17,
  * na base `d33b603b`, `getDashboardSummary` emitia 24 comandos (2 transações: o resumo e o
  * resumo de treinamentos). Dados fictícios.
  */
@@ -29,8 +30,8 @@ jest.mock("postgres", () => {
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { getOnboardingFacts } from "@/shared/db/repositories/dashboard";
+import { listPendingReturns } from "@/shared/db/repositories/epi-returns";
 import { runAsActor } from "@/shared/db/session-actor";
-import type { DashboardSummary } from "@/shared/domains/platform/dashboard";
 import type { PendingProviderView } from "@/shared/domains/platform/pending-providers";
 import { getDashboardSummary } from "@/shared/server/platform/dashboard-core";
 import { getPendingOverview } from "@/shared/server/platform/pending-items-core";
@@ -44,6 +45,8 @@ const shouldRun =
 
 /** Comandos do dashboard na base `d33b603b` (medido com este mesmo contador). */
 const QUERIES_BEFORE = 24;
+/** Teto depois da §17 (owner 16; colaborador 18, com a leitura das áreas). */
+const QUERIES_MAX = 18;
 
 const OWNER: TenantContext = {
   userId: X.owner,
@@ -59,6 +62,7 @@ const HEALTH: TenantContext = { ...OWNER, userId: X.healthOnly, role: "collabora
 const TRAINING = "33333333-3333-3333-3333-3333333333e1";
 const CA_CATALOG = "33333333-3333-3333-3333-3333333333e2";
 const CA_STOCK = "33333333-3333-3333-3333-3333333333e3";
+const DELIVERY_A2 = "33333333-3333-3333-3333-3333333333e4";
 
 async function measured<T>(ctx: TenantContext, fn: () => Promise<T>) {
   mockQueries.text = [];
@@ -66,8 +70,14 @@ async function measured<T>(ctx: TenantContext, fn: () => Promise<T>) {
   return { value, queries: mockQueries.text.length };
 }
 
-/** O número que a tela Pendências mostra para cada campo do dashboard. */
-function fromPendingScreen(providers: readonly PendingProviderView[]) {
+/**
+ * O número que as telas mostram para cada campo do dashboard: Pendências (provedores) e, para
+ * "EPIs a devolver", o total de `/epi-returns` (`null` quando o card não é contado).
+ */
+function fromScreens(
+  providers: readonly PendingProviderView[],
+  pendingReturns: number | null,
+) {
   const view = (key: string) => providers.find((p) => p.key === key);
   const count = (key: string) => view(key)?.count ?? null;
   const overdue = (key: string) => view(key)?.overdue ?? null;
@@ -83,12 +93,8 @@ function fromPendingScreen(providers: readonly PendingProviderView[]) {
     trainingsDueSoon: dueSoon("trainings_validity"),
     episCaExpired: overdue("epi_ca_validity"),
     episCaDueSoon: dueSoon("epi_ca_validity"),
+    episPendingReturn: pendingReturns,
   };
-}
-
-function dashboardNumbers(s: DashboardSummary) {
-  const { episPendingReturn: _ignored, ...shared } = s.pending;
-  return shared;
 }
 
 (shouldRun ? describe : describe.skip)(
@@ -107,7 +113,8 @@ function dashboardNumbers(s: DashboardSummary) {
       ('org_a', ${X.healthOnly}, ${I.companyA}, null, 'health', ${X.owner})`;
       // Empresa A: PGR publicado e vencido, um rascunho vencido (não é o vigente: não conta),
       // medida de controle em atraso e treinamento vencido. A2: treinamento a vencer. Sem empresa:
-      // estoque abaixo do mínimo e CA vencido.
+      // estoque abaixo do mínimo e CA vencido. EPI a devolver: a entrega A (empresa A) assinada e
+      // uma entrega assinada na A2 — a da A fica fora do escopo do colaborador.
       await admin.unsafe(`
       update public.pgr set published_at = now(), valid_until = '2020-01-01'
         where id = '${I.pgrA}';
@@ -125,6 +132,12 @@ function dashboardNumbers(s: DashboardSummary) {
         values ('${CA_CATALOG}', 'org_a', 'epi', '${I.categoryA}', 'Luva', current_date - 5);
       insert into public.epi_stock (id, org_id, catalog_id, balance, min_quantity)
         values ('${CA_STOCK}', 'org_a', '${CA_CATALOG}', 3, 1);
+      update public.epi_deliveries set signature_status = 'signed_manual'
+        where id = '${I.epiDeliveryA}';
+      insert into public.epi_deliveries (id, org_id, employee_id, signature_status)
+        values ('${DELIVERY_A2}', 'org_a', '${X.employeeA2}', 'signed_manual');
+      insert into public.epi_delivery_items (org_id, delivery_id, catalog_id, quantity)
+        values ('org_a', '${DELIVERY_A2}', '${I.epiCatalogA}', 1);
     `);
     });
     afterAll(async () => {
@@ -135,10 +148,18 @@ function dashboardNumbers(s: DashboardSummary) {
       for (const ctx of [OWNER, SCOPED, HEALTH]) {
         const dash = await runAsActor(ctx.userId, () => getDashboardSummary(ctx));
         const screen = await runAsActor(ctx.userId, () => getPendingOverview(ctx));
-        expect([ctx.userId, dashboardNumbers(dash)]).toEqual([
+        const returns = await runAsActor(ctx.userId, () =>
+          listPendingReturns(ctx.tenantId, { pageSize: 100 }),
+        );
+        expect([ctx.userId, dash.pending]).toEqual([
           ctx.userId,
-          fromPendingScreen(screen.providers),
+          fromScreens(
+            screen.providers,
+            dash.pending.episPendingReturn === null ? null : returns.total,
+          ),
         ]);
+        // A tela de devoluções: total = linhas (o total também respeita o escopo do ator).
+        expect(returns.total).toBe(returns.rows.length);
         expect(dash.pendingUnverified).toBe(false);
       }
     });
@@ -150,19 +171,20 @@ function dashboardNumbers(s: DashboardSummary) {
         pgrsExpired: 1,
         controlsOverdue: 1,
         episLowStock: 1,
-        episPendingReturn: 0,
+        episPendingReturn: 2,
         trainingsExpired: 1,
         trainingsDueSoon: 1,
         episCaExpired: 1,
         episCaDueSoon: 0,
       });
       const scoped = await runAsActor(SCOPED.userId, () => getDashboardSummary(SCOPED));
-      // A2: só o treinamento a vencer; o estoque/CA sem empresa é visível a quem vê a Segurança.
+      // A2: só o treinamento a vencer e a entrega da A2 (a da empresa A fica fora do escopo); o
+      // estoque/CA sem empresa é visível a quem vê a Segurança.
       expect(scoped.pending).toEqual({
         pgrsExpired: 0,
         controlsOverdue: 0,
         episLowStock: 1,
-        episPendingReturn: 0,
+        episPendingReturn: 1,
         trainingsExpired: 0,
         trainingsDueSoon: 1,
         episCaExpired: 1,
@@ -187,11 +209,11 @@ function dashboardNumbers(s: DashboardSummary) {
       }
     });
 
-    it(`não aumenta os comandos do dashboard (antes: ${QUERIES_BEFORE})`, async () => {
+    it(`comandos do dashboard: antes ${QUERIES_BEFORE}, depois no máximo ${QUERIES_MAX}`, async () => {
       for (const ctx of [OWNER, SCOPED, HEALTH]) {
         await runAsActor(ctx.userId, () => getDashboardSummary(ctx)); // aquece a conexão
         const after = await measured(ctx, () => getDashboardSummary(ctx));
-        expect(after.queries).toBeLessThan(QUERIES_BEFORE);
+        expect(after.queries).toBeLessThanOrEqual(QUERIES_MAX);
         console.log(
           `§17-MEDIDA dashboard (${ctx.userId}): antes ${QUERIES_BEFORE}, depois ${after.queries}`,
         );

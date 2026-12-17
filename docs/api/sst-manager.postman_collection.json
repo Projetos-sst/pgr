@@ -13836,6 +13836,22 @@
               "_postman_previewlanguage": "json",
               "header": [{ "key": "Content-Type", "value": "application/json" }],
               "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": 1,\n    \"controlsOverdue\": 0,\n    \"episLowStock\": 2,\n    \"episPendingReturn\": 0,\n    \"trainingsExpired\": 1,\n    \"trainingsDueSoon\": 3,\n    \"episCaExpired\": 0,\n    \"episCaDueSoon\": 1\n  },\n  \"pendingUnverified\": false,\n  \"_nota\": \"pending.* = mesmos provedores de GET /pending-items (mesmo plano da sessão); null = fora do acesso da sessão\"\n}"
+            },
+            {
+              "name": "200 — colaborador só da Saúde: pendências null (mudança de tipo)",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": null,\n    \"controlsOverdue\": null,\n    \"episLowStock\": null,\n    \"episPendingReturn\": null,\n    \"trainingsExpired\": null,\n    \"trainingsDueSoon\": null,\n    \"episCaExpired\": null,\n    \"episCaDueSoon\": null\n  },\n  \"pendingUnverified\": false,\n  \"_nota\": \"Colaborador só da Saúde (x-dev-role: collaborator): sem a área de Segurança, nenhuma pendência é contada para ele -> null (antes recebia os números da Segurança do escritório).\"\n}"
+            },
+            {
+              "name": "200 — áreas não verificadas: pendingUnverified true",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": null,\n    \"controlsOverdue\": null,\n    \"episLowStock\": null,\n    \"episPendingReturn\": null,\n    \"trainingsExpired\": null,\n    \"trainingsDueSoon\": null,\n    \"episCaExpired\": null,\n    \"episCaDueSoon\": null\n  },\n  \"pendingUnverified\": true,\n  \"_nota\": \"As áreas do colaborador não puderam ser lidas: pendências null e pendingUnverified true (a UI avisa; nunca 'tudo em dia').\"\n}"
             }
           ]
         }

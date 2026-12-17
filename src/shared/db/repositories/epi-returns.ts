@@ -29,6 +29,7 @@ import { withOrg } from "../with-org";
 import { epiDeliveries, epiDeliveryItems, epiStock, epiCatalog } from "../schema/epis";
 import { employees } from "../schema/employees";
 import { auditedTenantWrite } from "./audited-write";
+import type { FactTx } from "./fact-group";
 import { applyStockReturn } from "./stock-movements";
 
 const WRITE_EVENT = "epi.return.write_rejected";
@@ -37,6 +38,48 @@ export type ListPendingReturnsParams = PageParams & {
   search?: string;
   employeeId?: string;
 };
+
+/** Itens a devolver: não devolvidos, de entregas já assinadas (só o que deu baixa volta). */
+function pendingReturnFilters(orgId: string): SQL[] {
+  return [
+    eq(epiDeliveryItems.orgId, orgId),
+    isNull(epiDeliveryItems.returnedAt),
+    ne(epiDeliveries.signatureStatus, "pending"),
+  ];
+}
+
+/**
+ * §17 — total de itens a devolver: o MESMO número da tela `/epi-returns` e do card "EPIs a
+ * devolver" do dashboard. `epi_deliveries`/`epi_delivery_items` só têm a policy do tenant; o
+ * join com `employees` aplica a RLS de ator (o colaborador com escopo só conta as empresas
+ * dele), como as linhas da tela já faziam. Roda na transação `withOrg` de quem chama.
+ */
+export async function countPendingReturnsTx(
+  tx: FactTx,
+  orgId: string,
+  where: SQL = and(...pendingReturnFilters(orgId))!,
+): Promise<number> {
+  const [row] = await tx
+    .select({ total: sql<number>`count(*)::int` })
+    .from(epiDeliveryItems)
+    .innerJoin(
+      epiDeliveries,
+      and(
+        eq(epiDeliveries.id, epiDeliveryItems.deliveryId),
+        eq(epiDeliveries.orgId, orgId),
+      ),
+    )
+    .innerJoin(
+      employees,
+      and(eq(employees.id, epiDeliveries.employeeId), eq(employees.orgId, orgId)),
+    )
+    .innerJoin(
+      epiCatalog,
+      and(eq(epiCatalog.id, epiDeliveryItems.catalogId), eq(epiCatalog.orgId, orgId)),
+    )
+    .where(where);
+  return row?.total ?? 0;
+}
 
 /**
  * Itens pendentes de devolução: `returned_at IS NULL` em entregas **já assinadas**
@@ -49,11 +92,7 @@ export async function listPendingReturns(
 ): Promise<Paginated<PendingReturnItem>> {
   const { limit, offset } = resolvePageParams(params);
 
-  const filters: SQL[] = [
-    eq(epiDeliveryItems.orgId, orgId),
-    isNull(epiDeliveryItems.returnedAt),
-    ne(epiDeliveries.signatureStatus, "pending"),
-  ];
+  const filters: SQL[] = pendingReturnFilters(orgId);
   if (params.employeeId) filters.push(eq(epiDeliveries.employeeId, params.employeeId));
   const search = params.search?.trim();
   if (search) {
@@ -96,21 +135,9 @@ export async function listPendingReturns(
       .limit(limit)
       .offset(offset);
 
-    const [{ total }] = await tx
-      .select({ total: sql<number>`count(*)::int` })
-      .from(epiDeliveryItems)
-      .innerJoin(
-        epiDeliveries,
-        and(
-          eq(epiDeliveries.id, epiDeliveryItems.deliveryId),
-          eq(epiDeliveries.orgId, orgId),
-        ),
-      )
-      .innerJoin(
-        epiCatalog,
-        and(eq(epiCatalog.id, epiDeliveryItems.catalogId), eq(epiCatalog.orgId, orgId)),
-      )
-      .where(where);
+    // O total passa pelo mesmo join com `employees` das linhas (antes não passava: o
+    // colaborador com escopo via um total maior que a lista).
+    const total = await countPendingReturnsTx(tx as FactTx, orgId, where);
 
     return { rows, total };
   });
