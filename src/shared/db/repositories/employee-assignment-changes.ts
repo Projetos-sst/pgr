@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -598,52 +598,75 @@ export async function recordRiskChangeAssessment(
 }
 
 /**
+ * Mudança com exigência em aberto pelas avaliações (a mesma regra de `requirementOf`): a do médico
+ * mais recente prevalece (dispensa = terminal; exigência = aberta); sem a do médico, a comparação
+ * do sistema mais recente (`unchanged` e `company_change` = terminal; `changed`, `unknown` ou sem
+ * comparação = aberta). Empate de horário conta como aberto (na dúvida, segue pendente). O exame
+ * que cumpre a mudança é casado depois, em `deriveRiskChanges` (casamento guloso por trabalhador):
+ * isto é a condição necessária, na consulta. Usado pela lista abaixo e pelo `exists` do sino.
+ */
+export function riskChangeRequirementOpen(orgId: string, changeId: SQLWrapper): SQL {
+  const latest = (kinds: string) => sql`(
+    select max(x.recorded_at) from public.assignment_change_risk_assessments x
+    where x.org_id = ${orgId} and x.change_id = ${changeId} and x.kind in (${sql.raw(kinds)})
+  )`;
+  const medical = `'medical_waiver','medical_required'`;
+  return sql`case
+    when ${latest(medical)} is not null then exists (
+      select 1 from public.assignment_change_risk_assessments a
+      where a.org_id = ${orgId} and a.change_id = ${changeId}
+        and a.kind = 'medical_required' and a.recorded_at = ${latest(medical)}
+    )
+    when ${latest(`'system_comparison'`)} is null then true
+    else exists (
+      select 1 from public.assignment_change_risk_assessments a
+      where a.org_id = ${orgId} and a.change_id = ${changeId}
+        and a.kind = 'system_comparison' and a.outcome not in ('unchanged', 'company_change')
+        and a.recorded_at = ${latest(`'system_comparison'`)}
+    )
+  end`;
+}
+
+/**
  * Pendências de mudança de riscos do escritório (`/pending-items`): só empresas com Medicina e
- * só o que a RLS do ator mostra. Nome do trabalhador, prazo e situação; nada clínico.
+ * só o que a RLS do ator mostra. Nome do trabalhador, prazo e situação; nada clínico. Dispensa e
+ * "não exigido" saem na consulta; o "realizado" depende do casamento de exames do domínio.
  */
 export async function orgRiskChangePendingsTx(
   tx: TenantTransaction,
   orgId: string,
   today: string,
 ): Promise<(RiskChangeView & { employeeName: string })[]> {
-  const enabled = await tx
-    .select({ companyId: companyModules.companyId })
-    .from(companyModules)
-    .where(
+  const candidates = await tx
+    .select({
+      changeId: changes.id,
+      employeeId: changes.employeeId,
+      employeeName: employees.fullName,
+    })
+    .from(changes)
+    .innerJoin(
+      employees,
+      and(eq(employees.id, changes.employeeId), eq(employees.orgId, orgId)),
+    )
+    .innerJoin(
+      companyModules,
       and(
         eq(companyModules.orgId, orgId),
+        eq(companyModules.companyId, changes.companyId),
         eq(companyModules.module, "medicine"),
         eq(companyModules.enabled, true),
       ),
-    );
-  if (!enabled.length) return [];
-  const companies = new Set(enabled.map((e) => e.companyId));
-  const rows = await tx
-    .select({ employeeId: changes.employeeId })
-    .from(changes)
-    .where(and(eq(changes.orgId, orgId), inArray(changes.companyId, [...companies])));
-  const derived = await deriveTx(
-    tx,
-    orgId,
-    rows.map((r) => r.employeeId),
-    today,
-  );
-  const pending = [...derived.values()].filter(
-    (v) => companies.has(v.companyId) && PENDING_RISK_CHANGE_STATUSES.includes(v.status),
-  );
-  if (!pending.length) return [];
-  const names = await tx
-    .select({ id: employees.id, name: employees.fullName })
-    .from(employees)
-    .where(
-      and(
-        eq(employees.orgId, orgId),
-        inArray(employees.id, [...new Set(pending.map((p) => p.employeeId))]),
-      ),
-    );
-  const byId = new Map(names.map((n) => [n.id, n.name]));
-  return pending
-    .filter((p) => byId.has(p.employeeId))
-    .map((p) => ({ ...p, employeeName: byId.get(p.employeeId)! }))
+    )
+    .where(and(eq(changes.orgId, orgId), riskChangeRequirementOpen(orgId, changes.id)));
+  if (!candidates.length) return [];
+  const nameOf = new Map(candidates.map((c) => [c.employeeId, c.employeeName]));
+  const open = new Set(candidates.map((c) => c.changeId));
+  // A situação usa TODAS as mudanças do trabalhador (a seguinte limita o exame com atraso).
+  const derived = await deriveTx(tx, orgId, [...nameOf.keys()], today);
+  return [...derived.values()]
+    .filter(
+      (v) => open.has(v.changeId) && PENDING_RISK_CHANGE_STATUSES.includes(v.status),
+    )
+    .map((v) => ({ ...v, employeeName: nameOf.get(v.employeeId)! }))
     .sort((a, b) => (a.deadline ?? "9999").localeCompare(b.deadline ?? "9999"));
 }

@@ -5,7 +5,7 @@
  * depois, com a opção `debug` do postgres-js. Mesma fonte das Notificações; falha → `failed`.
  * M4: os provedores da Medicina são DERIVADOS em TypeScript (mesmas funções `org*Tx` dos grupos
  * legados). O comando único do sino leva, por provedor da Medicina, um `exists` de candidato
- * (condição necessária e barata; exato na CAT); a função `org*Tx` só roda quando há candidato.
+ * (condição necessária e barata; exato na comunicação, na CAT e no termo); a função `org*Tx` só roda quando há candidato.
  * Número de comandos FIXO por fixture: sem dado da Medicina (caminho curto) e com uma linha por
  * fonte. Dados fictícios.
  */
@@ -243,11 +243,11 @@ const dataQueries = (statements: string[]) =>
     });
 
     it("teto de comandos com dados: a função `org*Tx` só roda para o provedor com candidato", async () => {
-      // owner: 1 comando + comunicação (2) + termo (2) + imunização (4) + mudança de riscos (6);
-      // a CAT sai exata do comando único. health (só a A): áreas + 1 + comunicação, termo e
-      // imunização (a mudança é da A2). safety (só a A2, equipe do PGR): áreas + 1 (a comunicação
-      // é da A: sem candidato no escopo dele).
-      expect(await badgeData()).toEqual({ owner: 15, health: 10, safety: 2 });
+      // owner: 1 comando + imunização (4) + mudança de riscos (4); a comunicação, a CAT e o termo
+      // saem exatos do comando único (follow-up da M4: os terminais saem na própria consulta;
+      // antes 15). health (só a A): áreas + 1 + imunização (a mudança é da A2; antes 10). safety
+      // (só a A2, equipe do PGR): áreas + 1 (a comunicação é da A: sem candidato no escopo dele).
+      expect(await badgeData()).toEqual({ owner: 9, health: 6, safety: 2 });
     });
 
     it("falha de leitura da Medicina no sino → `failed`, nunca 'sem pendências'", async () => {

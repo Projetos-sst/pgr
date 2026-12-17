@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql, type SQL, type SQLWrapper } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
@@ -358,8 +358,19 @@ export async function recordCatNoticeEvent(
 }
 
 /**
+ * Indicação pendente = sem nenhum desfecho (CAT registrada, não emitida ou cancelada). Um predicado
+ * só, usado pela lista abaixo e pelo `exists` do sino (`pending-items.ts`).
+ */
+export function catNoticeIsPending(orgId: string, noticeId: SQLWrapper): SQL {
+  return sql`not exists (
+    select 1 from public.medical_cat_notice_events ev
+    where ev.org_id = ${orgId} and ev.notice_id = ${noticeId}
+  )`;
+}
+
+/**
  * Indicações aguardando a organização (`/pending-items`): só empresas com Medicina e o que a RLS
- * do ator mostra. Nome do trabalhador, natureza e data; nada clínico.
+ * do ator mostra. Nome do trabalhador, natureza e data; nada clínico. Os desfechos saem na consulta.
  */
 export async function orgPendingCatNoticesTx(
   tx: TenantTransaction,
@@ -372,22 +383,18 @@ export async function orgPendingCatNoticesTx(
       employeeName: employees.fullName,
       nature: notices.nature,
       eventOn: notices.eventOn,
-      eventId: events.id,
     })
     .from(notices)
     .innerJoin(
       employees,
       and(eq(employees.id, notices.employeeId), eq(employees.orgId, orgId)),
     )
-    .leftJoin(events, and(eq(events.noticeId, notices.id), eq(events.orgId, orgId)))
-    .where(eq(notices.orgId, orgId))
+    .where(and(eq(notices.orgId, orgId), catNoticeIsPending(orgId, notices.id)))
     .orderBy(asc(notices.createdAt));
-  return rows
-    .filter((r) => r.eventId === null)
-    .map((r) => ({
-      id: r.id,
-      employeeId: r.employeeId,
-      employeeName: r.employeeName,
-      label: `${CAT_NATURE_LABELS[r.nature]} · evento em ${r.eventOn.split("-").reverse().join("/")}`,
-    }));
+  return rows.map((r) => ({
+    id: r.id,
+    employeeId: r.employeeId,
+    employeeName: r.employeeName,
+    label: `${CAT_NATURE_LABELS[r.nature]} · evento em ${r.eventOn.split("-").reverse().join("/")}`,
+  }));
 }

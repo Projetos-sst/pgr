@@ -16,11 +16,20 @@ import {
 
 import { memberAccessScopes } from "../schema";
 import { withOrg } from "../with-org";
-import { orgRiskChangePendingsTx } from "./employee-assignment-changes";
+import {
+  orgRiskChangePendingsTx,
+  riskChangeRequirementOpen,
+} from "./employee-assignment-changes";
 import { readFactGroup, type FactRead, type FactTx } from "./fact-group";
-import { orgPendingCatNoticesTx } from "./medical-cat-notices";
-import { orgOpenCommunicationsTx } from "./medical-pgr-communications";
-import { orgPendingCustodyTransfersTx } from "./medical-record-custody";
+import { catNoticeIsPending, orgPendingCatNoticesTx } from "./medical-cat-notices";
+import {
+  communicationIsOpen,
+  orgOpenCommunicationsTx,
+} from "./medical-pgr-communications";
+import {
+  custodyTransferIsPending,
+  orgPendingCustodyTransfersTx,
+} from "./medical-record-custody";
 import { orgImmunizationPendenciesTx } from "./occupational-immunization";
 
 const CAP = 5;
@@ -188,16 +197,13 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
   `,
   // M4 — Medicina: os MESMOS critérios dos grupos legados (as mesmas funções `org*Tx`).
   medical_communications_open: {
-    // Candidato: comunicação (com a empresa) sem evento de encerramento ou cancelamento — as
-    // únicas situações não abertas de `deriveCommunicationStatus`.
+    // EXATO: o mesmo predicado (`communicationIsOpen`) da consulta de `orgOpenCommunicationsTx`,
+    // que já tira as terminais no WHERE. O sino lê só este `exists`.
+    exact: true,
     candidate: (p) => sql`exists (
       select 1 from public.medical_pgr_communications c
       join public.companies co on co.id = c.company_id and co.org_id = ${p.orgId}
-      where c.org_id = ${p.orgId} and not exists (
-        select 1 from public.medical_pgr_communication_events ev
-        where ev.org_id = ${p.orgId} and ev.communication_id = c.id
-          and ev.kind in ('closed', 'cancelled')
-      )
+      where c.org_id = ${p.orgId} and ${communicationIsOpen(p.orgId, sql`c.id`)}
     )`,
     loadRows: async (tx, p) =>
       (await orgOpenCommunicationsTx(tx, p.orgId)).map((c) => ({
@@ -212,10 +218,7 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
     candidate: (p) => sql`exists (
       select 1 from public.medical_cat_notices n
       join public.employees e on e.id = n.employee_id and e.org_id = ${p.orgId}
-      where n.org_id = ${p.orgId} and not exists (
-        select 1 from public.medical_cat_notice_events ev
-        where ev.org_id = ${p.orgId} and ev.notice_id = n.id
-      )
+      where n.org_id = ${p.orgId} and ${catNoticeIsPending(p.orgId, sql`n.id`)}
     )`,
     loadRows: async (tx, p) =>
       (await orgPendingCatNoticesTx(tx, p.orgId)).map((c) => ({
@@ -224,22 +227,13 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
       })),
   },
   custody_transfers_pending: {
-    // Candidato: termo (com a empresa) sem evento ou com algum evento que deixa pendente
-    // (`successor_designated`, `not_received`). Pendente exige o ÚLTIMO evento nesse conjunto ou
-    // nenhum; o candidato não depende da ordem (mais fraco, sempre necessário).
+    // EXATO: o mesmo predicado (`custodyTransferIsPending`, pelo ÚLTIMO evento) da consulta de
+    // `orgPendingCustodyTransfersTx`. O sino lê só este `exists`.
+    exact: true,
     candidate: (p) => sql`exists (
       select 1 from public.medical_record_custody_transfers t
       join public.companies co on co.id = t.company_id and co.org_id = t.org_id
-      where t.org_id = ${p.orgId} and (
-        not exists (
-          select 1 from public.medical_record_custody_transfer_events ev
-          where ev.org_id = ${p.orgId} and ev.transfer_id = t.id
-        ) or exists (
-          select 1 from public.medical_record_custody_transfer_events ev
-          where ev.org_id = ${p.orgId} and ev.transfer_id = t.id
-            and ev.kind in ('successor_designated', 'not_received')
-        )
-      )
+      where t.org_id = ${p.orgId} and ${custodyTransferIsPending(p.orgId, sql`t.id`)}
     )`,
     loadRows: async (tx, p) =>
       (await orgPendingCustodyTransfersTx(tx, p.orgId)).map((c) => ({
@@ -265,15 +259,16 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
       })),
   },
   risk_change_exams_pending: {
-    // Candidato: mudança de lotação, com o trabalhador, numa empresa com Medicina ativa. Não há
-    // condição mais estreita sem reescrever a regra (avaliações, casamento de exames, atraso):
-    // uma mudança antiga pode seguir atrasada. Follow-up: filtrar os estados terminais.
+    // Candidato: mudança de lotação, com o trabalhador, numa empresa com Medicina ativa e com a
+    // exigência em aberto pelas avaliações (`riskChangeRequirementOpen`, a mesma condição da
+    // consulta de `orgRiskChangePendingsTx`): dispensa e "não exigido" já saem aqui. Não é exato
+    // porque o "realizado" vem do casamento de exames do domínio (`deriveRiskChanges`).
     candidate: (p) => sql`exists (
       select 1 from public.employee_assignment_changes c
       join public.employees e on e.id = c.employee_id and e.org_id = ${p.orgId}
       join public.company_modules cm on cm.org_id = ${p.orgId} and cm.company_id = c.company_id
         and cm.module = 'medicine' and cm.enabled = true
-      where c.org_id = ${p.orgId}
+      where c.org_id = ${p.orgId} and ${riskChangeRequirementOpen(p.orgId, sql`c.id`)}
     )`,
     loadRows: async (tx, p) =>
       (await orgRiskChangePendingsTx(tx, p.orgId, p.today)).map((r) => ({
