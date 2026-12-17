@@ -21,7 +21,15 @@ import {
   countWorkUnitDependents,
   deleteWorkUnit,
 } from "@/shared/db/repositories/work-units";
-import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
+import {
+  getPendingItemGroups as getPendingItems,
+  readPending,
+} from "@/shared/db/repositories/pending-items";
+import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
+
+/** M4: o provedor da página de Pendências conta o MESMO que o grupo legado (paridade). */
+const providerCounts = (key: PendingProviderKey) =>
+  readPending("org_a", "", (r) => r.counts(key));
 import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 import {
   createImmunizationRequirement,
@@ -484,6 +492,10 @@ const dose = (label: string, on: string) => ({
     expect(JSON.stringify(panel)).not.toContain("Func A");
     const pending = await getPendingItems("org_a");
     expect(pending.immunizationPendingTotal).toBe(1);
+    expect(await providerCounts("immunization_pending")).toMatchObject({
+      ok: true,
+      value: { count: 1, overdue: pending.immunizationOverdueTotal, focus: I.companyA },
+    });
     expect(pending.immunizationPending[0]).toMatchObject({
       href: `/companies/${I.companyA}/immunization`,
       overdue: false,
@@ -491,6 +503,10 @@ const dose = (label: string, on: string) => ({
     expect(JSON.stringify(pending.immunizationPending)).not.toMatch(/Func A|Vacina/);
     await recordEmployeeImmunization(staff, I.employeeA, dose("1", "2026-01-10"));
     expect((await getPendingItems("org_a")).immunizationPendingTotal).toBe(0);
+    expect(await providerCounts("immunization_pending")).toEqual({
+      ok: true,
+      value: { count: 0, overdue: 0 },
+    });
     expect(
       (await getCompanyImmunizationPendencies(staff, I.companyA)).totals
         .workersWithPendency,

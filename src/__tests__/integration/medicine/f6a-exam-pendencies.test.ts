@@ -26,7 +26,15 @@ import { deleteCompany } from "@/shared/db/repositories/companies";
 import { deleteGes } from "@/shared/db/repositories/ges";
 import { deleteJobRole } from "@/shared/db/repositories/job-roles";
 import { loadPendingSources } from "@/shared/db/repositories/pcmso-action-schedule-facts";
-import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
+import {
+  getPendingItemGroups as getPendingItems,
+  readPending,
+} from "@/shared/db/repositories/pending-items";
+import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
+
+/** M4: o provedor da página de Pendências conta o MESMO que o grupo legado (paridade). */
+const providerCounts = (key: PendingProviderKey) =>
+  readPending("org_a", "", (r) => r.counts(key));
 import { updateEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import {
   listAssignmentChanges,
@@ -239,6 +247,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     );
     const items = await getPendingItems("org_a");
     expect(items.riskChangeExamsPendingTotal).toBe(1);
+    expect(await providerCounts("risk_change_exams_pending")).toMatchObject({
+      ok: true,
+      value: { count: 1, overdue: items.riskChangeExamsOverdueTotal, focus: I.employeeA },
+    });
     expect(items.riskChangeExamsPending[0]).toMatchObject({
       primary: "Func A",
       href: `/employees/${I.employeeA}`,
@@ -556,6 +568,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     const items = await getPendingItems("org_a");
     expect(items.riskChangeExamsPending[0]).toMatchObject({ overdue: true });
     expect(items.riskChangeExamsOverdueTotal).toBe(1);
+    expect(await providerCounts("risk_change_exams_pending")).toMatchObject({
+      ok: true,
+      value: { count: items.riskChangeExamsPendingTotal, overdue: 1 },
+    });
   });
 
   it("P2: situação da mudança é a mesma na ficha e nas pendências (todas as mudanças do trabalhador)", async () => {

@@ -16,7 +16,15 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { deleteAccident } from "@/shared/db/repositories/accidents";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
-import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
+import {
+  getPendingItemGroups as getPendingItems,
+  readPending,
+} from "@/shared/db/repositories/pending-items";
+import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
+
+/** M4: o provedor da página de Pendências conta o MESMO que o grupo legado (paridade). */
+const providerCounts = (key: PendingProviderKey) =>
+  readPending("org_a", "", (r) => r.counts(key));
 import {
   createCatNotice,
   getCatNotice,
@@ -345,6 +353,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(await listCompanyCatNotices(staff, I.companyA)).toHaveLength(1);
     const pending = await getPendingItems("org_a");
     expect(pending.catNoticesPendingTotal).toBe(1);
+    expect(await providerCounts("cat_notices_pending")).toMatchObject({
+      ok: true,
+      value: { count: 1, overdue: 0, focus: I.employeeA },
+    });
     expect(pending.catNoticesPending[0]).toMatchObject({
       primary: "Func A",
       href: `/employees/${I.employeeA}`,
@@ -355,6 +367,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       code: "FORBIDDEN",
     });
     expect((await getPendingItems("org_a")).catNoticesPendingTotal).toBe(0);
+    expect(await providerCounts("cat_notices_pending")).toEqual({
+      ok: true,
+      value: { count: 0, overdue: 0 },
+    });
   });
 
   // Revisão independente (P2): a nota livre da indicação é só dos clínicos.

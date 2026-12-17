@@ -2883,7 +2883,7 @@ incorpora.
 
 ## Pendências e Notificações (F8 · P9) — `actions/platform/pending-items.ts` + `actions/platform/notifications.ts`
 
-Registro de provedores em `domains/platform/pending-providers.ts` (os da Medicina entram na M4).
+Registro de provedores em `domains/platform/pending-providers.ts` (os da Medicina: M4, abaixo).
 Cada provedor diz quem o vê (`canSee`, checado **antes** da consulta), a aba (`audience`) e a
 área. Leitura: uma transação `withOrg` (tenant + ator, então as policies `*_actor_scope` valem),
 um savepoint por provedor, sem N+1. Só existência, estado e contagem: nenhum nome de pessoa nem
@@ -2911,6 +2911,42 @@ lista vazia falsa).
 
 Os provedores com área (`safety`) não aparecem para o colaborador sem essa área. `pgrsExpired`
 segue a regra de `pgr_validity` (PGR em rascunho ou substituído por um publicado depois não conta).
+
+**Provedores da Medicina (M4).** Aba `org`, serviço `medicine`. Mesmos critérios dos 5 grupos
+médicos legados abaixo: o provedor chama as **mesmas** funções `org*Tx` (a situação é derivada em
+código), no savepoint da mesma transação, e descarta nomes e textos. Rótulo só com contagem: sem
+nome de trabalhador, CID, diagnóstico, texto do médico nem assunto da comunicação. `href`: direto
+à tela do alvo quando todas as pendências são de uma só empresa ou trabalhador; senão `/medicine`.
+
+| Provedor                      | Área      | O que conta (= grupo legado)                                                                 | Atrasado (`overdue`)     |
+| ----------------------------- | --------- | -------------------------------------------------------------------------------------------- | ------------------------ |
+| `medical_communications_open` | (as duas) | Comunicações ao PGR em aberto (`medicalCommunicationsOpenTotal`)                             | —                        |
+| `cat_notices_pending`         | `health`  | CAT indicada pelo médico sem desfecho (`catNoticesPendingTotal`)                             | —                        |
+| `custody_transfers_pending`   | `health`  | Termos de transferência de prontuários pendentes (`custodyTransfersPendingTotal`)            | —                        |
+| `immunization_pending`        | `health`  | GES com imunização pendente (`immunizationPendingTotal`)                                     | GES com reforço atrasado |
+| `risk_change_exams_pending`   | `health`  | Exames de mudança de riscos a avaliar, exigidos ou atrasados (`riskChangeExamsPendingTotal`) | prazo anterior a hoje    |
+
+Gravidade `high` só com atraso. A comunicação ao PGR não tem área: a equipe do PGR (Segurança)
+dá ciência e responde, a Medicina é a autora; a RLS (Medicina **ou** PGR + escopo) recorta as
+empresas. Notificações: um aviso por provedor (chave = a do provedor; título, destino e gravidade
+do provedor). No sino, cada provedor da Medicina entra no comando único como um `exists` de
+candidato (condição necessária e barata; exato na CAT), e a função `org*Tx` só roda quando há
+candidato (sem savepoint). Sem dado da Medicina: 1 comando (owner) ou 2 (colaborador). Follow-up:
+filtrar os estados terminais dentro das `org*Tx` (vale também para os grupos legados).
+
+- **UUID no `href`:** com `focus`, o `href` de `cat_notices_pending` e
+  `risk_change_exams_pending` leva o id do trabalhador (`/employees/{id}`) em `providers[]` e em
+  `/notifications`. É o mesmo público que já recebe o nome dele nos grupos legados; o nome nunca
+  vai no provedor.
+- **Comunicação sem Medicina:** a comunicação continua pendente quando a empresa desliga a
+  Medicina e mantém o PGR (RLS `medicineOrPgr`), como no grupo legado.
+
+**Grupos médicos legados e a área `health` (decisão M4):** ficam como estão, sem filtro de área no
+núcleo. A RLS já aplica a área ao colaborador com escopo: as policies `*_module_access` leem
+`company_modules`, cuja linha `medicine` só é visível a quem tem `health` na empresa — CAT, termo,
+imunização e mudança de riscos somem para o colaborador só de Segurança (teste de integração). A
+comunicação ao PGR continua visível a ele de propósito (é quem responde). Um filtro no núcleo seria
+redundante para quatro grupos e errado para a comunicação.
 
 **`GET /api/v1/notifications`** — a mesma fonte. A REST só ganha campos: as chaves, títulos,
 destinos e gravidades de antes continuam (`pgrs_expired`, `controls_overdue`,

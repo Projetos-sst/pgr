@@ -163,4 +163,41 @@ describe("buildNotifications — mesma fonte das Pendências (F8 · P9)", () => 
       }
     }
   });
+
+  it("M4: um aviso por provedor da Medicina, com o destino e a gravidade do provedor", () => {
+    const list = buildNotifications([
+      toPendingView(PENDING_PROVIDERS.find((p) => p.key === "immunization_pending")!, {
+        ok: true,
+        value: { count: 2, overdue: 1, focus: "c1" },
+      }),
+      view("cat_notices_pending", ok(3)),
+      view("custody_transfers_pending", ok(0)),
+    ]);
+    const n = byKey(list);
+    expect(Object.keys(n)).toEqual(["immunization_pending", "cat_notices_pending"]);
+    expect(n.immunization_pending).toMatchObject({
+      title: "2 GES com imunização pendente, 1 com reforço atrasado",
+      href: "/companies/c1/immunization",
+      severity: "high",
+      count: 2,
+      providerKey: "immunization_pending",
+    });
+    expect(n.cat_notices_pending).toMatchObject({
+      title: "3 indicações de CAT sem desfecho",
+      href: "/medicine",
+      severity: "medium",
+    });
+    expect(
+      notificationKeysFromExistence("risk_change_exams_pending", {
+        overdue: true,
+        notOverdue: false,
+      }),
+    ).toEqual(["risk_change_exams_pending"]);
+    expect(
+      notificationKeysFromExistence("medical_communications_open", {
+        overdue: false,
+        notOverdue: false,
+      }),
+    ).toEqual([]);
+  });
 });

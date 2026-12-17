@@ -12,14 +12,38 @@ import type { TrailViewer } from "./success-trail";
  * provedor: a falha de um provedor vira `status: "error"` só nele, nunca 0 e nunca a página toda.
  *
  * Só existência, estado e contagem: nenhum provedor devolve nome de pessoa nem dado clínico.
- * Os provedores da Medicina (M4) entram aqui (chave + definição) e no repositório (consulta).
+ * Os provedores da Medicina (M4) reaproveitam as funções `org*Tx` dos repositórios
+ * da Medicina (mesmos critérios dos grupos legados da REST); o rótulo é só contagem.
  */
 
 export type PendingAudience = "mine" | "org";
 export type PendingSeverity = "high" | "medium";
 
 /** Contagem lida de um provedor: total e quantos já estão vencidos/atrasados. */
-export type PendingCounts = { count: number; overdue: number };
+export type PendingCounts = {
+  count: number;
+  overdue: number;
+  /**
+   * M4: id do único alvo (empresa ou trabalhador) quando TODAS as linhas apontam para ele — o
+   * destino vai direto para a tela dele. Só vira `href`; nunca é exposto de outro jeito.
+   */
+  focus?: string;
+};
+
+/** M4: uma linha de pendência lida em TypeScript (só a situação e o id do alvo). */
+export type PendingRow = { overdue: boolean; focus?: string };
+
+/** Contagem das linhas; `focus` só quando TODAS apontam para o mesmo alvo. */
+export function countPendingRows(rows: readonly PendingRow[]): PendingCounts {
+  const first = rows[0]?.focus;
+  const focus =
+    first !== undefined && rows.every((row) => row.focus === first) ? first : undefined;
+  return {
+    count: rows.length,
+    overdue: rows.filter((row) => row.overdue).length,
+    ...(focus ? { focus } : {}),
+  };
+}
 
 export const PENDING_PROVIDER_KEYS = [
   "pgr_reviews_assigned",
@@ -31,6 +55,12 @@ export const PENDING_PROVIDER_KEYS = [
   "epi_ca_validity",
   "pgr_signatures_pending",
   "service_order_signatures_pending",
+  // M4 — Medicina (área `health`): os 5 grupos médicos dos grupos legados da REST.
+  "medical_communications_open",
+  "cat_notices_pending",
+  "custody_transfers_pending",
+  "immunization_pending",
+  "risk_change_exams_pending",
 ] as const;
 export type PendingProviderKey = (typeof PENDING_PROVIDER_KEYS)[number];
 
@@ -88,6 +118,13 @@ function validityLabel(
 
 const highWhenOverdue = ({ overdue }: PendingCounts): PendingSeverity =>
   overdue > 0 ? "high" : "medium";
+
+/** Painel da Medicina: destino quando as pendências estão em mais de uma empresa/trabalhador. */
+export const MEDICINE_PENDING_FALLBACK_HREF = "/medicine";
+const focusOr =
+  (to: (id: string) => string) =>
+  ({ focus }: PendingCounts): string =>
+    focus ? to(focus) : MEDICINE_PENDING_FALLBACK_HREF;
 
 /**
  * Registro na ordem de exibição: "Minhas" primeiro (atos que só eu posso fazer), depois os
@@ -230,6 +267,98 @@ export const PENDING_PROVIDERS: readonly PendingProvider[] = [
         : `${plural(count, "OS aguardando", "OS aguardando")} assinatura`,
     href: () => "/service-orders",
     severity: () => "medium",
+  },
+  // M4 — Medicina. Rótulo só com contagem: sem nome de trabalhador, sem CID, sem diagnóstico
+  // nem texto do médico (o assunto da comunicação também fica de fora). Os 4 últimos são da área
+  // `health`; a RLS também esconde deles o colaborador com escopo sem `health` (a linha
+  // `medicine` de `company_modules` só é visível com a área), então canSee e banco concordam.
+  //
+  // A comunicação ao PGR é das DUAS áreas, como no grupo legado: quem dá ciência e responde é a
+  // equipe do PGR (Segurança: a policy `medical_pgr_communication_events_insert` exige a área
+  // `safety` do escopo); a Medicina é a autora. Por isso não tem `area`: a RLS
+  // (`*_module_access` Medicina OU PGR + `*_actor_scope`) recorta as empresas de cada um.
+  {
+    key: "medical_communications_open",
+    audience: "org",
+    module: "medicine",
+    title: "Comunicação da Medicina ao PGR em aberto",
+    description:
+      "Comunicações do coordenador do PCMSO aos responsáveis pelo PGR ainda não encerradas (sem ciência, com ciência, respondidas ou enviadas ao PGR externo).",
+    canSee: staff,
+    label: ({ count }) =>
+      count === 0
+        ? "Nenhuma comunicação em aberto"
+        : `${plural(count, "comunicação", "comunicações")} em aberto`,
+    href: focusOr((companyId) => `/companies/${companyId}/pgr-communications`),
+    severity: () => "medium",
+  },
+  {
+    key: "cat_notices_pending",
+    audience: "org",
+    area: "health",
+    module: "medicine",
+    title: "CAT indicada pelo médico sem desfecho",
+    description:
+      "Indicações de CAT do médico sem desfecho registrado pela organização (CAT registrada, não emitida ou cancelada).",
+    canSee: staffInArea("health"),
+    label: ({ count }) =>
+      count === 0
+        ? "Nenhuma indicação de CAT sem desfecho"
+        : `${plural(count, "indicação", "indicações")} de CAT sem desfecho`,
+    href: focusOr((employeeId) => `/employees/${employeeId}`),
+    severity: () => "medium",
+  },
+  {
+    key: "custody_transfers_pending",
+    audience: "org",
+    area: "health",
+    module: "medicine",
+    title: "Transferência de prontuários pendente",
+    description:
+      "Termos de transferência de prontuários aguardando o aceite do sucessor, a declaração de guarda, ou com prontuários não recebidos.",
+    canSee: staffInArea("health"),
+    label: ({ count }) =>
+      count === 0
+        ? "Nenhum termo de transferência pendente"
+        : `${plural(count, "termo de transferência pendente", "termos de transferência pendentes")}`,
+    href: focusOr((companyId) => `/companies/${companyId}/pcmso-coordinator`),
+    severity: () => "medium",
+  },
+  {
+    key: "immunization_pending",
+    audience: "org",
+    area: "health",
+    module: "medicine",
+    title: "Imunização pendente ou atrasada",
+    description:
+      "GES com trabalhadores de imunização pendente pelos requisitos do coordenador do PCMSO; atrasado = reforço atrasado. Só contagens por GES.",
+    canSee: staffInArea("health"),
+    label: ({ count, overdue }) =>
+      count === 0
+        ? "Nenhum GES com imunização pendente"
+        : `${plural(count, "GES", "GES")} com imunização pendente${
+            overdue > 0 ? `, ${overdue} com reforço atrasado` : ""
+          }`,
+    href: focusOr((companyId) => `/companies/${companyId}/immunization`),
+    severity: highWhenOverdue,
+  },
+  {
+    key: "risk_change_exams_pending",
+    audience: "org",
+    area: "health",
+    module: "medicine",
+    title: "Exame de mudança de riscos pendente",
+    description:
+      "Mudanças de função ou de GES com exame de mudança de riscos a avaliar, exigido ou atrasado; atrasado = prazo anterior a hoje.",
+    canSee: staffInArea("health"),
+    label: ({ count, overdue }) =>
+      count === 0
+        ? "Nenhum exame de mudança de riscos pendente"
+        : `${plural(count, "exame de mudança de riscos pendente", "exames de mudança de riscos pendentes")}${
+            overdue > 0 ? `, ${plural(overdue, "atrasado", "atrasados")}` : ""
+          }`,
+    href: focusOr((employeeId) => `/employees/${employeeId}`),
+    severity: highWhenOverdue,
   },
 ];
 

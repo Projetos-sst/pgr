@@ -1,8 +1,9 @@
 /**
  * F6c2 (NOB-110, lacuna 8): telas da imunização ocupacional. Erro aparece como erro (nunca
  * vazio); criar/alterar só para o coordenador; registrar e anular só para quem pode; a situação
- * por GES não traz nomes; /pending-items mostra o GES sem a pessoa. As Server Actions novas são
- * mocadas (a página importa `next/cache` por elas). Dados fictícios.
+ * por GES não traz nomes; /pending-items (provedor `immunization_pending`, M4) mostra só a
+ * contagem de GES, sem a pessoa, com link e gravidade alta no reforço atrasado. As Server Actions
+ * novas são mocadas (a página importa `next/cache` por elas). Dados fictícios.
  */
 import { render, screen } from "@testing-library/react";
 
@@ -29,16 +30,9 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
     data: { id: "c1", razaoSocial: "Empresa Fictícia" },
   }),
 }));
-const summary = jest.fn();
-const pendingItems = jest.fn();
-jest.mock("@/shared/server/actions/platform/dashboard", () => ({
-  getDashboardSummaryAction: () => summary(),
-}));
+const pendingOverview = jest.fn();
 jest.mock("@/shared/server/actions/platform/pending-items", () => ({
-  getPendingItemsAction: () => pendingItems(),
-}));
-jest.mock("@/shared/server/actions/platform/team", () => ({
-  listTeamMembers: async () => ({ ok: true, data: { total: 1 } }),
+  getPendingOverviewAction: () => pendingOverview(),
 }));
 
 const annexSearch = jest.fn();
@@ -52,7 +46,7 @@ jest.mock("@/shared/server/actions/pgr/ges", () => ({
   getGesDependentsAction: (...a: unknown[]) => gesDependents(...a),
 }));
 
-import { fireEvent } from "@testing-library/react";
+import { fireEvent, within } from "@testing-library/react";
 import { DeleteGes } from "@/app/(protected)/ges/_components/delete-ges";
 import AnnexIPage from "@/app/(protected)/medicine/annex-i/page";
 import CompanyImmunizationPage from "@/app/(protected)/companies/[id]/immunization/page";
@@ -62,6 +56,15 @@ import type {
   EmployeeImmunizationView,
   ImmunizationRequirementView,
 } from "@/shared/domains/medicine/immunization";
+import {
+  buildPendingViews,
+  planPendingProviders,
+  PENDING_PROVIDERS,
+  type PendingCounts,
+  type PendingProviderKey,
+  type PendingRead,
+} from "@/shared/domains/platform/pending-providers";
+import type { TrailViewer } from "@/shared/domains/platform/success-trail";
 
 const requirement: ImmunizationRequirementView = {
   id: "r1",
@@ -295,38 +298,69 @@ describe("ImmunizationSection", () => {
   });
 });
 
-describe("/pending-items — imunização por GES", () => {
-  const zeros = new Proxy({}, { get: () => 0 });
-  const itemsWith = (extra: Record<string, unknown>) =>
-    new Proxy(extra, {
-      get: (target, key: string) =>
-        key in target ? target[key] : key.endsWith("Total") ? 0 : [],
-    });
-
-  it("mostra o GES e as contagens; atrasado conta como vencido", async () => {
-    summary.mockResolvedValue({ ok: true, data: { pending: zeros } });
-    pendingItems.mockResolvedValue({
+describe("/pending-items — imunização por GES (M4)", () => {
+  const TITLE = "Imunização pendente ou atrasada";
+  const viewer = (areas: TrailViewer["areas"]): TrailViewer => ({
+    role: "collaborator",
+    areas,
+    isOwner: false,
+    linkedMedicoId: null,
+    coordinatorOf: [],
+  });
+  async function renderFor(who: TrailViewer, immunization: PendingCounts) {
+    const reads = new Map<PendingProviderKey, PendingRead>(
+      PENDING_PROVIDERS.map((p) => [
+        p.key,
+        {
+          ok: true,
+          value:
+            p.key === "immunization_pending" ? immunization : { count: 0, overdue: 0 },
+        },
+      ]),
+    );
+    pendingOverview.mockResolvedValue({
       ok: true,
-      data: itemsWith({
-        immunizationPending: [
-          {
-            id: "c1:g1",
-            primary: "Empresa Fictícia · GES Fictício",
-            secondary:
-              "2 trabalhador(es) com imunização pendente · 1 reforço(s) atrasado(s)",
-            href: "/companies/c1/immunization",
-            overdue: true,
-          },
-        ],
-        immunizationPendingTotal: 1,
-        immunizationOverdueTotal: 1,
-      }),
+      data: { providers: buildPendingViews(planPendingProviders(who, true), reads) },
     });
-    render(await PendingItemsPage({ searchParams: Promise.resolve({}) }));
+    return render(await PendingItemsPage({ searchParams: Promise.resolve({}) }));
+  }
+
+  it("mostra a contagem de GES sem a pessoa; reforço atrasado é urgente", async () => {
+    await renderFor(viewer(["health"]), { count: 1, overdue: 1, focus: "c1" });
+    const org = screen.getByRole("region", { name: "Da organização" });
+    expect(within(org).getByRole("heading", { name: TITLE })).toBeInTheDocument();
     expect(
-      screen.getByText("Imunização pendente: Empresa Fictícia · GES Fictício"),
+      within(org).getByText("1 GES com imunização pendente, 1 com reforço atrasado"),
     ).toBeInTheDocument();
-    expect(screen.getByText("Vencidas (1)")).toBeInTheDocument();
+    // Atrasado conta como vencido: gravidade alta e o total da aba.
+    expect(within(org).getByText("Urgente")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Da organização (1)" })).toBeInTheDocument();
+    expect(within(org).getByRole("link", { name: `Abrir: ${TITLE}` })).toHaveAttribute(
+      "href",
+      "/companies/c1/immunization",
+    );
+    expect(org.textContent).not.toMatch(/Trabalhador Fictício|Fulano/);
+  });
+
+  it("pendente sem atraso é 'Atenção'; mais de uma empresa leva ao painel da Medicina", async () => {
+    await renderFor(viewer(["health"]), { count: 2, overdue: 0 });
+    const org = screen.getByRole("region", { name: "Da organização" });
+    expect(within(org).getByText("2 GES com imunização pendente")).toBeInTheDocument();
+    expect(within(org).getByText("Atenção")).toBeInTheDocument();
+    expect(within(org).getByRole("link", { name: `Abrir: ${TITLE}` })).toHaveAttribute(
+      "href",
+      "/medicine",
+    );
+  });
+
+  it("colaborador só de Segurança não vê a imunização", async () => {
+    const { container } = await renderFor(viewer(["safety"]), {
+      count: 1,
+      overdue: 1,
+      focus: "c1",
+    });
+    expect(container.textContent).not.toContain(TITLE);
+    expect(container.textContent).not.toContain("imunização pendente");
   });
 });
 
