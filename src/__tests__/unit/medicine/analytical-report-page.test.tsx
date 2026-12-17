@@ -11,6 +11,11 @@ import { buildActionScheduleView } from "@/shared/domains/medicine/action-schedu
 import { analyticalScheduleAnnex } from "@/shared/domains/medicine/action-schedule-documents";
 import { composeAnalyticalReportV5 } from "@/shared/domains/medicine/analytical-report-v5";
 import { composeAnalyticalReportV6 } from "@/shared/domains/medicine/analytical-report-v6";
+import {
+  analyticalCustodyTransfers,
+  analyticalRegistration,
+  composeAnalyticalReportV7,
+} from "@/shared/domains/medicine/analytical-report-v7";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
   getAnalyticalReportContextAction,
@@ -419,6 +424,48 @@ describe("AnalyticalReportVersionPage", () => {
     expect(
       screen.queryByRole("region", { name: "Anexo do cronograma anual" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("conteúdo v7 (§13): CAEPF da empresa e termos de transferência do período (data e situação)", async () => {
+    const period = { periodStart: "2025-11-01", periodEnd: "2026-10-31" };
+    const annex = analyticalScheduleAnnex({
+      period,
+      referenceDate: "2026-10-31",
+      views: [],
+      draftCycles: [],
+    });
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(
+        composeAnalyticalReportV7(multiSectorFixture(), annex, {
+          registration: analyticalRegistration({
+            registrationType: "caepf",
+            cnpj: null,
+            caepf: "12345678901234",
+          }),
+          custodyTransfers: analyticalCustodyTransfers(period, [
+            { transferOn: "2026-03-10", status: "accepted_with_reservations" },
+          ]),
+        }),
+      ),
+    );
+    const first = await render2();
+    expect(screen.getByText(/CAEPF 12345678901234\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Termos de transferência de prontuários no período/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Termo de 10/03/2026 · Aceito com ressalvas"),
+    ).toBeInTheDocument();
+    first.unmount();
+    // v6: sem a referência e sem a inscrição na tela (como antes).
+    (getAnalyticalReportViewAction as jest.Mock).mockResolvedValue(
+      viewOf(composeAnalyticalReportV6(multiSectorFixture(), annex)),
+    );
+    await render2();
+    expect(
+      screen.queryByText(/Termos de transferência de prontuários no período/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/CAEPF/)).not.toBeInTheDocument();
   });
 
   it("versão mais recente para quem não é o coordenador: sem o formulário de retificação", async () => {

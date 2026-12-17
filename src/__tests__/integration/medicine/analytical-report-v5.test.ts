@@ -41,6 +41,7 @@ import {
 import { analyticalReportHash } from "@/shared/domains/medicine/analytical-report";
 import type { AnalyticalReportV5Content } from "@/shared/domains/medicine/analytical-report-v5";
 import type { AnalyticalReportV6Content } from "@/shared/domains/medicine/analytical-report-v6";
+import type { AnalyticalReportV7Content } from "@/shared/domains/medicine/analytical-report-v7";
 import {
   baselineActionCycle,
   createActionCycle,
@@ -231,8 +232,9 @@ type ArchivedB = {
       const created = await generateReport(doctor, I.companyA, FIRST);
       const raw = await getReport(staff, created.id);
       const content = raw.content as AnalyticalReportV6Content;
-      // v6 (F5b) = v5 + anexo do cronograma; sem ciclo cadastrado, só a situação.
-      expect(content.schemaVersion).toBe(6);
+      // v6 (F5b) = v5 + anexo do cronograma; sem ciclo cadastrado, só a situação. v7 (§13) acrescenta
+      // a inscrição e os termos de transferência do período.
+      expect(content.schemaVersion).toBe(7);
       expect(content.schedule).toMatchObject({ status: "not_registered" });
       const text = JSON.stringify(content);
       for (const secret of [
@@ -258,6 +260,61 @@ type ArchivedB = {
       );
       expect(raw.archiveNotice).toMatch(/Arquivo original/);
       expect(raw.contentSha256).toBe(analyticalReportHash(raw.content));
+    });
+
+    it("v7 (§13, resíduos 9 e 12): CAEPF da empresa e termo de transferência do período, só data e situação", async () => {
+      await seedPeriod();
+      const OLD_MEDICO = "aaaaaaaa-0000-4000-8000-000000000f45";
+      // Troca de coordenador no período: a anterior até 28/02/2026, a atual desde 01/03/2026.
+      await admin`insert into medicos (id, org_id, name, crm, profession, registration_uf, rqe, affiliation, status)
+        values (${OLD_MEDICO}, 'org_a', 'Dr. Anterior Fictício', '64002', 'physician', 'MA', '965', 'internal', 'active')`;
+      const [current] =
+        await admin`update pcmso_coordinator_assignments set starts_on = '2026-03-01' where company_id = ${I.companyA} and medico_id = ${MEDICO} returning id`;
+      const [old] =
+        await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, ends_on, end_reason, created_by)
+          values ('org_a', ${I.companyA}, ${OLD_MEDICO}, '2025-01-01', '2026-02-28', 'Troca fictícia.', 'owner') returning id`;
+      await admin`insert into medical_record_custody_transfers (org_id, company_id, from_assignment_id, to_assignment_id, transfer_on, inventory_counts, inventory_sha256, physical_archive_note, opened_by)
+        values ('org_a', ${I.companyA}, ${old.id}, ${current.id}, '2026-03-01', '{"employees": 2, "exams": 2}', ${"e".repeat(64)}, 'Arquivo fictício da clínica.', 'owner')`;
+      await admin`update companies set cnpj = null, registration_type = 'caepf', caepf = '12345678901234', employer_cpf = '52998224725' where id = ${I.companyA}`;
+      const created = await generateReport(doctor, I.companyA, {
+        ...FIRST,
+        transferredRecords: { status: "received" },
+      });
+      const raw = await getReport(staff, created.id);
+      const content = raw.content as AnalyticalReportV7Content;
+      expect(content.schemaVersion).toBe(7);
+      expect(content.registration).toEqual({
+        type: "caepf",
+        label: "CAEPF",
+        number: "12345678901234",
+      });
+      expect(content.custodyTransfers).toMatchObject({
+        status: "included",
+        reference: "NR-7 7.6.1.2",
+        items: [
+          {
+            transferOn: "2026-03-01",
+            status: "pending_acceptance",
+            statusLabel: "Aguardando o aceite do sucessor",
+          },
+        ],
+      });
+      // Só data e situação: nem partes, nem acervo, nem contagem, nem id do termo.
+      const text = JSON.stringify(content.custodyTransfers);
+      for (const secret of [
+        "Fictício",
+        "Arquivo fictício",
+        old.id,
+        current.id,
+        "employees",
+      ])
+        expect(text).not.toContain(secret);
+      expect(raw.contentSha256).toBe(analyticalReportHash(raw.content));
+      // A mesma visualização protegida na tela e no REST.
+      const viewed = await getReportView(staff, created.id);
+      expect(
+        (viewed.content as AnalyticalReportV7Content).custodyTransfers.items,
+      ).toHaveLength(1);
     });
 
     it("v6 (F5b): anexo programado × realizado do ciclo que cruza o período, recortado e só agregado", async () => {
@@ -293,7 +350,7 @@ type ArchivedB = {
       const created = await generateReport(doctor, I.companyA, FIRST);
       const content = (await getReport(staff, created.id))
         .content as AnalyticalReportV6Content;
-      expect(content.schemaVersion).toBe(6);
+      expect(content.schemaVersion).toBe(7);
       const sc = content.schedule;
       if (sc.status !== "included") throw new Error(`anexo: ${sc.status}`);
       expect(sc.referenceDate).toBe("2026-10-31");
@@ -400,7 +457,7 @@ type ArchivedB = {
         periodEnd: FIRST.periodEnd,
         supersedesReportId: first.id,
         revisionReason: REVISION,
-        schemaVersion: 6,
+        schemaVersion: 7,
       });
       const content = (await getReport(staff, second.id))
         .content as AnalyticalReportV5Content;
