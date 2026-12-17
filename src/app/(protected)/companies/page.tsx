@@ -7,8 +7,11 @@ import {
 import { resolvePageParams } from "@/shared/pagination";
 import Link from "next/link";
 import { listCompaniesAction } from "@/shared/server/actions/pgr/companies";
-import { listAccessScopesAction } from "@/shared/server/actions/platform/access-scopes";
-import { isScopeRestricted } from "@/shared/domains/platform/access-scopes";
+import { canPerform } from "@/shared/server/platform/capabilities";
+import {
+  CREATE_COMPANY,
+  noWriteAccessHint,
+} from "@/shared/domains/platform/capabilities";
 
 import {
   AvatarBadge,
@@ -74,18 +77,6 @@ type SearchParams = Promise<{
   onboarding?: string;
 }>;
 
-/**
- * "Nova Empresa" só para quem pode criar (F8 · P10, P2-4). O colaborador com escopo
- * restrito não cria empresa: a policy restritiva `companies_actor_scope` barra o INSERT
- * fora do escopo dele. Mesmo critério da Trilha (`isScopeRestricted`). O owner nunca é
- * restrito e não consulta nada; se a leitura do escopo falhar, não oferece o botão.
- */
-async function canCreateCompany(ctx: { role: string; userId: string }): Promise<boolean> {
-  if (ctx.role === "owner") return true;
-  const scopes = await listAccessScopesAction(ctx.userId);
-  return scopes.ok && !isScopeRestricted(ctx.role, scopes.data.length);
-}
-
 export default async function CompaniesPage({
   searchParams,
 }: {
@@ -101,7 +92,10 @@ export default async function CompaniesPage({
     state: sp.state,
     page,
   });
-  const canCreate = await canCreateCompany(ctx);
+  // "Nova Empresa" só para quem pode criar (F8 · P10, P2-4; §10): o colaborador com escopo
+  // restrito não cria empresa (`companies_actor_scope` barra o INSERT). Owner não consulta
+  // escopo; se a leitura falhar, o botão não aparece.
+  const canCreate = await canPerform(ctx, CREATE_COMPANY);
   // Falha de consulta nunca vira "nenhuma empresa" nem "sem serviços" (NOB-170).
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
 
@@ -157,7 +151,9 @@ export default async function CompaniesPage({
               message={
                 sp.search || sp.state
                   ? "Nenhuma empresa encontrada para os filtros."
-                  : "Nenhuma empresa cadastrada."
+                  : canCreate
+                    ? "Nenhuma empresa cadastrada."
+                    : `Nenhuma empresa cadastrada. ${noWriteAccessHint(CREATE_COMPANY)}`
               }
               action={
                 canCreate ? (
