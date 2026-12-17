@@ -436,15 +436,26 @@ type ArchivedB = {
       expect(viaAction).toMatchObject({ ok: true, data: { version: 4 } });
     });
 
-    it("PDF: gera da visualização protegida; hash divergente 422; Gotenberg fora 503", async () => {
+    // O PDF real exige o Gotenberg no ar (como `pdf/gotenberg-e2e.test.ts`): roda localmente
+    // (`itest-wt.sh` exporta GOTENBERG_URL) e fica de fora no job de integração do CI, que não
+    // sobe o conversor. O 503 e o 422 abaixo não dependem dele e rodam sempre.
+    (originalGotenberg ? it : it.skip)(
+      "PDF: gera da visualização protegida (Gotenberg real)",
+      async () => {
+        await seedPeriod();
+        const created = await generateReport(doctor, I.companyA, FIRST);
+        const { pdf, fileName } = await renderAnalyticalReportPdf(staff, created.id);
+        expect(fileName).toBe("relatorio-analitico-v1.pdf");
+        expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+        const ok = await PDF(req(staff), params(created.id));
+        expect(ok.status).toBe(200);
+        expect(ok.headers.get("content-type")).toBe("application/pdf");
+      },
+    );
+
+    it("PDF: Gotenberg fora 503; hash divergente 422", async () => {
       await seedPeriod();
       const created = await generateReport(doctor, I.companyA, FIRST);
-      const { pdf, fileName } = await renderAnalyticalReportPdf(staff, created.id);
-      expect(fileName).toBe("relatorio-analitico-v1.pdf");
-      expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
-      const ok = await PDF(req(staff), params(created.id));
-      expect(ok.status).toBe(200);
-      expect(ok.headers.get("content-type")).toBe("application/pdf");
       process.env.GOTENBERG_URL = "http://127.0.0.1:9";
       expect((await PDF(req(staff), params(created.id))).status).toBe(503);
       process.env.GOTENBERG_URL = originalGotenberg;
