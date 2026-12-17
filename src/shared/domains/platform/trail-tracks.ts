@@ -21,7 +21,10 @@ import {
  *   (PGR publicado ou PCMSO assinado vigente); opcional: equipe (Pro).
  * - Serviço PGR de uma empresa: P1–P16. O fim é o PGR **publicado** (D-1): rascunho e PGR
  *   só assinado não concluem.
- * - Serviço Medicina: só a etapa "Habilitar" (a trilha M1–M24 é de outra entrega).
+ * - Serviço Medicina de uma empresa (F8 · M1, §4.1): habilitar → responsáveis → fonte e riscos →
+ *   texto, plano e critérios → conferência e prévia → PCMSO assinado → exames, ASO e entrega →
+ *   cronograma anual → relatório analítico. A lista de empresas só mostra o estado do serviço;
+ *   a trilha completa (com a situação da dispensa do PCMSO) é do detalhe da empresa.
  *
  * Todo fato vem da própria empresa (o repositório filtra `company_id`): um fato da empresa A
  * nunca conclui etapa da B (princípio 2).
@@ -49,8 +52,8 @@ export type TrailTrackView = {
   /** Etapas visíveis, na ordem da trilha (etapa fora do acesso não entra). */
   steps: TrailStepItem[];
   /**
-   * Conclusão das essenciais visíveis. `null` quando a trilha não está ativa ou quando ela
-   * ainda não tem etapas próprias nesta tela (Medicina).
+   * Conclusão das essenciais visíveis. `null` quando a trilha não está ativa ou quando esta
+   * tela não lê os fatos dela (Medicina na lista de empresas).
    */
   summary: TrailSummary | null;
   /** Próximo passo (regra do §3.3), ou `null`. */
@@ -233,6 +236,53 @@ export type CompanyTrailCounts = {
   pcmsoPreviews: number;
   /** PCMSO assinado vigente (não substituído) da empresa. Só no detalhe (hub, F8 · P5). */
   pcmsoCurrentSigned: number;
+  // --- Medicina (F8 · M1): só existência e contagem, só no detalhe da empresa -------------
+  /** Médicos ativos com profissão médico (cadastro do escritório; mesmo critério da conferência). */
+  medPhysicians: number;
+  /** Designações de coordenador do PCMSO em vigor hoje (1 = válida; mais de 1 = sobreposição). */
+  medCoordinatorsInForce: number;
+  /** 1 quando o coordenador em vigor (único) tem conta vinculada ativa. */
+  medCoordinatorLinked: number;
+  /**
+   * 1 quando essa conta passa no gate clínico dos atos do coordenador (`actor_clinical_medico_ids`:
+   * vínculo por convite ou reconfirmado e identidade profissional verificada e válida).
+   */
+  medCoordinatorVerified: number;
+  /** Fontes de risco não substituídas. */
+  medRiskSources: number;
+  /** Riscos (qualquer situação) nas fontes não substituídas. */
+  medRiskEntries: number;
+  /** Riscos validados nas fontes não substituídas. */
+  medRisksValidated: number;
+  /** Declarações formais de inexistência de riscos nas fontes não substituídas. */
+  medRiskAbsences: number;
+  /** Planos de exames em rascunho ou aprovados. */
+  medPlansPrepared: number;
+  /** Plano de exames aprovado (vigente). */
+  medPlansApproved: number;
+  /** Exames do plano aprovado sem critério de interpretação e conduta (`criteriaCoverage`). */
+  medCriteriaMissing: number;
+  /** Blocos do texto-base ainda no padrão ou com o modelo atualizado (`pcmsoTextBlocksOnDefault`). */
+  medTextsPending: number;
+  /** Ciclos do cronograma anual de ações com linha de base (ou encerrados). */
+  medActionCycles: number;
+  /** Exames ocupacionais não anulados. */
+  medExams: number;
+  /** ASO assinado vigente (não substituído). */
+  medAsoCurrent: number;
+  /** Disponibilização do ASO registrada e não anulada. */
+  medAsoDelivered: number;
+  /** Relatório analítico com finalização em vigor (não anulada). */
+  medReportsFinalized: number;
+  /** 1 quando o primeiro PCMSO assinado tem 12 meses ou mais (relatório analítico exigido). */
+  medSignedOver12Months: number;
+  /**
+   * 1 quando o último evento da dispensa do PCMSO é uma declaração dentro do prazo. Sozinho não
+   * dispensa: as condições vivas são conferidas no grupo `exemption`.
+   */
+  medExemptionDeclared: number;
+  /** 1 quando a dispensa do PCMSO está em vigor (NR-01 1.8.6), conferida pela regra da dispensa. */
+  pcmsoExempt: number;
 };
 
 /** Grupos de fatos da empresa, cada um lido num savepoint próprio. */
@@ -247,6 +297,10 @@ export type CompanyTrailFactGroup =
   | "safety"
   /** Estado do PCMSO da empresa (só no detalhe da empresa: o hub, F8 · P5). */
   | "documents"
+  /** Fatos da trilha da Medicina (só no detalhe da empresa, F8 · M1). */
+  | "medicine"
+  /** Situação da dispensa do PCMSO conferida com os dados vivos (só no detalhe, F8 · M1). */
+  | "exemption"
   | "access";
 
 /** Ref do PGR de referência em `TrailFacts.refs` (só para montar o link). */
@@ -584,23 +638,329 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
   ];
 }
 
-export const MEDICINE_TRACK_DEFS: TrackStepDef[] = [
-  {
-    key: "med.enable",
-    track: "medicine",
-    group: "essential",
-    title: "Habilitar a Medicina do Trabalho",
-    description:
-      "PCMSO, exames e ASO só ficam disponíveis para a empresa com o serviço habilitado. Só o administrador do escritório habilita.",
-    actor: "owner",
-    area: "health",
-    facts: ["services"],
-    dependsOn: [],
-    href: servicesHref,
-    ctaLabel: "Gerenciar serviços",
-    doneWhen: has("medicineEnabled"),
-  },
-];
+const MEDICINE_ENABLE: TrackStepDef = {
+  key: "med.enable",
+  track: "medicine",
+  group: "essential",
+  title: "Habilitar a Medicina do Trabalho",
+  description:
+    "PCMSO, exames e ASO só ficam disponíveis para a empresa com o serviço habilitado. Só o administrador do escritório habilita.",
+  actor: "owner",
+  area: "health",
+  facts: ["services"],
+  dependsOn: [],
+  href: servicesHref,
+  ctaLabel: "Gerenciar serviços",
+  doneWhen: has("medicineEnabled"),
+};
+
+/** Só a etapa "Habilitar": a lista de empresas não lê os fatos da Medicina. */
+export const MEDICINE_TRACK_DEFS: TrackStepDef[] = [MEDICINE_ENABLE];
+
+/** Por que as etapas do PCMSO não se aplicam com a dispensa em vigor (NR-01 1.8.6 e 1.8.7.1). */
+export const PCMSO_EXEMPT_REASON =
+  "Empresa dispensada do PCMSO (NR-01 1.8.6), com declaração em vigor. A dispensa não dispensa os exames nem o ASO (NR-01 1.8.7.1).";
+export const RISK_ABSENCE_REASON =
+  "Inexistência de riscos declarada formalmente nas fontes vigentes, sem risco a validar.";
+export const ANALYTICAL_REPORT_NOT_YET_REASON =
+  "O relatório analítico é exigido depois de 12 meses do primeiro PCMSO assinado (NR-7 7.6.2).";
+
+const companyPath = (path: string) => (companyId?: string) =>
+  `/companies/${encodeURIComponent(companyId ?? "")}${path}`;
+
+type MedicineStepInput = Omit<TrackStepDef, "track" | "area" | "facts"> & {
+  facts?: readonly string[];
+};
+
+const medStep = (def: MedicineStepInput): TrackStepDef => ({
+  ...def,
+  track: "medicine",
+  area: "health",
+  facts: def.facts ?? ["medicine"],
+});
+
+/**
+ * Etapa do próprio PCMSO (coordenação, texto, plano, critérios, prévia, assinado, cronograma
+ * anual, relatório): com a dispensa em vigor ela não se aplica. Lê a situação da dispensa
+ * (`exemption`): se essa leitura falhar, a etapa fica "não verificada", nunca dispensada.
+ */
+function pcmsoStep(
+  def: MedicineStepInput,
+  facts: TrailFacts,
+  extra?: { appliesWhen: (facts: TrailFacts) => boolean; reason: string },
+): TrackStepDef {
+  const exempt = count(facts, "pcmsoExempt") > 0;
+  return medStep({
+    ...def,
+    facts: [...(def.facts ?? ["medicine"]), "exemption"],
+    appliesWhen: (f) =>
+      count(f, "pcmsoExempt") === 0 && (extra ? extra.appliesWhen(f) : true),
+    notApplicableReason: exempt ? PCMSO_EXEMPT_REASON : extra?.reason,
+  });
+}
+
+/**
+ * Trilha da Medicina de UMA empresa (F8 · M1, §4.1 do desenho) — só fatos persistidos, nenhum
+ * clínico (existência e contagem). Cada etapa aponta para a tela que já tem o próprio gate; quem
+ * não é o ator vê "Aguardando…", sem botão. Os atos exclusivos de médico (aprovar o plano,
+ * critérios, texto-base, relatório) dependem da identidade verificada do coordenador, como o gate.
+ *
+ * Diferença conhecida com a conferência do PCMSO: fonte de riscos alterada na origem e plano feito
+ * sobre outros riscos só a conferência detecta (exige comparar com o PGR vivo). A etapa da prévia
+ * leva à conferência, e a geração continua barrada pelos bloqueios dela.
+ */
+export function medicineTrackDefs(facts: TrailFacts): TrackStepDef[] {
+  const overlap = count(facts, "medCoordinatorsInForce") > 1;
+  return [
+    MEDICINE_ENABLE,
+    medStep({
+      key: "med.doctors",
+      group: "essential",
+      title: "Cadastrar o médico do trabalho",
+      description:
+        "Médico ativo (nome e CRM) para coordenar o PCMSO e examinar. O cadastro é do escritório.",
+      actor: "office",
+      dependsOn: ["med.enable"],
+      href: () => "/medicos/new",
+      ctaLabel: "Cadastrar médico",
+      doneWhen: has("medPhysicians"),
+    }),
+    pcmsoStep(
+      {
+        key: "med.coordinator",
+        group: "essential",
+        title: "Designar o médico coordenador do PCMSO",
+        description: overlap
+          ? "Há mais de uma designação em vigor hoje: nenhuma vale até o administrador do escritório encerrar uma delas."
+          : "O administrador do escritório designa o médico responsável pelo PCMSO da empresa (designação em vigor hoje).",
+        actor: "owner",
+        dependsOn: ["med.doctors"],
+        href: companyPath("/pcmso-coordinator"),
+        ctaLabel: overlap ? "Revisar designações" : "Designar coordenador",
+        doneWhen: (f) => count(f, "medCoordinatorsInForce") === 1,
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.coordinator_account",
+        group: "essential",
+        title: "Vincular a conta do médico coordenador",
+        description:
+          "O administrador convida a conta do médico e o médico aceita o vínculo. Mais de uma conta no escritório exige o plano Pro.",
+        actor: "owner",
+        dependsOn: ["med.coordinator"],
+        href: () => "/medicos",
+        ctaLabel: "Abrir médicos",
+        doneWhen: has("medCoordinatorLinked"),
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.coordinator_identity",
+        group: "essential",
+        title: "Verificar a identidade profissional do coordenador",
+        description:
+          "A conta do médico pede a verificação (CRM e UF) e a plataforma confere; vínculo antigo também é reconfirmado pela própria conta. Sem isso, os atos do coordenador ficam bloqueados.",
+        actor: "platform",
+        dependsOn: ["med.coordinator_account"],
+        href: () => "/medicos",
+        ctaLabel: "Abrir médicos",
+        doneWhen: has("medCoordinatorVerified"),
+      },
+      facts,
+    ),
+    medStep({
+      key: "med.risk_source",
+      group: "essential",
+      title: "Registrar a fonte de riscos",
+      description:
+        "O PGR da plataforma ou um PGR externo da empresa. Só a fonte não substituída conta.",
+      actor: "office",
+      dependsOn: ["med.enable"],
+      href: companyPath("/medical-risks"),
+      ctaLabel: "Registrar fonte",
+      doneWhen: has("medRiskSources"),
+    }),
+    medStep({
+      key: "med.risks_validated",
+      group: "essential",
+      title: "Validar os riscos dos GES para a Medicina",
+      description:
+        "O profissional autorizado pela empresa valida os riscos da fonte vigente, ou declara formalmente a inexistência de riscos. Risco pendente não entra no PCMSO.",
+      actor: "risk_authorizer",
+      dependsOn: ["med.risk_source"],
+      href: companyPath("/medical-risks"),
+      ctaLabel: "Abrir riscos",
+      appliesWhen: (f) =>
+        !(count(f, "medRiskEntries") === 0 && count(f, "medRiskAbsences") > 0),
+      notApplicableReason: RISK_ABSENCE_REASON,
+      doneWhen: has("medRisksValidated"),
+    }),
+    pcmsoStep(
+      {
+        key: "med.pcmso_texts",
+        group: "optional",
+        title: "Revisar o texto-base do PCMSO",
+        description:
+          "O médico coordenador revisa ou adota os blocos editáveis do texto do PCMSO.",
+        actor: "coordinator",
+        dependsOn: ["med.coordinator_identity"],
+        href: companyPath("/pcmso-text"),
+        ctaLabel: "Abrir texto-base",
+        doneWhen: (f) => count(f, "medTextsPending") === 0,
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.exam_plan_draft",
+        group: "essential",
+        title: "Preparar o plano de exames",
+        description:
+          "A equipe prepara o plano a partir da proposta de exames dos riscos validados e submete ao coordenador.",
+        actor: "office",
+        dependsOn: ["med.risks_validated"],
+        href: companyPath("/exam-plan"),
+        ctaLabel: "Abrir plano",
+        doneWhen: has("medPlansPrepared"),
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.exam_plan_approved",
+        group: "essential",
+        title: "Aprovar o plano de exames",
+        description: "Ato do médico coordenador: decide e aprova a versão do plano.",
+        actor: "coordinator",
+        dependsOn: ["med.exam_plan_draft", "med.coordinator_identity"],
+        href: companyPath("/exam-plan"),
+        ctaLabel: "Abrir plano",
+        doneWhen: has("medPlansApproved"),
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.criteria",
+        group: "optional",
+        title: "Registrar critérios de interpretação e condutas",
+        description:
+          "Ato do médico coordenador: critério e conduta de cada exame complementar do plano aprovado (NR-7 7.5.4 c).",
+        actor: "coordinator",
+        dependsOn: ["med.exam_plan_approved"],
+        href: companyPath("/interpretation-criteria"),
+        ctaLabel: "Abrir critérios",
+        doneWhen: (f) =>
+          count(f, "medPlansApproved") > 0 && count(f, "medCriteriaMissing") === 0,
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.pcmso_preview",
+        group: "essential",
+        title: "Conferir e gerar a prévia do PCMSO",
+        description:
+          "A conferência lista o que falta. Sem pendência bloqueante, a equipe gera a prévia, que não tem valor de emissão.",
+        actor: "office",
+        facts: ["medicine", "documents"],
+        dependsOn: ["med.exam_plan_approved"],
+        href: companyPath("/pcmso-readiness"),
+        ctaLabel: "Abrir conferência",
+        doneWhen: has("pcmsoPreviews"),
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.pcmso_signed",
+        group: "essential",
+        title: "Registrar o PCMSO assinado",
+        description:
+          "O PCMSO assinado pelo médico coordenador (registrado por ele ou recebido pelo escritório). Só o assinado vigente deixa o PCMSO disponível.",
+        actor: "office",
+        facts: ["medicine", "documents"],
+        dependsOn: ["med.pcmso_preview"],
+        href: companyPath("/pcmso"),
+        ctaLabel: "Abrir PCMSO",
+        doneWhen: (f) => count(f, "pcmsoCurrentSigned") === 1,
+      },
+      facts,
+    ),
+    medStep({
+      key: "med.first_exam",
+      group: "essential",
+      title: "Registrar o primeiro exame ocupacional",
+      description: "Exame de um funcionário da empresa. Exame anulado não conta.",
+      actor: "office",
+      dependsOn: ["med.enable"],
+      href: (companyId) => withCompany("/health-exams", companyId),
+      ctaLabel: "Abrir exames",
+      doneWhen: has("medExams"),
+    }),
+    medStep({
+      key: "med.first_aso",
+      group: "essential",
+      title: "Emitir o primeiro ASO",
+      description:
+        "ASO assinado vigente: emitido pelo médico examinador no sistema ou ASO externo conferido pela equipe.",
+      actor: "office",
+      dependsOn: ["med.first_exam"],
+      href: (companyId) => withCompany("/health-exams", companyId),
+      ctaLabel: "Abrir exames",
+      doneWhen: has("medAsoCurrent"),
+    }),
+    medStep({
+      key: "med.delivery",
+      group: "essential",
+      title: "Registrar a disponibilização do ASO",
+      description:
+        "A disponibilização do ASO ao trabalhador é registrada na página do ASO. Registro anulado não conta.",
+      actor: "office",
+      dependsOn: ["med.first_aso"],
+      href: (companyId) => withCompany("/health-exams", companyId),
+      ctaLabel: "Abrir exames",
+      doneWhen: has("medAsoDelivered"),
+    }),
+    pcmsoStep(
+      {
+        key: "med.action_schedule",
+        group: "optional",
+        title: "Fixar o cronograma anual de ações",
+        description:
+          "Ciclo do cronograma anual com linha de base. O cronograma nominal de exames é calculado na hora e não é etapa.",
+        actor: "office",
+        dependsOn: ["med.pcmso_preview"],
+        href: companyPath("/pcmso-action-schedule"),
+        ctaLabel: "Abrir cronograma",
+        doneWhen: has("medActionCycles"),
+      },
+      facts,
+    ),
+    pcmsoStep(
+      {
+        key: "med.analytical_report",
+        group: "essential",
+        title: "Finalizar o relatório analítico",
+        description:
+          "Ato do médico coordenador: gera e finaliza o relatório analítico do PCMSO (NR-7 7.6.2).",
+        actor: "coordinator",
+        dependsOn: ["med.pcmso_signed"],
+        href: companyPath("/analytical-report"),
+        ctaLabel: "Abrir relatório",
+        doneWhen: has("medReportsFinalized"),
+      },
+      facts,
+      {
+        appliesWhen: has("medSignedOver12Months"),
+        reason: ANALYTICAL_REPORT_NOT_YET_REASON,
+      },
+    ),
+  ];
+}
 
 const TRACK_TITLES: Record<TrailTrack, string> = {
   office: "Escritório",
@@ -644,7 +1004,8 @@ function serviceTrack(
 
 /**
  * Trilhas dos serviços de UMA empresa (PGR e Medicina). `optional: false` (lista de empresas)
- * deriva só as essenciais: o resumo não depende das opcionais, e a lista não lê os fatos delas.
+ * deriva só as essenciais do PGR (o resumo não depende das opcionais, e a lista não lê os fatos
+ * delas) e só o estado da Medicina; `optional: true` (detalhe) deriva as duas trilhas inteiras.
  */
 export function deriveCompanyTracks(
   facts: TrailFacts,
@@ -657,11 +1018,13 @@ export function deriveCompanyTracks(
   const pgrFacts = withApprovalVersion(facts);
   const pgrDefs = pick(pgrTrackDefs(pgrFacts));
   const pgr = items(pgrDefs, deriveTrail(pgrDefs, pgrFacts, viewer, companyId));
-  const medicine = items(
-    MEDICINE_TRACK_DEFS,
-    deriveTrail(MEDICINE_TRACK_DEFS, facts, viewer, companyId),
-  );
-  return [serviceTrack("pgr", pgr, true), serviceTrack("medicine", medicine, false)];
+  // A lista de empresas não lê os fatos da Medicina: só o estado do serviço ("Habilitar").
+  const medDefs = options.optional ? medicineTrackDefs(facts) : MEDICINE_TRACK_DEFS;
+  const medicine = items(medDefs, deriveTrail(medDefs, facts, viewer, companyId));
+  return [
+    serviceTrack("pgr", pgr, true),
+    serviceTrack("medicine", medicine, options.optional),
+  ];
 }
 
 export function briefTrack(track: TrailTrackView): TrailTrackBrief {

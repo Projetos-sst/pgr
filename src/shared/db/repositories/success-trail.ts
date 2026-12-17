@@ -30,6 +30,7 @@ import {
 } from "../schema";
 import { withOrg } from "../with-org";
 import { readFactGroup, type FactTx } from "./fact-group";
+import { readMedicineFacts } from "./success-trail-medicine";
 
 /**
  * Fatos da Trilha por empresa (F8 · P4, §3.2 e §3.5) — só leitura, só contagens e estado.
@@ -57,6 +58,11 @@ export type CompanyTrailFactsRow = TrailCompanyRow & {
   reviewerUserId: string | null;
   /** Elaborador do PGR de referência (não aprova o próprio PGR). */
   pgrCreatedBy: string | null;
+  /**
+   * Conta vinculada do coordenador do PCMSO em vigor (só no detalhe, F8 · M1): decide, no
+   * servidor, se quem pede é o coordenador. Não sai no payload.
+   */
+  coordinatorUserId: string | null;
 };
 
 export type CompanyTrailFactsResult<T> = T & {
@@ -93,6 +99,7 @@ type GroupState = {
   reads: GroupedFactRead[];
   reviewer: Map<string, string | null>;
   createdBy: Map<string, string | null>;
+  coordinatorUser: Map<string, string>;
 };
 
 async function readServices(tx: FactTx, orgId: string, ids: string[]) {
@@ -494,7 +501,12 @@ async function readCompanyFacts(
   ids: string[],
   options: { optional: boolean },
 ): Promise<GroupState> {
-  const state: GroupState = { reads: [], reviewer: new Map(), createdBy: new Map() };
+  const state: GroupState = {
+    reads: [],
+    reviewer: new Map(),
+    createdBy: new Map(),
+    coordinatorUser: new Map(),
+  };
   if (ids.length === 0) return state;
   const push = (
     group: CompanyTrailFactGroup,
@@ -530,6 +542,12 @@ async function readCompanyFacts(
   if (options.optional) {
     push("safety", await readSafety(tx, orgId, ids));
     push("documents", await readDocuments(tx, orgId, ids));
+    const medicine = await readMedicineFacts(tx, orgId, ids);
+    push(
+      "medicine",
+      medicine.ok ? { ok: true, value: medicine.value.byCompany } : medicine,
+    );
+    if (medicine.ok) state.coordinatorUser = medicine.value.coordinatorUser;
   }
   return state;
 }
@@ -543,6 +561,7 @@ function toRows(
     reads: state.reads,
     reviewerUserId: state.reviewer.get(company.id) ?? null,
     pgrCreatedBy: state.createdBy.get(company.id) ?? null,
+    coordinatorUserId: state.coordinatorUser.get(company.id) ?? null,
   }));
 }
 
