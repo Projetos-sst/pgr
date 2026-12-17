@@ -48,6 +48,13 @@ jest.mock("@/shared/server/actions/pgr/job-role-required-trainings", () =>
 jest.mock("@/shared/server/actions/platform/company-modules", () => mockActionModule());
 jest.mock("@/shared/server/actions/medicine/absences", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/health-exams", () => mockActionModule());
+// Seções da Medicina na ficha do funcionário (merge Medicina × F8): sem configuração, falham.
+jest.mock("@/shared/server/actions/medicine/cat-notices", () => mockActionModule());
+jest.mock("@/shared/server/actions/medicine/assignment-changes", () =>
+  mockActionModule(),
+);
+jest.mock("@/shared/server/actions/medicine/immunization", () => mockActionModule());
+jest.mock("@/shared/server/actions/retention/retention", () => mockActionModule());
 
 const EMPLOYEES = "@/shared/server/actions/pgr/employees";
 const DOCUMENTS = "@/shared/server/actions/documents/documents";

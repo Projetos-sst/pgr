@@ -26,6 +26,13 @@ import {
 } from "@/shared/server/actions/pgr/training-records";
 
 const mockPush = jest.fn();
+jest.mock("@/shared/server/actions/medicine/assignment-changes", () => ({
+  // F6a: o formulário de funcionário mostra a prévia da troca de lotação (merge Medicina × F8).
+  previewAssignmentRiskChangeAction: jest.fn(async () => ({
+    ok: false,
+    error: { code: "INTERNAL", message: "falha" },
+  })),
+}));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
 }));

@@ -30,6 +30,13 @@ import { workUnitInputSchema } from "@/shared/domains/pgr/work-units";
 import { actionPlanCreateSchema } from "@/shared/domains/safety/action-plan";
 import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 
+jest.mock("@/shared/server/actions/medicine/assignment-changes", () => ({
+  // F6a: o formulário de funcionário mostra a prévia da troca de lotação (merge Medicina × F8).
+  previewAssignmentRiskChangeAction: jest.fn(async () => ({
+    ok: false,
+    error: { code: "INTERNAL", message: "falha" },
+  })),
+}));
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn(), replace: jest.fn() }),
   usePathname: () => "/",

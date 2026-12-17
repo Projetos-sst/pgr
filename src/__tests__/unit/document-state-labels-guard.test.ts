@@ -103,6 +103,11 @@ const PENDING_ADOPTION: Record<string, { labels: string[]; reason: string }> = {
     labels: ["Vigente"],
     reason: "Medicina (prontuário): M3.",
   },
+  "(protected)/custody-transfers/[id]/page.tsx": {
+    labels: ["Substituído"],
+    reason:
+      "Custódia de prontuários (F6b): 'Substituído o médico…' é frase da descrição (NR-7 7.6.1.2), não rótulo de estado.",
+  },
   "(protected)/companies/[id]/exam-plan/page.tsx": {
     labels: ["Substituído"],
     reason: "Medicina (plano de exames): M3.",
