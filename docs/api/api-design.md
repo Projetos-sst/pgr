@@ -701,6 +701,13 @@ Ordens de serviço (`signatureLabel` em `/service-orders`) ainda **não** têm `
 falta aplicar `serviceOrderLifecycle(signatureState)` na listagem e no detalhe do repositório de
 OS (fora desta entrega, que não toca a REST de OS).
 
+### Corpo JSON malformado (toda rota REST)
+
+O `restHandler` lê o corpo pelo `readJsonBody`: JSON malformado em qualquer `POST`/`PUT`/`PATCH`
+de `/api/v1/**` → `422 VALIDATION` ("Corpo JSON inválido."), nunca `500` (§16 F7, Q-07
+generalizado; antes, 93 rotas liam `req.json()` cru). Teste:
+`__tests__/integration/shared/api/malformed-json.test.ts`.
+
 ## Pré-condições comuns (toda action de CRUD)
 
 Encapsuladas em `officeAction(operation, fn, { audit? })` (`src/shared/server/office-action.ts`):
