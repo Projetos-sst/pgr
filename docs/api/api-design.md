@@ -3462,6 +3462,12 @@ Regras:
 - `safety` usa o serviço `pgr` e `health` usa o serviço `medicine` de `company_modules`: o escopo filtra a leitura do serviço e, por ele, as tabelas que já dependem de `companyModuleScope`.
 - O filtro é aplicado no banco. `withOrg` grava o usuário da sessão em `app.current_actor` (via `officeAction`, `restHandler`, páginas com `requireTenantContext` e as rotas binárias de PDF/DOCX/relatório), e as policies restritivas `<tabela>_actor_scope` cortam empresa e obra. Registro fora do escopo responde como inexistente (NOT_FOUND / 404), inclusive por URL direta.
 - A mudança vale na requisição seguinte; o menu mostra só os grupos das áreas concedidas (`getOwnAccessAreasAction`).
+- **Ordens de serviço por empresa (NOB-110, migration `0123_os_isolamento_por_empresa`).** A OS ganhou `company_id` (exposto como `companyId`, só leitura). Ele é derivado no banco por gatilho, a partir da obra ou do funcionário, e nunca vem do cliente. Antes, uma OS sem obra passava pelo escopo de qualquer colaborador. Agora:
+  - **Visibilidade:** OS com empresa segue o escopo de empresa e obra do ator. OS sem empresa (sem obra e sem funcionário) só é visível a quem não tem escopo. Os itens seguem a OS-mãe. Fora do escopo, lista, detalhe, `PUT`, `/status`, `DELETE` e `/signature` respondem `404`.
+  - **Coerência da empresa:** obra e funcionário de empresas diferentes → `422 VALIDATION`. Num `PUT`, a OS que já tem empresa não volta a ficar sem empresa, e o funcionário é conferido no escritório (`FK_NOT_FOUND`).
+  - **Exclusão da empresa:** com OS → `409 IN_USE` ("inative a empresa"), porque a FK é `ON DELETE RESTRICT` e OS assinada é registro legal. `GET /companies/{id}/dependents` ganha `serviceOrders`.
+  - **Assinatura genérica (`/signatures`):** criar, consultar o estado e assinar manualmente conferem se o alvo (`pgr`, `inspection` ou `service_order`) é visível ao ator. Alvo fora do escopo → `404`.
+  - **Limitação:** se o funcionário mudar de empresa depois, a OS antiga mantém a empresa de origem (a revalidação acontece só quando obra ou funcionário da OS mudam).
 
 Migration `0084_member_access_scopes`, aditiva e sem backfill. RLS: isolamento por tenant, leitura das próprias linhas ou pelo owner, INSERT e DELETE só pelo owner (com `granted_by` igual ao ator); o runtime não tem UPDATE. FKs compostas garantem membro, empresa e obra do mesmo escritório, com CASCADE.
 
