@@ -16,6 +16,9 @@ jest.mock("@/shared/integrations/agents", () => ({
   requestActionPlanSuggestion: jest.fn(),
 }));
 
+import { NextRequest } from "next/server";
+
+import { POST as SUGGEST_POST } from "@/app/api/v1/risk-audits/[id]/suggest-action-plan/route";
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import { ForbiddenError } from "@/shared/auth/errors";
 import { AiUnavailableError } from "@/shared/errors/ai-unavailable-error";
@@ -309,41 +312,51 @@ async function createSensitiveIncident(): Promise<string> {
     expect(kind).toBe(ACTION_PLAN_SUGGESTION_KIND);
   });
 
-  it("19. sugestão IA para incidente envia input SANITIZADO (sem PII/dado médico)", async () => {
+  it("19. sugestão IA para incidente é recusada sem chamar o LLM nem consumir cota (revisão F12R)", async () => {
+    // Acidente é dado de saúde P0, "nunca em log/IA/fixture": nem tipo + categoria + data vão.
     const incidentId = await createSensitiveIncident();
     mockedModel.mockResolvedValue(VALID_5W2H);
     const r = await suggestActionPlanAction("incident", incidentId);
-    expect(r.ok).toBe(true);
-    expect(mockedModel).toHaveBeenCalledTimes(1);
-    const input = mockedModel.mock.calls[0][0] as Record<string, unknown>;
-    for (const forbidden of [
-      "employeeId",
-      "hospital",
-      "witnesses",
-      "investigationNotes",
-      "injuryNatureDescription",
-      "bodyPartDescription",
-      "companyId",
-      "id",
-    ]) {
-      expect(input).not.toHaveProperty(forbidden);
-    }
-    // Revisão F9 (P2): acidente é dado de saúde P0; só tipo, categoria e data vão à IA.
-    expect(input).toEqual({
-      kind: "incident",
-      type: "typical",
-      category: "with_leave",
-      occurredOn: "2026-07-10",
+    expect(r).toEqual({
+      ok: false,
+      error: {
+        code: "AI_SUGGESTION_NOT_ALLOWED",
+        message:
+          "A sugestão por IA não está disponível para planos de ação originados de incidentes.",
+      },
     });
-    const sent = JSON.stringify(input);
-    for (const text of [
-      "Setor de usinagem",
-      "Contato com peça",
-      "Proteção removida",
-      "Hospital Central",
-      "severe",
-    ])
-      expect(sent).not.toContain(text);
+    expect(mockedModel).not.toHaveBeenCalled();
+    const [{ used }] = await admin<{ used: number }[]>`
+      select count(*)::int as used from public.ai_usage_events where org_id = 'org_a'`;
+    expect(used).toBe(0);
+  });
+
+  it("19b. REST: auditoria de incidente → 422 AI_SUGGESTION_NOT_ALLOWED, sem LLM", async () => {
+    const incidentId = await createSensitiveIncident();
+    const audit = await createRiskAuditAction({
+      originType: "incident",
+      originId: incidentId,
+    });
+    expect(audit.ok).toBe(true);
+    if (!audit.ok) return;
+    // Sessão real (gate mockado como owner no beforeEach), sem bypass dev.
+    const saved = process.env.DEV_API_AUTH_BYPASS;
+    delete process.env.DEV_API_AUTH_BYPASS;
+    try {
+      const res = await SUGGEST_POST(
+        new NextRequest(
+          `http://localhost/api/v1/risk-audits/${audit.data.id}/suggest-action-plan`,
+          { method: "POST" },
+        ),
+        { params: Promise.resolve({ id: audit.data.id }) },
+      );
+      expect(res.status).toBe(422);
+      const body = await res.json();
+      expect(body.error.code).toBe("AI_SUGGESTION_NOT_ALLOWED");
+      expect(mockedModel).not.toHaveBeenCalled();
+    } finally {
+      if (saved !== undefined) process.env.DEV_API_AUTH_BYPASS = saved;
+    }
   });
 
   it("20. output inválido do provedor → AI_UNAVAILABLE (não consome cota)", async () => {

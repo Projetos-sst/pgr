@@ -17,7 +17,6 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import { resolvePageParams, type Paginated } from "@/shared/pagination";
 
 import {
-  accidents,
   actionPlans,
   ges,
   gesJobRoles,
@@ -255,90 +254,76 @@ export async function transitionRiskAudit(
 }
 
 /**
- * Contexto **seguro** da origem para a sugestão por IA (allowlist não-PII). Para `risk`, lê
- * campos técnicos do risco + ambiente do GES (títulos de função). Para `incident`, só a versão
- * anônima (nunca `employee`/hospital/lesão/testemunhas). Cross-tenant/inexistente → `null`.
+ * Contexto **seguro** da origem para a sugestão por IA (allowlist não-PII). Só `risk`: campos
+ * técnicos do risco + ambiente do GES (títulos de função). Qualquer outra origem (incidente,
+ * medida de controle, comunicação da Medicina) → `null`. Cross-tenant/inexistente → `null`.
  */
 export async function getSuggestionOriginContext(
   orgId: string,
   originType: ActionPlanOriginType,
   originId: string,
 ): Promise<Record<string, unknown> | null> {
-  // NOB-110 (F6b): a comunicação da Medicina nunca vira contexto de IA (texto do médico).
-  if (originType === "medical_communication") return null;
+  // Só o risco tem contexto de IA. NOB-110 (F6b): a comunicação da Medicina nunca vira contexto
+  // (texto do médico). Revisão F12R (P2): incidente/acidente é dado de saúde P0 e nunca vai à IA;
+  // o core recusa antes de chegar aqui, e nenhuma linha de `accidents` é lida.
+  if (originType !== "risk") return null;
   return withOrg(orgId, async (tx) => {
-    if (originType === "risk") {
-      const [risk] = await tx
-        .select({
-          agentType: risks.agentType,
-          description: risks.description,
-          hazard: risks.hazard,
-          sources: risks.sources,
-          possibleInjuries: risks.possibleInjuries,
-          gesId: risks.gesId,
-        })
-        .from(risks)
-        .where(and(eq(risks.orgId, orgId), eq(risks.id, originId)))
-        .limit(1);
-      if (!risk) return null;
-
-      const [gesRow] = await tx
-        .select({
-          gesName: ges.name,
-          processDescription: ges.processDescription,
-          constructionType: ges.constructionType,
-          lighting: ges.lighting,
-          ventilation: ges.ventilation,
-          otherCharacteristics: ges.otherCharacteristics,
-        })
-        .from(ges)
-        .where(and(eq(ges.orgId, orgId), eq(ges.id, risk.gesId)))
-        .limit(1);
-
-      const roleRows = await tx
-        .select({ title: jobRoles.title })
-        .from(gesJobRoles)
-        .innerJoin(
-          jobRoles,
-          and(eq(jobRoles.id, gesJobRoles.jobRoleId), eq(jobRoles.orgId, orgId)),
-        )
-        .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, risk.gesId)));
-
-      const environment = [
-        gesRow?.constructionType,
-        gesRow?.lighting,
-        gesRow?.ventilation,
-        gesRow?.otherCharacteristics,
-      ]
-        .filter((v): v is string => !!v && v.trim() !== "")
-        .join("; ");
-
-      return {
-        kind: "risk",
-        agentType: risk.agentType,
-        description: risk.description,
-        hazard: risk.hazard,
-        sources: risk.sources,
-        possibleInjuries: risk.possibleInjuries,
-        gesName: gesRow?.gesName,
-        processDescription: gesRow?.processDescription,
-        environment: environment || undefined,
-        roleTitles: roleRows.map((r) => r.title),
-      };
-    }
-
-    // incident → só tipo, categoria e data (revisão F9, P2): acidente é dado de saúde P0; nenhum
-    // texto livre, severidade, pessoa, hospital, lesão, testemunha ou CAT sai para a IA.
-    const [row] = await tx
+    const [risk] = await tx
       .select({
-        type: accidents.type,
-        category: accidents.category,
-        occurredAt: accidents.occurredAt,
+        agentType: risks.agentType,
+        description: risks.description,
+        hazard: risks.hazard,
+        sources: risks.sources,
+        possibleInjuries: risks.possibleInjuries,
+        gesId: risks.gesId,
       })
-      .from(accidents)
-      .where(and(eq(accidents.orgId, orgId), eq(accidents.id, originId)))
+      .from(risks)
+      .where(and(eq(risks.orgId, orgId), eq(risks.id, originId)))
       .limit(1);
-    if (!row) return null;
-    return { kind: "incident", ...row };
+    if (!risk) return null;
+
+    const [gesRow] = await tx
+      .select({
+        gesName: ges.name,
+        processDescription: ges.processDescription,
+        constructionType: ges.constructionType,
+        lighting: ges.lighting,
+        ventilation: ges.ventilation,
+        otherCharacteristics: ges.otherCharacteristics,
+      })
+      .from(ges)
+      .where(and(eq(ges.orgId, orgId), eq(ges.id, risk.gesId)))
+      .limit(1);
+
+    const roleRows = await tx
+      .select({ title: jobRoles.title })
+      .from(gesJobRoles)
+      .innerJoin(
+        jobRoles,
+        and(eq(jobRoles.id, gesJobRoles.jobRoleId), eq(jobRoles.orgId, orgId)),
+      )
+      .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, risk.gesId)));
+
+    const environment = [
+      gesRow?.constructionType,
+      gesRow?.lighting,
+      gesRow?.ventilation,
+      gesRow?.otherCharacteristics,
+    ]
+      .filter((v): v is string => !!v && v.trim() !== "")
+      .join("; ");
+
+    return {
+      kind: "risk",
+      agentType: risk.agentType,
+      description: risk.description,
+      hazard: risk.hazard,
+      sources: risk.sources,
+      possibleInjuries: risk.possibleInjuries,
+      gesName: gesRow?.gesName,
+      processDescription: gesRow?.processDescription,
+      environment: environment || undefined,
+      roleTitles: roleRows.map((r) => r.title),
+    };
   });
 }

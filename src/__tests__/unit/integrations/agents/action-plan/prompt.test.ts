@@ -4,7 +4,10 @@ import {
   buildActionPlanPrompt,
 } from "@/shared/integrations/agents/action-plan/prompt";
 import { ActionPlanAgent } from "@/shared/integrations/agents/action-plan/agent";
-import { actionPlanSuggestionSchema } from "@/shared/domains/safety/action-plan-suggestion";
+import {
+  actionPlanSuggestionSchema,
+  suggestionInputSchema,
+} from "@/shared/domains/safety/action-plan-suggestion";
 
 const agent = new ActionPlanAgent();
 
@@ -125,43 +128,28 @@ describe("buildActionPlanPrompt", () => {
     expect(prompt).not.toContain("Possíveis lesões");
   });
 
-  it("origem incidente: só tipo, categoria e data; nenhum texto livre (revisão F9, P2)", () => {
-    // Mesmo que campos antigos cheguem por engano, o prompt não os lê.
+  it("só monta prompt de risco: o input de incidente nem passa no schema (revisão F12R, P2)", () => {
     const prompt = buildActionPlanPrompt({
-      kind: "incident",
-      type: "accident",
-      category: "típico",
-      occurredOn: "2026-07-10",
-      severity: "moderada",
-      location: "Expedição",
-      description: "Queda de carga",
-      causes: "Sobrecarga da empilhadeira",
-      activityProcedure: "Carga manual",
-      responsibleArea: "Logística",
-      environmentalImpact: "Derramamento",
-      materialLoss: "Palete",
+      kind: "risk",
+      agentType: "physical",
+      description: "Ruído contínuo",
     } as never);
-    expect(prompt).toContain("- Tipo: accident");
-    expect(prompt).toContain("- Categoria: típico");
-    expect(prompt).toContain("- Data da ocorrência: 2026-07-10");
-    for (const text of [
-      "Queda de carga",
-      "Circunstâncias",
-      "Expedição",
-      "Sobrecarga",
-      "Carga manual",
-      "Logística",
-      "Derramamento",
-      "Palete",
-      "moderada",
-    ])
-      expect(prompt).not.toContain(text);
-    expect(prompt).not.toMatch(/CPF|nome|hospital|testemunha/i);
+    expect(prompt).toContain("risco ocupacional");
+    expect(prompt).not.toMatch(/incidente|acidente|Tipo:|Categoria:|Data da ocorrência/i);
+    expect(
+      suggestionInputSchema.safeParse({
+        kind: "incident",
+        type: "typical",
+        category: "with_leave",
+        occurredOn: "2026-07-10",
+      }).success,
+    ).toBe(false);
   });
 });
 
 describe("ACTION_PLAN_INSTRUCTIONS", () => {
-  it("ancora na NR-01 e na hierarquia de controle", () => {
+  it("ancora na NR-01 e na hierarquia de controle; a origem é só o risco", () => {
+    expect(ACTION_PLAN_INSTRUCTIONS).not.toMatch(/incidente/i);
     expect(ACTION_PLAN_INSTRUCTIONS).toContain("NR-01");
     expect(ACTION_PLAN_INSTRUCTIONS).toMatch(/hierarquia de controle/i);
   });

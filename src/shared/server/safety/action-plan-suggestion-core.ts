@@ -4,6 +4,7 @@ import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { QuotaExceededError } from "@/shared/errors/quota-exceeded-error";
 import { AiUnavailableError } from "@/shared/errors/ai-unavailable-error";
+import { AiSuggestionNotAllowedError } from "@/shared/errors/ai-suggestion-not-allowed-error";
 import {
   FREE_AI_SUGGESTION_MONTHLY_QUOTA,
   isAiSuggestionAvailable,
@@ -11,7 +12,7 @@ import {
 import {
   ACTION_PLAN_SUGGESTION_KIND,
   actionPlanSuggestionSchema,
-  sanitizeIncidentSuggestionContext,
+  aiSuggestionBlockedReason,
   sanitizeRiskSuggestionContext,
   type ActionPlanSuggestion,
 } from "@/shared/domains/safety/action-plan-suggestion";
@@ -26,7 +27,8 @@ import { getSuggestionOriginContext } from "@/shared/db/repositories/risk-audits
 /**
  * Núcleo de orquestração da **sugestão de plano 5W2H por IA** (Fase 06 / US7), compartilhado
  * entre a Server Action (`officeAction`) e o mirror REST (`restHandler`). A regra vive aqui uma
- * única vez. Ordem: isolamento (origem no tenant) → cota → input **sanitizado** (allowlist) →
+ * única vez. Ordem: origem aceita (só risco; incidente/acidente nunca vai à IA) → isolamento
+ * (origem no tenant) → cota → input **sanitizado** (allowlist) →
  * provedor → validação Zod → registro de uso. Falha da IA **nunca** persiste plano nem toca a
  * auditoria — só retorna a sugestão para preencher o formulário (degradação graciosa, SC-012).
  */
@@ -38,6 +40,11 @@ export async function runSuggestActionPlan(
   originType: ActionPlanOriginType,
   originId: string,
 ): Promise<SuggestActionPlanResult> {
+  // Revisão F12R (P2): incidente/acidente é dado de saúde P0 e nunca vai à IA. Recusa antes de
+  // ler a origem, da cota e do provedor: nada é enviado e nenhuma cota é consumida.
+  const blocked = aiSuggestionBlockedReason(originType);
+  if (blocked) throw new AiSuggestionNotAllowedError(blocked);
+
   // Isolamento: origem de outra org é invisível pela RLS → FK_NOT_FOUND antes de cota/LLM.
   const raw = await getSuggestionOriginContext(ctx.tenantId, originType, originId);
   // Vínculo polimórfico não tem FK: apagar o risco/incidente deixa a auditoria apontando
@@ -59,11 +66,8 @@ export async function runSuggestActionPlan(
     );
   }
 
-  // Input **sanitizado** por allowlist (P0): nunca nome/CPF/hospital/lesão/testemunhas/CAT.
-  const input =
-    originType === "risk"
-      ? sanitizeRiskSuggestionContext(raw)
-      : sanitizeIncidentSuggestionContext(raw);
+  // Input **sanitizado** por allowlist (P0): só campos técnicos do risco, nunca PII.
+  const input = sanitizeRiskSuggestionContext(raw);
 
   const modelOutput = await requestActionPlanSuggestion(input);
 

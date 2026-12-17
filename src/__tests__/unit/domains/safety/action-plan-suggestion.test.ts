@@ -1,12 +1,13 @@
 import {
   ACTION_PLAN_SUGGESTION_KIND,
+  AI_SUGGESTION_ORIGIN_TYPES,
   actionPlanSuggestionSchema,
-  INCIDENT_SUGGESTION_ALLOWED_KEYS,
-  incidentSuggestionContextSchema,
+  aiSuggestionBlockedReason,
+  INCIDENT_AI_SUGGESTION_BLOCKED_MESSAGE,
   parseActionPlanSuggestion,
   riskSuggestionContextSchema,
-  sanitizeIncidentSuggestionContext,
   sanitizeRiskSuggestionContext,
+  suggestionInputSchema,
 } from "@/shared/domains/safety/action-plan-suggestion";
 
 /** Chaves de PII/dado médico que JAMAIS podem sair no input da IA. */
@@ -40,90 +41,27 @@ describe("action-plan-suggestion — kind", () => {
   });
 });
 
-describe("action-plan-suggestion — allowlist do incidente (P0)", () => {
-  const rawIncident = {
-    // permitido: só classificação e data (revisão F9, P2)
-    type: "typical",
-    category: "with_leave",
-    occurredAt: "2026-07-10T14:30:00Z",
-    // PROIBIDO desde a revisão F9 (texto livre de acidente = dado de saúde P0, nunca em IA)
-    severity: "severe",
-    location: "Setor de usinagem",
-    description: "Contato com peça em movimento",
-    causes: "Proteção removida",
-    activityProcedure: "Operação de torno",
-    responsibleArea: "Produção",
-    environmentalImpact: "nenhum",
-    materialLoss: "peça danificada",
-    // PROIBIDO (deve sumir)
-    employeeId: "11111111-1111-1111-1111-111111111111",
-    employeeName: "Fulano de Tal",
-    cpf: "12345678901",
-    hospital: "Hospital Central",
-    witnesses: "Sicrano",
-    investigationNotes: "notas médicas detalhadas",
-    injuryNatureDescription: "fratura exposta",
-    bodyPartDescription: "mão direita",
-    causativeAgentDescription: "torno mecânico",
-    catNumber: "CAT-999",
-    orgId: "org_a",
-    companyId: "11111111-1111-1111-1111-111111111111",
-    id: "acc-1",
-  };
-
-  it("remove TODAS as chaves proibidas do objeto enviado ao provedor", () => {
-    const sanitized = sanitizeIncidentSuggestionContext(rawIncident) as Record<
-      string,
-      unknown
-    >;
-    for (const key of FORBIDDEN_KEYS) {
-      expect(sanitized).not.toHaveProperty(key);
-    }
-    // Só tipo, categoria e data sobrevivem (revisão F9, P2): nenhum texto livre do acidente.
-    expect(sanitized).toEqual({
-      kind: "incident",
-      type: "typical",
-      category: "with_leave",
-      occurredOn: "2026-07-10",
-    });
-    const sent = JSON.stringify(sanitized);
-    for (const text of [
-      "Setor de usinagem",
-      "Contato com peça",
-      "Proteção removida",
-      "Operação de torno",
-      "Produção",
-      "peça danificada",
-      "severe",
-    ])
-      expect(sent).not.toContain(text);
+describe("action-plan-suggestion — incidente nunca vai à IA (revisão F12R, P2)", () => {
+  it("só o risco aceita sugestão; incidente recusa com a mensagem do domínio", () => {
+    expect([...AI_SUGGESTION_ORIGIN_TYPES]).toEqual(["risk"]);
+    expect(aiSuggestionBlockedReason("risk")).toBeNull();
+    expect(aiSuggestionBlockedReason("incident")).toBe(
+      "A sugestão por IA não está disponível para planos de ação originados de incidentes.",
+    );
+    expect(INCIDENT_AI_SUGGESTION_BLOCKED_MESSAGE).toBe(
+      aiSuggestionBlockedReason("incident"),
+    );
+    for (const origin of ["control_measure", "medical_communication", "desconhecida"])
+      expect(aiSuggestionBlockedReason(origin)).toMatch(/não está disponível/);
   });
 
-  it("allowlist do incidente: só tipo, categoria e data", () => {
-    expect([...INCIDENT_SUGGESTION_ALLOWED_KEYS]).toEqual([
-      "kind",
-      "type",
-      "category",
-      "occurredOn",
-    ]);
+  it("o input do provedor não aceita incidente, nem mínimo (tipo + categoria + data)", () => {
     expect(
-      incidentSuggestionContextSchema.safeParse({
+      suggestionInputSchema.safeParse({
         kind: "incident",
-        type: "typical",
-        category: "with_leave",
-        description: "Circunstâncias em texto livre",
-      }).success,
-    ).toBe(false);
-  });
-
-  it("o schema .strict() rejeita chave proibida injetada", () => {
-    expect(
-      incidentSuggestionContextSchema.safeParse({
-        kind: "incident",
-        type: "typical",
-        category: "with_leave",
-        severity: "minor",
-        hospital: "Hospital",
+        type: "occupational_disease",
+        category: "fatal",
+        occurredOn: "2026-07-10",
       }).success,
     ).toBe(false);
   });
@@ -142,11 +80,9 @@ describe("action-plan-suggestion — allowlist do risco (não-PII)", () => {
       environment: "Galpão; iluminação artificial",
       roleTitles: ["Operador", "Ajudante", ""],
       // proibido
-      employeeName: "Fulano",
-      cpf: "123",
+      ...Object.fromEntries(FORBIDDEN_KEYS.map((k) => [k, "valor proibido"])),
     }) as Record<string, unknown>;
-    expect(sanitized).not.toHaveProperty("employeeName");
-    expect(sanitized).not.toHaveProperty("cpf");
+    for (const key of FORBIDDEN_KEYS) expect(sanitized).not.toHaveProperty(key);
     expect(sanitized.agentType).toBe("physical");
     expect(sanitized.roleTitles).toEqual(["Operador", "Ajudante"]);
   });

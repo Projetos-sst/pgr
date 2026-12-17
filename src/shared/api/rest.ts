@@ -39,6 +39,8 @@ const HTTP_BY_CODE: Record<string, number> = {
   PAYMENT_REQUIRED: 402,
   // Transmissão ao eSocial não contratada (revisão F9): estado da conta, não falha transitória.
   ESOCIAL_NOT_CONTRACTED: 409,
+  // Origem do plano sem sugestão por IA (revisão F12R): incidente/acidente nunca vai à IA.
+  AI_SUGGESTION_NOT_ALLOWED: 422,
 };
 
 const BLOCKED_CODES = new Set(["FORBIDDEN", "NO_TENANT_CONTEXT", "UNAUTHORIZED"]);
