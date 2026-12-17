@@ -122,6 +122,12 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           await db`select count(*)::int as count from pg_policies where schemaname='public' and tablename=${table}`;
         expect(count).toBeGreaterThan(0);
       }
+      // NOB-129 (0126): arquivo do GED vinculado a registro de empresa segue a RLS do registro.
+      const [{ linkedScope }] =
+        await db`select count(*)::int as "linkedScope" from pg_policies
+      where schemaname='public' and tablename='documents' and policyname='documents_linked_entity_scope'
+        and permissive='RESTRICTIVE' and cmd='ALL'`;
+      expect(linkedScope).toBe(1);
       const [{ invalid }] = await db`select count(*)::int as invalid from pg_constraint
       where contype='f' and conrelid in (select oid from pg_class where relname in ${db(newTables)}) and not convalidated`;
       expect(invalid).toBe(0);
@@ -441,6 +447,44 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         if (
           !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
           !path.basename(resolved).startsWith("pgr-0124-")
+        )
+          throw new Error("Invalid migration rehearsal cleanup path.");
+        fs.rmSync(resolved, { recursive: true, force: true });
+      }
+    }, 120_000);
+
+    it("upgrades 0125 to 0126 in a second migrator run, as a deploy does (NOB-129)", async () => {
+      // O migrator só roda o que tiver `when` maior que o último `created_at` do banco. Em duas
+      // rodadas (banco já na 0125, depois o journal inteiro), um `when` fora de ordem faria a 0126
+      // ser pulada sem aviso.
+      const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0125-"));
+      try {
+        fs.mkdirSync(path.join(baseline, "meta"));
+        const entries = journal.entries.filter((e) => e.idx <= 125);
+        fs.writeFileSync(
+          path.join(baseline, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          fs.copyFileSync(
+            path.join(folder, `${entry.tag}.sql`),
+            path.join(baseline, `${entry.tag}.sql`),
+          );
+        await isolated(async (db) => {
+          await migrate(drizzle(db), { migrationsFolder: baseline });
+          const policy = () => db`select permissive, cmd from pg_policies
+            where schemaname='public' and tablename='documents'
+              and policyname='documents_linked_entity_scope'`;
+          expect(await policy()).toEqual([]);
+          await migrate(drizzle(db), { migrationsFolder: folder });
+          expect(await policy()).toEqual([{ permissive: "RESTRICTIVE", cmd: "ALL" }]);
+          await assertFinal(db);
+        });
+      } finally {
+        const resolved = path.resolve(baseline);
+        if (
+          !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
+          !path.basename(resolved).startsWith("pgr-0125-")
         )
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });

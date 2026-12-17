@@ -1,6 +1,6 @@
 {
   "id": "d4292b64-2790-463a-b135-2b9ba93215ad",
-  "prevId": "87f4eb66-e103-49e4-b052-10042122427f",
+  "prevId": "a336cafb-1cd5-4e99-8d6b-e23ce439d424",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8263,6 +8263,16 @@
           ],
           "using": "(\"documents\".\"related_entity_type\" is distinct from 'machine_installation' or exists (select 1 from public.machine_installations m where m.id = \"documents\".\"related_entity_id\" and m.org_id = \"documents\".\"org_id\"))",
           "withCheck": "(\"documents\".\"related_entity_type\" is distinct from 'machine_installation' or exists (select 1 from public.machine_installations m where m.id = \"documents\".\"related_entity_id\" and m.org_id = \"documents\".\"org_id\"))"
+        },
+        "documents_linked_entity_scope": {
+          "name": "documents_linked_entity_scope",
+          "as": "RESTRICTIVE",
+          "for": "ALL",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "(case\n    when \"documents\".\"related_entity_type\" is null then true\n    when \"documents\".\"related_entity_type\" = 'pgr' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'responsible_technician' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'ges' then exists (select 1 from public.ges g where g.id = \"documents\".\"related_entity_id\" and g.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'risk' then exists (select 1 from public.risks r where r.id = \"documents\".\"related_entity_id\" and r.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'machine_installation' then true\n    else false end)",
+          "withCheck": "(case\n    when \"documents\".\"related_entity_type\" is null then true\n    when \"documents\".\"related_entity_type\" = 'pgr' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'responsible_technician' then exists (select 1 from public.pgr p where p.id = \"documents\".\"related_entity_id\" and p.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'ges' then exists (select 1 from public.ges g where g.id = \"documents\".\"related_entity_id\" and g.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'risk' then exists (select 1 from public.risks r where r.id = \"documents\".\"related_entity_id\" and r.org_id = \"documents\".\"org_id\")\n    when \"documents\".\"related_entity_type\" = 'machine_installation' then true\n    else false end)"
         },
         "documents_isolation": {
           "name": "documents_isolation",

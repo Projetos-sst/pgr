@@ -4,7 +4,7 @@ import { headers } from "next/headers";
 
 import { NoTenantContextError, UnauthorizedError } from "@/shared/auth/errors";
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";
-import { getOwnAccessAreasAction } from "@/shared/server/actions/platform/access-scopes";
+import { loadOwnAccessAreas } from "@/shared/server/platform/capabilities";
 import { loadOfficeTrailBadge } from "@/shared/server/platform/onboarding-progress";
 
 import { TenantSwitcher } from "../_components/tenant-switcher";
@@ -20,9 +20,9 @@ export default async function ProtectedLayout({
 }: {
   children: React.ReactNode;
 }) {
-  let role: string;
+  let session: Awaited<ReturnType<typeof requireTenantContext>>;
   try {
-    ({ role } = await requireTenantContext());
+    session = await requireTenantContext();
   } catch (err) {
     if (err instanceof UnauthorizedError) {
       const h = await headers();
@@ -45,8 +45,10 @@ export default async function ProtectedLayout({
   // navegação: lê só isso (uma consulta), nunca o progresso inteiro da Trilha.
   const badge = await loadOfficeTrailBadge();
   const showOnboardingBadge = badge.ok && badge.data.show;
-  const accessAreas = await getOwnAccessAreasAction();
-  const areas = accessAreas.ok ? accessAreas.data : [];
+  // Mesma leitura de escopo das capacidades da página (`React.cache` por request): o
+  // colaborador lê o escopo uma vez; o owner, nenhuma.
+  const areas = await loadOwnAccessAreas(session);
+  const { role } = session;
   // Header por papel (F8 · P8, G-03): Trilha, Pendências e o sino são do escritório; o
   // `client` levaria 403 em todos. O papel vem da sessão, nunca de input.
   const isOffice = isOfficeRole(role);

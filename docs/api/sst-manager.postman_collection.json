@@ -645,6 +645,36 @@
           }
         },
         {
+          "name": "POST /companies (com serviços iniciais, só owner — reextração da #137)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "owner"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"razaoSocial\": \"Acme Serviços Ltda\",\n  \"riskGrade\": 2,\n  \"initialModules\": [\"pgr\", \"medicine\"],\n  \"moduleReason\": \"Contrato 12/2026\"\n}"
+            },
+            "description": "Owner habilita PGR e/ou Medicina no cadastro, na mesma transação, com o motivo no histórico. Sem seleção, a empresa nasce sem serviços. Colaborador com initialModules → 403; seleção sem moduleReason, repetida ou desconhecida → 422."
+          }
+        },
+        {
           "name": "GET /companies/:id",
           "request": {
             "method": "GET",

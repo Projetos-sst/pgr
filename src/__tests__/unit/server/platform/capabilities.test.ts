@@ -23,6 +23,7 @@ jest.mock("react", () => ({
 }));
 jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
   listAccessScopesAction: jest.fn(),
+  getOwnAccessAreasAction: jest.fn(),
 }));
 
 import {
@@ -30,13 +31,18 @@ import {
   CREATE_RECORD,
   createInArea,
 } from "@/shared/domains/platform/capabilities";
-import { listAccessScopesAction } from "@/shared/server/actions/platform/access-scopes";
+import {
+  getOwnAccessAreasAction,
+  listAccessScopesAction,
+} from "@/shared/server/actions/platform/access-scopes";
 import {
   canPerform,
   loadEffectiveCapabilities,
+  loadOwnAccessAreas,
 } from "@/shared/server/platform/capabilities";
 
 const scopeReads = jest.mocked(listAccessScopesAction);
+const ownAreasAction = jest.mocked(getOwnAccessAreasAction);
 const SAFETY = createInArea("safety");
 const HEALTH = createInArea("health");
 
@@ -63,6 +69,8 @@ beforeEach(() => {
   newRequest();
   scopeReads.mockReset();
   scopeReads.mockResolvedValue({ ok: true, data: [scopeView("health")] });
+  ownAreasAction.mockReset();
+  ownAreasAction.mockResolvedValue({ ok: true, data: ["health"] });
 });
 
 describe("loadEffectiveCapabilities — leituras do escopo", () => {
@@ -121,5 +129,51 @@ describe("loadEffectiveCapabilities — leituras do escopo", () => {
     const caps = await loadEffectiveCapabilities(collaborator, [CREATE_RECORD]);
     expect(scopeReads).not.toHaveBeenCalled();
     expect(caps.can(HEALTH)).toBe(false);
+  });
+});
+
+describe("loadOwnAccessAreas — menu do layout com a mesma leitura do request", () => {
+  it("colaborador: layout (menu) + página (CTAs) = 1 leitura do escopo por request", async () => {
+    const areas = await loadOwnAccessAreas(collaborator);
+    const caps = await loadEffectiveCapabilities(collaborator, [SAFETY, HEALTH]);
+    await canPerform(collaborator, CREATE_COMPANY);
+    expect(areas).toEqual(["health"]);
+    expect(caps.areas).toEqual(areas);
+    expect(scopeReads).toHaveBeenCalledTimes(1);
+    // A leitura separada de antes (`getOwnAccessAreasAction`) não roda mais.
+    expect(ownAreasAction).not.toHaveBeenCalled();
+  });
+
+  it("colaborador sem escopo: todas as áreas (não restrito), 1 leitura", async () => {
+    scopeReads.mockResolvedValue({ ok: true, data: [] });
+    expect(await loadOwnAccessAreas(collaborator)).toEqual(["safety", "health"]);
+    expect(scopeReads).toHaveBeenCalledTimes(1);
+  });
+
+  it("owner: todas as áreas e 0 leituras (layout e página)", async () => {
+    expect(await loadOwnAccessAreas(owner)).toEqual(["safety", "health"]);
+    await loadEffectiveCapabilities(owner, [SAFETY, HEALTH]);
+    expect(scopeReads).not.toHaveBeenCalled();
+    expect(ownAreasAction).not.toHaveBeenCalled();
+  });
+
+  it("falha na leitura: nenhuma área restrita (na dúvida, o menu não oferece)", async () => {
+    scopeReads.mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "x" },
+    });
+    expect(await loadOwnAccessAreas(collaborator)).toEqual([]);
+  });
+
+  it("client: segue a leitura dele (a do escopo é só da equipe), sem a do colaborador", async () => {
+    const client = { ...collaborator, role: "client" };
+    expect(await loadOwnAccessAreas(client)).toEqual(["health"]);
+    expect(ownAreasAction).toHaveBeenCalledTimes(1);
+    expect(scopeReads).not.toHaveBeenCalled();
+    ownAreasAction.mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "x" },
+    });
+    expect(await loadOwnAccessAreas(client)).toEqual([]);
   });
 });
