@@ -280,6 +280,11 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       constraint_name: "uq_medicos_org_registration",
     });
     expect(await countMedicos()).toBe(4);
+    // Lacuna aceita (revisão F7): sem UF, o trigger da 0081 não confere e a chave trata a UF nula
+    // como valor próprio, então o mesmo texto sem UF ao lado de um com UF passa. Só por SQL
+    // direto: a Action e a REST exigem UF (0060), e com outra formatação já passava antes da 0125.
+    await expect(runtimeInsert("CRM 02.222/MA", null)).resolves.toBeDefined();
+    expect(await countMedicos()).toBe(5);
     const [index] = await admin<{ def: string }[]>`
       select pg_get_indexdef(indexrelid) as def from pg_index
       where indexrelid = 'public.uq_medicos_org_registration'::regclass`;

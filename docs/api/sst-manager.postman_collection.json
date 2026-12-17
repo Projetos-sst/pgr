@@ -4765,7 +4765,7 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "admin", "identity-verifications"]
             },
-            "description": "Operador designado e independente do escritório. Código de controle informado ao vivo pela própria conta. 201. Exige master pela sessão Clerk real e designação no banco; os headers x-dev-* não substituem a sessão (sem master → 403)."
+            "description": "Operador designado e independente do escritório. Código de controle informado ao vivo pela própria conta. evidenceRef (referência de auditoria, decisão C) é obrigatória: ausente ou em branco -> 422 VALIDATION (0125). 201. Exige master pela sessão Clerk real e designação no banco; os headers x-dev-* não substituem a sessão (sem master → 403)."
           }
         },
         {
