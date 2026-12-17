@@ -2,10 +2,11 @@ import { readJsonBody } from "@/shared/api/read-json-body";
 import type { NextRequest } from "next/server";
 
 import { restHandler, pageParamsFrom } from "@/shared/api/rest";
-import { companyInputSchema, companyStatusSchema } from "@/shared/domains/pgr/companies";
+import { companyStatusSchema } from "@/shared/domains/pgr/companies";
 import * as repo from "@/shared/db/repositories/companies";
 import { companyModuleSchema } from "@/shared/domains/platform/company-modules";
 import { companyOptionsQuerySchema } from "@/shared/domains/platform/select-options";
+import { registerCompany } from "@/shared/server/platform/company-registration-core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,12 +36,7 @@ export function GET(req: NextRequest) {
 }
 
 export function POST(req: NextRequest) {
-  return restHandler(
-    req,
-    async ({ tenantId }) => {
-      const input = companyInputSchema.parse(await readJsonBody(req));
-      return repo.createCompany(tenantId, input);
-    },
-    { status: 201 },
-  );
+  return restHandler(req, async (ctx) => registerCompany(ctx, await readJsonBody(req)), {
+    status: 201,
+  });
 }

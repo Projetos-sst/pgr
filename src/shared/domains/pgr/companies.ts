@@ -10,6 +10,7 @@ import { isValidCpf } from "./cpf";
 
 import { cnpjSchema, riskGradeSchema } from "./validation";
 import { optionalString, optionalUrl, requiredString } from "./form-fields";
+import { companyModuleSchema } from "../platform/company-modules";
 
 export type { Company } from "@/shared/db/schema";
 export type { CompanyOption } from "@/shared/db/repositories/companies";
@@ -126,6 +127,37 @@ export const companyInputSchema = z
 
 export type CompanyInput = z.input<typeof companyInputSchema>;
 export type CompanyValues = z.output<typeof companyInputSchema>;
+
+/**
+ * Serviços escolhidos no cadastro (SEG-05; reextração da #137). Opcionais: sem seleção, a empresa
+ * nasce sem módulos, como antes. Com seleção, o motivo (referência da contratação) é obrigatório,
+ * igual à troca de serviço depois do cadastro. Só o owner habilita (regra da 0078, no core e no
+ * banco). Só o cadastro aceita estes campos; a edição continua com `companyInputSchema`.
+ */
+export const companyInitialModulesSchema = z
+  .object({
+    initialModules: z
+      .array(companyModuleSchema)
+      .max(2)
+      .default([])
+      .refine(
+        (modules) => new Set(modules).size === modules.length,
+        "Selecione cada serviço uma vez só.",
+      ),
+    moduleReason: z.string().trim().max(500, "Use até 500 caracteres.").default(""),
+  })
+  .superRefine((value, ctx) => {
+    if (value.initialModules.length && !value.moduleReason)
+      ctx.addIssue({
+        code: "custom",
+        path: ["moduleReason"],
+        message: "Informe a referência da contratação ou o motivo da habilitação.",
+      });
+  });
+
+export const companyCreateSchema = companyInputSchema.and(companyInitialModulesSchema);
+export type CompanyCreateInput = z.input<typeof companyCreateSchema>;
+export type CompanyCreateValues = z.output<typeof companyCreateSchema>;
 
 export type CompanyListItem = {
   pgrEnabled: boolean;

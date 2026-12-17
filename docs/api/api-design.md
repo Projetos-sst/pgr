@@ -781,7 +781,7 @@ não substitui o gate de papel, a validação de referências nem as policies de
 | `listCompaniesAction`        | `{ search?, state?, status?, page?, pageSize? }` | `{ rows: CompanyListItem[]; total }`          |
 | `listCompanyOptionsAction`   | —                                                | `CompanyOption[]` (id, razaoSocial, endereço) |
 | `getCompanyAction`           | `id`                                             | `Company` (null → `NOT_FOUND`)                |
-| `createCompanyAction`        | `CompanyInput`                                   | `Company` (CNPJ dup → `DUPLICATE`)            |
+| `createCompanyAction`        | `CompanyCreateInput`                             | `Company` (CNPJ dup → `DUPLICATE`)            |
 | `updateCompanyAction`        | `id, CompanyInput`                               | `Company`                                     |
 | `deleteCompanyAction`        | `id`                                             | `{ id }` (cascata pelo banco)                 |
 | `getCompanyDependentsAction` | `id`                                             | `{ workUnits, ges, jobRoles, employees }`     |
@@ -3167,6 +3167,8 @@ curl -s -A 'sst-manager/1.0' "https://brasilapi.com.br/api/cnpj/v1/0000000000019
 ## Serviços por empresa — NOB-100
 
 GET `/api/v1/companies/{id}/modules?page=1&pageSize=20` retorna `{modules,history:{rows,total}}`. A consulta exige equipe interna. PUT usa `{module:"pgr"|"medicine",enabled:boolean,reason:string}` (motivo obrigatório, até 500 caracteres), exige owner e retorna as habilitações. Ambas as superfícies usam o mesmo core das Actions `getCompanyModuleOverviewAction` e `changeCompanyModuleAction`. Empresa fora do tenant → NOT_FOUND; colaborador tentando alterar → FORBIDDEN; entrada inválida → VALIDATION.
+
+**Serviços no cadastro (reextração da #137, SEG-05):** `POST /api/v1/companies` e `createCompanyAction` aceitam `initialModules` (`["pgr"|"medicine"]`, opcional, sem repetição) e `moduleReason` (obrigatório com seleção, até 500 caracteres). Mesmo core nas duas superfícies (`server/platform/company-registration-core.ts`). Empresa, serviços e histórico (`company_module_events` com ator e motivo) gravam numa transação só: falha em qualquer parte desfaz o cadastro. Só o owner habilita: colaborador que envia `initialModules` recebe `403 FORBIDDEN` e nada é criado, o mesmo padrão do `PUT …/modules` (recusa explícita, nunca ignorar). Sem seleção, a empresa nasce sem serviços, como antes. Na tela, só o owner vê a escolha; a edição não a mostra.
 
 **Consistência e proteção no banco (NOB-170/171):**
 
