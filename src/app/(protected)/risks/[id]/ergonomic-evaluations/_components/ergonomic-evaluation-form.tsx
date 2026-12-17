@@ -33,6 +33,7 @@ import {
   TextAreaField,
   TextField,
 } from "../../../../_ui/form";
+import { OptionsLoadError } from "../../../../_ui/options-load-error";
 
 const ADEQUACY_OPTIONS = ERGONOMIC_ADEQUACIES.map((value) => ({
   value,
@@ -75,6 +76,7 @@ export function ErgonomicEvaluationForm({
   evaluationId,
   initial,
   campaigns,
+  campaignsFailed = false,
   returnLabel,
 }: {
   riskId: string;
@@ -82,6 +84,11 @@ export function ErgonomicEvaluationForm({
   initial: ErgonomicEvaluationFormInitial;
   /** Campanhas psicossociais encerradas da mesma unidade — pode vir vazio. */
   campaigns: LinkableCampaign[];
+  /**
+   * A leitura das campanhas falhou (F8 · P11): avisa em vez de dizer "nenhuma campanha" e
+   * mantém o vínculo já gravado no envio (o seletor desabilitado não iria no FormData).
+   */
+  campaignsFailed?: boolean;
   /** Rótulo curto do risco, usado no retorno do upload da AET. */
   returnLabel: string;
 }) {
@@ -175,11 +182,22 @@ export function ErgonomicEvaluationForm({
           error={errors.psychosocialCampaignId}
           isFullWidth
         />
-        <p className="text-text-subtle text-xs sm:col-span-full">
-          {campaigns.length === 0
-            ? "Nenhuma campanha psicossocial encerrada nesta unidade. O vínculo é opcional — a avaliação continua válida sem ele."
-            : "Ao vincular, o PGR mostra apenas o resultado agregado da campanha (período, nº de respostas e fatores derivados). Nenhuma resposta individual é exibida e o sistema não calcula escore COPSOQ."}
-        </p>
+        {campaignsFailed ? (
+          <div className="sm:col-span-full">
+            <OptionsLoadError results={[["as campanhas psicossociais", { ok: false }]]} />
+            <input
+              type="hidden"
+              name="psychosocialCampaignId"
+              value={initial.psychosocialCampaignId ?? ""}
+            />
+          </div>
+        ) : (
+          <p className="text-text-subtle text-xs sm:col-span-full">
+            {campaigns.length === 0
+              ? "Nenhuma campanha psicossocial encerrada nesta unidade. O vínculo é opcional — a avaliação continua válida sem ele."
+              : "Ao vincular, o PGR mostra apenas o resultado agregado da campanha (período, nº de respostas e fatores derivados). Nenhuma resposta individual é exibida e o sistema não calcula escore COPSOQ."}
+          </p>
+        )}
       </FormSection>
 
       {ERGONOMIC_DIMENSION_GROUPS.map((group) => (

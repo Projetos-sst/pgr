@@ -6,6 +6,7 @@ import { PageHeader } from "../../_ui/list";
 // passar `/\evil.com`, que o navegador lê como `//evil.com`).
 import { safeReturnTo } from "../../_ui/safe-return-to";
 import { DocumentUploadForm } from "../_components/document-upload-form";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -50,6 +51,7 @@ export default async function NewDocumentPage({
         }
       />
       <div className="glass-card rounded-[20px] p-6 sm:p-8">
+        <OptionsLoadError results={[["as pastas", foldersResult]]} />
         <DocumentUploadForm
           folders={folders}
           defaultFolderId={defaultFolderId}

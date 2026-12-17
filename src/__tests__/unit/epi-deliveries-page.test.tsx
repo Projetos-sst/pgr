@@ -1,4 +1,5 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 
 import {
   groupHrefs,
@@ -9,15 +10,21 @@ import EpiDeliveriesPage from "@/app/(protected)/epi-deliveries/page";
 import type { DeliveryRow } from "@/shared/domains/pgr/epi-deliveries";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listDeliveriesAction } from "@/shared/server/actions/pgr/epi-deliveries";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
 
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
   usePathname: () => "/epi-deliveries",
   useSearchParams: () => new URLSearchParams(),
 }));
 jest.mock("@/shared/auth/page-guards", () => ({ requireOfficeStaffPage: jest.fn() }));
 jest.mock("@/shared/server/actions/pgr/epi-deliveries", () => ({
   listDeliveriesAction: jest.fn(),
+}));
+// F8 · P11 (J5): "Entregar EPI a" busca o funcionário no servidor.
+jest.mock("@/shared/server/actions/pgr/employees", () => ({
+  searchEmployeeOptionsAction: jest.fn(),
 }));
 
 const EMPLOYEE = "a1111111-1111-4111-8111-111111111111";
@@ -101,6 +108,50 @@ describe("Entregas de EPI (F8 · P8, G-23)", () => {
       "href",
       "/employees",
     );
+  });
+});
+
+describe("Entregar EPI a… (J5, F8 · P11)", () => {
+  it("escolher o funcionário abre a ficha dele na seção de entregas", async () => {
+    jest
+      .mocked(listDeliveriesAction)
+      .mockResolvedValue({ ok: true, data: { rows: [], total: 0 } });
+    jest.mocked(searchEmployeeOptionsAction).mockResolvedValue({
+      ok: true,
+      data: {
+        items: [{ value: EMPLOYEE, label: "Maria Teste", description: "Matrícula 7" }],
+        hasMore: false,
+      },
+    });
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.type(screen.getByRole("combobox", { name: "Entregar EPI a" }), "Mar");
+    // A busca vai ao servidor com o texto digitado, depois da pausa (debounce).
+    await waitFor(() =>
+      expect(searchEmployeeOptionsAction).toHaveBeenLastCalledWith({ q: "Mar" }),
+    );
+    await user.click(await screen.findByRole("option", { name: /Maria Teste/ }));
+
+    expect(mockPush).toHaveBeenCalledWith(`/employees/${EMPLOYEE}#entregas-epi`);
+  });
+
+  it("a busca que falha diz que falhou, nunca 'nenhum funcionário'", async () => {
+    jest
+      .mocked(listDeliveriesAction)
+      .mockResolvedValue({ ok: true, data: { rows: [], total: 0 } });
+    jest.mocked(searchEmployeeOptionsAction).mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "x" },
+    });
+    const user = userEvent.setup();
+    await renderPage();
+
+    await user.click(screen.getByRole("combobox", { name: "Entregar EPI a" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Não foi possível carregar as opções",
+    );
+    expect(screen.queryByText("Nenhum funcionário cadastrado.")).toBeNull();
   });
 });
 

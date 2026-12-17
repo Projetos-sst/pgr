@@ -1,11 +1,19 @@
 import "server-only";
 
-import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
 import type { EmployeeValues, EmployeeListItem } from "@/shared/domains/pgr/employees";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type EmployeeOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { employees, type Employee } from "../schema/employees";
@@ -121,7 +129,7 @@ export async function listEmployees(
     filters.push(eq(employees.status, params.status as Employee["status"]));
   const search = params.search?.trim();
   if (search) {
-    const term = `%${search}%`;
+    const term = containsPattern(search);
     filters.push(
       or(
         ilike(employees.fullName, term),
@@ -168,6 +176,54 @@ export async function listEmployees(
 
     return { rows, total };
   });
+}
+
+/**
+ * Seletor de funcionário com busca (F8 · P11): nome ou matrícula. Mostra só nome,
+ * matrícula e função — **nunca CPF** nem dado clínico. `companyId`/`gesId` só restringem;
+ * o escopo do colaborador vem da RLS.
+ */
+export async function searchEmployeeOptions(
+  orgId: string,
+  query: EmployeeOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(employees.orgId, orgId)];
+  if (query.module)
+    filters.push(companyModuleScope(employees.orgId, employees.companyId, query.module));
+  if (query.companyId) filters.push(eq(employees.companyId, query.companyId));
+  if (query.gesId) filters.push(eq(employees.gesId, query.gesId));
+  if (query.id) filters.push(eq(employees.id, query.id));
+  if (query.q) {
+    const term = containsPattern(query.q);
+    filters.push(
+      or(ilike(employees.fullName, term), ilike(employees.registration, term))!,
+    );
+  }
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: employees.id,
+        fullName: employees.fullName,
+        registration: employees.registration,
+        jobRoleTitle: jobRoles.title,
+      })
+      .from(employees)
+      .leftJoin(
+        jobRoles,
+        and(eq(jobRoles.id, employees.jobRoleId), eq(jobRoles.orgId, orgId)),
+      )
+      .where(and(...filters))
+      .orderBy(asc(employees.fullName), asc(employees.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.fullName,
+    description: joinDescription(
+      row.registration ? `Matrícula ${row.registration}` : null,
+      row.jobRoleTitle,
+    ),
+  }));
 }
 
 export async function getEmployeeById(

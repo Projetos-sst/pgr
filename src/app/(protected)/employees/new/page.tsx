@@ -5,6 +5,7 @@ import { PageHeader } from "../../_ui/list";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { EmployeeForm } from "../_components/employee-form";
 import { EmployeeIcon } from "../_components/employee-icon";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -32,6 +33,7 @@ export default async function NewEmployeePage({
         backLabel="Voltar para funcionários"
       />
       <OnboardingTip stepKey="employees" show={sp.onboarding === "1"} />
+      <OptionsLoadError results={[["as empresas", result]]} />
       <EmployeeForm
         companies={companies}
         initialCompanyId={initialCompanyId}

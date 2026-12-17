@@ -7,6 +7,7 @@ import { getPsychosocialRiskFactorAction } from "@/shared/server/actions/psychos
 import { PageHeader } from "../../../../_ui/list";
 import { RiskFactorForm } from "../../_components/risk-factor-form";
 import { DeleteRiskFactor } from "../../_components/delete-risk-factor";
+import { OptionsLoadError } from "../../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,7 @@ export default async function EditRiskFactorPage({
           />
         }
       />
+      <OptionsLoadError results={[["os GES", gesResult]]} />
       <RiskFactorForm factor={result.data} gesOptions={gesOptions} />
     </div>
   );

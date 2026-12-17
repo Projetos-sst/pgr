@@ -9,7 +9,7 @@ import {
   listPgrAction,
   updatePgrAction,
 } from "@/shared/server/actions/pgr/pgr";
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 import type { Pgr, PgrInput } from "@/shared/domains/pgr/pgr";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 import type { ActionError } from "@/shared/server/result";
@@ -27,6 +27,7 @@ import {
   SubmitButton,
   TextField,
 } from "../../_ui/form";
+import { Combobox } from "../../_ui/combobox";
 import { DeclarationModal } from "./declaration-modal";
 
 const REGISTRATION_OPTIONS = [
@@ -35,8 +36,6 @@ const REGISTRATION_OPTIONS = [
   { value: "mte", label: "MTE (Técnico de Segurança)" },
   { value: "not_applicable", label: "Não aplicável" },
 ];
-
-type WorkUnitOption = { id: string; name: string };
 
 type SuggestionNote = "applied" | "many" | "partial" | "error" | null;
 
@@ -73,7 +72,6 @@ function PgrFormFields({
 
   const [companyId, setCompanyId] = useState(pgr?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(pgr?.workUnitId ?? "");
-  const [workUnitOptions, setWorkUnitOptions] = useState<WorkUnitOption[]>([]);
 
   // Responsável técnico (U-14): no PGR novo, sugerido pelos PGRs anteriores da empresa quando
   // há um único responsável neles. A sugestão nunca sobrescreve o que a pessoa já digitou.
@@ -91,21 +89,6 @@ function PgrFormFields({
 
   const [showDeclaration, setShowDeclaration] = useState(false);
   const [pendingInput, setPendingInput] = useState<PgrInput | null>(null);
-
-  useEffect(() => {
-    if (!companyId) return;
-    let active = true;
-    (async () => {
-      const result = await listWorkUnitsAction({ companyId, pageSize: 100 });
-      if (!active) return;
-      setWorkUnitOptions(
-        result.ok ? result.data.rows.map((w) => ({ id: w.id, name: w.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [companyId]);
 
   useEffect(() => {
     if (pgr || !companyId) return;
@@ -149,7 +132,6 @@ function PgrFormFields({
   function selectCompany(value: string) {
     setCompanyId(value);
     setWorkUnitId("");
-    setWorkUnitOptions([]);
   }
 
   function buildInput(formEl: HTMLFormElement): PgrInput {
@@ -227,17 +209,18 @@ function PgrFormFields({
             options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
             error={errors.companyId}
           />
-          <SelectField
+          {/* F8 · P11: busca no servidor, só nas obras da empresa escolhida. */}
+          <Combobox
             label="Obra / Unidade de Trabalho"
             name="workUnitId"
             value={workUnitId}
             onChange={setWorkUnitId}
-            options={workUnitOptions.map((w) => ({ value: w.id, label: w.name }))}
-            emptyLabel={
-              companyId && workUnitOptions.length === 0
-                ? "Empresa sem obras cadastradas"
-                : "— Sem obra específica —"
-            }
+            search={(query) => searchWorkUnitOptionsAction({ ...query, companyId })}
+            contextKey={companyId}
+            disabled={!companyId}
+            disabledReason="Escolha a empresa primeiro."
+            placeholder="— Sem obra específica — (digite para buscar)"
+            emptyMessage="Empresa sem obras cadastradas."
             error={errors.workUnitId}
           />
         </div>

@@ -471,6 +471,47 @@
           }
         },
         {
+          "name": "GET /companies?q= (seletor com busca, F8 · P11)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/companies?q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "companies"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "module",
+                  "value": "",
+                  "disabled": true,
+                  "description": "pgr | medicine — só empresas com o serviço ativo"
+                }
+              ]
+            },
+            "description": "Modo seletor (F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções em ordem alfabética, em vez de { rows, total }. q = texto livre (até 100 caracteres; % e _ são literais, nunca curinga); id = UUID de um valor já escolhido (resolve o rótulo); os filtros de contexto só restringem. Mesmo tenant e escopo da listagem: outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. Busca em razão social, nome fantasia e CNPJ; description = nome fantasia · cidade/UF."
+          }
+        },
+        {
           "name": "POST /companies (create)",
           "request": {
             "method": "POST",
@@ -634,6 +675,46 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "name": "GET /work-units?q= (seletor com busca, F8 · P11)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/work-units?q=&companyId={{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "work-units"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}",
+                  "description": "só unidades desta empresa"
+                }
+              ]
+            },
+            "description": "Modo seletor (F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções em ordem alfabética, em vez de { rows, total }. q = texto livre (até 100 caracteres; % e _ são literais, nunca curinga); id = UUID de um valor já escolhido (resolve o rótulo); os filtros de contexto só restringem. Mesmo tenant e escopo da listagem: outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. Busca em nome e nº do contrato; description = contrato (e a empresa, quando sem companyId)."
           }
         },
         {
@@ -972,6 +1053,52 @@
           }
         },
         {
+          "name": "GET /ges?q= (seletor com busca, F8 · P11)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges?q=&companyId={{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}",
+                  "description": "só GES desta empresa (GES de outra empresa nunca aparece)"
+                },
+                {
+                  "key": "workUnitId",
+                  "value": "",
+                  "disabled": true,
+                  "description": "só GES desta unidade de obra"
+                }
+              ]
+            },
+            "description": "Modo seletor (F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções em ordem alfabética, em vez de { rows, total }. q = texto livre (até 100 caracteres; % e _ são literais, nunca curinga); id = UUID de um valor já escolhido (resolve o rótulo); os filtros de contexto só restringem. Mesmo tenant e escopo da listagem: outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. Busca no nome; description = unidade de obra."
+          }
+        },
+        {
           "name": "POST /ges (create)",
           "request": {
             "method": "POST",
@@ -1261,6 +1388,58 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "name": "GET /employees?q= (seletor com busca, F8 · P11)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/employees?q=&companyId={{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "employees"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "module",
+                  "value": "",
+                  "disabled": true,
+                  "description": "pgr | medicine — só funcionários de empresas com o serviço ativo (como na listagem)"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}",
+                  "description": "só funcionários desta empresa"
+                },
+                {
+                  "key": "gesId",
+                  "value": "",
+                  "disabled": true,
+                  "description": "só funcionários deste GES"
+                }
+              ]
+            },
+            "description": "Modo seletor (F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções em ordem alfabética, em vez de { rows, total }. q = texto livre (até 100 caracteres; % e _ são literais, nunca curinga); id = UUID de um valor já escolhido (resolve o rótulo); os filtros de contexto só restringem. Mesmo tenant e escopo da listagem: outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. Busca em nome e matrícula; description = Matrícula N · função. Nunca CPF nem dado clínico, nem na busca nem na resposta."
           }
         },
         {
@@ -2058,6 +2237,56 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "name": "GET /risks?q= (seletor com busca, F8 · P11)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks?q=&companyId={{companyId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "companyId",
+                  "value": "{{companyId}}",
+                  "description": "só riscos de GES desta empresa"
+                },
+                {
+                  "key": "workUnitId",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "gesId",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "Modo seletor (F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções em ordem alfabética, em vez de { rows, total }. q = texto livre (até 100 caracteres; % e _ são literais, nunca curinga); id = UUID de um valor já escolhido (resolve o rótulo); os filtros de contexto só restringem. Mesmo tenant e escopo da listagem: outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. Busca na descrição; description = GES · grupo do agente."
           }
         },
         {
@@ -9057,6 +9286,47 @@
                 }
               ]
             }
+          }
+        },
+        {
+          "name": "GET /vehicles?q= (seletor com busca, F8 · P11)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vehicles?q=",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "vehicles"],
+              "query": [
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "texto da busca (vazio = primeiras opções)"
+                },
+                {
+                  "key": "id",
+                  "value": "",
+                  "disabled": true,
+                  "description": "UUID de um valor já escolhido (resolve o rótulo)"
+                },
+                {
+                  "key": "companyId",
+                  "value": "",
+                  "disabled": true,
+                  "description": "só veículos desta empresa"
+                }
+              ]
+            },
+            "description": "Modo seletor (F8 · P11): com ?q= (mesmo vazio) a listagem responde 200 { items: [{ value, label, description }], hasMore } com até 20 opções em ordem alfabética, em vez de { rows, total }. q = texto livre (até 100 caracteres; % e _ são literais, nunca curinga); id = UUID de um valor já escolhido (resolve o rótulo); os filtros de contexto só restringem. Mesmo tenant e escopo da listagem: outro tenant ou fora do escopo → items vazio. UUID inválido → 422 VALIDATION; client → 403. Busca em placa, marca e modelo; label = placa, description = marca modelo."
           }
         },
         {

@@ -5,15 +5,15 @@ import {
   getTrainingDueSummaryAction,
   listTrainingExpiryAction,
 } from "@/shared/server/actions/pgr/training-records";
-import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
 import {
   DUE_WINDOW_DAYS_OPTIONS,
   parseDueWindowDays,
 } from "@/shared/domains/pgr/trainings";
 
+import { Combobox } from "../_ui/combobox";
 import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import { EmptyState, PageHeader, Table } from "../_ui/list";
-import { SectionLoadError } from "../_ui/section-load-error";
 import { TrainingStatusBadge } from "../_ui/training-status-badge";
 
 export const dynamic = "force-dynamic";
@@ -47,14 +47,13 @@ export default async function TrainingExpiryPage({
   const dueWithinDays = parseDueWindowDays(sp.window);
   const employeeId = sp.employeeId || undefined;
 
-  const [expiryResult, summaryResult, employeesResult] = await Promise.all([
+  // G-27 (F8 · P11): o filtro de funcionário busca no servidor (antes parava em 100).
+  const [expiryResult, summaryResult] = await Promise.all([
     listTrainingExpiryAction({ employeeId, dueWithinDays }),
     getTrainingDueSummaryAction(),
-    listEmployeesAction({ pageSize: 100 }),
   ]);
 
   const summary = summaryResult.ok ? summaryResult.data : null;
-  const employeeOptions = employeesResult.ok ? employeesResult.data.rows : [];
   const retryHref = hrefWithParams("/training-expiry", {
     window: sp.window,
     employeeId,
@@ -97,21 +96,17 @@ export default async function TrainingExpiryPage({
 
       <form action="/training-expiry" method="get" className="flex items-end gap-2">
         <input type="hidden" name="window" value={dueWithinDays} />
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="text-text-muted font-semibold">Funcionário</span>
-          <select
+        <div className="w-full max-w-xs">
+          {/* Envia `employeeId` pelo input oculto do Combobox (mesmo GET de antes). */}
+          <Combobox
+            label="Funcionário"
             name="employeeId"
             defaultValue={employeeId ?? ""}
-            className="glass-input text-text rounded-card w-full max-w-xs px-3 py-2 text-sm outline-none"
-          >
-            <option value="">Todos</option>
-            {employeeOptions.map((employee) => (
-              <option key={employee.id} value={employee.id}>
-                {employee.fullName}
-              </option>
-            ))}
-          </select>
-        </label>
+            search={searchEmployeeOptionsAction}
+            placeholder="Todos (digite nome ou matrícula)"
+            emptyMessage="Nenhum funcionário cadastrado."
+          />
+        </div>
         <button
           type="submit"
           className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold transition-colors"
@@ -119,12 +114,6 @@ export default async function TrainingExpiryPage({
           Filtrar
         </button>
       </form>
-      {!employeesResult.ok ? (
-        <SectionLoadError
-          what="a lista de funcionários do filtro"
-          retryHref={retryHref}
-        />
-      ) : null}
 
       {!expiryResult.ok ? (
         // G-26: a falha de leitura nunca vira "tudo em dia".

@@ -12,6 +12,11 @@ import {
 } from "@/shared/domains/pgr/work-units";
 import type { Paginated } from "@/shared/pagination";
 import * as repo from "@/shared/db/repositories/work-units";
+import {
+  workUnitOptionsQuerySchema,
+  type WorkUnitOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import type { WorkUnit } from "@/shared/db/schema/work-units";
 
 const BASE_PATH = "/work-units";
@@ -21,6 +26,18 @@ export async function listWorkUnitsAction(
 ): Promise<ActionResult<Paginated<WorkUnitListItem>>> {
   return officeAction("pgr.work_units.list", ({ tenantId }) =>
     repo.listWorkUnits(tenantId, params),
+  );
+}
+
+/**
+ * Seletor com busca (F8 · P11): unidades de obra por nome ou contrato, opcionalmente só da empresa. Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchWorkUnitOptionsAction(
+  input: WorkUnitOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("pgr.work_units.search_options", ({ tenantId }) =>
+    repo.searchWorkUnitOptions(tenantId, workUnitOptionsQuerySchema.parse(input)),
   );
 }
 

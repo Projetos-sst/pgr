@@ -15,6 +15,11 @@ import { validatePhotoFile } from "@/shared/domains/pgr/employee-photo";
 import type { JobRoleOption } from "@/shared/domains/pgr/ges";
 import type { Paginated } from "@/shared/pagination";
 import * as repo from "@/shared/db/repositories/employees";
+import {
+  employeeOptionsQuerySchema,
+  type EmployeeOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import { listGesJobRoles } from "@/shared/db/repositories/ges-job-roles";
 import type { Employee } from "@/shared/db/schema/employees";
 import {
@@ -29,6 +34,18 @@ export async function listEmployeesAction(
 ): Promise<ActionResult<Paginated<EmployeeListItem>>> {
   return officeAction("pgr.employees.list", ({ tenantId }) =>
     repo.listEmployees(tenantId, params),
+  );
+}
+
+/**
+ * Seletor com busca (F8 · P11): funcionários por nome ou matrícula (nunca CPF). Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchEmployeeOptionsAction(
+  input: EmployeeOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("pgr.employees.search_options", ({ tenantId }) =>
+    repo.searchEmployeeOptions(tenantId, employeeOptionsQuerySchema.parse(input)),
   );
 }
 

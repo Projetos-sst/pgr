@@ -17,6 +17,8 @@ import {
   updateServiceOrderAction,
 } from "@/shared/server/actions/safety/service-orders";
 import { suggestServiceOrderInstructions } from "@/shared/server/actions/safety/ai-service-order-instructions";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 
 import { AgentProgress } from "../../_ui/agent-progress";
@@ -35,8 +37,7 @@ import {
   TextField,
 } from "../../_ui/form";
 import { serviceOrderAfterSave } from "../../_ui/after-save";
-
-type Option = { value: string; label: string };
+import { Combobox } from "../../_ui/combobox";
 
 type ChecklistItem = {
   description: string;
@@ -83,14 +84,10 @@ const SOURCE_LABELS: Record<ServiceOrderItemSource, string> = {
 
 function ServiceOrderFormFields({
   id,
-  employees,
-  workUnits,
   initial,
   onboarding = false,
 }: {
   id?: string;
-  employees: Option[];
-  workUnits: Option[];
   initial?: ServiceOrderFormInitial;
   /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
   onboarding?: boolean;
@@ -246,22 +243,17 @@ function ServiceOrderFormFields({
 
       <TextField label="Título" name="title" defaultValue={initial?.title} />
 
-      <label className="flex flex-col gap-1">
-        <span className="text-text-muted text-sm font-semibold">Funcionário</span>
-        <select
-          name="assignedEmployeeId"
-          value={employeeId}
-          onChange={(e) => setEmployeeId(e.target.value)}
-          className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
-        >
-          <option value="">— sem funcionário —</option>
-          {employees.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {/* G-21 (F8 · P11): funcionário e unidade com busca no servidor, sem teto de 100.
+          O funcionário aparece por nome, matrícula e função — nunca pelo CPF. */}
+      <Combobox
+        label="Funcionário"
+        name="assignedEmployeeId"
+        value={employeeId}
+        onChange={setEmployeeId}
+        search={searchEmployeeOptionsAction}
+        placeholder="— sem funcionário — (digite nome ou matrícula)"
+        emptyMessage="Nenhum funcionário cadastrado."
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1">
@@ -280,21 +272,14 @@ function ServiceOrderFormFields({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-text-muted text-sm font-semibold">Unidade / Obra</span>
-          <select
-            name="workUnitId"
-            defaultValue={initial?.workUnitId ?? ""}
-            className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
-          >
-            <option value="">— sem unidade —</option>
-            {workUnits.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Combobox
+          label="Unidade / Obra"
+          name="workUnitId"
+          defaultValue={initial?.workUnitId ?? ""}
+          search={searchWorkUnitOptionsAction}
+          placeholder="— sem unidade — (digite para buscar)"
+          emptyMessage="Nenhuma unidade de obra cadastrada."
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -183,7 +183,10 @@ export default async function EmployeeDetailPage({
         />
       </section>
 
-      <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
+      <section
+        id="entregas-epi"
+        className="glass-card animate-fade-in flex scroll-mt-24 flex-col gap-4 p-4"
+      >
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-text text-lg font-semibold">Entregas de EPI</h2>
           <DeliverEpi employeeId={employee.id} />

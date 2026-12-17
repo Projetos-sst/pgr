@@ -6,6 +6,7 @@ import { PageHeader } from "../../_ui/list";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { EpiCatalogForm } from "../_components/epi-catalog-form";
 import { EpiIcon } from "../_components/epi-icon";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 type SearchParams = Promise<{ companyId?: string; onboarding?: string; type?: string }>;
 
@@ -32,6 +33,7 @@ export default async function NewEpiCatalogPage({
         description="Item de EPI ou de máquina/equipamento"
       />
       <OnboardingTip stepKey="epiCatalogItems" show={sp.onboarding === "1"} />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <EpiCatalogForm
         companies={companies}
         initialCompanyId={initialCompanyId}

@@ -3,7 +3,7 @@
  * `_ui/after-save.ts` (as regras puras têm teste próprio). Aqui só a ligação: o id
  * devolvido pela Action, criação × edição, a Trilha e o `returnTo`. Fictício.
  */
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 import { CompanyForm } from "@/app/(protected)/companies/_components/company-form";
 import { EmployeeForm } from "@/app/(protected)/employees/_components/employee-form";
@@ -23,7 +23,7 @@ import {
 } from "@/shared/server/actions/pgr/employees";
 import {
   createGesAction,
-  listGesAction,
+  searchGesOptionsAction,
   updateGesAction,
 } from "@/shared/server/actions/pgr/ges";
 import { createRiskAction, updateRiskAction } from "@/shared/server/actions/pgr/risks";
@@ -34,7 +34,7 @@ import {
 import { createJobRoleAction } from "@/shared/server/actions/pgr/job-roles";
 import {
   createWorkUnitAction,
-  listWorkUnitsAction,
+  searchWorkUnitOptionsAction,
 } from "@/shared/server/actions/pgr/work-units";
 
 const mockPush = jest.fn();
@@ -49,13 +49,14 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),
-  listGesAction: jest.fn(),
+  searchGesOptionsAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/employees", () => ({
   createEmployeeAction: jest.fn(),
   updateEmployeeAction: jest.fn(),
   listGesFunctionsAction: jest.fn(),
   uploadEmployeePhotoAction: jest.fn(),
+  searchEmployeeOptionsAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/risks", () => ({
   createRiskAction: jest.fn(),
@@ -79,7 +80,7 @@ jest.mock("@/shared/server/actions/pgr/job-roles", () => ({
 jest.mock("@/shared/server/actions/pgr/work-units", () => ({
   createWorkUnitAction: jest.fn(),
   updateWorkUnitAction: jest.fn(),
-  listWorkUnitsAction: jest.fn(),
+  searchWorkUnitOptionsAction: jest.fn(),
 }));
 
 const COMPANY = {
@@ -100,14 +101,15 @@ beforeEach(() => {
   mockPush.mockReset();
   window.scrollTo = jest.fn();
   Element.prototype.scrollIntoView = jest.fn();
-  (listGesAction as jest.Mock).mockResolvedValue({
+  // F8 · P11: GES e unidade de obra vêm da busca do seletor (Combobox).
+  (searchGesOptionsAction as jest.Mock).mockResolvedValue({
     ok: true,
-    data: { rows: [], total: 0 },
+    data: { items: [], hasMore: false },
   });
   (listGesFunctionsAction as jest.Mock).mockResolvedValue({ ok: true, data: [] });
-  (listWorkUnitsAction as jest.Mock).mockResolvedValue({
+  (searchWorkUnitOptionsAction as jest.Mock).mockResolvedValue({
     ok: true,
-    data: { rows: [WORK_UNIT], total: 1 },
+    data: { items: [{ value: WORK_UNIT.id, label: WORK_UNIT.name }], hasMore: false },
   });
 });
 
@@ -155,7 +157,8 @@ describe("GES", () => {
     const { container } = await act(async () =>
       render(<GesForm companies={[COMPANY]} initialCompanyId={COMPANY.id} onboarding />),
     );
-    await screen.findByRole("option", { name: WORK_UNIT.name });
+    // A empresa tem unidade (1ª página da busca): o botão não fica bloqueado.
+    await waitFor(() => expect(searchWorkUnitOptionsAction).toHaveBeenCalled());
     await submit(container);
     expect(mockPush).toHaveBeenCalledWith(`/ges/${NEW_ID}/edit?onboarding=1#funcoes`);
   });
@@ -285,7 +288,7 @@ describe("Funcionário", () => {
   });
 
   it("falha ao ler os GES: não afirma que a empresa não tem GES", async () => {
-    (listGesAction as jest.Mock).mockResolvedValue({
+    (searchGesOptionsAction as jest.Mock).mockResolvedValue({
       ok: false,
       error: { code: "INTERNAL", message: "falhou" },
     });
@@ -327,9 +330,7 @@ describe("Ordem de Serviço", () => {
       ok: true,
       data: { id: NEW_ID },
     });
-    const { container } = render(
-      <ServiceOrderForm employees={[]} workUnits={[]} onboarding={onboarding} />,
-    );
+    const { container } = render(<ServiceOrderForm onboarding={onboarding} />);
     await submit(container);
     expect(mockPush).toHaveBeenCalledWith(href);
   });
@@ -339,9 +340,7 @@ describe("Ordem de Serviço", () => {
       ok: true,
       data: { id: NEW_ID },
     });
-    const { container } = render(
-      <ServiceOrderForm id={NEW_ID} employees={[]} workUnits={[]} onboarding />,
-    );
+    const { container } = render(<ServiceOrderForm id={NEW_ID} onboarding />);
     await submit(container);
     expect(mockPush).toHaveBeenCalledWith(`/service-orders/${NEW_ID}`);
   });

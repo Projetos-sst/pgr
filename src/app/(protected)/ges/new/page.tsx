@@ -4,6 +4,7 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 import { PageHeader } from "../../_ui/list";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { GesForm } from "../_components/ges-form";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +32,7 @@ export default async function NewGesPage({
         backHref="/ges"
       />
       <OnboardingTip stepKey="ges" show={onboarding} />
+      <OptionsLoadError results={[["as empresas", result]]} />
       <GesForm
         companies={companies}
         initialCompanyId={initialCompanyId}

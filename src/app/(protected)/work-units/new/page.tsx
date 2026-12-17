@@ -6,6 +6,7 @@ import { safeReturnTo } from "../../_ui/safe-return-to";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { WorkUnitForm } from "../_components/work-unit-form";
 import { WorkUnitIcon } from "../_components/work-unit-icon";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -39,6 +40,7 @@ export default async function NewWorkUnitPage({
         description="Canteiro, filial ou local sob uma empresa"
       />
       <OnboardingTip stepKey="workUnits" show={onboarding} />
+      <OptionsLoadError results={[["as empresas", result]]} />
       <WorkUnitForm
         companies={companies}
         initialCompanyId={initialCompanyId}
