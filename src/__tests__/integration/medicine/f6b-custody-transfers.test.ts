@@ -16,7 +16,7 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { deleteCompany } from "@/shared/db/repositories/companies";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
 import * as coordinatorsRepo from "@/shared/db/repositories/pcmso-coordinators";
-import { getPendingItems } from "@/shared/db/repositories/pending-items";
+import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
 import {
   closeCoordinator,
   designateCoordinator,

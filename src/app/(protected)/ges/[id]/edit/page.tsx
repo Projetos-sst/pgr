@@ -5,22 +5,26 @@ import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 
 import { PageHeader } from "../../../_ui/list";
+import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { GesForm } from "../../_components/ges-form";
 import { DeleteGes } from "../../_components/delete-ges";
 import { ManageFunctions } from "../_components/manage-functions";
 import { SuggestRisksSection } from "../_components/suggest-risks-section";
 import { ExposedEmployeesSection } from "../_components/exposed-employees-section";
 import { GesDocumentsSection } from "../_components/ges-documents-section";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditGesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ onboarding?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
   const [gesResult, companiesResult] = await Promise.all([
     getGesAction(id),
     listCompanyOptionsAction(),
@@ -37,10 +41,17 @@ export default async function EditGesPage({
         backHref="/ges"
         action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
       />
+      {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
+      <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
-      <ManageFunctions gesId={gesRow.id} />
+      <ManageFunctions
+        gesId={gesRow.id}
+        companyId={gesRow.companyId}
+        onboarding={sp.onboarding === "1"}
+      />
       <SuggestRisksSection gesId={gesRow.id} />
-      <ExposedEmployeesSection gesId={gesRow.id} />
+      <ExposedEmployeesSection gesId={gesRow.id} retryHref={`/ges/${gesRow.id}/edit`} />
       <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />
     </div>
   );

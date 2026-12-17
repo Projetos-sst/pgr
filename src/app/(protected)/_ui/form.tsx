@@ -1,7 +1,18 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  type ReactNode,
+} from "react";
+import type { z } from "zod";
+
+import { requiredFieldsOf } from "./required-fields";
 
 /**
  * Classe única de campo do sistema (altura, raio, tipografia, foco). Exportada
@@ -25,32 +36,134 @@ export function FieldError({ message, id }: { message?: string; id?: string }) {
 }
 
 const formErrorClass =
-  "rounded-field text-danger border border-red-300 bg-red-50/80 px-3.5 py-2.5 text-[13px]";
+  "rounded-field text-danger border border-red-300 bg-red-50/80 px-3.5 py-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-red-400";
+
+type FieldErrors = Readonly<Record<string, string | undefined>>;
+
+/** Leva o foco ao campo `name` do mesmo formulário do resumo (link "ir para o campo"). */
+function focusField(from: HTMLElement, name: string): boolean {
+  const form = from.closest("form");
+  const target = form?.elements.namedItem(name);
+  const element =
+    target instanceof RadioNodeList ? (target[0] as HTMLElement | undefined) : target;
+  if (!(element instanceof HTMLElement)) return false;
+  element.focus();
+  return true;
+}
+
+const RequiredFieldsContext = createContext<ReadonlySet<string> | null>(null);
 
 /**
- * Resumo de erro do formulário. `details` lista, em texto legível, erros que não
- * têm campo próprio na tela (ex.: item de lista ou seção sem lugar para a mensagem).
+ * Obrigatórios derivados do schema zod do formulário (§6; G-20, G-39): dentro deste
+ * provedor, `TextField`/`TextAreaField`/`SelectField` mostram "*" e `aria-required`
+ * quando o schema exige o `name` deles — a tela nunca diverge da validação. Um
+ * `required` explícito no campo continua valendo (inclusive `required={false}`).
+ */
+export function RequiredFields({
+  schema,
+  children,
+}: {
+  schema: z.ZodType;
+  children: ReactNode;
+}) {
+  const fields = useMemo(() => requiredFieldsOf(schema), [schema]);
+  return (
+    <RequiredFieldsContext.Provider value={fields}>
+      {children}
+    </RequiredFieldsContext.Provider>
+  );
+}
+
+/** `required` explícito ou, sem ele, o que o schema do `RequiredFields` diz. */
+export function useFieldRequired(name: string, required?: boolean): boolean {
+  const fromSchema = useContext(RequiredFieldsContext);
+  return required ?? fromSchema?.has(name) ?? false;
+}
+
+/**
+ * Resumo de erro do formulário (§6, "Validação"), no topo do `<form>`. `fields` (os erros
+ * por campo devolvidos pela Action) vira uma lista de links que levam o foco a cada
+ * campo, pelo `name` dentro do mesmo `<form>`. `details` lista, em texto, erros que não
+ * têm campo próprio na tela (item de lista, seção).
+ *
+ * Um mecanismo de anúncio só, nunca os dois (senão o leitor de tela lê duas vezes):
+ * - padrão: `role="alert"` (região viva), sem mexer no foco — o comportamento de sempre,
+ *   que os formulários fora da P10 (Medicina incluída) mantêm;
+ * - `focusOnError` (opt-in, formulários da P10): o resumo **recebe o foco** depois de um
+ *   envio que falhou — quem usa teclado começa dali e o leitor de tela lê o conteúdo ao
+ *   focar. Sem `role="alert"`. O foco nunca se move na montagem (erro vindo do servidor
+ *   no primeiro render não rouba o foco da página); move quando o erro muda ou quando um
+ *   envio termina (`pending` de true → false) com erro — inclusive o mesmo erro de novo.
+ *   Re-renderizar a mesma mensagem enquanto o usuário digita não rouba o foco.
  */
 export function FormError({
   message,
   details,
+  fields,
+  focusOnError = false,
+  pending = false,
 }: {
   message?: string | null;
   details?: readonly string[];
+  fields?: FieldErrors;
+  /** Move o foco para o resumo após um envio que falhou (em vez de `role="alert"`). */
+  focusOnError?: boolean;
+  /** Envio em andamento (o `pending` do `useTransition` do formulário). */
+  pending?: boolean;
 }) {
-  if (!details?.length) {
-    if (!message) return null;
+  const ref = useRef<HTMLElement | null>(null);
+  const fieldEntries = Object.entries(fields ?? {}).filter(
+    (entry): entry is [string, string] => Boolean(entry[1]),
+  );
+  const hasList = Boolean(details?.length) || fieldEntries.length > 0;
+  const signature =
+    message || hasList ? JSON.stringify([message, details, fieldEntries]) : "";
+
+  // Valores do commit anterior: a montagem não conta como "erro novo".
+  const previous = useRef({ signature, pending });
+  useEffect(() => {
+    const changed = signature !== previous.current.signature;
+    const settled = previous.current.pending && !pending;
+    previous.current = { signature, pending };
+    if (!focusOnError || !signature || pending || (!changed && !settled)) return;
+    // Fora do commit: focar dentro dele dispara um evento discreto no meio de uma
+    // transição (o envio é `startTransition(async …)`) e o React a re-renderiza.
+    const timer = setTimeout(() => ref.current?.focus(), 0);
+    return () => clearTimeout(timer);
+  }, [signature, pending, focusOnError]);
+
+  if (!signature) return null;
+  const announce = focusOnError
+    ? { tabIndex: -1, "data-form-error": "" }
+    : { role: "alert" as const };
+  const setRef = (node: HTMLElement | null) => {
+    ref.current = node;
+  };
+  if (!hasList) {
     return (
-      <p role="alert" className={formErrorClass}>
+      <p ref={setRef} {...announce} className={formErrorClass}>
         {message}
       </p>
     );
   }
   return (
-    <div role="alert" className={formErrorClass}>
-      {message ? <p>{message}</p> : null}
+    <div ref={setRef} {...announce} className={formErrorClass}>
+      <p>{message || "Revise os campos destacados."}</p>
       <ul className="mt-1 list-disc pl-5">
-        {details.map((detail) => (
+        {fieldEntries.map(([name, fieldMessage]) => (
+          <li key={`field:${name}`}>
+            <a
+              href={`#${name}`}
+              className="font-semibold underline underline-offset-2"
+              onClick={(event) => {
+                if (focusField(event.currentTarget, name)) event.preventDefault();
+              }}
+            >
+              {fieldMessage}
+            </a>
+          </li>
+        ))}
+        {(details ?? []).map((detail) => (
           <li key={detail}>{detail}</li>
         ))}
       </ul>
@@ -58,7 +171,12 @@ export function FormError({
   );
 }
 
-function FieldLabel({ label, required }: { label: string; required?: boolean }) {
+/**
+ * Rótulo de campo. Obrigatório = "*" vermelho (convenção única do sistema, §6 / G-39),
+ * acompanhado de `aria-required` no controle. Exportado para os campos montados à mão
+ * (checkbox, grupos) usarem a mesma marca.
+ */
+export function FieldLabel({ label, required }: { label: string; required?: boolean }) {
   return (
     <span className={labelClass}>
       {label}
@@ -266,16 +384,18 @@ export function TextField({
   isFullWidth?: boolean;
 }) {
   const controlled = value !== undefined;
+  const isRequired = useFieldRequired(name, required);
   const listId = suggestions ? `${name}-suggestions` : undefined;
   const errorId = useId();
   return (
     <label className={`block ${isFullWidth ? "sm:col-span-full" : ""}`}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel label={label} required={isRequired} />
       <input
         name={name}
         type={type}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
+        aria-required={isRequired ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className={`${fieldClass} ${isMono ? "font-mono" : ""}`}
         readOnly={readOnly}
@@ -323,16 +443,18 @@ export function TextAreaField({
   isFullWidth?: boolean;
 }) {
   const controlled = value !== undefined;
+  const isRequired = useFieldRequired(name, required);
   const errorId = useId();
   return (
     <label className={`block ${isFullWidth ? "sm:col-span-full" : ""}`}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel label={label} required={isRequired} />
       <textarea
         name={name}
         rows={rows}
         placeholder={placeholder}
         readOnly={readOnly}
         aria-invalid={error ? true : undefined}
+        aria-required={isRequired ? true : undefined}
         aria-describedby={error ? errorId : undefined}
         className="glass-input text-text placeholder:text-text-subtle rounded-field min-h-[88px] w-full resize-y px-3.5 py-3 text-[13px] outline-none"
         {...(controlled
@@ -370,15 +492,17 @@ export function SelectField({
   isFullWidth?: boolean;
 }) {
   const controlled = value !== undefined;
+  const isRequired = useFieldRequired(name, required);
   const errorId = useId();
   return (
     <label className={`block ${isFullWidth ? "sm:col-span-full" : ""}`}>
-      <FieldLabel label={label} required={required} />
+      <FieldLabel label={label} required={isRequired} />
       <span className="relative block">
         <select
           name={name}
           disabled={disabled}
           aria-invalid={error ? true : undefined}
+          aria-required={isRequired ? true : undefined}
           aria-describedby={error ? errorId : undefined}
           className={`${fieldClass} appearance-none pr-9 font-semibold disabled:opacity-60`}
           {...(controlled
@@ -471,20 +595,28 @@ export function StepNextButton({ onClick }: { onClick: () => void }) {
   );
 }
 
+/**
+ * `pending` = envio em andamento ("Salvando…"). `blockedBy` = id do texto que explica por
+ * que o envio não é possível agora (pré-requisito faltando): o botão fica desabilitado com
+ * o rótulo normal e aponta para o motivo — nunca o spinner (§6, "Envio duplicado").
+ * `disabled` = envio indisponível por uma regra que a tela já explica (o servidor confere de novo).
+ */
 export function SubmitButton({
   pending,
   label,
   disabled = false,
+  blockedBy,
 }: {
   pending: boolean;
   label: string;
-  /** Envio indisponível por uma regra que a tela já explica (o servidor confere de novo). */
   disabled?: boolean;
+  blockedBy?: string;
 }) {
   return (
     <button
       type="submit"
-      disabled={pending || disabled}
+      disabled={pending || disabled || blockedBy !== undefined}
+      aria-describedby={blockedBy}
       className={`${actionButtonClass} btn-primary px-6 disabled:opacity-50`}
     >
       <svg

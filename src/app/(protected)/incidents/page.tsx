@@ -23,7 +23,8 @@ import {
   ToolbarSelect,
   type StatusTone,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteIncident } from "./_components/delete-incident";
 import { IncidentIcon } from "./_components/incident-icon";
 
@@ -103,9 +104,25 @@ export default async function IncidentsPage({
           <ToolbarButton href="/incidents/new">Novo Registro</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState isFlat message="Nenhum incidente/acidente encontrado." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os incidentes"
+              description="A leitura falhou; isso não quer dizer que não haja incidentes registrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/incidents", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              isFlat
+              message="Nenhum incidente/acidente encontrado."
+              action={
+                <EmptyStateLink href="/incidents/new">Novo Registro</EmptyStateLink>
+              }
+            />
           </div>
         ) : (
           <>

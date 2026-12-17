@@ -9,6 +9,7 @@ import { PageHeader } from "../../../_ui/list";
 import { RiskForm, type RiskFormInitial } from "../../_components/risk-form";
 import { DeleteRisk } from "../../_components/delete-risk";
 import { EpiRiscoSection } from "../_components/epi-risco-section";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -52,6 +53,7 @@ export default async function EditRiskPage({
         description="Detalhe e edição do risco do GES."
         action={<DeleteRisk id={risk.id} redirectTo="/risks" hasLabel />}
       />
+      <OptionsLoadError results={[["as empresas", companyOptions]]} />
       <RiskForm companies={companies} riskId={risk.id} initial={initial} />
       <EpiRiscoSection riskId={risk.id} />
     </div>

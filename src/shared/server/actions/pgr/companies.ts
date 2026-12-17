@@ -14,6 +14,11 @@ import {
 import { validateLogoFile } from "@/shared/domains/pgr/company-logo";
 import type { Paginated } from "@/shared/pagination";
 import * as repo from "@/shared/db/repositories/companies";
+import {
+  companyOptionsQuerySchema,
+  type CompanyOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import type { Company } from "@/shared/db/schema";
 import {
   getSignedCompanyLogoUrl,
@@ -35,6 +40,18 @@ export async function listCompanyOptionsAction(
 ): Promise<ActionResult<repo.CompanyOption[]>> {
   return officeAction("pgr.companies.options", ({ tenantId }) =>
     repo.listCompanyOptions(tenantId, module),
+  );
+}
+
+/**
+ * Seletor com busca (F8 · P11): empresas por razão social, nome fantasia ou CNPJ. Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchCompanyOptionsAction(
+  input: CompanyOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("pgr.companies.search_options", ({ tenantId }) =>
+    repo.searchCompanyOptions(tenantId, companyOptionsQuerySchema.parse(input)),
   );
 }
 

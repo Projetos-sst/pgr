@@ -3,7 +3,10 @@ import { toDocumentVersionHistory } from "@/shared/domains/documents/versions";
 const TODAY = "2026-09-16";
 const GROUP = "cccccccc-0000-0000-0000-00000000000a";
 
-function row(version: number, overrides: Partial<{ validUntil: string | null }> = {}) {
+function row(
+  version: number,
+  overrides: Partial<{ validUntil: string | null; status: "generating" | "ready" }> = {},
+) {
   return {
     id: `cccccccc-0000-0000-0000-00000000000${version}`,
     documentGroupId: GROUP,
@@ -13,6 +16,7 @@ function row(version: number, overrides: Partial<{ validUntil: string | null }> 
     sizeBytes: version * 100,
     folderId: null,
     validUntil: overrides.validUntil ?? null,
+    status: overrides.status ?? ("ready" as const),
     createdAt: new Date(`2026-09-0${version}T12:00:00.000Z`),
   };
 }
@@ -51,9 +55,22 @@ describe("toDocumentVersionHistory (#56)", () => {
       folderId: null,
       validUntil: "2026-09-01",
       validityStatus: "expired",
+      status: "ready",
       isCurrent: true,
     });
     expect(latest.createdAt).toBe("2026-09-02T12:00:00.000Z");
+  });
+
+  it("traz o status de cada versão (revisão P2-4: gerando ≠ disponível)", () => {
+    const history = toDocumentVersionHistory(
+      [row(1), row(2, { status: "generating" })],
+      2,
+      TODAY,
+    );
+    expect(history.map((v) => [v.version, v.status])).toEqual([
+      [2, "generating"],
+      [1, "ready"],
+    ]);
   });
 
   it("não altera o array de entrada", () => {

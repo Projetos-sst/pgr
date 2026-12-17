@@ -8,7 +8,9 @@ import {
 
 import Link from "next/link";
 
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import { PageHeader } from "../_ui/list";
+import { SectionLoadError } from "../_ui/section-load-error";
 import { EsocialIcon } from "./_components/esocial-icon";
 import { EsocialDashboardPanel } from "./_components/esocial-dashboard";
 import { EventsTable } from "./_components/events-table";
@@ -40,7 +42,6 @@ export default async function EsocialPage({
     listBatchesAction(),
     getEsocialDashboardAction(),
   ]);
-  const events = eventsResult.ok ? eventsResult.data.rows : [];
   const dashboard = dashboardResult.ok ? dashboardResult.data : null;
   const batches = batchesResult.ok
     ? batchesResult.data.map((b) => ({
@@ -50,6 +51,7 @@ export default async function EsocialPage({
         createdAt: b.createdAt.toISOString(),
       }))
     : [];
+  const retryHref = hrefWithParams("/esocial", sp);
 
   return (
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
@@ -79,7 +81,11 @@ export default async function EsocialPage({
         }
       />
 
-      {dashboard ? <EsocialDashboardPanel data={dashboard} /> : null}
+      {dashboard ? (
+        <EsocialDashboardPanel data={dashboard} />
+      ) : (
+        <SectionLoadError what="o painel do eSocial" retryHref={retryHref} />
+      )}
 
       <form
         action="/esocial"
@@ -127,7 +133,22 @@ export default async function EsocialPage({
         </button>
       </form>
 
-      <EventsTable events={events} batches={batches} />
+      {!eventsResult.ok ? (
+        // Erro ≠ vazio: sem isto a tabela dizia "Nenhum evento eSocial."
+        <ListErrorState
+          title="Não foi possível carregar os eventos do eSocial"
+          description="A leitura falhou; isso não quer dizer que não haja eventos registrados."
+          code={eventsResult.error.code}
+          retryHref={retryHref}
+        />
+      ) : (
+        <>
+          {!batchesResult.ok ? (
+            <SectionLoadError what="os lotes enviados" retryHref={retryHref} />
+          ) : null}
+          <EventsTable events={eventsResult.data.rows} batches={batches} />
+        </>
+      )}
     </div>
   );
 }

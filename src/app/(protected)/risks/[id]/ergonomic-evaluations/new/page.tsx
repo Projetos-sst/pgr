@@ -35,6 +35,7 @@ export default async function NewErgonomicEvaluationPage({
         riskId={riskId}
         initial={{ assessedAt: todayInSaoPaulo() }}
         campaigns={campaignsResult.ok ? campaignsResult.data : []}
+        campaignsFailed={!campaignsResult.ok}
         returnLabel={riskShortLabel(riskResult.data.description)}
       />
     </div>

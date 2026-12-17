@@ -1,6 +1,16 @@
 import "server-only";
 
-import { and, desc, eq, getTableColumns, ilike, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  ilike,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
 import type {
   WorkUnitValues,
@@ -9,6 +19,14 @@ import type {
 } from "@/shared/domains/pgr/work-units";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type WorkUnitOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { workUnits, type WorkUnit } from "../schema/work-units";
@@ -75,7 +93,7 @@ export async function listWorkUnits(
   if (params.status) filters.push(eq(workUnits.status, params.status));
   const search = params.search?.trim();
   if (search) {
-    const term = `%${search}%`;
+    const term = containsPattern(search);
     filters.push(
       or(
         ilike(workUnits.name, term),
@@ -105,6 +123,48 @@ export async function listWorkUnits(
       .where(where);
     return { rows, total };
   });
+}
+
+/**
+ * Seletor de unidade de obra com busca (F8 · P11): nome ou nº do contrato. `companyId` só
+ * restringe; sem ele (OS), a empresa vai na linha de apoio. Escopo do colaborador via RLS.
+ */
+export async function searchWorkUnitOptions(
+  orgId: string,
+  query: WorkUnitOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(workUnits.orgId, orgId)];
+  if (query.companyId) filters.push(eq(workUnits.companyId, query.companyId));
+  if (query.id) filters.push(eq(workUnits.id, query.id));
+  if (query.q) {
+    const term = containsPattern(query.q);
+    filters.push(or(ilike(workUnits.name, term), ilike(workUnits.contractNumber, term))!);
+  }
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: workUnits.id,
+        name: workUnits.name,
+        contractNumber: workUnits.contractNumber,
+        companyName: companies.razaoSocial,
+      })
+      .from(workUnits)
+      .innerJoin(
+        companies,
+        and(eq(companies.id, workUnits.companyId), eq(companies.orgId, orgId)),
+      )
+      .where(and(...filters))
+      .orderBy(asc(workUnits.name), asc(workUnits.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.name,
+    description: joinDescription(
+      row.contractNumber ? `Contrato ${row.contractNumber}` : null,
+      query.companyId ? null : row.companyName,
+    ),
+  }));
 }
 
 export async function getWorkUnitById(

@@ -58,14 +58,23 @@ function PlanCoverageBadge({ coverage }: { coverage: RiskPlanCoverage }) {
   );
 }
 
-/** Onde o usuário corrige a pendência; `null` quando o risco já está coberto. */
-function coverageFixLink(risk: ConsolidatedRisk): { href: string; label: string } | null {
+/**
+ * Onde o usuário corrige a pendência; `null` quando o risco já está coberto. A medida nova
+ * volta para o Inventário deste PGR depois de salva (G-17, `returnTo` validado na página
+ * da medida; a aba vem de `?tab=consolidated`).
+ */
+export function coverageFixLink(
+  risk: ConsolidatedRisk,
+  pgrId: string,
+): { href: string; label: string } | null {
   switch (risk.planCoverage) {
     case "not_assessed":
       return { href: `/risks/${risk.id}/assessments/new`, label: "Avaliar risco" };
     case "no_measure":
       return {
-        href: `/risks/${risk.id}/control-measures/new`,
+        href:
+          `/risks/${risk.id}/control-measures/new` +
+          `?returnTo=${encodeURIComponent(`/pgr/${pgrId}?tab=consolidated`)}`,
         label: "Cadastrar medida",
       };
     case "incomplete":
@@ -138,7 +147,7 @@ function getRiskBadge(riskLevel: number | null, result: string | null) {
 }
 
 /** Detalhe expandido do risco */
-function RiskDetailPanel({ risk }: { risk: ConsolidatedRisk }) {
+function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: string }) {
   const items: [string, string | null][] = [
     ["Perigo", risk.hazard],
     ["Fontes geradoras", risk.sources],
@@ -178,7 +187,7 @@ function RiskDetailPanel({ risk }: { risk: ConsolidatedRisk }) {
     ],
   ];
   const shown = items.filter(([, v]) => v && v !== "");
-  const fix = coverageFixLink(risk);
+  const fix = coverageFixLink(risk, pgrId);
 
   return (
     <div className="glass-panel my-2 flex flex-col gap-3 rounded-[14px] border border-black/5 bg-white/40 p-4">
@@ -381,11 +390,13 @@ function RiskDetailPanel({ risk }: { risk: ConsolidatedRisk }) {
 
 function RiskRow({
   risk,
+  pgrId,
   isEven,
   expanded,
   onToggle,
 }: {
   risk: ConsolidatedRisk;
+  pgrId: string;
   isEven: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -456,7 +467,7 @@ function RiskRow({
       {/* Painel expansível de detalhes */}
       {expanded ? (
         <div className="px-6 pb-4">
-          <RiskDetailPanel risk={risk} />
+          <RiskDetailPanel risk={risk} pgrId={pgrId} />
         </div>
       ) : null}
     </div>
@@ -465,10 +476,12 @@ function RiskRow({
 
 function GesBlock({
   ges,
+  pgrId,
   expandedMap,
   toggleExpand,
 }: {
   ges: ConsolidatedGes;
+  pgrId: string;
   expandedMap: Record<string, boolean>;
   toggleExpand: (id: string) => void;
 }) {
@@ -507,6 +520,7 @@ function GesBlock({
               <RiskRow
                 key={r.id}
                 risk={r}
+                pgrId={pgrId}
                 isEven={idx % 2 === 1}
                 expanded={Boolean(expandedMap[r.id])}
                 onToggle={() => toggleExpand(r.id)}
@@ -623,6 +637,7 @@ export function PgrConsolidatedTab({
           <GesBlock
             key={g.id}
             ges={g}
+            pgrId={consolidated.pgr.id}
             expandedMap={expandedMap}
             toggleExpand={toggleExpand}
           />

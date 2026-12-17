@@ -21,7 +21,7 @@ import {
   countWorkUnitDependents,
   deleteWorkUnit,
 } from "@/shared/db/repositories/work-units";
-import { getPendingItems } from "@/shared/db/repositories/pending-items";
+import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
 import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 import {
   createImmunizationRequirement,

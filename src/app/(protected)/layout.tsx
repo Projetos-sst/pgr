@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { NoTenantContextError, UnauthorizedError } from "@/shared/auth/errors";
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";
 import { getOwnAccessAreasAction } from "@/shared/server/actions/platform/access-scopes";
-import { getOnboardingProgressAction } from "@/shared/server/actions/platform/onboarding";
+import { loadOfficeTrailBadge } from "@/shared/server/platform/onboarding-progress";
 
 import { TenantSwitcher } from "../_components/tenant-switcher";
 import { UserProfilePill } from "./_components/user-profile-pill";
@@ -13,14 +13,16 @@ import { NavMenu } from "./_components/nav-menu";
 import { NotificationsBell } from "./_ui/notifications-bell";
 import { AppFooter } from "./_ui/app-footer";
 import { HeaderActions } from "./_components/header-actions";
+import { isOfficeRole } from "./_components/nav-config";
 
 export default async function ProtectedLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  let role: string;
   try {
-    await requireTenantContext();
+    ({ role } = await requireTenantContext());
   } catch (err) {
     if (err instanceof UnauthorizedError) {
       const h = await headers();
@@ -37,12 +39,17 @@ export default async function ProtectedLayout({
     throw err;
   }
 
-  // Badge da Trilha de Sucesso: some sozinha quando os passos reais forem
-  // concluídos (sem flag persistida — `client` role recebe `ok:false`, sem badge).
-  const onboarding = await getOnboardingProgressAction();
-  const showOnboardingBadge = onboarding.ok && !onboarding.data.allDone;
+  // Badge da Trilha de Sucesso (recorte Escritório, D-11): some sozinho quando o
+  // escritório tem o primeiro documento disponível — PGR publicado ou PCMSO assinado
+  // vigente (sem flag persistida; `client` recebe `ok:false`, sem badge). Roda em toda
+  // navegação: lê só isso (uma consulta), nunca o progresso inteiro da Trilha.
+  const badge = await loadOfficeTrailBadge();
+  const showOnboardingBadge = badge.ok && badge.data.show;
   const accessAreas = await getOwnAccessAreasAction();
   const areas = accessAreas.ok ? accessAreas.data : [];
+  // Header por papel (F8 · P8, G-03): Trilha, Pendências e o sino são do escritório; o
+  // `client` levaria 403 em todos. O papel vem da sessão, nunca de input.
+  const isOffice = isOfficeRole(role);
 
   return (
     <div className="flex flex-1 flex-col">
@@ -59,7 +66,7 @@ export default async function ProtectedLayout({
               PGR-e
             </span>
           </Link>
-          <NavMenu showOnboardingBadge={showOnboardingBadge} areas={areas} />
+          <NavMenu role={role} showOnboardingBadge={showOnboardingBadge} areas={areas} />
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           <div className="flex items-center gap-1">
@@ -85,11 +92,15 @@ export default async function ProtectedLayout({
             </svg>
             <TenantSwitcher />
           </div>
-          <div className="hidden items-center md:flex">
-            <HeaderActions showOnboardingBadge={showOnboardingBadge} />
-          </div>
-          <NotificationsBell />
-          <UserProfilePill />
+          {isOffice ? (
+            <>
+              <div className="hidden items-center md:flex">
+                <HeaderActions showOnboardingBadge={showOnboardingBadge} />
+              </div>
+              <NotificationsBell />
+            </>
+          ) : null}
+          <UserProfilePill role={role} />
         </div>
       </header>
       <main className="flex flex-1 flex-col">

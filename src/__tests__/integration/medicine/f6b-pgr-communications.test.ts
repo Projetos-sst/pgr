@@ -18,7 +18,7 @@ import {
   getActionPlanById,
 } from "@/shared/db/repositories/action-plans";
 import { deleteCompany } from "@/shared/db/repositories/companies";
-import { getPendingItems } from "@/shared/db/repositories/pending-items";
+import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
 import {
   createPgrCommunication,
   getPgrCommunication,

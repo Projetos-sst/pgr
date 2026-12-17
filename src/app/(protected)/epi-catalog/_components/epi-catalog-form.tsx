@@ -18,7 +18,12 @@ import {
   uploadEpiCatalogPhotoAction,
   getEpiCatalogPhotoUrlAction,
 } from "@/shared/server/actions/pgr/epi-catalog";
-import type { EpiCatalog, EpiCatalogInput } from "@/shared/domains/pgr/epi-catalog";
+import {
+  epiCatalogInputSchema,
+  type EpiCatalog,
+  type EpiCatalogInput,
+} from "@/shared/domains/pgr/epi-catalog";
+import type { CategoryType } from "@/shared/domains/pgr/validation";
 import { CaField } from "@/shared/integrations/caepi/client/ca-field";
 import type { CaFound } from "@/shared/integrations/caepi/client/use-caepi-validation";
 
@@ -28,6 +33,7 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -48,15 +54,21 @@ type CategoriesStatus = "idle" | "loading" | "loaded" | "error";
 /** Empresa para o select — tipo local (evita importar o repositório no client). */
 type CompanyPick = { id: string; razaoSocial: string };
 
-export function EpiCatalogForm({
+function EpiCatalogFormFields({
   item,
   companies = [],
+  initialCompanyId,
+  initialType,
 }: {
   item?: EpiCatalog;
   companies?: CompanyPick[];
+  /** Empresa pré-selecionada num item novo (já conferida contra a lista da sessão). */
+  initialCompanyId?: string;
+  /** Tipo pré-selecionado num item novo (ex.: "machine" vindo da inspeção, G-24). */
+  initialType?: CategoryType;
 }) {
   const router = useRouter();
-  const [type, setType] = useState<string>(item?.type ?? "");
+  const [type, setType] = useState<string>(item?.type ?? initialType ?? "");
   const [categoryId, setCategoryId] = useState<string>(item?.categoryId ?? "");
   // Controlados por causa do autofill do CAEPI (US1/012): `onFound` escreve
   // fabricante/norma/validade no estado; os quatro campos seguem editáveis.
@@ -251,7 +263,7 @@ export function EpiCatalogForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       {item?.createdBy ? (
         <p className="text-text-subtle text-xs">
@@ -263,7 +275,6 @@ export function EpiCatalogForm({
         <SelectField
           label="Tipo"
           name="type"
-          required
           value={type}
           onChange={handleTypeChange}
           options={TYPE_OPTIONS}
@@ -273,7 +284,6 @@ export function EpiCatalogForm({
           <SelectField
             label="Categoria"
             name="categoryId"
-            required
             value={categoryId}
             onChange={setCategoryId}
             options={categories}
@@ -327,7 +337,6 @@ export function EpiCatalogForm({
         <TextField
           label="Nome"
           name="name"
-          required
           isFullWidth
           placeholder="Ex.: Capacete de segurança aba frontal"
           defaultValue={item?.name}
@@ -397,7 +406,7 @@ export function EpiCatalogForm({
         <SelectField
           label="Empresa"
           name="companyId"
-          defaultValue={item?.companyId ?? ""}
+          defaultValue={item?.companyId ?? initialCompanyId ?? ""}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
           emptyLabel="— escritório (todas) —"
           error={errors.companyId}
@@ -459,5 +468,14 @@ export function EpiCatalogForm({
         />
       </FormActions>
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function EpiCatalogForm(props: Parameters<typeof EpiCatalogFormFields>[0]) {
+  return (
+    <RequiredFields schema={epiCatalogInputSchema}>
+      <EpiCatalogFormFields {...props} />
+    </RequiredFields>
   );
 }

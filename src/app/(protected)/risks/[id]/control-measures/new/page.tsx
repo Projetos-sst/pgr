@@ -7,6 +7,7 @@ import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk
 import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
 
 import { PageHeader } from "../../../../_ui/list";
+import { safeReturnTo } from "../../../../_ui/safe-return-to";
 import { ControlMeasureForm } from "../_components/control-measure-form";
 import { RiskContext } from "../_components/risk-context";
 
@@ -14,11 +15,15 @@ export const dynamic = "force-dynamic";
 
 export default async function NewControlMeasurePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id: riskId } = await params;
+  const [{ id: riskId }, sp] = await Promise.all([params, searchParams]);
+  // Vindo do PGR (G-17): salvar (ou cancelar) volta para lá. Só caminho interno.
+  const returnTo = safeReturnTo(sp.returnTo);
 
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();
@@ -37,7 +42,7 @@ export default async function NewControlMeasurePage({
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref={`/risks/${riskId}`}
+        backHref={returnTo ?? `/risks/${riskId}`}
         title="Nova medida de controle"
         description={riskResult.data.description}
       />
@@ -47,6 +52,7 @@ export default async function NewControlMeasurePage({
         initial={{ applicable: false }}
         employees={employees}
         riskClassification={riskClassification}
+        returnTo={returnTo}
       />
     </div>
   );

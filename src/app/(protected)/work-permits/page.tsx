@@ -4,8 +4,10 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
 import { listWorkPermitsAction } from "@/shared/server/actions/work-permits/work-permits";
 
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import {
   EmptyState,
+  EmptyStateLink,
   PageHeader,
   Pagination,
   PrimaryLink,
@@ -45,8 +47,18 @@ export default async function PermissoesTrabalhoPage({
         defaultValue={sp.search}
       />
 
-      {rows.length === 0 ? (
-        <EmptyState message="Nenhuma permissão de trabalho." />
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as permissões de trabalho"
+          description="A leitura falhou; isso não quer dizer que não haja permissões registradas."
+          code={result.error.code}
+          retryHref={hrefWithParams("/work-permits", sp)}
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          message="Nenhuma permissão de trabalho."
+          action={<EmptyStateLink href="/work-permits/new">Nova PT</EmptyStateLink>}
+        />
       ) : (
         <Table headers={["Número", "Tipo", "Empresa", "Validade", "Status", ""]}>
           {rows.map((row) => (

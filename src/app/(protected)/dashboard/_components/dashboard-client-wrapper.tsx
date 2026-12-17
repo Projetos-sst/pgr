@@ -1,10 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 
-import { withBarPercents } from "@/shared/domains/platform/dashboard";
+import { isDashboardEmpty, withBarPercents } from "@/shared/domains/platform/dashboard";
 import type { DashboardSummary } from "@/shared/domains/platform/dashboard";
 import type { ActionResult } from "@/shared/server/result";
+
+import { ListErrorState } from "../../_ui/list-error-state";
 
 import { CustomizeViewModal, useDashboardViewConfig } from "./customize-view-modal";
 import {
@@ -29,23 +32,12 @@ export function DashboardClientWrapper({
 
   if (!result.ok) {
     return (
-      <div className="glass-card flex flex-col items-center justify-center p-12 text-center text-sm text-[#8c91a8]">
-        <svg
-          width="32"
-          height="32"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          className="mb-2 text-red-500"
-          aria-hidden="true"
-        >
-          <circle cx="12" cy="12" r="10" />
-          <line x1="12" y1="8" x2="12" y2="12" />
-          <line x1="12" y1="16" x2="12.01" y2="16" />
-        </svg>
-        Não foi possível carregar os indicadores no momento.
-      </div>
+      <ListErrorState
+        code={result.error.code}
+        title="Não foi possível carregar os indicadores"
+        description="Isso não significa que os indicadores estejam zerados. Tente novamente."
+        retryHref="/dashboard"
+      />
     );
   }
 
@@ -93,6 +85,29 @@ export function DashboardClientWrapper({
           </button>
         </div>
       </header>
+
+      {isDashboardEmpty(data.kpis) ? (
+        <section
+          aria-labelledby="dashboard-trail-cta"
+          className="glass-card flex flex-col gap-3 rounded-[20px] p-6 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div>
+            <h2 id="dashboard-trail-cta" className="text-text text-base font-extrabold">
+              Ainda não há cadastros para mostrar aqui
+            </h2>
+            <p className="text-text-muted mt-1 text-sm">
+              A Trilha de Sucesso mostra o primeiro passo: cadastrar a empresa-cliente e
+              seguir a cadeia do PGR.
+            </p>
+          </div>
+          <Link
+            href="/getting-started"
+            className="btn-primary rounded-card shadow-primary inline-flex w-fit shrink-0 items-center px-4 py-2.5 text-sm font-bold"
+          >
+            Abrir a Trilha de Sucesso →
+          </Link>
+        </section>
+      ) : null}
 
       {/* Top 4 KPI Cards Grid */}
       {config.kpis ? (

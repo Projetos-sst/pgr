@@ -26,7 +26,7 @@ import { deleteCompany } from "@/shared/db/repositories/companies";
 import { deleteGes } from "@/shared/db/repositories/ges";
 import { deleteJobRole } from "@/shared/db/repositories/job-roles";
 import { loadPendingSources } from "@/shared/db/repositories/pcmso-action-schedule-facts";
-import { getPendingItems } from "@/shared/db/repositories/pending-items";
+import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
 import { updateEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import {
   listAssignmentChanges,

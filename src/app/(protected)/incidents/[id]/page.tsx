@@ -27,6 +27,7 @@ import { PageHeader } from "../../_ui/list";
 import { DeleteIncident } from "../_components/delete-incident";
 import { IncidentDetailTabs } from "../_components/incident-detail-tabs";
 import { IncidentStatusActions } from "../_components/incident-status-actions";
+import { SectionLoadError } from "../../_ui/section-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -137,7 +138,7 @@ export default async function IncidentDetailPage({
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-text text-sm font-semibold">
-            Planos de ação vinculados ({plans.length})
+            Planos de ação vinculados{plansResult.ok ? ` (${plans.length})` : ""}
           </h2>
           <div className="flex gap-2">
             <Link
@@ -154,7 +155,12 @@ export default async function IncidentDetailPage({
             </Link>
           </div>
         </div>
-        {plans.length === 0 ? (
+        {!plansResult.ok ? (
+          <SectionLoadError
+            what="os planos de ação vinculados"
+            retryHref={`/incidents/${id}`}
+          />
+        ) : plans.length === 0 ? (
           <p className="text-text-subtle text-sm">Nenhum plano vinculado.</p>
         ) : (
           <ul className="flex flex-col gap-2">

@@ -1,11 +1,12 @@
 import type { NextRequest } from "next/server";
 
 import { restHandler } from "@/shared/api/rest";
-import * as repo from "@/shared/db/repositories/pending-items";
+import { getPendingItems } from "@/shared/server/platform/pending-items-core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+/** Mesmo núcleo de `getPendingItemsAction`: grupos legados + `providers[]` (F8 · P9). */
 export function GET(req: NextRequest) {
-  return restHandler(req, ({ tenantId }) => repo.getPendingItems(tenantId));
+  return restHandler(req, getPendingItems);
 }

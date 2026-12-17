@@ -4,9 +4,18 @@ import { join } from "node:path";
 import {
   allNavHrefs,
   groupHrefs,
+  homeHrefFor,
+  isOfficeRole,
   NAV,
   visibleNav,
 } from "@/app/(protected)/_components/nav-config";
+import { OFFICE_STAFF_ROLES } from "@/shared/auth/require-office-staff";
+import { ACCESS_AREAS } from "@/shared/domains/platform/access-scopes";
+
+// `require-office-staff` só é importado pela constante; a cadeia da sessão não roda aqui.
+jest.mock("@/shared/auth/require-tenant-context", () => ({
+  requireTenantContext: jest.fn(),
+}));
 
 const PROTECTED_DIR = join(process.cwd(), "src", "app", "(protected)");
 
@@ -87,12 +96,17 @@ describe("mapa de menus (NOB-172, SEG-06)", () => {
     expect(groupHrefs("Qualidade")).toEqual(["/documents", "/retention"]);
   });
 
-  it("mostra o menu inteiro para quem tem as duas áreas (NOB-175)", () => {
-    expect(visibleNav(["safety", "health"])).toEqual(NAV);
+  it("mostra ao escritório o menu inteiro, menos o início do cliente (NOB-175, P8)", () => {
+    const officeNav = NAV.filter(
+      (entry) => entry.kind !== "link" || entry.href !== "/welcome",
+    );
+
+    expect(visibleNav(["safety", "health"], "owner")).toEqual(officeNav);
+    expect(visibleNav(["safety", "health"], "collaborator")).toEqual(officeNav);
   });
 
   it("esconde Gestão de Segurança e o PGR de quem só tem a área de Saúde", () => {
-    const nav = visibleNav(["health"]);
+    const nav = visibleNav(["health"], "collaborator");
     const hrefs = allNavHrefs(nav);
 
     expect(nav.map((entry) => entry.label)).not.toContain("Gestão de Segurança");
@@ -104,7 +118,7 @@ describe("mapa de menus (NOB-172, SEG-06)", () => {
   });
 
   it("esconde Medicina do Trabalho de quem só tem a área de Segurança", () => {
-    const nav = visibleNav(["safety"]);
+    const nav = visibleNav(["safety"], "collaborator");
     const hrefs = allNavHrefs(nav);
 
     expect(nav.map((entry) => entry.label)).not.toContain("Medicina do Trabalho");
@@ -117,16 +131,76 @@ describe("mapa de menus (NOB-172, SEG-06)", () => {
   });
 
   it("sem área nenhuma deixa só o que não pertence a uma área", () => {
-    expect(visibleNav([]).map((entry) => entry.label)).toEqual([
+    expect(visibleNav([], "collaborator").map((entry) => entry.label)).toEqual([
       "Dashboard",
       "Módulos",
       "Cadastro",
       "Qualidade",
     ]);
-    expect(allNavHrefs(visibleNav([]))).not.toContain("/pgr");
+    expect(allNavHrefs(visibleNav([], "collaborator"))).not.toContain("/pgr");
   });
 
   it("mantém a identidade profissional na Medicina do Trabalho", () => {
     expect(groupHrefs("Medicina do Trabalho")).toContain("/professional-identity");
+  });
+});
+
+describe("menu por papel (F8 · P8, G-01)", () => {
+  it("o client vê só o início, as autorizações de riscos e a identidade profissional", () => {
+    expect(allNavHrefs(visibleNav(ACCESS_AREAS, "client"))).toEqual([
+      "/welcome",
+      "/risk-authorizations",
+      "/professional-identity",
+    ]);
+  });
+
+  it("o client não vê Dashboard nem nenhum grupo do escritório", () => {
+    const labels = visibleNav(ACCESS_AREAS, "client").map((entry) => entry.label);
+
+    expect(labels).toEqual(["Boas-vindas", "Medicina do Trabalho"]);
+  });
+
+  it("papel desconhecido cai no menu do client (menor privilégio)", () => {
+    expect(visibleNav(ACCESS_AREAS, "org:guest")).toEqual(
+      visibleNav(ACCESS_AREAS, "client"),
+    );
+  });
+
+  it("o escritório não recebe o atalho de início do client", () => {
+    expect(allNavHrefs(visibleNav(ACCESS_AREAS, "owner"))).not.toContain("/welcome");
+  });
+
+  it("trata como escritório exatamente os papéis que requireOfficeStaff admite", () => {
+    for (const role of ["owner", "collaborator", "client", "org:admin", ""]) {
+      expect(isOfficeRole(role)).toBe(OFFICE_STAFF_ROLES.has(role));
+    }
+  });
+
+  it("manda o client para /welcome e o escritório para /dashboard (G-02)", () => {
+    expect(homeHrefFor("client")).toBe("/welcome");
+    expect(homeHrefFor(null)).toBe("/welcome");
+    expect(homeHrefFor("owner")).toBe("/dashboard");
+    expect(homeHrefFor("collaborator")).toBe("/dashboard");
+  });
+});
+
+describe("nomes únicos (F8 · P8, G-37)", () => {
+  it("dá o mesmo rótulo a um destino repetido em mais de um menu", () => {
+    const labelsByHref = new Map<string, Set<string>>();
+    const add = (href: string, label: string) =>
+      labelsByHref.set(href, (labelsByHref.get(href) ?? new Set()).add(label));
+    for (const entry of NAV) {
+      if (entry.kind === "link") {
+        add(entry.href, entry.label);
+        continue;
+      }
+      for (const item of entry.items) {
+        if (item.href) add(item.href, item.label);
+        for (const child of item.children ?? []) add(child.href, child.label);
+      }
+    }
+
+    const divergent = [...labelsByHref].filter(([, labels]) => labels.size > 1);
+    expect(divergent).toEqual([]);
   });
 });

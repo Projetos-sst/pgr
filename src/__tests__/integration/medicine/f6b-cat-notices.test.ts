@@ -16,7 +16,7 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { deleteAccident } from "@/shared/db/repositories/accidents";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
-import { getPendingItems } from "@/shared/db/repositories/pending-items";
+import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
 import {
   createCatNotice,
   getCatNotice,

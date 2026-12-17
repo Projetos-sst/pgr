@@ -10,6 +10,7 @@ import {
 
 import { PageHeader } from "../../../_ui/list";
 import { IncidentForm } from "../../_components/incident-form";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,12 @@ export default async function EditIncidentPage({
         backHref="/incidents"
         title="Editar incidente/acidente"
         description="Estados terminais não podem ser editados."
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesResult],
+          ["os funcionários", employeesResult],
+        ]}
       />
       <IncidentForm
         id={id}

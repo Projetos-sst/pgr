@@ -10,7 +10,8 @@ import {
   summarizeErgonomicDimensions,
 } from "@/shared/domains/pgr/ergonomics";
 
-import { EmptyState, PageHeader } from "../../../_ui/list";
+import { hrefWithParams, ListErrorState } from "../../../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../../../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -73,9 +74,24 @@ export default async function ErgonomicEvaluationsPage({
           <ToolbarButton href={`${basePath}/new`}>Nova avaliação</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState message="Sem avaliação ergonômica registrada. Crie a primeira avaliação deste risco." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as avaliações ergonômicas"
+              description="A leitura falhou; isso não quer dizer que não haja avaliações registradas."
+              code={result.error.code}
+              retryHref={hrefWithParams(basePath, sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              message="Sem avaliação ergonômica registrada. Crie a primeira avaliação deste risco."
+              action={
+                <EmptyStateLink href={`${basePath}/new`}>Nova avaliação</EmptyStateLink>
+              }
+            />
           </div>
         ) : (
           <>

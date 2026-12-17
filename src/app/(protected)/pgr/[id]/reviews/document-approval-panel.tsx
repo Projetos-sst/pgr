@@ -10,8 +10,10 @@ import {
   type getDocumentApprovalAction,
 } from "@/shared/server/actions/pgr/document-approval";
 import type { ApprovalStatus, FinalIssue } from "@/shared/domains/pgr/document-approval";
+import { pgrFinalIssueLifecycle } from "@/shared/domains/documents/lifecycle";
 import type { ActionResult } from "@/shared/server/result";
 import { DownloadDocumentButton } from "../../../documents/_components/download-document-button";
+import { DocumentTimeline } from "../../../_ui/document-timeline";
 import {
   FormError,
   SelectField,
@@ -37,11 +39,6 @@ const STATUS_LABEL: Record<ApprovalStatus, string> = {
   approved: "Aprovado pelo revisor para a versão atual dos dados e do modelo.",
   stale:
     "Os dados ou o modelo mudaram depois do parecer. A nova versão precisa de revisão.",
-};
-const ISSUE_LABEL: Record<FinalIssue["status"], string> = {
-  current: "Vigente",
-  superseded: "Substituída por emissão posterior",
-  cancelled: "Cancelada",
 };
 const REGISTRATION_OPTIONS = [
   { value: "registered", label: "Possui registro profissional" },
@@ -186,7 +183,8 @@ function AssignmentForm({
   );
 }
 
-function IssueItem({
+/** Autoria, hashes, cancelamento e ações de uma emissão final (evento da linha do tempo). */
+function IssueDetails({
   pgrId,
   issue,
   canCancel,
@@ -198,10 +196,7 @@ function IssueItem({
   nameOf: (userId: string | null) => string;
 }) {
   return (
-    <li className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
-      <p className="font-semibold">
-        Emissão final de {when(issue.issuedAt)} · {ISSUE_LABEL[issue.status]}
-      </p>
+    <div className="flex flex-col gap-2">
       <p>
         Elaborador: {nameOf(issue.authorUserId)} · Revisor:{" "}
         {issue.reviewerIdentity?.fullName ?? nameOf(issue.reviewerUserId)} · Emitido por:{" "}
@@ -213,7 +208,7 @@ function IssueItem({
       </p>
       {issue.cancellation ? (
         <p>
-          Cancelada por {nameOf(issue.cancellation.actor)} em{" "}
+          Cancelamento por {nameOf(issue.cancellation.actor)} em{" "}
           {when(issue.cancellation.cancelledAt)}: {issue.cancellation.reason}
         </p>
       ) : null}
@@ -228,7 +223,7 @@ function IssueItem({
           <TextField name="reason" label="Motivo do cancelamento" required isFullWidth />
         </ActionForm>
       ) : null}
-    </li>
+    </div>
   );
 }
 
@@ -319,17 +314,25 @@ export function DocumentApprovalPanel({
         </ActionForm>
       ) : null}
       {view.issues.length > 0 ? (
-        <ul className="flex flex-col gap-3">
-          {view.issues.map((issue) => (
-            <IssueItem
-              key={issue.id}
-              pgrId={pgrId}
-              issue={issue}
-              canCancel={permissions.canCancelIssue}
-              nameOf={nameOf}
-            />
-          ))}
-        </ul>
+        // Emissões já persistidas, da mais nova para a mais antiga (`listFinalIssues`). A atual
+        // não tem estado próprio no §7.3; as outras: Substituído ou Histórico · cancelado.
+        <DocumentTimeline
+          label="Emissões finais deste PGR"
+          events={view.issues.map((issue) => ({
+            id: issue.id,
+            when: when(issue.issuedAt),
+            title: issue.status === "current" ? "Emissão final atual" : "Emissão final",
+            lifecycle: pgrFinalIssueLifecycle(issue.status),
+            children: (
+              <IssueDetails
+                pgrId={pgrId}
+                issue={issue}
+                canCancel={permissions.canCancelIssue}
+                nameOf={nameOf}
+              />
+            ),
+          }))}
+        />
       ) : null}
     </section>
   );

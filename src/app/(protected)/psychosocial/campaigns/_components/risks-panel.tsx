@@ -14,10 +14,13 @@ type Option = { value: string; label: string };
 export function RisksPanel({
   campaignId,
   risks,
+  risksFailed = false,
   gesOptions,
 }: {
   campaignId: string;
   risks: PsychosocialRisk[];
+  /** A leitura dos riscos falhou (a página avisa): sem o texto de "nenhum risco". */
+  risksFailed?: boolean;
   gesOptions: Option[];
 }) {
   const router = useRouter();
@@ -67,7 +70,7 @@ export function RisksPanel({
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
 
-      {risks.length === 0 ? (
+      {risksFailed ? null : risks.length === 0 ? (
         <p className="text-text-subtle text-sm">
           Nenhum risco derivado ainda. Rode a derivação após coletar respostas.
         </p>

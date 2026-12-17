@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
 import type {
   CompanyValues,
@@ -9,6 +9,14 @@ import type {
 } from "@/shared/domains/pgr/companies";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type CompanyOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { withOrg } from "../with-org";
 import { companies, type Company } from "../schema";
@@ -93,7 +101,7 @@ export async function listCompanies(
   if (selectedModule)
     filters.push(companyModuleScope(companies.orgId, companies.id, selectedModule));
   if (search) {
-    const term = `%${search}%`;
+    const term = containsPattern(search);
     filters.push(
       or(
         ilike(companies.razaoSocial, term),
@@ -189,6 +197,53 @@ export async function listCompanyOptions(
       )
       .orderBy(companies.razaoSocial),
   );
+}
+
+/**
+ * Seletor de empresa com busca (F8 · P11): razão social, nome fantasia ou CNPJ, no máximo
+ * `SELECT_OPTIONS_LIMIT` + `hasMore`. `module` só restringe às empresas com o serviço; o
+ * escopo do colaborador vem da RLS (`app.current_actor`), como na listagem.
+ */
+export async function searchCompanyOptions(
+  orgId: string,
+  query: CompanyOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(companies.orgId, orgId)];
+  if (query.module)
+    filters.push(companyModuleScope(companies.orgId, companies.id, query.module));
+  if (query.id) filters.push(eq(companies.id, query.id));
+  if (query.q) {
+    const term = containsPattern(query.q);
+    filters.push(
+      or(
+        ilike(companies.razaoSocial, term),
+        ilike(companies.nomeFantasia, term),
+        ilike(companies.cnpj, term),
+      )!,
+    );
+  }
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: companies.id,
+        razaoSocial: companies.razaoSocial,
+        nomeFantasia: companies.nomeFantasia,
+        city: companies.city,
+        state: companies.state,
+      })
+      .from(companies)
+      .where(and(...filters))
+      .orderBy(asc(companies.razaoSocial), asc(companies.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.razaoSocial,
+    description: joinDescription(
+      row.nomeFantasia,
+      row.city && row.state ? `${row.city}/${row.state}` : row.city,
+    ),
+  }));
 }
 
 export async function getCompanyById(orgId: string, id: string): Promise<Company | null> {

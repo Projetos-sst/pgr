@@ -19,6 +19,14 @@ export type DashboardKpis = {
   pgrs: number;
 };
 
+/**
+ * Organização sem nenhum cadastro da cadeia do PGR (todos os KPIs núcleo em 0): o
+ * dashboard não tem o que mostrar e aponta para a Trilha de Sucesso (F8 · G-35).
+ */
+export function isDashboardEmpty(kpis: DashboardKpis): boolean {
+  return Object.values(kpis).every((count) => count === 0);
+}
+
 export type DashboardPending = {
   pgrsExpired: number;
   controlsOverdue: number;

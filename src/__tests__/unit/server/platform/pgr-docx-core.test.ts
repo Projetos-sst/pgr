@@ -40,6 +40,11 @@ jest.mock("@/shared/db/repositories/pgr-generation-snapshot", () => ({
     return consolidated && extras ? { consolidated, extras, methodology } : null;
   },
 }));
+// `pgr-readiness-core` (importado pelo `pgrSnapshotHash`) lê a empresa do PGR para os links das
+// pendências (revisão P2-3 da P7); a geração não usa essa leitura.
+jest.mock("@/shared/db/repositories/pgr", () => ({
+  getPgrById: jest.fn().mockResolvedValue(null),
+}));
 jest.mock("@/shared/db/repositories/pgr-document-approvals", () => ({
   listApprovalEvents: jest.fn().mockResolvedValue([]),
 }));

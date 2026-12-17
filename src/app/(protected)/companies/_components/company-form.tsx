@@ -22,6 +22,7 @@ import {
   type CompanyRegistrationType,
 } from "@/shared/domains/pgr/company-registration";
 import { useCnpjLookup } from "@/shared/integrations/client/use-cnpj-lookup";
+import { companyInputSchema } from "@/shared/domains/pgr/companies";
 
 import {
   CancelLink,
@@ -29,11 +30,13 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
 } from "../../_ui/form";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { companyAfterSave } from "../../_ui/after-save";
 
 const RISK_GRADE_OPTIONS = [1, 2, 3, 4].map((n) => ({
   value: String(n),
@@ -101,13 +104,19 @@ function addressFrom(company?: Company): AddressValue {
   };
 }
 
-export function CompanyForm({
+function CompanyFormFields({
   company,
   logoUrl = null,
+  onboarding = false,
+  returnTo = null,
 }: {
   company?: Company;
   /** URL assinada do logo já persistido (calculada no server, ver edit/page.tsx). */
   logoUrl?: string | null;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
+  onboarding?: boolean;
+  /** Destino depois de salvar a edição (já validado por `safeReturnTo` na página). */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -200,7 +209,14 @@ export function CompanyForm({
         ? await updateCompanyAction(company.id, input)
         : await createCompanyAction(input);
       if (result.ok) {
-        router.push("/companies");
+        router.push(
+          companyAfterSave({
+            mode: company ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+            returnTo,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -211,13 +227,12 @@ export function CompanyForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação">
         <TextField
           label="Razão social"
           name="razaoSocial"
-          required
           isFullWidth
           value={fields.razaoSocial}
           onChange={setField("razaoSocial")}
@@ -283,7 +298,6 @@ export function CompanyForm({
         <SelectField
           label="Grau de Risco (NR-04)"
           name="riskGrade"
-          required
           defaultValue={company?.riskGrade != null ? String(company.riskGrade) : ""}
           options={RISK_GRADE_OPTIONS}
           error={errors.riskGrade}
@@ -421,4 +435,13 @@ function CnpjStatus({
     );
   }
   return null;
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function CompanyForm(props: Parameters<typeof CompanyFormFields>[0]) {
+  return (
+    <RequiredFields schema={companyInputSchema}>
+      <CompanyFormFields {...props} />
+    </RequiredFields>
+  );
 }

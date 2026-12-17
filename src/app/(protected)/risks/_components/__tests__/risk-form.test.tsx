@@ -5,10 +5,13 @@ jest.mock("@/shared/server/actions/pgr/risks", () => ({
   createRiskAction: jest.fn(),
   updateRiskAction: jest.fn(),
 }));
+// F8 · P11: obra e GES são Combobox com busca no servidor.
 jest.mock("@/shared/server/actions/pgr/work-units", () => ({
-  listWorkUnitsAction: jest.fn(),
+  searchWorkUnitOptionsAction: jest.fn(),
 }));
-jest.mock("@/shared/server/actions/pgr/ges", () => ({ listGesAction: jest.fn() }));
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  searchGesOptionsAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ai-risk-suggestion", () => ({
   fillRisk: jest.fn(),
 }));

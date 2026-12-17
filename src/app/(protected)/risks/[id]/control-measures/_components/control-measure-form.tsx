@@ -33,6 +33,7 @@ import {
   TextAreaField,
   TextField,
 } from "../../../../_ui/form";
+import { controlMeasureAfterSave } from "../../../../_ui/after-save";
 
 const CONTROL_LEVEL_OPTIONS = controlLevelSchema.options.map((v) => ({
   value: v,
@@ -67,6 +68,7 @@ export function ControlMeasureForm({
   employees,
   lockLevel = false,
   riskClassification = null,
+  returnTo = null,
 }: {
   riskId: string;
   measureId?: string;
@@ -75,6 +77,8 @@ export function ControlMeasureForm({
   lockLevel?: boolean;
   /** Classificação vigente do risco (`null` = sem avaliação) — define se prazo/responsável são exigidos. */
   riskClassification?: RiskClassification | null;
+  /** Caminho interno já validado (`safeReturnTo`) de quem pediu a medida (ex.: o PGR). */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -147,7 +151,7 @@ export function ControlMeasureForm({
         ? await updateControlMeasureAction(riskId, measureId, input)
         : await createControlMeasureAction(riskId, input);
       if (result.ok) {
-        router.push(`/risks/${riskId}/control-measures`);
+        router.push(controlMeasureAfterSave({ riskId, returnTo }));
         router.refresh();
         return;
       }
@@ -157,7 +161,7 @@ export function ControlMeasureForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-[22px]">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Medida de controle (NR-01)">
         <SelectField
@@ -320,7 +324,7 @@ export function ControlMeasureForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href={`/risks/${riskId}/control-measures`} />
+        <CancelLink href={returnTo ?? `/risks/${riskId}/control-measures`} />
         <SubmitButton
           pending={pending}
           label={measureId ? "Salvar alterações" : "Criar medida"}
