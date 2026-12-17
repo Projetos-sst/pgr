@@ -63,11 +63,16 @@ export async function processPdfBatchJob(job: Job): Promise<ProcessResult> {
   };
 }
 
-export async function discardPdfBatchDocument(job: Job): Promise<void> {
+/**
+ * Retorna `false` quando nada foi apagado. A RLS do vínculo (0126) esconde a linha se o serviço
+ * da empresa estiver desligado: ela fica em `generating` até o serviço voltar, e o worker
+ * registra `discard_skipped` em vez de seguir em silêncio.
+ */
+export async function discardPdfBatchDocument(job: Job): Promise<boolean> {
   const parsed = pdfBatchPayloadSchema.safeParse(job.payload);
-  if (!parsed.success) return;
-  await withOrg(job.orgId, async (tx) => {
-    await tx
+  if (!parsed.success) return false;
+  return withOrg(job.orgId, async (tx) => {
+    const deleted = await tx
       .delete(documents)
       .where(
         and(
@@ -75,6 +80,8 @@ export async function discardPdfBatchDocument(job: Job): Promise<void> {
           eq(documents.id, parsed.data.documentId),
           eq(documents.status, "generating"),
         ),
-      );
+      )
+      .returning({ id: documents.id });
+    return deleted.length > 0;
   });
 }

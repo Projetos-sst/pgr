@@ -35,6 +35,7 @@ import {
   type CompanyModule,
 } from "@/shared/domains/platform/company-modules";
 import { companyModuleScope } from "../schema/module-policy";
+import { companyModuleEvents, companyModules } from "../schema/company-modules";
 
 export type ListCompaniesParams = PageParams & {
   module?: CompanyModule;
@@ -260,9 +261,17 @@ export async function getCompanyById(orgId: string, id: string): Promise<Company
   });
 }
 
+/** Serviços habilitados no próprio cadastro (só owner; o core confere o papel e o banco também). */
+export type InitialModuleActivation = {
+  actor: string;
+  modules: CompanyModule[];
+  reason: string;
+};
+
 export async function createCompany(
   orgId: string,
   input: CompanyValues,
+  activation?: InitialModuleActivation,
 ): Promise<Company> {
   return auditedTenantWrite(orgId, "pgr.companies.write_rejected", () =>
     withOrg(orgId, async (tx) => {
@@ -270,6 +279,32 @@ export async function createCompany(
         .insert(companies)
         .values({ orgId, ...toCompanyColumns(input, "create") })
         .returning();
+      if (activation?.modules.length) {
+        // Mesma transação da empresa: falha nos serviços ou no histórico desfaz o cadastro.
+        // O ator vai explícito, como em `setCompanyModule` (policies de owner e `changed_by`).
+        await tx.execute(
+          sql`select set_config('app.current_actor', ${activation.actor}, true)`,
+        );
+        await tx.insert(companyModules).values(
+          activation.modules.map((module) => ({
+            orgId,
+            companyId: row.id,
+            module,
+            enabled: true,
+          })),
+        );
+        await tx.insert(companyModuleEvents).values(
+          activation.modules.map((module) => ({
+            orgId,
+            companyId: row.id,
+            module,
+            previousEnabled: false,
+            enabled: true,
+            changedBy: activation.actor,
+            reason: activation.reason,
+          })),
+        );
+      }
       return row;
     }),
   );
