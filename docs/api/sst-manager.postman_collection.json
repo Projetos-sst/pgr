@@ -17317,8 +17317,9 @@
           }
         },
         {
-          "name": "POST /risk-audits/:id/suggest-action-plan (IA; 200; 402 QUOTA / 502 AI_UNAVAILABLE)",
+          "name": "POST /risk-audits/:id/suggest-action-plan (IA; 200; 402 QUOTA / 422 AI_SUGGESTION_NOT_ALLOWED / 502 AI_UNAVAILABLE)",
           "request": {
+            "description": "Só para auditoria de origem risco. Origem incidente/acidente (dado de saúde P0), medida de controle ou comunicação da Medicina → 422 AI_SUGGESTION_NOT_ALLOWED, sem chamar o LLM e sem consumir cota (revisão F12R).",
             "method": "POST",
             "header": [
               {
