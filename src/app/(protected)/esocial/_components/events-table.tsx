@@ -23,7 +23,6 @@ import {
   GridRow,
   ListCard,
   StatusBadge,
-  type StatusTone,
 } from "../../_ui/data-list";
 
 type BatchRow = {
@@ -36,15 +35,6 @@ type BatchRow = {
 // Colunas do redesign (#217): Evento · Descrição · Funcionário · Data Envio ·
 // Protocolo · Status · Opções (+ checkbox de seleção para o lote).
 const TEMPLATE = "44px 0.9fr 1.7fr 1.2fr 1fr 1.1fr 1fr 84px";
-
-const STATUS_TONE: Record<string, StatusTone> = {
-  draft: "neutral",
-  pending: "amber",
-  sent: "indigo",
-  accepted: "green",
-  rejected: "red",
-  error: "red",
-};
 
 export function EventsTable({
   events,
@@ -198,9 +188,7 @@ export function EventsTable({
                   {e.protocolNumber ?? "—"}
                 </Cell>
                 <Cell>
-                  <StatusBadge tone={STATUS_TONE[e.status] ?? "neutral"}>
-                    {e.statusLabel}
-                  </StatusBadge>
+                  <StatusBadge tone={e.statusTone}>{e.statusLabel}</StatusBadge>
                 </Cell>
                 <Cell align="right">
                   <span className="flex justify-end">

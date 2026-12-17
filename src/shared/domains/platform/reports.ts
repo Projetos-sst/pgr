@@ -1,4 +1,7 @@
-import type { EventListItem } from "@/shared/domains/esocial/events";
+import {
+  esocialEventStatusView,
+  type EventListItem,
+} from "@/shared/domains/esocial/events";
 
 import type { DashboardSummary } from "./dashboard";
 import { ONBOARDING_STEPS } from "./onboarding";
@@ -116,7 +119,10 @@ export function buildEsocialEventsHtml(
   events: EventListItem[],
   generatedAt: string,
 ): string {
-  const summary = countBy(events.map((e) => e.statusLabel));
+  // Rótulo honesto (revisão F12R): o PDF vai ao cliente; nunca "Aceito"/"Enviado" sem
+  // transmissão. Derivado de status + protocolo, sem confiar no `statusLabel` recebido.
+  const labelOf = (e: EventListItem) => esocialEventStatusView(e).label;
+  const summary = countBy(events.map(labelOf));
   const summaryRows = summary
     .map((s) => `<tr><td>${escapeHtml(s.label)}</td><td>${s.count}</td></tr>`)
     .join("");
@@ -124,7 +130,7 @@ export function buildEsocialEventsHtml(
     .map(
       (e) => `<tr>
         <td>${escapeHtml(e.eventTypeLabel)}</td>
-        <td>${escapeHtml(e.statusLabel)}</td>
+        <td>${escapeHtml(labelOf(e))}</td>
         <td>${e.referenceId ? escapeHtml(e.referenceId) : "—"}</td>
         <td>${e.batchId ? escapeHtml(e.batchId) : "—"}</td>
         <td>${escapeHtml(e.createdAt.slice(0, 10))}</td>

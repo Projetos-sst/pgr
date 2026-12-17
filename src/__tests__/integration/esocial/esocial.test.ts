@@ -19,6 +19,7 @@ import { POST as BATCH_POST } from "@/app/api/v1/esocial-batches/route";
 import { POST as RETURN_POST } from "@/app/api/v1/esocial-batches/[id]/return/route";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/esocial-events";
+import { generateEsocialXmlReport } from "@/shared/server/esocial/esocial-events-core";
 import { buildEsocialXml } from "@/shared/domains/esocial/builders";
 import {
   ESOCIAL_NOT_CONTRACTED_MESSAGE,
@@ -150,6 +151,47 @@ const restReq = (method: string, body?: unknown) =>
     const [batch] =
       await admin`select raw_response from esocial_batches where id = ${result!.batchId}`;
     expect(batch.raw_response).toContain(ESOCIAL_SIMULATION_RESPONSE);
+  });
+
+  it("revisão F12R: lista, relatório PDF e XML rotulam o status pelo protocolo (sem migration)", async () => {
+    // Simulação: lote SIMULADO- aceito.
+    const sim = await seedEvent();
+    const sent = await repo.sendBatch(ctxA, [sim]);
+    await repo.queryBatchReturn("org_a", sent!.batchId);
+    // Fluxo falso antigo: lote PROT- com evento "accepted" já gravado no banco.
+    const legacy = await seedEvent();
+    const [oldBatch] = await admin`
+      insert into esocial_batches (org_id, protocol_number, status, sent_at)
+      values ('org_a', 'PROT-0123456789abcdef', 'processed', now()) returning id`;
+    await admin`
+      update esocial_events set status = 'accepted', batch_id = ${oldBatch.id},
+        government_response = 'Evento aceito pelo eSocial.'
+      where id = ${legacy}`;
+
+    const list = await repo.listEvents("org_a", {});
+    const label = (id: string) => list.rows.find((r) => r.id === id)!.statusLabel;
+    expect(label(sim)).toBe("Simulação");
+    expect(label(legacy)).toBe("Registro anterior: não houve transmissão");
+
+    const forPdf = (await repo.listEsocialEventsForReport("org_a")).filter((e) =>
+      [sim, legacy].includes(e.id),
+    );
+    expect(forPdf.map((e) => e.statusLabel).sort()).toEqual([
+      "Registro anterior: não houve transmissão",
+      "Simulação",
+    ]);
+
+    const detail = await repo.getEvent("org_a", legacy);
+    expect(detail!.protocolNumber).toBe("PROT-0123456789abcdef");
+
+    const dashboard = await repo.getEsocialDashboard("org_a");
+    expect(dashboard.conformityPercent).toBeNull();
+    expect(dashboard.recent.map((e) => e.statusTone)).not.toContain("green");
+
+    const xml = await generateEsocialXmlReport(ctxA);
+    expect(xml).toContain("<!-- S-2210 · Simulação -->");
+    expect(xml).toContain("<!-- S-2210 · Registro anterior: não houve transmissão -->");
+    expect(xml).not.toMatch(/· (accepted|sent)\b/);
   });
 
   it("sem configuração: envio e retorno recusados (app e REST 409) e o banco não muda", async () => {

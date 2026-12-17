@@ -6,6 +6,13 @@ import type {
   EsocialEventType,
 } from "@/shared/db/schema";
 
+import {
+  ESOCIAL_LEGACY_RECORD_LABEL,
+  ESOCIAL_SIMULATION_LABEL,
+  ESOCIAL_SIMULATION_PROTOCOL_PREFIX,
+  type EsocialTransmissionStatus,
+} from "./transmission";
+
 export const EVENT_TYPES: EsocialEventType[] = [
   "S-2190",
   "S-2200",
@@ -41,6 +48,77 @@ export const EVENT_STATUS_LABELS: Record<EsocialEventStatus, string> = {
 
 export function eventStatusLabel(value: string): string {
   return EVENT_STATUS_LABELS[value as EsocialEventStatus] ?? value;
+}
+
+// ── Rótulo honesto do status (revisão F12R, P1) ─────────────────────────────
+// Não existe transmissão real ao eSocial: nenhum evento foi enviado, aceito, rejeitado ou
+// devolvido com erro pelo governo. Os status pós-envio só podem vir da simulação local (lote
+// `SIMULADO-…`) ou do fluxo falso antigo (lote `PROT-…`, sem prefixo). O banco guarda o status
+// como está (sem migration); a leitura é que rotula. Fonte ÚNICA para tela, painel, detalhe,
+// relatório PDF e comentários do XML.
+
+/** Status que, na leitura antiga, afirmariam um envio ou um retorno do governo. */
+const POST_TRANSMISSION_STATUSES = new Set<string>([
+  "sent",
+  "accepted",
+  "rejected",
+  "error",
+]);
+
+export type EsocialStatusOrigin = "local" | "simulation" | "legacy";
+export type EsocialStatusTone = "neutral" | "amber";
+
+export type EsocialEventStatusView = {
+  label: string;
+  /** Nunca verde: nada foi aceito pelo governo. */
+  tone: EsocialStatusTone;
+  origin: EsocialStatusOrigin;
+};
+
+export function isSimulationProtocol(protocolNumber: string | null | undefined): boolean {
+  return Boolean(protocolNumber?.startsWith(ESOCIAL_SIMULATION_PROTOCOL_PREFIX));
+}
+
+export function esocialEventStatusView(input: {
+  status: string;
+  protocolNumber?: string | null;
+}): EsocialEventStatusView {
+  if (!POST_TRANSMISSION_STATUSES.has(input.status))
+    return {
+      label: eventStatusLabel(input.status),
+      tone: input.status === "pending" ? "amber" : "neutral",
+      origin: "local",
+    };
+  if (isSimulationProtocol(input.protocolNumber))
+    return { label: ESOCIAL_SIMULATION_LABEL, tone: "amber", origin: "simulation" };
+  return { label: ESOCIAL_LEGACY_RECORD_LABEL, tone: "neutral", origin: "legacy" };
+}
+
+/**
+ * Texto do bloco "Registro do sistema" do detalhe. No registro antigo o texto gravado afirmava
+ * um aceite do governo que não houve: não é repetido. Na simulação o texto já vem rotulado.
+ */
+export function esocialSystemRecordText(input: {
+  status: string;
+  protocolNumber?: string | null;
+  governmentResponse: string | null;
+}): string | null {
+  const view = esocialEventStatusView(input);
+  if (view.origin === "legacy") return `${ESOCIAL_LEGACY_RECORD_LABEL} ao eSocial.`;
+  return input.governmentResponse;
+}
+
+/**
+ * KPI "Conformidade" do painel. Sem transmissão contratada não há retorno do governo: o
+ * percentual seria calculado sobre registros fictícios (fluxo antigo ou simulação). Mostra "—".
+ */
+export function esocialConformityView(transmission: EsocialTransmissionStatus): {
+  value: string;
+  hint: string;
+} {
+  return transmission === "simulation"
+    ? { value: "—", hint: "Simulação local: sem retorno do eSocial" }
+    : { value: "—", hint: "Sem retorno do eSocial: transmissão não contratada" };
 }
 
 /**
@@ -98,7 +176,7 @@ export type EsocialDashboardCounts = {
   pending: number;
   failed: number;
   total: number;
-  /** `null` quando nenhum evento teve veredito ainda (evita divisão por zero). */
+  /** Sempre `null` hoje (revisão F12R): sem transmissão contratada não há veredito do governo. */
   conformityPercent: number | null;
 };
 
@@ -175,7 +253,9 @@ export type EventListItem = {
   /** Coluna "Descrição" — derivada do tipo. */
   description: string;
   status: string;
+  /** Rótulo honesto (`esocialEventStatusView`): nunca "Enviado"/"Aceito" sem transmissão. */
   statusLabel: string;
+  statusTone: EsocialStatusTone;
   referenceId: string | null;
   /** Coluna "Funcionário" — `null` quando o tipo não referencia funcionário
    *  (ex.: S-2240 aponta para risco) ou o registro não existe mais. */
@@ -195,6 +275,7 @@ export type EsocialRecentEvent = {
   description: string;
   status: string;
   statusLabel: string;
+  statusTone: EsocialStatusTone;
   employeeName: string | null;
   createdAt: string;
 };
@@ -235,13 +316,15 @@ export function toEventListItem(row: {
     esocialReferenceKind(row.eventType) === "employee"
       ? (row.employeeName ?? null)
       : null;
+  const status = esocialEventStatusView(row);
   return {
     id: row.id,
     eventType: row.eventType,
     eventTypeLabel: eventTypeLabel(row.eventType),
     description: eventTypeDescription(row.eventType),
     status: row.status,
-    statusLabel: eventStatusLabel(row.status),
+    statusLabel: status.label,
+    statusTone: status.tone,
     referenceId: row.referenceId,
     employeeName,
     batchId: row.batchId,

@@ -305,8 +305,9 @@ export function EsocialConfigForm({
               </select>
             </label>
             <p className="mt-3 text-[11px] leading-relaxed text-white/70">
-              O envio automático registra sua preferência. A transmissão dos eventos é
-              executada pela integração do eSocial — esta tela não dispara envios.
+              O envio automático só registra sua preferência. Não há transmissão ao
+              eSocial contratada: nenhum evento é enviado ao governo, nem por esta tela
+              nem automaticamente.
             </p>
           </section>
 
@@ -314,7 +315,7 @@ export function EsocialConfigForm({
             <div className="grid grid-cols-3 gap-3 text-center">
               {[
                 { n: counts.pending, l: "Pendentes" },
-                { n: counts.sent, l: "Enviados" },
+                { n: counts.sent, l: "Em lote" },
                 { n: counts.total, l: "Total" },
               ].map((s) => (
                 <div

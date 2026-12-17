@@ -19,6 +19,8 @@ export const ESOCIAL_SIMULATION_RESPONSE =
 /** Motivo curto para botões desabilitados. */
 export const ESOCIAL_NOT_CONTRACTED_REASON = "Transmissão não contratada";
 export const ESOCIAL_SIMULATION_LABEL = "Simulação";
+/** Status pós-envio gravado pelo fluxo falso antigo (protocolo sem `SIMULADO-`). */
+export const ESOCIAL_LEGACY_RECORD_LABEL = "Registro anterior: não houve transmissão";
 
 export type EsocialTransmissionEnv = RuntimeEnv & { ESOCIAL_TRANSMISSION?: string };
 

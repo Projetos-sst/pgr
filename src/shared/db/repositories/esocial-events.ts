@@ -10,9 +10,8 @@ import type {
 } from "@/shared/domains/esocial/events";
 import {
   EVENT_TYPES,
-  computeConformityPercent,
+  esocialEventStatusView,
   esocialReferenceKind,
-  eventStatusLabel,
   eventTypeDescription,
   toEventListItem,
 } from "@/shared/domains/esocial/events";
@@ -65,7 +64,18 @@ const employeeOfEvent = and(
   eq(employees.orgId, esocialEvents.orgId),
 );
 
+/** Lote do evento (many-to-one, escopado ao tenant): o protocolo decide o rótulo honesto. */
+const batchOfEvent = and(
+  eq(esocialBatches.id, esocialEvents.batchId),
+  eq(esocialBatches.orgId, esocialEvents.orgId),
+);
+
 // ── Eventos ─────────────────────────────────────────────────────────────────
+
+function statusFields(row: { status: string; protocolNumber: string | null }) {
+  const view = esocialEventStatusView(row);
+  return { statusLabel: view.label, statusTone: view.tone };
+}
 
 export type ListEventsParams = PageParams & ListFilters;
 
@@ -107,13 +117,7 @@ export async function listEvents(
       .leftJoin(asoSignedDocuments, signedAsoOfEvent)
       .leftJoin(healthExams, examOfSignedAso)
       .leftJoin(employees, employeeOfEvent)
-      .leftJoin(
-        esocialBatches,
-        and(
-          eq(esocialBatches.id, esocialEvents.batchId),
-          eq(esocialBatches.orgId, esocialEvents.orgId),
-        ),
-      )
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(where)
       .orderBy(desc(esocialEvents.createdAt))
       .limit(limit)
@@ -143,8 +147,10 @@ export async function listEsocialEventsForReport(
         referenceId: esocialEvents.referenceId,
         batchId: esocialEvents.batchId,
         createdAt: esocialEvents.createdAt,
+        protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(eq(esocialEvents.orgId, orgId))
       .orderBy(desc(esocialEvents.createdAt));
     return rows.map(toEventListItem);
@@ -165,9 +171,6 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         transmitted: sql<number>`count(*) filter (where ${esocialEvents.status} in ('sent','accepted'))::int`,
         pending: sql<number>`count(*) filter (where ${esocialEvents.status} in ('draft','pending'))::int`,
         failed: sql<number>`count(*) filter (where ${esocialEvents.status} in ('rejected','error'))::int`,
-        accepted: sql<number>`count(*) filter (where ${esocialEvents.status} = 'accepted')::int`,
-        rejected: sql<number>`count(*) filter (where ${esocialEvents.status} = 'rejected')::int`,
-        errored: sql<number>`count(*) filter (where ${esocialEvents.status} = 'error')::int`,
       })
       .from(esocialEvents)
       .where(scope);
@@ -185,11 +188,13 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         status: esocialEvents.status,
         createdAt: esocialEvents.createdAt,
         employeeName: employees.fullName,
+        protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
       .leftJoin(asoSignedDocuments, signedAsoOfEvent)
       .leftJoin(healthExams, examOfSignedAso)
       .leftJoin(employees, employeeOfEvent)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(scope)
       .orderBy(desc(esocialEvents.createdAt))
       .limit(6);
@@ -200,11 +205,11 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
       transmitted: agg?.transmitted ?? 0,
       pending: agg?.pending ?? 0,
       failed: agg?.failed ?? 0,
-      conformityPercent: computeConformityPercent({
-        accepted: agg?.accepted ?? 0,
-        rejected: agg?.rejected ?? 0,
-        error: agg?.errored ?? 0,
-      }),
+      // Revisão F12R: sem transmissão contratada não existe veredito do governo. Os `accepted`/
+      // `rejected`/`error` gravados vêm do fluxo falso antigo ou da simulação local; um percentual
+      // sobre eles seria fictício. `computeConformityPercent` volta a ser usado quando houver
+      // transmissão real.
+      conformityPercent: null,
       // Ordem canônica do catálogo (tipos sem evento aparecem com 0) — o mockup
       // mostra uma lista fixa; aqui a lista é a REAL do enum do sistema.
       byType: EVENT_TYPES.map((t) => ({
@@ -217,7 +222,7 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         eventType: r.eventType,
         description: eventTypeDescription(r.eventType),
         status: r.status,
-        statusLabel: eventStatusLabel(r.status),
+        ...statusFields(r),
         employeeName:
           esocialReferenceKind(r.eventType) === "employee"
             ? (r.employeeName ?? null)
@@ -228,14 +233,21 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
   });
 }
 
-export async function getEvent(orgId: string, id: string): Promise<EsocialEvent | null> {
+/** Evento + protocolo do lote (`null` sem lote), para o rótulo honesto do detalhe. */
+export type EsocialEventWithProtocol = EsocialEvent & { protocolNumber: string | null };
+
+export async function getEvent(
+  orgId: string,
+  id: string,
+): Promise<EsocialEventWithProtocol | null> {
   return withOrg(orgId, async (tx) => {
     const [row] = await tx
-      .select()
+      .select({ event: esocialEvents, protocolNumber: esocialBatches.protocolNumber })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(and(eq(esocialEvents.orgId, orgId), eq(esocialEvents.id, id)))
       .limit(1);
-    return row ?? null;
+    return row ? { ...row.event, protocolNumber: row.protocolNumber ?? null } : null;
   });
 }
 
@@ -429,7 +441,9 @@ export async function listEventsWithPayload(
   orgId: string,
   params: ListFilters = {},
 ): Promise<
-  Pick<EsocialEvent, "id" | "eventType" | "status" | "referenceId" | "payload">[]
+  (Pick<EsocialEvent, "id" | "eventType" | "status" | "referenceId" | "payload"> & {
+    protocolNumber: string | null;
+  })[]
 > {
   const filters: SQL[] = [eq(esocialEvents.orgId, orgId)];
   if (params.status) filters.push(eq(esocialEvents.status, params.status));
@@ -443,8 +457,10 @@ export async function listEventsWithPayload(
         status: esocialEvents.status,
         referenceId: esocialEvents.referenceId,
         payload: esocialEvents.payload,
+        protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(where)
       .orderBy(desc(esocialEvents.createdAt));
   });
