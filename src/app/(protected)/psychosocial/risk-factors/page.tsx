@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import {
   PSYCHOSOCIAL_RISK_LEVELS,
@@ -43,12 +45,16 @@ const LEVEL_OPTIONS = PSYCHOSOCIAL_RISK_LEVELS.map((value) => ({
 
 type SearchParams = Promise<{ search?: string; level?: string; page?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function PsychosocialRiskFactorsPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -85,7 +91,9 @@ export default async function PsychosocialRiskFactorsPage({
             emptyLabel="Todos os Níveis"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href={`${BASE_PATH}/new`}>Novo Fator</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href={`${BASE_PATH}/new`}>Novo Fator</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -104,10 +112,14 @@ export default async function PsychosocialRiskFactorsPage({
               message={
                 sp.search || sp.level
                   ? "Nenhum fator de risco encontrado para o filtro."
-                  : "Nenhum fator de risco psicossocial cadastrado."
+                  : canCreate
+                    ? "Nenhum fator de risco psicossocial cadastrado."
+                    : `Nenhum fator de risco psicossocial cadastrado. ${noWriteAccessHint(WRITE)}`
               }
               action={
-                <EmptyStateLink href={`${BASE_PATH}/new`}>Novo Fator</EmptyStateLink>
+                canCreate ? (
+                  <EmptyStateLink href={`${BASE_PATH}/new`}>Novo Fator</EmptyStateLink>
+                ) : undefined
               }
             />
           </div>

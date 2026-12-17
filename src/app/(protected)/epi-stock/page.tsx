@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams, PAGE_SIZE_MAX } from "@/shared/pagination";
 import {
   epiStockStatusSchema,
@@ -110,12 +112,16 @@ function BoxIcon() {
   );
 }
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function EpiStockPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -196,12 +202,14 @@ export default async function EpiStockPage({
         description={description}
         icon={<BoxIcon />}
         action={
-          <Link
-            href="/epi-stock/new"
-            className="btn-primary hover-lift rounded-card shadow-primary flex items-center gap-2 px-4 py-2.5 text-sm font-bold transition-all"
-          >
-            Adicionar ao estoque
-          </Link>
+          canCreate ? (
+            <Link
+              href="/epi-stock/new"
+              className="btn-primary hover-lift rounded-card shadow-primary flex items-center gap-2 px-4 py-2.5 text-sm font-bold transition-all"
+            >
+              Adicionar ao estoque
+            </Link>
+          ) : undefined
         }
       />
 
@@ -500,40 +508,42 @@ export default async function EpiStockPage({
             Filtrar
           </button>
 
-          {/* Botão Gerenciar Dados → Adicionar ao estoque */}
-          <Link
-            href="/epi-stock/new"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: "8px",
-              height: "44px",
-              padding: "0 16px",
-              borderRadius: "12px",
-              background: "rgba(255, 255, 255, 0.5)",
-              border: "1px solid rgba(255, 255, 255, 0.7)",
-              fontSize: "13px",
-              fontWeight: 600,
-              color: "#52576e",
-              textDecoration: "none",
-              whiteSpace: "nowrap",
-            }}
-          >
-            <svg
-              width="15"
-              height="15"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#5b63f5"
-              strokeWidth="1.8"
-              aria-hidden="true"
+          {/* Botão Gerenciar Dados → Adicionar ao estoque (só para quem escreve, §10) */}
+          {canCreate ? (
+            <Link
+              href="/epi-stock/new"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                height: "44px",
+                padding: "0 16px",
+                borderRadius: "12px",
+                background: "rgba(255, 255, 255, 0.5)",
+                border: "1px solid rgba(255, 255, 255, 0.7)",
+                fontSize: "13px",
+                fontWeight: 600,
+                color: "#52576e",
+                textDecoration: "none",
+                whiteSpace: "nowrap",
+              }}
             >
-              <ellipse cx="12" cy="6" rx="8" ry="3" />
-              <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
-            </svg>
-            Gerenciar Dados
-            <span style={{ color: "#9095ad" }}>▾</span>
-          </Link>
+              <svg
+                width="15"
+                height="15"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="#5b63f5"
+                strokeWidth="1.8"
+                aria-hidden="true"
+              >
+                <ellipse cx="12" cy="6" rx="8" ry="3" />
+                <path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6" />
+              </svg>
+              Gerenciar Dados
+              <span style={{ color: "#9095ad" }}>▾</span>
+            </Link>
+          ) : null}
         </form>
 
         {/* Cabeçalho da tabela */}
@@ -570,9 +580,17 @@ export default async function EpiStockPage({
           />
         ) : rows.length === 0 ? (
           <EmptyState
-            message="Nenhum item no estoque. Comece adicionando um item do catálogo."
+            message={
+              canCreate
+                ? "Nenhum item no estoque. Comece adicionando um item do catálogo."
+                : `Nenhum item no estoque. ${noWriteAccessHint(WRITE)}`
+            }
             action={
-              <EmptyStateLink href="/epi-stock/new">Adicionar ao estoque</EmptyStateLink>
+              canCreate ? (
+                <EmptyStateLink href="/epi-stock/new">
+                  Adicionar ao estoque
+                </EmptyStateLink>
+              ) : undefined
             }
           />
         ) : (

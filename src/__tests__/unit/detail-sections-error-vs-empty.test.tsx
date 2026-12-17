@@ -34,6 +34,8 @@ jest.mock("@/shared/server/actions/documents/documents", () => mockActionModule(
 jest.mock("@/shared/server/actions/safety/accidents", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/action-plans", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/companies", () => mockActionModule());
+// §10: a ficha decide o CTA "Registrar exame" pelas capacidades efetivas.
+jest.mock("@/shared/server/actions/platform/access-scopes", () => mockActionModule());
 
 jest.mock("@/shared/server/actions/pgr/ges", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/job-roles", () => mockActionModule());

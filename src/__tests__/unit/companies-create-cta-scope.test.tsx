@@ -66,7 +66,12 @@ describe("Empresas — 'Nova Empresa' só para quem pode criar", () => {
     });
     render(await CompaniesPage({ searchParams: Promise.resolve({}) }));
     expect(createLinks()).toHaveLength(0);
-    expect(screen.getByText("Nenhuma empresa cadastrada.")).toBeTruthy();
+    // §10: sem o CTA, o vazio não sugere que a pessoa consegue cadastrar.
+    expect(
+      screen.getByText(
+        "Nenhuma empresa cadastrada. O cadastro de empresas é feito por quem tem acesso a todo o escritório.",
+      ),
+    ).toBeTruthy();
   });
 
   it("colaborador, leitura do escopo falhou: esconde (na dúvida, não oferece)", async () => {

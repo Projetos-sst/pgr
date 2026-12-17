@@ -20,7 +20,18 @@ jest.mock("next/navigation", () => ({
     throw new Error("notFound");
   },
 }));
-jest.mock("@/shared/auth/page-guards", () => ({ requireOfficeStaffPage: jest.fn() }));
+jest.mock("@/shared/auth/page-guards", () => ({
+  requireOfficeStaffPage: jest.fn(async () => ({
+    userId: "user_a",
+    tenantId: "org_a",
+    plan: "pro",
+    role: "owner",
+  })),
+}));
+// §10: a lista de riscos decide o CTA pelas capacidades efetivas (owner não lê escopo).
+jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
+  listAccessScopesAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/risks", () => ({
   listRisksAction: jest.fn(),
   getRiskAction: jest.fn(),

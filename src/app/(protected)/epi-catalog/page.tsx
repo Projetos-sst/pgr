@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { todayInSaoPaulo } from "@/shared/dates";
 import {
@@ -61,12 +63,16 @@ const VALIDITY_COLOR: Record<DocumentValidityStatus, string> = {
 
 type SearchParams = Promise<{ search?: string; page?: string; type?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function EpiCatalogPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const type = parseType(sp.type);
   const hasFilters = Boolean(sp.search?.trim()) || type !== undefined;
@@ -115,7 +121,9 @@ export default async function EpiCatalogPage({
               );
             })}
           </div>
-          <ToolbarButton href="/epi-catalog/new">Novo Item</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/epi-catalog/new">Novo Item</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -134,9 +142,15 @@ export default async function EpiCatalogPage({
               message={
                 hasFilters
                   ? "Nenhum item encontrado para a busca/filtro."
-                  : "Nenhum item no catálogo ainda. Cadastre o primeiro item de EPI ou equipamento."
+                  : canCreate
+                    ? "Nenhum item no catálogo ainda. Cadastre o primeiro item de EPI ou equipamento."
+                    : `Nenhum item no catálogo ainda. ${noWriteAccessHint(WRITE)}`
               }
-              action={<EmptyStateLink href="/epi-catalog/new">Novo Item</EmptyStateLink>}
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/epi-catalog/new">Novo Item</EmptyStateLink>
+                ) : undefined
+              }
             />
           </div>
         ) : (
