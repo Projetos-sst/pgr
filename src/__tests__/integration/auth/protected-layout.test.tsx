@@ -60,11 +60,29 @@ jest.mock("@/shared/server/actions/platform/onboarding", () => ({
   getOfficeTrailBadgeAction: jest.fn(async () => ({ ok: true, data: { show: false } })),
 }));
 
+// Áreas do menu: a equipe lê o escopo pela MESMA leitura das capacidades da página
+// (`listAccessScopesAction` via `readOwnAccessScopes`); o client, pela action dele.
 jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
   getOwnAccessAreasAction: jest.fn(),
+  listAccessScopesAction: jest.fn(),
 }));
 
-import { getOwnAccessAreasAction } from "@/shared/server/actions/platform/access-scopes";
+import {
+  getOwnAccessAreasAction,
+  listAccessScopesAction,
+} from "@/shared/server/actions/platform/access-scopes";
+
+const scope = (area: "safety" | "health") => ({
+  id: `s_${area}`,
+  userId: "user_2",
+  companyId: "c1",
+  companyName: "Empresa",
+  workUnitId: null,
+  workUnitName: null,
+  area,
+  grantedBy: "user_1",
+  grantedAt: new Date(0),
+});
 import {
   getOfficeTrailBadgeAction,
   getOnboardingProgressAction,
@@ -87,9 +105,12 @@ describe("ProtectedLayout (gate Modelo B via requireTenantContext)", () => {
   beforeEach(() => {
     mockedRequire.mockReset();
     mockedRedirect.mockClear();
+    jest.mocked(getOwnAccessAreasAction).mockReset();
     jest
       .mocked(getOwnAccessAreasAction)
       .mockResolvedValue({ ok: true, data: ["safety", "health"] });
+    jest.mocked(listAccessScopesAction).mockReset();
+    jest.mocked(listAccessScopesAction).mockResolvedValue({ ok: true, data: [] });
   });
 
   it("(a) sem sessão (UnauthorizedError) → redirect('/sign-in?redirect_url=...')", async () => {
@@ -158,10 +179,13 @@ describe("ProtectedLayout (gate Modelo B via requireTenantContext)", () => {
       role: "collaborator",
     });
     jest
-      .mocked(getOwnAccessAreasAction)
-      .mockResolvedValue({ ok: true, data: ["health"] });
+      .mocked(listAccessScopesAction)
+      .mockResolvedValue({ ok: true, data: [scope("health")] });
 
     await renderLayout();
+    // Uma leitura do escopo (a mesma das capacidades da página), sem a leitura separada.
+    expect(listAccessScopesAction).toHaveBeenCalledTimes(1);
+    expect(getOwnAccessAreasAction).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: /Gestão de Segurança/ })).toBeNull();
     expect(screen.getByRole("button", { name: /Medicina do Trabalho/ })).toBeTruthy();
   });
@@ -206,7 +230,7 @@ describe("ProtectedLayout (gate Modelo B via requireTenantContext)", () => {
       plan: "pro",
       role: "collaborator",
     });
-    jest.mocked(getOwnAccessAreasAction).mockResolvedValue({
+    jest.mocked(listAccessScopesAction).mockResolvedValue({
       ok: false,
       error: { code: "UNKNOWN", message: "falha" },
     });
