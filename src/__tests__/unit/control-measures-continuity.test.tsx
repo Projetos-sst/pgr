@@ -46,6 +46,16 @@ jest.mock("@/shared/server/actions/pgr/employees", () => ({
   listEmployeesAction: jest
     .fn()
     .mockResolvedValue({ ok: true, data: { rows: [], total: 0 } }),
+  searchEmployeeOptionsAction: jest
+    .fn()
+    .mockResolvedValue({ ok: true, data: { items: [], hasMore: false } }),
+}));
+// Resíduo F7: a página resolve a empresa do risco pelo GES (sugestões de responsável).
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  getGesAction: jest.fn().mockResolvedValue({
+    ok: true,
+    data: { ges: { companyId: "c1" }, exposedWorkers: 0 },
+  }),
 }));
 jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
   createControlMeasureAction: jest.fn(),
@@ -146,11 +156,7 @@ describe("formulário de medida sem returnTo", () => {
       data: { id: "m1" },
     });
     const { container } = render(
-      <ControlMeasureForm
-        riskId={RISK_ID}
-        initial={{ applicable: false }}
-        employees={[]}
-      />,
+      <ControlMeasureForm riskId={RISK_ID} initial={{ applicable: false }} />,
     );
     await act(async () => {
       fireEvent.submit(container.querySelector("form")!);

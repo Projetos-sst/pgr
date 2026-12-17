@@ -102,7 +102,9 @@ export async function listRiskAudits(
       })
       .from(riskAudits)
       .where(where)
-      .orderBy(desc(riskAudits.createdAt))
+      // Desempate por id: com páginas por coluna, a ordem tem de ser total (sem repetir nem pular
+      // auditoria criada no mesmo instante entre uma página e a outra).
+      .orderBy(desc(riskAudits.createdAt), desc(riskAudits.id))
       .limit(limit)
       .offset(offset);
     const [{ total }] = await tx

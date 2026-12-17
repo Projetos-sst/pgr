@@ -34,6 +34,7 @@ import {
   TextField,
 } from "../../../../_ui/form";
 import { controlMeasureAfterSave } from "../../../../_ui/after-save";
+import { ResponsibleField } from "./responsible-field";
 
 const CONTROL_LEVEL_OPTIONS = controlLevelSchema.options.map((v) => ({
   value: v,
@@ -65,7 +66,7 @@ export function ControlMeasureForm({
   riskId,
   measureId,
   initial,
-  employees,
+  companyId = null,
   lockLevel = false,
   riskClassification = null,
   returnTo = null,
@@ -73,7 +74,8 @@ export function ControlMeasureForm({
   riskId: string;
   measureId?: string;
   initial: ControlMeasureFormInitial;
-  employees: { id: string; fullName: string }[];
+  /** Empresa do risco (pelo GES): as sugestões de responsável são os funcionários dela. */
+  companyId?: string | null;
   lockLevel?: boolean;
   /** Classificação vigente do risco (`null` = sem avaliação) — define se prazo/responsável são exigidos. */
   riskClassification?: RiskClassification | null;
@@ -265,25 +267,12 @@ export function ControlMeasureForm({
           </p>
         ) : null}
 
-        <label className="block">
-          <span className="text-text-muted mb-1.5 block text-xs font-semibold">
-            Responsável pela ação
-            {requiresOwnership ? <span className="text-danger"> *</span> : null}
-          </span>
-          <input
-            name="actionResponsible"
-            defaultValue={initial.actionResponsible ?? ""}
-            list="control-measure-employees"
-            placeholder="Nome do responsável (ou selecione um funcionário)"
-            className="glass-input text-text placeholder:text-text-subtle rounded-field h-[46px] w-full px-3.5 text-[13px] outline-none"
-          />
-          <datalist id="control-measure-employees">
-            {employees.map((e) => (
-              <option key={e.id} value={e.fullName} />
-            ))}
-          </datalist>
-          <FieldError message={errors.actionResponsible} />
-        </label>
+        <ResponsibleField
+          defaultValue={initial.actionResponsible ?? ""}
+          required={requiresOwnership}
+          error={errors.actionResponsible}
+          companyId={companyId}
+        />
         <label className="block">
           <span className="text-text-muted mb-1.5 block text-xs font-semibold">
             Prazo para execução
