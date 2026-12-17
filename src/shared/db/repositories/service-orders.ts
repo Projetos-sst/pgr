@@ -330,10 +330,11 @@ export async function createServiceOrder(
       // consecutivos; tenants distintos não bloqueiam entre si.
       await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
 
-      const [{ max }] = await tx
-        .select({ max: sql<number | null>`max(${serviceOrders.number})` })
-        .from(serviceOrders)
-        .where(eq(serviceOrders.orgId, orgId));
+      // Maior número do ESCRITÓRIO, não só das OS visíveis ao ator (NOB-110, 0123): sob o escopo
+      // por empresa, max(number) colidiria com o de uma OS oculta.
+      const [{ max }] = (await tx.execute(
+        sql`select public.service_orders_max_number(${orgId}) as max`,
+      )) as unknown as { max: number | null }[];
       const number = nextServiceOrderNumber(max);
 
       const [order] = await tx
@@ -392,6 +393,9 @@ export async function updateServiceOrder(
       const closingNow =
         isServiceOrderTerminal(values.status) && !isServiceOrderTerminal(current.status);
 
+      // Mesma barreira do create: sob RLS, funcionário de empresa fora do escopo do ator não
+      // existe para ele (NOB-110, 0123) — reatribuir a OS a ele vira FK_NOT_FOUND.
+      await assertEmployeeInTenant(tx, orgId, values.assignedEmployeeId);
       await assertWorkUnitInTenant(tx, orgId, values.workUnitId);
 
       await tx

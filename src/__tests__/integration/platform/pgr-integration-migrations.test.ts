@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
 import { seedPgrBase } from "../_helpers/pgr-seed";
 import { seedMedicine } from "../_helpers/medicine-seed";
+import { ACCESS_IDS, seedAccessScopeFixtures } from "../_helpers/access-scope-seed";
 
 const enabled = !!process.env.INTEGRATION_DATABASE_URL_ADMIN;
 const folder = path.resolve("src/shared/db/migrations");
@@ -64,9 +65,10 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
     async function isolated(run: (db: ReturnType<typeof postgres>) => Promise<void>) {
       const url = new URL(process.env.INTEGRATION_DATABASE_URL_ADMIN!);
       // This test must never create or seed a database on an application server.
+      // `/sst_test` ou um banco de teste por agente (`/sst_test_<nome>`), sempre local.
       if (
         !["localhost", "127.0.0.1"].includes(url.hostname) ||
-        url.pathname !== "/sst_test"
+        !/^\/sst_test(_[a-z0-9_]+)?$/.test(url.pathname)
       )
         throw new Error(
           "Migration rehearsal requires an isolated local /sst_test cluster.",
@@ -272,6 +274,92 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         if (
           !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
           !path.basename(resolved).startsWith("pgr-0056-")
+        )
+          throw new Error("Invalid migration rehearsal cleanup path.");
+        fs.rmSync(resolved, { recursive: true, force: true });
+      }
+    }, 120_000);
+
+    it("upgrades 0122 to 0123 deriving service_orders.company_id (NOB-110)", async () => {
+      const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0122-"));
+      try {
+        fs.mkdirSync(path.join(baseline, "meta"));
+        const entries = journal.entries.filter((e) => e.idx <= 122);
+        fs.writeFileSync(
+          path.join(baseline, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          fs.copyFileSync(
+            path.join(folder, `${entry.tag}.sql`),
+            path.join(baseline, `${entry.tag}.sql`),
+          );
+        await isolated(async (db) => {
+          await migrate(drizzle(db), { migrationsFolder: baseline });
+          await seedPgrBase(db);
+          await seedAccessScopeFixtures(db);
+          const [ids] = await db<
+            {
+              company_a: string;
+              company_b: string;
+              wu_a: string;
+              emp_a: string;
+              emp_b: string;
+            }[]
+          >`select
+              (select id from companies where org_id='org_a' and cnpj='11222333000181') as company_a,
+              (select id from companies where org_id='org_b') as company_b,
+              (select id from work_units where org_id='org_a' and name='WU A') as wu_a,
+              (select id from employees where org_id='org_a' and full_name <> 'Func A2' limit 1) as emp_a,
+              (select id from employees where org_id='org_b' limit 1) as emp_b`;
+          const stamp = "2026-01-02T03:04:05Z";
+          await db`insert into service_orders
+            (org_id, number, title, opened_at, work_unit_id, assigned_employee_id, updated_at) values
+            ('org_a', 1, 'obra', '2026-01-01', ${ids.wu_a}, null, ${stamp}),
+            ('org_a', 2, 'funcionario', '2026-01-01', null, ${ids.emp_a}, ${stamp}),
+            ('org_a', 3, 'sem empresa', '2026-01-01', null, null, ${stamp}),
+            ('org_a', 4, 'legado incoerente', '2026-01-01', ${ids.wu_a}, ${ACCESS_IDS.employeeA2}, ${stamp}),
+            ('org_b', 1, 'outro escritorio', '2026-01-01', null, ${ids.emp_b}, ${stamp})`;
+
+          await migrate(drizzle(db), { migrationsFolder: folder });
+          await assertFinal(db);
+
+          const rows = await db<
+            {
+              org_id: string;
+              number: number;
+              company_id: string | null;
+            }[]
+          >`select org_id, number, company_id from service_orders order by org_id, number`;
+          expect(rows.map((r) => [r.org_id, r.number, r.company_id])).toEqual([
+            ["org_a", 1, ids.company_a],
+            ["org_a", 2, ids.company_a],
+            ["org_a", 3, null],
+            // Obra prevalece sobre o funcionário no legado incoerente (nada é recusado no upgrade).
+            ["org_a", 4, ids.company_a],
+            ["org_b", 1, ids.company_b],
+          ]);
+          // A carga não é edição: updated_at intacto.
+          expect(
+            await db`select count(*)::int as n from service_orders where updated_at <> ${stamp}::timestamptz`,
+          ).toEqual([{ n: 0 }]);
+          // O legado incoerente continua mudando de status (o gatilho só revalida troca de obra/funcionário).
+          await db`update service_orders set status = 'in_progress' where org_id = 'org_a' and number = 4`;
+          // Nova incoerência é recusada.
+          await expect(
+            db`update service_orders set assigned_employee_id = ${ACCESS_IDS.employeeA2} where org_id = 'org_a' and number = 1`,
+          ).rejects.toMatchObject({ code: "23514" });
+          // Funções DEFINER sem EXECUTE para PUBLIC.
+          const [{ public_exec }] =
+            await db`select bool_or(has_function_privilege('public', p.oid, 'EXECUTE')) as public_exec
+            from pg_proc p where p.proname in ('service_orders_derive_company', 'service_orders_max_number')`;
+          expect(public_exec).toBe(false);
+        });
+      } finally {
+        const resolved = path.resolve(baseline);
+        if (
+          !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
+          !path.basename(resolved).startsWith("pgr-0122-")
         )
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
