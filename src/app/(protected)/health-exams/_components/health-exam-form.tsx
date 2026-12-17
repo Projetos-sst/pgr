@@ -44,8 +44,14 @@ import {
  * filtro `module` da listagem). Antes era uma lista com `pageSize: 200`, cortada em silêncio
  * em 100 (`PAGE_SIZE_MAX`): o 101º funcionário não aparecia para registrar exame.
  */
-const searchMedicineEmployees: ComboboxSearch = (input) =>
-  searchEmployeeOptionsAction({ ...input, module: "medicine" });
+function medicineEmployeeSearch(companyId?: string): ComboboxSearch {
+  return (input) =>
+    searchEmployeeOptionsAction(
+      companyId
+        ? { ...input, module: "medicine", companyId }
+        : { ...input, module: "medicine" },
+    );
+}
 
 const TYPE_OPTIONS = EXAM_TYPES.map((value) => ({
   value,
@@ -123,6 +129,7 @@ export function HealthExamForm({
   doctors,
   defaultEmployeeId,
   defaultEmployeeLabel,
+  employeeCompanyId,
   lockedEmployee,
   returnTo,
 }: {
@@ -133,6 +140,8 @@ export function HealthExamForm({
   defaultEmployeeId?: string;
   /** Nome já conhecido do pré-selecionado; sem ele, o rótulo vem da busca por id. */
   defaultEmployeeLabel?: string;
+  /** Vindo da ficha (ou `?companyId=`): a busca fica restrita a esta empresa. */
+  employeeCompanyId?: string;
   /**
    * Edição: o funcionário do exame é fixo (identidade do exame) e aparece só
    * para leitura. O servidor recusa qualquer troca de `employeeId`.
@@ -240,7 +249,8 @@ export function HealthExamForm({
             name="employeeId"
             required
             isFullWidth
-            search={searchMedicineEmployees}
+            search={medicineEmployeeSearch(employeeCompanyId)}
+            contextKey={employeeCompanyId ?? ""}
             defaultValue={initial?.employeeId ?? defaultEmployeeId ?? ""}
             initialOption={
               defaultEmployeeId && defaultEmployeeLabel

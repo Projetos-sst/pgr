@@ -57,7 +57,9 @@ export default async function NewStandaloneProcedurePage({
           {STANDALONE_NO_ASO_NOTICE} Não informe o resultado: aqui ficam só a realização,
           a situação do resultado e a entrega ao trabalhador.
         </p>
-        {/* O id da URL só é aceito se a busca (tenant + Medicina) o reconhece. */}
+        {/* O id da URL só pré-seleciona: o nome vem da busca (tenant + Medicina); se ela não o
+            reconhece, o campo avisa para escolher outro, e o servidor confere o trabalhador ao
+            registrar. */}
         <StandaloneProcedureForm clinics={clinics} employeeId={employeeId} />
       </section>
     </div>

@@ -99,7 +99,11 @@ export default async function EditHealthExamPage({
   const employeeResult = await getEmployeeAction(exam.employeeId);
   const lockedEmployee = {
     id: exam.employeeId,
-    fullName: employeeResult.ok ? employeeResult.data.fullName : "Funcionário do exame",
+    // Falha na leitura: o campo diz isso e um alerta oferece "Tentar novamente" (o exame continua
+    // editável; o servidor usa o funcionário gravado no exame).
+    fullName: employeeResult.ok
+      ? employeeResult.data.fullName
+      : "Não foi possível carregar o nome",
   };
 
   return (
@@ -117,6 +121,12 @@ export default async function EditHealthExamPage({
       />
       <AnnulledExamBanner annulledAt={exam.annulledAt} reason={exam.annulmentReason} />
       <AdmissionalTimingNotice timing={exam.admissionalTiming} />
+      {!employeeResult.ok ? (
+        <SectionLoadError
+          what="o funcionário do exame"
+          retryHref={`/health-exams/${exam.id}/edit`}
+        />
+      ) : null}
       <div className="flex justify-end">
         <AnnulHealthExam
           id={exam.id}

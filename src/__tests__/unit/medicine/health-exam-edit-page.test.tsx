@@ -143,6 +143,26 @@ describe("EditHealthExamPage — funcionário do exame (§18)", () => {
   });
 });
 
+describe("EditHealthExamPage — funcionário do exame não carregado (revisão P3)", () => {
+  it("avisa a falha da leitura em vez de só mostrar 'Funcionário do exame'", async () => {
+    mockExam(ACTIVE);
+    (getEmployeeAction as jest.Mock).mockResolvedValue({
+      ok: false,
+      error: { code: "INTERNAL", message: "falha" },
+    });
+    await renderPage();
+    expect(
+      screen
+        .getAllByRole("alert")
+        .some((el) => /o funcionário do exame/.test(el.textContent ?? "")),
+    ).toBe(true);
+    const locked = screen.getByRole("textbox", {
+      name: /Funcionário/,
+    }) as HTMLInputElement;
+    expect(locked.value).toBe("Não foi possível carregar o nome");
+  });
+});
+
 describe("EditHealthExamPage — falha de leitura", () => {
   it("restrições e trilha de acessos: avisa a falha em vez de 'nenhum registro'", async () => {
     mockExam(ACTIVE);

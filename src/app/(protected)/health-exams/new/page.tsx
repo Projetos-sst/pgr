@@ -14,7 +14,9 @@ import { HealthExamIcon } from "../_components/health-exam-icon";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ employeeId?: string }>;
+type SearchParams = Promise<{ employeeId?: string; companyId?: string }>;
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export default async function NewHealthExamPage({
   searchParams,
@@ -33,7 +35,18 @@ export default async function NewHealthExamPage({
   if (employeeResult && !employeeResult.ok) notFound();
   const employee = employeeResult?.ok ? employeeResult.data : null;
   const returnTo = employee ? `/employees/${employee.id}` : undefined;
-  const retryHref = hrefWithParams("/health-exams/new", { employeeId: employee?.id });
+  // Busca restrita à empresa do funcionário da ficha (ou ao `?companyId=`, se for UUID). A busca
+  // é isolada por tenant e escopo: uma empresa alheia só devolve lista vazia.
+  const requestedCompanyId = sp.companyId?.trim();
+  const employeeCompanyId =
+    employee?.companyId ??
+    (requestedCompanyId && UUID.test(requestedCompanyId)
+      ? requestedCompanyId
+      : undefined);
+  const retryHref = hrefWithParams("/health-exams/new", {
+    employeeId: employee?.id,
+    companyId: employee ? undefined : employeeCompanyId,
+  });
 
   // §18: o funcionário é buscado no servidor pelo formulário (sem lista com teto).
   const [doctorsResult, moduleResult] = await Promise.all([
@@ -96,6 +109,7 @@ export default async function NewHealthExamPage({
         doctors={doctorsResult.data}
         defaultEmployeeId={employee?.id}
         defaultEmployeeLabel={employee?.fullName}
+        employeeCompanyId={employeeCompanyId}
         returnTo={returnTo}
       />
     );
