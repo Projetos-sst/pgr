@@ -3,7 +3,9 @@
  * pelo escopo do colaborador (`*_actor_scope`); "Minhas" só do próprio usuário (`ctx.userId`);
  * as pendências falsas de antes não contam (PGR em rascunho, PGR substituído); um provedor com
  * falha vira erro só nele (savepoint); `client` → 403 na REST e FORBIDDEN na Action; a REST
- * espelha a Action. Grupos legados (top 5) mantidos. Dados fictícios.
+ * espelha a Action. Grupos legados (top 5) mantidos. M4: provedores da Medicina (contagem igual
+ * à dos grupos legados; área `health`, exceto a comunicação ao PGR, que é das duas). Dados
+ * fictícios.
  */
 import type postgres from "postgres";
 import { NextRequest } from "next/server";
@@ -46,6 +48,14 @@ const COMPANY_INACTIVE = "55555555-5555-5555-5555-555555555555";
 const TRAINING_A = "11111111-1111-1111-1111-1111111111e2";
 const CATALOG_CA = "11111111-1111-1111-1111-1111111111e3";
 const OS_A = "11111111-1111-1111-1111-1111111111e4";
+const DOCTOR = "11111111-1111-1111-1111-1111111111e6";
+const HEALTH_KEYS = [
+  "cat_notices_pending",
+  "custody_transfers_pending",
+  "immunization_pending",
+  "risk_change_exams_pending",
+];
+const MEDICAL_KEYS = ["medical_communications_open", ...HEALTH_KEYS];
 
 function ctx(userId: string, role: string, tenantId = "org_a"): TenantContext {
   return { userId, tenantId, role, plan: "pro" };
@@ -165,6 +175,26 @@ function restRequest(userId: string, role: string, tenant = "org_a") {
     await assign(X.pgrA_companyWide, X.legacy);
     await assign(X.pgrA_companyWide, X.clerkAdmin);
 
+    // M4 — Medicina: uma CAT indicada sem desfecho na empresa A e outra na A2 (as duas com
+    // Medicina), e uma comunicação ao PGR em aberto na A2. A2 é a empresa do colaborador só de
+    // Segurança: ele é da equipe do PGR (vê a comunicação), não da Medicina (não vê a CAT).
+    await admin`insert into medicos (id, org_id, name, crm, profession, status)
+      values (${DOCTOR}, 'org_a', 'Dra. Ficticia M4', '93001', 'physician', 'active')`;
+    await admin.unsafe(`
+      insert into public.medical_cat_notices
+        (org_id, company_id, employee_id, health_exam_id, nature, event_on, leave_recommended,
+         social_security_referral_recommended, authored_by_medico_id, created_by) values
+        ('org_a', '${I.companyA}', '${I.employeeA}', '${X.examA}', 'work_accident',
+         '2026-01-02', false, false, '${DOCTOR}', 'medico-m4'),
+        ('org_a', '${X.companyA2}', '${X.employeeA2}', '${X.examA2}', 'occupational_disease',
+         '2026-01-02', false, false, '${DOCTOR}', 'medico-m4');
+      insert into public.medical_pgr_communications
+        (org_id, company_id, basis, scope_kind, ges_id, scope_label, subject, description,
+         destination, authored_by_medico_id, created_by) values
+        ('org_a', '${X.companyA2}', 'other', 'ges', '${X.gesA2}', 'GES A2', 'Assunto M4 ficticio',
+         'Descricao ficticia da comunicacao M4 ao PGR.', 'internal_pgr', '${DOCTOR}', 'medico-m4');
+    `);
+
     // Empresa sem nenhum serviço (nasce assim desde o NOB-100).
     await admin`insert into companies (id, org_id, cnpj, razao_social)
       values (${COMPANY_NO_SERVICE}, 'org_a', '44555666000177', 'Sem Servico Ltda')`;
@@ -240,7 +270,96 @@ function restRequest(userId: string, role: string, tenant = "org_a") {
 
   it("colaborador só de Medicina não recebe os prazos de Segurança (escopo por área)", async () => {
     const { providers } = await as(HEALTH, getPendingOverview);
-    expect(providers.map((x) => x.key)).toEqual(["pgr_reviews_assigned"]);
+    // M4: recebe os da Medicina (área dele) e a revisão designada; nada de Segurança.
+    expect(providers.map((x) => x.key)).toEqual([
+      "pgr_reviews_assigned",
+      ...MEDICAL_KEYS,
+    ]);
+  });
+
+  it("M4: Medicina conta por tenant e escopo; destino direto quando o alvo é um só", async () => {
+    const owner = byKey((await as(OWNER, getPendingOverview)).providers);
+    for (const key of MEDICAL_KEYS) expect(owner[key]).toMatchObject({ status: "ok" });
+    // Duas CATs (A e A2), dois trabalhadores: destino é o painel da Medicina.
+    expect(owner.cat_notices_pending).toMatchObject({
+      audience: "org",
+      count: 2,
+      overdue: 0,
+      severity: "medium",
+      href: "/medicine",
+      label: "2 indicações de CAT sem desfecho",
+    });
+    // Uma comunicação, uma empresa: direto às comunicações dela.
+    expect(owner.medical_communications_open).toMatchObject({
+      count: 1,
+      href: `/companies/${X.companyA2}/pgr-communications`,
+      label: "1 comunicação em aberto",
+    });
+    expect(owner.immunization_pending).toMatchObject({ count: 0, severity: null });
+    expect(owner.risk_change_exams_pending).toMatchObject({ count: 0 });
+    expect(owner.custody_transfers_pending).toMatchObject({ count: 0 });
+    // O colaborador só de Medicina da empresa A conta só a CAT da A (vai direto à ficha) e não
+    // conta a comunicação da A2 (fora do escopo).
+    const health = byKey((await as(HEALTH, getPendingOverview)).providers);
+    expect(health.cat_notices_pending).toMatchObject({
+      count: 1,
+      href: `/employees/${I.employeeA}`,
+    });
+    expect(health.medical_communications_open).toMatchObject({ count: 0 });
+    // Outro tenant: nada do org_a.
+    const b = byKey(
+      (await as(ctx("owner-b", "owner", "org_b"), getPendingOverview)).providers,
+    );
+    for (const key of MEDICAL_KEYS)
+      expect(b[key]).toMatchObject({ status: "ok", count: 0 });
+  });
+
+  it("M4: colaborador só de Segurança — nada da Medicina, exceto a comunicação ao PGR", async () => {
+    const p = byKey((await as(SCOPED, getPendingOverview)).providers);
+    for (const key of HEALTH_KEYS) expect(p[key]).toBeUndefined();
+    // Ele é da equipe do PGR da A2: é quem dá ciência e responde.
+    expect(p.medical_communications_open).toMatchObject({ status: "ok", count: 1 });
+    // Os grupos legados concordam: a RLS de `company_modules` esconde dele a linha `medicine`
+    // (só visível com a área `health`), então a CAT da A2 — empresa do escopo dele — não aparece
+    // nem com o nome do trabalhador; a comunicação, sim (Medicina OU PGR).
+    const view = await as(SCOPED, getPendingItems);
+    expect(view).toMatchObject({
+      catNoticesPending: [],
+      catNoticesPendingTotal: 0,
+      medicalCommunicationsOpenTotal: 1,
+    });
+    expect(JSON.stringify(view)).not.toContain("Func A2");
+    // Quem tem a área (colaborador sem escopo) segue recebendo os grupos médicos de antes, com a
+    // mesma contagem do provedor.
+    const legacy = await as(LEGACY, getPendingItems);
+    expect(legacy.catNoticesPendingTotal).toBe(2);
+    expect(byKey(legacy.providers).cat_notices_pending).toMatchObject({ count: 2 });
+    expect(legacy.catNoticesPending.map((r) => r.href).sort()).toEqual(
+      [`/employees/${I.employeeA}`, `/employees/${X.employeeA2}`].sort(),
+    );
+  });
+
+  it("M4: falha de um provedor da Medicina vira erro só nele, nunca 0", async () => {
+    await admin.unsafe("revoke select on public.medical_cat_notices from app_runtime");
+    try {
+      const p = byKey((await as(OWNER, getPendingOverview)).providers);
+      expect(p.cat_notices_pending).toMatchObject({
+        status: "error",
+        count: null,
+        overdue: null,
+        href: null,
+      });
+      expect(p.medical_communications_open).toMatchObject({ status: "ok", count: 1 });
+      expect(p.immunization_pending).toMatchObject({ status: "ok" });
+      expect(p.pgr_validity).toMatchObject({ status: "ok", count: 2 });
+      // A REST não devolve grupo médico vazio falso: falha como os outros grupos legados.
+      await expect(as(OWNER, getPendingItems)).rejects.toThrow();
+      // Quem não vê o provedor nem o lê: a página do colaborador só de Segurança segue inteira.
+      const scoped = (await as(SCOPED, getPendingOverview)).providers;
+      expect(scoped.every((x) => x.status === "ok")).toBe(true);
+    } finally {
+      await admin.unsafe("grant select on public.medical_cat_notices to app_runtime");
+    }
   });
 
   it("'Minhas' é só de quem pede: a revisão em vigor é do LEGACY; a redesignada é do admin", async () => {
@@ -313,7 +432,18 @@ function restRequest(userId: string, role: string, tenant = "org_a") {
   it("payload só com existência, estado e contagem: nenhum nome de pessoa ou empresa", async () => {
     const { providers } = await as(OWNER, getPendingOverview);
     const text = JSON.stringify(providers);
-    for (const name of ["A Ltda", "A2 Ltda", "Sem Servico", "Func A", "Luva", "Capacete"])
+    for (const name of [
+      "A Ltda",
+      "A2 Ltda",
+      "Sem Servico",
+      "Func A",
+      "Luva",
+      "Capacete",
+      "Dra. Ficticia",
+      "Acidente",
+      "Assunto M4",
+      "Descricao ficticia",
+    ])
       expect(text).not.toContain(name);
   });
 });

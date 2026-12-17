@@ -16,7 +16,15 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { deleteCompany } from "@/shared/db/repositories/companies";
 import { createHealthExam } from "@/shared/db/repositories/health-exams";
 import * as coordinatorsRepo from "@/shared/db/repositories/pcmso-coordinators";
-import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
+import {
+  getPendingItemGroups as getPendingItems,
+  readPending,
+} from "@/shared/db/repositories/pending-items";
+import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
+
+/** M4: o provedor da página de Pendências conta o MESMO que o grupo legado (paridade). */
+const providerCounts = (key: PendingProviderKey) =>
+  readPending("org_a", "", (r) => r.counts(key));
 import {
   closeCoordinator,
   designateCoordinator,
@@ -321,6 +329,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       expect((await GET_ONE(req(ownerB), params(id))).status).toBe(404);
       const pending = await getPendingItems("org_a");
       expect(pending.custodyTransfersPendingTotal).toBe(1);
+      expect(await providerCounts("custody_transfers_pending")).toMatchObject({
+        ok: true,
+        value: { count: 1, overdue: 0, focus: I.companyA },
+      });
       expect(pending.custodyTransfersPending[0]).toMatchObject({
         href: `/custody-transfers/${id}`,
       });
@@ -330,6 +342,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
         code: "FORBIDDEN",
       });
       expect((await getPendingItems("org_a")).custodyTransfersPendingTotal).toBe(0);
+      expect(await providerCounts("custody_transfers_pending")).toEqual({
+        ok: true,
+        value: { count: 0, overdue: 0 },
+      });
     });
 
     // Revisão independente (P1): encerramento antes da nova designação liga o sucessor ao termo.

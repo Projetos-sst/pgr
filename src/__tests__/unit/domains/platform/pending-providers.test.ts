@@ -1,6 +1,8 @@
 import { ACCESS_AREAS } from "@/shared/domains/platform/access-scopes";
 import {
   buildPendingViews,
+  countPendingRows,
+  MEDICINE_PENDING_FALLBACK_HREF,
   PENDING_ERROR_REASON,
   PENDING_PROVIDER_KEYS,
   PENDING_PROVIDERS,
@@ -24,6 +26,7 @@ const viewer = (overrides: Partial<TrailViewer> = {}): TrailViewer => ({
 const OWNER = viewer();
 const COLLAB = viewer({ role: "collaborator", isOwner: false });
 const HEALTH_ONLY = viewer({ role: "collaborator", isOwner: false, areas: ["health"] });
+const SAFETY_ONLY = viewer({ role: "collaborator", isOwner: false, areas: ["safety"] });
 const CLIENT = viewer({ role: "client", isOwner: false });
 
 const provider = (key: PendingProviderKey) =>
@@ -79,7 +82,11 @@ describe("Pendências — registro de provedores (F8 · P9)", () => {
 
     it("áreas do colaborador ilegíveis → provedores com área viram erro, não somem", () => {
       const plan = planPendingProviders(COLLAB, false);
-      expect(plan.load.map((p) => p.key)).toEqual(["pgr_reviews_assigned"]);
+      // Só os sem área são lidos (M4: a comunicação ao PGR é das duas áreas).
+      expect(plan.load.map((p) => p.key)).toEqual([
+        "pgr_reviews_assigned",
+        "medical_communications_open",
+      ]);
       expect(plan.unverifiable.map((p) => p.key)).toContain("pgr_validity");
       expect(plan.unverifiable.map((p) => p.key)).not.toContain(
         "companies_without_service",
@@ -188,6 +195,137 @@ describe("Pendências — registro de provedores (F8 · P9)", () => {
       // Os provedores sem leitura no mapa aparecem como erro na aba deles.
       expect(summarizePendingTab(v, "org").count).toBe(2);
       expect(summarizePendingTab(v, "org").failed).toBeGreaterThan(0);
+    });
+  });
+
+  describe("Medicina (M4)", () => {
+    const MEDICAL: PendingProviderKey[] = [
+      "medical_communications_open",
+      "cat_notices_pending",
+      "custody_transfers_pending",
+      "immunization_pending",
+      "risk_change_exams_pending",
+    ];
+    const withFocus = (count: number, overdue: number, focus: string): PendingRead => ({
+      ok: true,
+      value: { count, overdue, focus },
+    });
+
+    const HEALTH_KEYS = MEDICAL.filter((k) => k !== "medical_communications_open");
+
+    it("os 5 provedores médicos são da organização e do serviço Medicina", () => {
+      for (const key of MEDICAL)
+        expect(provider(key)).toMatchObject({ audience: "org", module: "medicine" });
+      for (const key of HEALTH_KEYS) expect(provider(key).area).toBe("health");
+      // A comunicação ao PGR é das duas áreas: a Medicina escreve, a equipe do PGR responde.
+      expect(provider("medical_communications_open").area).toBeUndefined();
+    });
+
+    it("staff com a área health vê os 5: owner, colaborador sem escopo e só-Medicina", () => {
+      for (const v of [OWNER, COLLAB, HEALTH_ONLY])
+        expect(visibleKeys(v)).toEqual(expect.arrayContaining(MEDICAL));
+    });
+
+    it("colaborador só de Segurança vê só a comunicação ao PGR; client não vê nada", () => {
+      // canSee antes da consulta: o que é só da Medicina nem é lido para ele.
+      const plan = planPendingProviders(SAFETY_ONLY, true);
+      for (const key of HEALTH_KEYS) {
+        expect(visibleKeys(SAFETY_ONLY)).not.toContain(key);
+        expect(plan.load.map((p) => p.key)).not.toContain(key);
+        expect(plan.unverifiable.map((p) => p.key)).not.toContain(key);
+      }
+      expect(plan.load.map((p) => p.key)).toContain("medical_communications_open");
+      for (const key of MEDICAL) expect(visibleKeys(CLIENT)).not.toContain(key);
+    });
+
+    it("áreas ilegíveis: os da área health viram erro (nunca 0), não somem", () => {
+      const plan = planPendingProviders(HEALTH_ONLY, false);
+      for (const key of HEALTH_KEYS) {
+        expect(plan.unverifiable.map((p) => p.key)).toContain(key);
+        expect(plan.load.map((p) => p.key)).not.toContain(key);
+      }
+      // Sem área, a comunicação não depende delas: é lida (a RLS recorta as empresas).
+      expect(plan.load.map((p) => p.key)).toContain("medical_communications_open");
+      const views = buildPendingViews(plan, new Map());
+      expect(views.find((v) => v.key === "immunization_pending")).toMatchObject({
+        status: "error",
+        count: null,
+        overdue: null,
+      });
+    });
+
+    it("rótulos só com contagem (sem nome, sem CID, sem texto do médico)", () => {
+      expect(toPendingView(provider("medical_communications_open"), ok(2)).label).toBe(
+        "2 comunicações em aberto",
+      );
+      expect(toPendingView(provider("cat_notices_pending"), ok(1)).label).toBe(
+        "1 indicação de CAT sem desfecho",
+      );
+      expect(toPendingView(provider("custody_transfers_pending"), ok(3)).label).toBe(
+        "3 termos de transferência pendentes",
+      );
+      expect(toPendingView(provider("immunization_pending"), ok(2, 1)).label).toBe(
+        "2 GES com imunização pendente, 1 com reforço atrasado",
+      );
+      expect(toPendingView(provider("risk_change_exams_pending"), ok(3, 2)).label).toBe(
+        "3 exames de mudança de riscos pendentes, 2 atrasados",
+      );
+      expect(toPendingView(provider("risk_change_exams_pending"), ok(1)).label).toBe(
+        "1 exame de mudança de riscos pendente",
+      );
+      expect(toPendingView(provider("cat_notices_pending"), ok(0)).label).toBe(
+        "Nenhuma indicação de CAT sem desfecho",
+      );
+    });
+
+    it("gravidade alta só com atraso (mudança de riscos: prazo vencido; imunização: reforço)", () => {
+      for (const key of ["immunization_pending", "risk_change_exams_pending"] as const) {
+        expect(toPendingView(provider(key), ok(2, 1)).severity).toBe("high");
+        expect(toPendingView(provider(key), ok(2, 0)).severity).toBe("medium");
+      }
+      for (const key of [
+        "medical_communications_open",
+        "cat_notices_pending",
+        "custody_transfers_pending",
+      ] as const)
+        expect(toPendingView(provider(key), ok(2)).severity).toBe("medium");
+    });
+
+    it("destino: direto à única empresa/trabalhador; senão o painel da Medicina", () => {
+      const cases: [PendingProviderKey, string][] = [
+        ["medical_communications_open", "/companies/c1/pgr-communications"],
+        ["cat_notices_pending", "/employees/c1"],
+        ["custody_transfers_pending", "/companies/c1/pcmso-coordinator"],
+        ["immunization_pending", "/companies/c1/immunization"],
+        ["risk_change_exams_pending", "/employees/c1"],
+      ];
+      for (const [key, href] of cases) {
+        const focused = toPendingView(provider(key), withFocus(2, 0, "c1"));
+        expect(focused.href).toBe(href);
+        // O id do alvo só vai no link: nem no rótulo nem em campo próprio.
+        expect(focused.label).not.toContain("c1");
+        expect(Object.keys(focused)).not.toContain("focus");
+        expect(toPendingView(provider(key), ok(2)).href).toBe(
+          MEDICINE_PENDING_FALLBACK_HREF,
+        );
+      }
+    });
+
+    it("contagem das linhas: total, atrasados e alvo só quando é um só", () => {
+      expect(countPendingRows([])).toEqual({ count: 0, overdue: 0 });
+      expect(
+        countPendingRows([
+          { overdue: true, focus: "c1" },
+          { overdue: false, focus: "c1" },
+        ]),
+      ).toEqual({ count: 2, overdue: 1, focus: "c1" });
+      expect(
+        countPendingRows([
+          { overdue: false, focus: "c1" },
+          { overdue: false, focus: "c2" },
+        ]),
+      ).toEqual({ count: 2, overdue: 0 });
+      expect(countPendingRows([{ overdue: false }])).toEqual({ count: 1, overdue: 0 });
     });
   });
 });

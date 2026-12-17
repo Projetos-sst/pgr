@@ -3,7 +3,9 @@
  * comando `select exists(…), …` com os provedores visíveis das Pendências (mais as áreas do
  * colaborador), sem contagens nem savepoints. Mede antes (o sino lia o dashboard inteiro) ×
  * depois, com a opção `debug` do postgres-js. Mesma fonte das Notificações; falha → `failed`.
- * Dados fictícios.
+ * M4: os provedores da Medicina são DERIVADOS em TypeScript (mesmas funções `org*Tx` dos grupos
+ * legados); o sino soma as leituras deles (sem savepoint). Para quem não tem a área `health`, só
+ * a comunicação ao PGR (das duas áreas) é lida. Dados fictícios.
  */
 import type postgres from "postgres";
 
@@ -29,6 +31,8 @@ jest.mock("postgres", () => {
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { getDashboardSummary } from "@/shared/db/repositories/dashboard";
+import { readPending } from "@/shared/db/repositories/pending-items";
+import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
 import { runAsActor } from "@/shared/db/session-actor";
 import {
   getNotifications,
@@ -50,6 +54,13 @@ const OWNER: TenantContext = {
   plan: "pro",
 };
 const SCOPED: TenantContext = { ...OWNER, userId: X.scoped, role: "org:member" };
+const MEDICAL: PendingProviderKey[] = [
+  "medical_communications_open",
+  "cat_notices_pending",
+  "custody_transfers_pending",
+  "immunization_pending",
+  "risk_change_exams_pending",
+];
 
 async function measure<T>(ctx: TenantContext, fn: () => Promise<T>) {
   const before = mockQueries.count;
@@ -138,14 +149,31 @@ const dataQueries = (statements: string[]) =>
     }
   });
 
-  it("um comando de dados por carga (owner) e dois (colaborador: + áreas); mede antes × depois", async () => {
+  it("um comando de dados por carga (owner, + Medicina) e dois (colaborador: + áreas); mede antes × depois", async () => {
+    // M4: só as leituras da Medicina (as mesmas `org*Tx`), medidas à parte. O colaborador só de
+    // Segurança lê apenas a comunicação ao PGR.
+    const medicineFor = async (ctx: TenantContext, keys: PendingProviderKey[]) =>
+      dataQueries(
+        (
+          await measure(ctx, () =>
+            readPending(ctx.tenantId, ctx.userId, (r) => r.existence(keys)),
+          )
+        ).statements,
+      ).length;
+    const medicine = new Map([
+      [OWNER, await medicineFor(OWNER, MEDICAL)],
+      [SCOPED, await medicineFor(SCOPED, ["medical_communications_open"])],
+    ]);
+    expect(medicine.get(OWNER)).toBeGreaterThan(medicine.get(SCOPED)!);
     for (const ctx of [OWNER, SCOPED]) {
+      const medicineData = medicine.get(ctx)!;
       // Antes da P9, o sino chamava `listNotificationsAction` → dashboard inteiro.
       const before = await measure(ctx, () => getDashboardSummary(ctx.tenantId));
       const after = await measure(ctx, () => getNotificationsBadge(ctx));
       const page = await measure(ctx, () => getPendingOverview(ctx));
       const data = dataQueries(after.statements);
-      expect(data).toHaveLength(ctx === OWNER ? 1 : 2);
+      // 1 comando para todos os provedores SQL (+ as áreas, no colaborador) + a Medicina visível.
+      expect(data).toHaveLength((ctx === OWNER ? 1 : 2) + medicineData);
       // Sem savepoint por provedor; só o das áreas do colaborador.
       expect(after.statements.filter((q) => /^\s*savepoint/i.test(q))).toHaveLength(
         ctx === OWNER ? 0 : 1,
@@ -157,7 +185,7 @@ const dataQueries = (statements: string[]) =>
       console.log(
         `P9-MEDIDA sino (${ctx.role}): antes ${before.queries} comandos ` +
           `(${dataQueries(before.statements).length} consultas de dados), ` +
-          `depois ${after.queries} comandos (${data.length} de dados). ` +
+          `depois ${after.queries} comandos (${data.length} de dados; Medicina ${medicineData}). ` +
           `Página /pending-items depois: ${page.queries} comandos ` +
           `(${dataQueries(page.statements).length} de dados), uma transação.`,
       );

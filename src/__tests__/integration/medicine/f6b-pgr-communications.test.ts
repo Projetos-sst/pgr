@@ -18,7 +18,15 @@ import {
   getActionPlanById,
 } from "@/shared/db/repositories/action-plans";
 import { deleteCompany } from "@/shared/db/repositories/companies";
-import { getPendingItemGroups as getPendingItems } from "@/shared/db/repositories/pending-items";
+import {
+  getPendingItemGroups as getPendingItems,
+  readPending,
+} from "@/shared/db/repositories/pending-items";
+import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
+
+/** M4: o provedor da página de Pendências conta o MESMO que o grupo legado (paridade). */
+const providerCounts = (key: PendingProviderKey) =>
+  readPending("org_a", "", (r) => r.counts(key));
 import {
   createPgrCommunication,
   getPgrCommunication,
@@ -317,6 +325,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     });
     expect(cancelled.status).toBe("cancelled");
     expect((await getPendingItems("org_a")).medicalCommunicationsOpenTotal).toBe(0);
+    expect(await providerCounts("medical_communications_open")).toEqual({
+      ok: true,
+      value: { count: 0, overdue: 0 },
+    });
   });
 
   it("PGR externo (empresa só Medicina): envio registrado, sem ciência; sem PGR no sistema → 422", async () => {
@@ -414,6 +426,10 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(n).toBe(0);
     const pending = await getPendingItems("org_a");
     expect(pending.medicalCommunicationsOpenTotal).toBe(1);
+    expect(await providerCounts("medical_communications_open")).toMatchObject({
+      ok: true,
+      value: { count: 1, overdue: 0, focus: I.companyA },
+    });
     expect(pending.medicalCommunicationsOpen[0]).toMatchObject({
       href: `/companies/${I.companyA}/pgr-communications/${created.id}`,
     });
