@@ -14,7 +14,8 @@ import { normalizeForSearch } from "./procedure-catalog";
 /**
  * Catálogo do Anexo I da NR-7, Quadros 1 e 2 (NOB-110, F6c2, lacuna 7): só leitura, a partir do
  * arquivo importado do PDF oficial (`nr7-annex-i/annex-i.json`). Sem migration (a `0123` depende
- * da curadoria D7.1). Linha `unverified` não é selecionável; valores só como texto; nada é
+ * da curadoria D7.1). Só linha validada clinicamente e sem problema estrutural é selecionável;
+ * valores só como texto; nada é
  * sugerido nem ligado às Tabelas 24/27.
  */
 const FILE = annexIFileSchema.parse(annexIJson);
@@ -36,15 +37,20 @@ export const ANNEX_I_VERIFICATION_LABELS = {
 } as const;
 
 export type AnnexIEntryView = AnnexIEntry & {
-  /** Só linha conferida pode ser escolhida (D7.2). */
+  /** Só linha validada clinicamente e sem problema estrutural pode ser escolhida (D7.2). */
   selectable: boolean;
   verificationLabel: string;
 };
 
+/**
+ * Disponibilidade (derivada, nunca gravada): só linha validada clinicamente, com a conferência
+ * registrada, E sem problema estrutural. Qualquer automação clínica futura (sugestão de exame,
+ * plano, alerta) só pode ler linhas que passem aqui.
+ */
 export function isSelectableAnnexIEntry(
-  entry: Pick<AnnexIEntry, "verification">,
+  entry: Pick<AnnexIEntry, "verification" | "structuralIssues">,
 ): boolean {
-  return entry.verification === "verified";
+  return entry.verification === "verified" && entry.structuralIssues.length === 0;
 }
 
 const toView = (entry: AnnexIEntry): AnnexIEntryView => ({
