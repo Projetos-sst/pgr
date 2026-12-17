@@ -98,4 +98,34 @@ const enabled = !!process.env.INTEGRATION_APP_RUNTIME_URL;
     expect((await GET(req("owner"), params)).status).toBe(200);
     expect((await GET(req("client"), params)).status).toBe(403);
   });
+  it("§13 resíduo 10: comunicação da Medicina ao PGR em aberto vira aviso (sem bloquear e sem texto clínico)", async () => {
+    const doctor = "aaaaaaaa-0000-4000-8000-00000000d013";
+    await admin`insert into medicos (id, org_id, name, crm) values (${doctor}, 'org_a', 'Dra. Fictícia', '70013')`;
+    const communication = async (destination: string) =>
+      admin`insert into medical_pgr_communications
+        (org_id, company_id, basis, scope_kind, ges_id, scope_label, subject, description,
+         destination, authored_by_medico_id, created_by)
+        values ('org_a', ${I.companyA}, 'other', 'ges', ${I.gesA}, 'GES A', 'Assunto fictício',
+          'Descrição fictícia da comunicação ao PGR.', ${destination}, ${doctor}, 'medico')
+        returning id`;
+    const before = await getPgrReadiness("org_a", I.pgrA);
+    expect(before.issues.map((i) => i.code)).not.toContain("medical_communications_open");
+    const [open] = await communication("internal_pgr");
+    await communication("external_pgr"); // destino externo: não é deste PGR
+    const report = await getPgrReadiness("org_a", I.pgrA);
+    const warning = report.issues.find((i) => i.code === "medical_communications_open");
+    expect(warning).toMatchObject({
+      severity: "warning",
+      href: `/companies/${I.companyA}/pgr-communications`,
+    });
+    expect(warning?.message).toContain("1 comunicação");
+    expect(JSON.stringify(warning)).not.toContain("Assunto fictício");
+    expect(report.sourceSha256).toBe(before.sourceSha256);
+    expect(report.blockingCount).toBe(before.blockingCount);
+    // Cancelada pelo autor: o aviso some.
+    await admin`insert into medical_pgr_communication_events (org_id, company_id, communication_id, kind, actor_user_id)
+      values ('org_a', ${I.companyA}, ${open.id}, 'cancelled', 'medico')`;
+    const closed = await getPgrReadiness("org_a", I.pgrA);
+    expect(closed.issues.map((i) => i.code)).not.toContain("medical_communications_open");
+  });
 });

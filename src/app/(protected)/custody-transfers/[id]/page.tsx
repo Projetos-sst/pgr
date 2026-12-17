@@ -62,6 +62,15 @@ export default async function CustodyTransferPage({
         <p className="text-text-subtle font-mono text-xs break-all">
           SHA-256 do inventário: {t.inventorySha256}
         </p>
+        {/* §13, resíduo 8: PDF do termo (binário do REST), sem lista nominal nem dado clínico. */}
+        <p>
+          <a
+            href={`/api/v1/custody-transfers/${t.id}/pdf`}
+            className="text-text font-semibold underline"
+          >
+            Baixar PDF do termo
+          </a>
+        </p>
       </section>
       <section className="glass-card flex flex-col gap-2 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">Trabalhadores do termo</h2>
