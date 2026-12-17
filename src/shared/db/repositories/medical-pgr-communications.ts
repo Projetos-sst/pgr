@@ -36,7 +36,7 @@ import {
 import { medicos } from "../schema/medicos";
 import { companyModuleScope } from "../schema/module-policy";
 import { workUnits } from "../schema/work-units";
-import type { TenantTransaction } from "../with-org";
+import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 import { actorTx } from "./clinical-records";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
@@ -533,4 +533,45 @@ export async function communicationOriginTx(
     .from(communications)
     .leftJoin(companies, eq(companies.id, communications.companyId))
     .where(and(eq(communications.orgId, orgId), inArray(communications.id, ids)));
+}
+
+/**
+ * Quantas comunicações da Medicina ao PGR DO SISTEMA (`internal_pgr`) desta empresa seguem em aberto
+ * (§13, resíduo 10): alimenta só um aviso na conferência do PGR. Devolve um número — nem assunto,
+ * nem descrição, nem escopo saem daqui. Sob a RLS do ator (módulo e escopo por empresa).
+ */
+export async function countOpenInternalCommunications(
+  orgId: string,
+  companyId: string,
+): Promise<number> {
+  return withOrg(orgId, async (tx) => {
+    const rows = await tx
+      .select({ id: communications.id })
+      .from(communications)
+      .where(
+        and(
+          eq(communications.orgId, orgId),
+          eq(communications.companyId, companyId),
+          eq(communications.destination, "internal_pgr"),
+        ),
+      );
+    if (!rows.length) return 0;
+    const evs = await tx
+      .select({ communicationId: events.communicationId, kind: events.kind })
+      .from(events)
+      .where(
+        and(
+          eq(events.orgId, orgId),
+          inArray(
+            events.communicationId,
+            rows.map((r) => r.id),
+          ),
+        ),
+      );
+    return rows.filter((r) =>
+      OPEN_COMMUNICATION_STATUSES.includes(
+        deriveCommunicationStatus(evs.filter((e) => e.communicationId === r.id)),
+      ),
+    ).length;
+  });
 }
