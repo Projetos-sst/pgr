@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { dateInSaoPaulo } from "@/shared/dates";
+
 import { actionPlanOriginTypeSchema } from "./action-plan-origin";
 
 /**
@@ -39,23 +41,18 @@ export const riskSuggestionContextSchema = z
   .strict();
 
 /**
- * Versão **anônima e mínima** de um **incidente**: só classificação e circunstâncias técnicas
- * não identificáveis. **Proibido**: nome/employee_id/CPF, hospital, lesão, parte do corpo,
- * agente causador identificável, testemunhas, investigation_notes, CAT, fotos, IDs internos.
+ * Versão **anônima e mínima** de um **incidente/acidente**: só tipo, categoria e a data da
+ * ocorrência (America/Sao_Paulo). Acidente é dado de saúde P0, "nunca em log/IA/fixture"
+ * (Fase 06, fatia 023; revisão F9, P2): **nenhum texto livre** (circunstâncias, local, causas,
+ * atividade, área, impactos, perdas) nem severidade, além do já proibido (nome/employee_id/CPF,
+ * hospital, lesão, parte do corpo, agente causador, testemunhas, investigation_notes, CAT, IDs).
  */
 export const incidentSuggestionContextSchema = z
   .object({
     kind: z.literal("incident"),
     type: z.string().min(1),
     category: z.string().min(1),
-    severity: z.string().min(1),
-    location: z.string().optional(),
-    description: z.string().optional(),
-    causes: z.string().optional(),
-    activityProcedure: z.string().optional(),
-    responsibleArea: z.string().optional(),
-    environmentalImpact: z.string().optional(),
-    materialLoss: z.string().optional(),
+    occurredOn: z.iso.date().optional(),
   })
   .strict();
 
@@ -83,14 +80,7 @@ export const INCIDENT_SUGGESTION_ALLOWED_KEYS = [
   "kind",
   "type",
   "category",
-  "severity",
-  "location",
-  "description",
-  "causes",
-  "activityProcedure",
-  "responsibleArea",
-  "environmentalImpact",
-  "materialLoss",
+  "occurredOn",
 ] as const;
 
 /**
@@ -120,24 +110,23 @@ export function sanitizeRiskSuggestionContext(
 }
 
 /**
- * Constrói o input do **incidente** campo a campo (allowlist anônima). Descarta qualquer
- * campo pessoal/médico presente no objeto cru — só as chaves permitidas sobrevivem.
+ * Constrói o input do **incidente** campo a campo (allowlist anônima): tipo, categoria e a data
+ * civil da ocorrência. Qualquer outro campo do objeto cru (texto livre, severidade, pessoa,
+ * dado médico) é descartado.
  */
 export function sanitizeIncidentSuggestionContext(
   raw: Record<string, unknown>,
 ): SuggestionInput {
+  const occurredAt = raw.occurredAt;
+  const occurredOn =
+    occurredAt instanceof Date || typeof occurredAt === "string"
+      ? (dateInSaoPaulo(occurredAt) ?? undefined)
+      : undefined;
   return incidentSuggestionContextSchema.parse({
     kind: "incident",
     type: clamp(raw.type) ?? "",
     category: clamp(raw.category) ?? "",
-    severity: clamp(raw.severity) ?? "",
-    location: clamp(raw.location),
-    description: clamp(raw.description),
-    causes: clamp(raw.causes),
-    activityProcedure: clamp(raw.activityProcedure),
-    responsibleArea: clamp(raw.responsibleArea),
-    environmentalImpact: clamp(raw.environmentalImpact),
-    materialLoss: clamp(raw.materialLoss),
+    occurredOn,
   });
 }
 

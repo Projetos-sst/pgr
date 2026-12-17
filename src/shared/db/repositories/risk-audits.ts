@@ -327,19 +327,13 @@ export async function getSuggestionOriginContext(
       };
     }
 
-    // incident → só colunas da allowlist (NUNCA employee/hospital/lesão/testemunhas/CAT).
+    // incident → só tipo, categoria e data (revisão F9, P2): acidente é dado de saúde P0; nenhum
+    // texto livre, severidade, pessoa, hospital, lesão, testemunha ou CAT sai para a IA.
     const [row] = await tx
       .select({
         type: accidents.type,
         category: accidents.category,
-        severity: accidents.severity,
-        location: accidents.location,
-        description: accidents.description,
-        causes: accidents.causes,
-        activityProcedure: accidents.activityProcedure,
-        responsibleArea: accidents.responsibleArea,
-        environmentalImpact: accidents.environmentalImpact,
-        materialLoss: accidents.materialLoss,
+        occurredAt: accidents.occurredAt,
       })
       .from(accidents)
       .where(and(eq(accidents.orgId, orgId), eq(accidents.id, originId)))

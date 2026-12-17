@@ -328,8 +328,22 @@ async function createSensitiveIncident(): Promise<string> {
     ]) {
       expect(input).not.toHaveProperty(forbidden);
     }
-    expect(input.kind).toBe("incident");
-    expect(input.type).toBe("typical");
+    // Revisão F9 (P2): acidente é dado de saúde P0; só tipo, categoria e data vão à IA.
+    expect(input).toEqual({
+      kind: "incident",
+      type: "typical",
+      category: "with_leave",
+      occurredOn: "2026-07-10",
+    });
+    const sent = JSON.stringify(input);
+    for (const text of [
+      "Setor de usinagem",
+      "Contato com peça",
+      "Proteção removida",
+      "Hospital Central",
+      "severe",
+    ])
+      expect(sent).not.toContain(text);
   });
 
   it("20. output inválido do provedor → AI_UNAVAILABLE (não consome cota)", async () => {

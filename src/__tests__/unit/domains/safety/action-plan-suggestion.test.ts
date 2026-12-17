@@ -1,6 +1,7 @@
 import {
   ACTION_PLAN_SUGGESTION_KIND,
   actionPlanSuggestionSchema,
+  INCIDENT_SUGGESTION_ALLOWED_KEYS,
   incidentSuggestionContextSchema,
   parseActionPlanSuggestion,
   riskSuggestionContextSchema,
@@ -41,9 +42,11 @@ describe("action-plan-suggestion — kind", () => {
 
 describe("action-plan-suggestion — allowlist do incidente (P0)", () => {
   const rawIncident = {
-    // permitido
+    // permitido: só classificação e data (revisão F9, P2)
     type: "typical",
     category: "with_leave",
+    occurredAt: "2026-07-10T14:30:00Z",
+    // PROIBIDO desde a revisão F9 (texto livre de acidente = dado de saúde P0, nunca em IA)
     severity: "severe",
     location: "Setor de usinagem",
     description: "Contato com peça em movimento",
@@ -76,11 +79,41 @@ describe("action-plan-suggestion — allowlist do incidente (P0)", () => {
     for (const key of FORBIDDEN_KEYS) {
       expect(sanitized).not.toHaveProperty(key);
     }
-    // Só chaves da allowlist sobrevivem.
-    expect(sanitized.kind).toBe("incident");
-    expect(sanitized.type).toBe("typical");
-    expect(sanitized.location).toBe("Setor de usinagem");
-    expect(sanitized.responsibleArea).toBe("Produção");
+    // Só tipo, categoria e data sobrevivem (revisão F9, P2): nenhum texto livre do acidente.
+    expect(sanitized).toEqual({
+      kind: "incident",
+      type: "typical",
+      category: "with_leave",
+      occurredOn: "2026-07-10",
+    });
+    const sent = JSON.stringify(sanitized);
+    for (const text of [
+      "Setor de usinagem",
+      "Contato com peça",
+      "Proteção removida",
+      "Operação de torno",
+      "Produção",
+      "peça danificada",
+      "severe",
+    ])
+      expect(sent).not.toContain(text);
+  });
+
+  it("allowlist do incidente: só tipo, categoria e data", () => {
+    expect([...INCIDENT_SUGGESTION_ALLOWED_KEYS]).toEqual([
+      "kind",
+      "type",
+      "category",
+      "occurredOn",
+    ]);
+    expect(
+      incidentSuggestionContextSchema.safeParse({
+        kind: "incident",
+        type: "typical",
+        category: "with_leave",
+        description: "Circunstâncias em texto livre",
+      }).success,
+    ).toBe(false);
   });
 
   it("o schema .strict() rejeita chave proibida injetada", () => {

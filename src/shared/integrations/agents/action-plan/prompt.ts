@@ -71,8 +71,8 @@ function line(label: string, value: string | undefined | null): string | null {
 }
 
 /**
- * Monta a mensagem a partir **exclusivamente** do input sanitizado. Para incidente, usa
- * apenas a versão anônima (tipo/categoria/severidade/circunstâncias técnicas) — nunca PII.
+ * Monta a mensagem a partir **exclusivamente** do input sanitizado. Para incidente, só tipo,
+ * categoria e data (revisão F9, P2): nenhum texto livre do acidente, nunca PII nem dado de saúde.
  */
 export function buildActionPlanPrompt(input: SuggestionInput): string {
   const lines: (string | null)[] =
@@ -93,18 +93,11 @@ export function buildActionPlanPrompt(input: SuggestionInput): string {
             : null,
         ]
       : [
-          "Proponha um plano de ação 5W2H para tratar o incidente/acidente (versão anônima) abaixo.",
+          "Proponha um plano de ação 5W2H genérico de prevenção para a classe de incidente/acidente abaixo (só a classificação; os detalhes do caso não são enviados).",
           "",
           line("Tipo", input.type),
           line("Categoria", input.category),
-          line("Severidade", input.severity),
-          line("Local (genérico)", input.location),
-          line("Circunstâncias", input.description),
-          line("Causas técnicas", input.causes),
-          line("Atividade/procedimento", input.activityProcedure),
-          line("Área responsável", input.responsibleArea),
-          line("Impacto ambiental", input.environmentalImpact),
-          line("Perdas materiais", input.materialLoss),
+          line("Data da ocorrência", input.occurredOn),
         ];
 
   return lines.filter((l): l is string => l !== null).join("\n");

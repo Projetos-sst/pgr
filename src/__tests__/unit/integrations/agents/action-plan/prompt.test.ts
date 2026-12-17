@@ -125,21 +125,37 @@ describe("buildActionPlanPrompt", () => {
     expect(prompt).not.toContain("Possíveis lesões");
   });
 
-  it("origem incidente: usa a versão anônima, sem PII", () => {
+  it("origem incidente: só tipo, categoria e data; nenhum texto livre (revisão F9, P2)", () => {
+    // Mesmo que campos antigos cheguem por engano, o prompt não os lê.
     const prompt = buildActionPlanPrompt({
       kind: "incident",
       type: "accident",
       category: "típico",
+      occurredOn: "2026-07-10",
       severity: "moderada",
       location: "Expedição",
       description: "Queda de carga",
       causes: "Sobrecarga da empilhadeira",
-      activityProcedure: null,
+      activityProcedure: "Carga manual",
       responsibleArea: "Logística",
-      environmentalImpact: null,
-      materialLoss: null,
+      environmentalImpact: "Derramamento",
+      materialLoss: "Palete",
     } as never);
-    expect(prompt).toContain("Queda de carga");
+    expect(prompt).toContain("- Tipo: accident");
+    expect(prompt).toContain("- Categoria: típico");
+    expect(prompt).toContain("- Data da ocorrência: 2026-07-10");
+    for (const text of [
+      "Queda de carga",
+      "Circunstâncias",
+      "Expedição",
+      "Sobrecarga",
+      "Carga manual",
+      "Logística",
+      "Derramamento",
+      "Palete",
+      "moderada",
+    ])
+      expect(prompt).not.toContain(text);
     expect(prompt).not.toMatch(/CPF|nome|hospital|testemunha/i);
   });
 });
