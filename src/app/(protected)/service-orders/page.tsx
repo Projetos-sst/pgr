@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { serviceOrderLifecycle } from "@/shared/domains/documents/lifecycle";
 import { resolvePageParams } from "@/shared/pagination";
 import { listServiceOrdersAction } from "@/shared/server/actions/safety/service-orders";
@@ -41,12 +43,16 @@ function daysOpenTone(days: number): StatusTone {
 
 type SearchParams = Promise<{ page?: string; search?: string; tab?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function ServiceOrdersPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -94,7 +100,9 @@ export default async function ServiceOrdersPage({
               </Link>
             ))}
           </div>
-          <ToolbarButton href="/service-orders/new">Nova OS</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/service-orders/new">Nova OS</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -110,8 +118,16 @@ export default async function ServiceOrdersPage({
         ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
-              message="Nenhuma Ordem de Serviço encontrada."
-              action={<EmptyStateLink href="/service-orders/new">Nova OS</EmptyStateLink>}
+              message={
+                canCreate
+                  ? "Nenhuma Ordem de Serviço encontrada."
+                  : `Nenhuma Ordem de Serviço encontrada. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/service-orders/new">Nova OS</EmptyStateLink>
+                ) : undefined
+              }
             />
           </div>
         ) : (

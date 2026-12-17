@@ -36,6 +36,8 @@ jest.mock("@/shared/server/actions/inspections/vehicular-inspections", () =>
   mockActionModule(),
 );
 jest.mock("@/shared/server/actions/pgr/categories", () => mockActionModule());
+// §10: as telas de nova inspeção decidem os CTAs pelas capacidades efetivas.
+jest.mock("@/shared/server/actions/platform/access-scopes", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/companies", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/epi-catalog", () => mockActionModule());
 jest.mock("@/shared/server/actions/platform/profile", () => mockActionModule());

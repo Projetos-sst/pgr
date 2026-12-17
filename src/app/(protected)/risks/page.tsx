@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { listRisksAction } from "@/shared/server/actions/pgr/risks";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
@@ -28,12 +30,16 @@ type SearchParams = Promise<{
   gesId?: string;
 }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function RisksPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -55,7 +61,9 @@ export default async function RisksPage({
       <PageHeader
         title="Riscos"
         description="Inventário de riscos por Grupo de Exposição Similar (NR-01/GRO)."
-        action={<PrimaryLink href="/risks/new">Novo risco</PrimaryLink>}
+        action={
+          canCreate ? <PrimaryLink href="/risks/new">Novo risco</PrimaryLink> : undefined
+        }
       />
 
       <RiskFilters
@@ -74,8 +82,16 @@ export default async function RisksPage({
         />
       ) : rows.length === 0 ? (
         <EmptyState
-          message="Nenhum risco encontrado. Cadastre o primeiro risco de um GES."
-          action={<EmptyStateLink href="/risks/new">Novo risco</EmptyStateLink>}
+          message={
+            canCreate
+              ? "Nenhum risco encontrado. Cadastre o primeiro risco de um GES."
+              : `Nenhum risco encontrado. ${noWriteAccessHint(WRITE)}`
+          }
+          action={
+            canCreate ? (
+              <EmptyStateLink href="/risks/new">Novo risco</EmptyStateLink>
+            ) : undefined
+          }
         />
       ) : (
         <Table

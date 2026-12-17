@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { getEquipmentHeaderOptionsAction } from "@/shared/server/actions/inspections/equipment-inspections";
 
 import { ListErrorState } from "../../_ui/list-error-state";
@@ -9,8 +11,12 @@ import { HeaderForm } from "../_components/header-form";
 
 export const dynamic = "force-dynamic";
 
+// Equipamento (Catálogo de EPI) e plano de inspeção são da Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function NovaInspecaoEquipamentoPage() {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const optionsResult = await getEquipmentHeaderOptionsAction();
 
   return (
@@ -32,19 +38,33 @@ export default async function NovaInspecaoEquipamentoPage() {
         // G-24: o equipamento é um item do Catálogo de EPI com o tipo Máquina.
         <EmptyState
           title="Nenhum equipamento cadastrado"
-          message="Os equipamentos ficam no Catálogo de EPI, com o tipo Máquina. Cadastre um antes de inspecionar."
+          message={
+            canCreate
+              ? "Os equipamentos ficam no Catálogo de EPI, com o tipo Máquina. Cadastre um antes de inspecionar."
+              : `Os equipamentos ficam no Catálogo de EPI, com o tipo Máquina. ${noWriteAccessHint(WRITE)}`
+          }
           action={
-            <EmptyStateLink href="/epi-catalog/new?type=machine">
-              Cadastrar equipamento
-            </EmptyStateLink>
+            canCreate ? (
+              <EmptyStateLink href="/epi-catalog/new?type=machine">
+                Cadastrar equipamento
+              </EmptyStateLink>
+            ) : undefined
           }
         />
       ) : optionsResult.data.plans.length === 0 ? (
         <EmptyState
           title="Nenhum plano de inspeção de equipamento"
-          message="Cadastre um plano de inspeção do tipo equipamento antes de inspecionar."
+          message={
+            canCreate
+              ? "Cadastre um plano de inspeção do tipo equipamento antes de inspecionar."
+              : `É preciso um plano de inspeção do tipo equipamento. ${noWriteAccessHint(WRITE)}`
+          }
           action={
-            <EmptyStateLink href="/inspection-plans/new">Cadastrar plano</EmptyStateLink>
+            canCreate ? (
+              <EmptyStateLink href="/inspection-plans/new">
+                Cadastrar plano
+              </EmptyStateLink>
+            ) : undefined
           }
         />
       ) : (

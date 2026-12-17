@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { todayInSaoPaulo } from "@/shared/dates";
 import { classifyDocumentValidity } from "@/shared/domains/documents/validity";
@@ -88,8 +90,12 @@ type SearchParams = Promise<{
   page?: string;
 }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function PgrPage({ searchParams }: { searchParams: SearchParams }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -152,7 +158,7 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
             emptyLabel="Todos os Tipos"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/pgr/new">Novo</ToolbarButton>
+          {canCreate ? <ToolbarButton href="/pgr/new">Novo</ToolbarButton> : null}
         </ListToolbar>
 
         {!listResult.ok ? (
@@ -172,9 +178,15 @@ export default async function PgrPage({ searchParams }: { searchParams: SearchPa
               message={
                 sp.search || sp.registrationType
                   ? "Nenhum PGR encontrado para os filtros."
-                  : "Nenhum PGR cadastrado ainda. Clique em “Novo” para criar o primeiro."
+                  : canCreate
+                    ? "Nenhum PGR cadastrado ainda. Clique em “Novo” para criar o primeiro."
+                    : `Nenhum PGR cadastrado ainda. ${noWriteAccessHint(WRITE)}`
               }
-              action={<EmptyStateLink href="/pgr/new">Novo PGR</EmptyStateLink>}
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/pgr/new">Novo PGR</EmptyStateLink>
+                ) : undefined
+              }
             />
           </div>
         ) : (

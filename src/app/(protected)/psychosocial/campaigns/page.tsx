@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { listCampaignsAction } from "@/shared/server/actions/psychosocial/campaigns";
 
@@ -36,12 +38,16 @@ const STATUS_TONE: Record<string, StatusTone> = {
 
 type SearchParams = Promise<{ page?: string; status?: string }>;
 
+// Incidentes e campanhas psicossociais aparecem nas duas áreas do menu: basta uma (§10).
+const WRITE = createInArea("safety", "health");
+
 export default async function CampanhasPsicossociaisPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -69,7 +75,11 @@ export default async function CampanhasPsicossociaisPage({
               label,
             }))}
           />
-          <ToolbarButton href="/psychosocial/campaigns/new">Nova Campanha</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/psychosocial/campaigns/new">
+              Nova Campanha
+            </ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -89,12 +99,16 @@ export default async function CampanhasPsicossociaisPage({
               message={
                 sp.status
                   ? "Nenhuma campanha encontrada para o filtro."
-                  : "Nenhuma campanha psicossocial cadastrada."
+                  : canCreate
+                    ? "Nenhuma campanha psicossocial cadastrada."
+                    : `Nenhuma campanha psicossocial cadastrada. ${noWriteAccessHint(WRITE)}`
               }
               action={
-                <EmptyStateLink href="/psychosocial/campaigns/new">
-                  Nova Campanha
-                </EmptyStateLink>
+                canCreate ? (
+                  <EmptyStateLink href="/psychosocial/campaigns/new">
+                    Nova Campanha
+                  </EmptyStateLink>
+                ) : undefined
               }
             />
           </div>

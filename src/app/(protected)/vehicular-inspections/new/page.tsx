@@ -1,4 +1,10 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import {
+  CREATE_RECORD,
+  createInArea,
+  noWriteAccessHint,
+} from "@/shared/domains/platform/capabilities";
+import { loadEffectiveCapabilities } from "@/shared/server/platform/capabilities";
 import { getVehicularHeaderOptionsAction } from "@/shared/server/actions/inspections/vehicular-inspections";
 
 import { ListErrorState } from "../../_ui/list-error-state";
@@ -8,8 +14,15 @@ import { VehicleIcon } from "../_components/vehicle-icon";
 
 export const dynamic = "force-dynamic";
 
+// Veículo é cadastro do escritório; plano de inspeção é da Segurança do Trabalho (§10).
+const CREATE_PLAN = createInArea("safety");
+
 export default async function NovaInspecaoVeicularPage() {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  // Uma leitura de escopo, no máximo, para os dois CTAs.
+  const caps = await loadEffectiveCapabilities(ctx, [CREATE_RECORD, CREATE_PLAN]);
+  const canCreateVehicle = caps.can(CREATE_RECORD);
+  const canCreatePlan = caps.can(CREATE_PLAN);
   const optionsResult = await getVehicularHeaderOptionsAction();
 
   return (
@@ -33,15 +46,31 @@ export default async function NovaInspecaoVeicularPage() {
         // G-25: o motivo já estava explicado; agora com o caminho.
         <EmptyState
           title="Nenhum veículo cadastrado"
-          message="Cadastre ao menos um veículo antes de inspecionar."
-          action={<EmptyStateLink href="/vehicles/new">Cadastrar veículo</EmptyStateLink>}
+          message={
+            canCreateVehicle
+              ? "Cadastre ao menos um veículo antes de inspecionar."
+              : `É preciso ao menos um veículo. ${noWriteAccessHint(CREATE_RECORD)}`
+          }
+          action={
+            canCreateVehicle ? (
+              <EmptyStateLink href="/vehicles/new">Cadastrar veículo</EmptyStateLink>
+            ) : undefined
+          }
         />
       ) : optionsResult.data.plans.length === 0 ? (
         <EmptyState
           title="Nenhum plano de inspeção veicular"
-          message="Cadastre um plano de inspeção do tipo veicular antes de inspecionar."
+          message={
+            canCreatePlan
+              ? "Cadastre um plano de inspeção do tipo veicular antes de inspecionar."
+              : `É preciso um plano de inspeção do tipo veicular. ${noWriteAccessHint(CREATE_PLAN)}`
+          }
           action={
-            <EmptyStateLink href="/inspection-plans/new">Cadastrar plano</EmptyStateLink>
+            canCreatePlan ? (
+              <EmptyStateLink href="/inspection-plans/new">
+                Cadastrar plano
+              </EmptyStateLink>
+            ) : undefined
           }
         />
       ) : (

@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import {
   ACTION_PLAN_TYPE_LABELS,
   actionPlanFiltersSchema,
@@ -96,12 +98,16 @@ type SearchParams = Promise<{
   type?: string;
 }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function ActionPlansPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -215,11 +221,17 @@ export default async function ActionPlansPage({
         ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
-              message="Nenhum plano de ação encontrado."
+              message={
+                canCreate
+                  ? "Nenhum plano de ação encontrado."
+                  : `Nenhum plano de ação encontrado. ${noWriteAccessHint(WRITE)}`
+              }
               action={
-                <EmptyStateLink href="/action-plans/new">
-                  Novo plano de ação
-                </EmptyStateLink>
+                canCreate ? (
+                  <EmptyStateLink href="/action-plans/new">
+                    Novo plano de ação
+                  </EmptyStateLink>
+                ) : undefined
               }
             />
           </div>

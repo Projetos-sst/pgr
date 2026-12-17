@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import {
   formatTrainingCode,
@@ -36,12 +38,16 @@ const TEMPLATE = "0.9fr 1.8fr 1fr 1fr 1.1fr 1fr 84px";
 
 type SearchParams = Promise<{ search?: string; norm?: string; page?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function TrainingCatalogPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -80,7 +86,9 @@ export default async function TrainingCatalogPage({
             emptyLabel="Todas as NRs"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/training-catalog/new">Novo Treinamento</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/training-catalog/new">Novo Treinamento</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -99,12 +107,16 @@ export default async function TrainingCatalogPage({
               message={
                 sp.search || sp.norm
                   ? "Nenhum treinamento encontrado para o filtro."
-                  : "Nenhum treinamento cadastrado."
+                  : canCreate
+                    ? "Nenhum treinamento cadastrado."
+                    : `Nenhum treinamento cadastrado. ${noWriteAccessHint(WRITE)}`
               }
               action={
-                <EmptyStateLink href="/training-catalog/new">
-                  Novo Treinamento
-                </EmptyStateLink>
+                canCreate ? (
+                  <EmptyStateLink href="/training-catalog/new">
+                    Novo Treinamento
+                  </EmptyStateLink>
+                ) : undefined
               }
             />
           </div>

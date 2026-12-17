@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import type { PlanStatus } from "@/shared/domains/inspections/plans";
 import {
@@ -41,12 +43,16 @@ const STATUS_TONE: Record<PlanStatus, StatusTone> = {
 
 type SearchParams = Promise<{ search?: string; category?: string; page?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function PlanosInspecaoPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -85,7 +91,9 @@ export default async function PlanosInspecaoPage({
             emptyLabel="Todas as Categorias"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/inspection-plans/new">Novo Plano</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/inspection-plans/new">Novo Plano</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -105,10 +113,14 @@ export default async function PlanosInspecaoPage({
               message={
                 sp.search || sp.category
                   ? "Nenhum plano encontrado para o filtro."
-                  : "Nenhum plano de inspeção."
+                  : canCreate
+                    ? "Nenhum plano de inspeção."
+                    : `Nenhum plano de inspeção. ${noWriteAccessHint(WRITE)}`
               }
               action={
-                <EmptyStateLink href="/inspection-plans/new">Novo Plano</EmptyStateLink>
+                canCreate ? (
+                  <EmptyStateLink href="/inspection-plans/new">Novo Plano</EmptyStateLink>
+                ) : undefined
               }
             />
           </div>
