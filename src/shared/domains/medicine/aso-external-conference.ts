@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { normalizeCnpj } from "@/shared/domains/pgr/cnpj";
+
 import {
   COMPANY_REGISTRATION_TYPE_LABELS,
   type CompanyRegistrationType,
@@ -208,9 +210,17 @@ export function maskCpf(value: string | null | undefined): string {
   return `***.***.***-${digits.slice(-2)}`;
 }
 
-/** CNPJ no formato 00.000.000/0000-00 (ou os dígitos, quando não tem 14). */
+/**
+ * Inscrição sem máscara, em maiúsculas, SEM perder letras (CNPJ alfanumérico, IN RFB 2.229/2024).
+ * CNPJ numérico e CAEPF (só dígitos) ficam iguais ao que eram.
+ */
+export function inscriptionKey(value: string | null | undefined): string {
+  return normalizeCnpj(value ?? "").replace(/[^A-Z0-9]/g, "");
+}
+
+/** CNPJ no formato 00.000.000/0000-00, com as letras do alfanumérico (ou o número, quando não tem 14). */
 export function formatCnpj(value: string | null | undefined): string {
-  const d = onlyDigits(value);
+  const d = inscriptionKey(value);
   if (d.length !== 14) return d;
   return `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}`;
 }
@@ -257,7 +267,7 @@ export function externalAsoDivergences(
   const label = COMPANY_REGISTRATION_TYPE_LABELS[registrationType];
   const formatRegistration = (value: string | null | undefined) =>
     registrationType === "caepf" ? onlyDigits(value) : formatCnpj(value);
-  const examCnpj = onlyDigits(exam.companyCnpj);
+  const examCnpj = inscriptionKey(exam.companyCnpj);
   // Empresa com CNPJ: exatamente como antes; com CAEPF, o rótulo do campo diz CAEPF.
   const fieldLabel = registrationType === "caepf" ? "CAEPF da empresa" : undefined;
   if (examCnpj === "")
@@ -268,7 +278,7 @@ export function externalAsoDivergences(
       `Cadastre o ${label} da empresa antes de registrar o ASO externo.`,
       fieldLabel,
     );
-  else if (onlyDigits(doc.companyCnpj) !== examCnpj)
+  else if (inscriptionKey(doc.companyCnpj) !== examCnpj)
     registration(
       "companyCnpj",
       formatRegistration(examCnpj),
@@ -684,14 +694,16 @@ export const externalDocFieldsSchema = z.object({
     .optional()
     .transform((v) => (v ? v.replace(/\D/g, "") : null))
     .refine((v) => v === null || v.length === 11, "CPF do documento: 11 dígitos."),
+  // CNPJ (numérico ou alfanumérico: 12 letras/números + 2 dígitos verificadores) ou CAEPF (14
+  // dígitos), sem máscara e em maiúsculas. Mesma regra do CHECK `ck_aso_signed_external_doc` (0124).
   docCompanyCnpj: z
     .string()
     .trim()
     .optional()
-    .transform((v) => (v ? v.replace(/\D/g, "") : null))
+    .transform((v) => (v ? inscriptionKey(v) : null))
     .refine(
-      (v) => v === null || v.length === 14,
-      "CNPJ ou CAEPF do documento: 14 dígitos.",
+      (v) => v === null || /^[A-Z0-9]{12}[0-9]{2}$/.test(v),
+      "CNPJ ou CAEPF do documento: 14 caracteres (os 2 últimos são dígitos).",
     ),
   docExamType: z
     .string()
