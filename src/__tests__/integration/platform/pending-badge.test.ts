@@ -4,8 +4,10 @@
  * colaborador), sem contagens nem savepoints. Mede antes (o sino lia o dashboard inteiro) ×
  * depois, com a opção `debug` do postgres-js. Mesma fonte das Notificações; falha → `failed`.
  * M4: os provedores da Medicina são DERIVADOS em TypeScript (mesmas funções `org*Tx` dos grupos
- * legados); o sino soma as leituras deles (sem savepoint). Para quem não tem a área `health`, só
- * a comunicação ao PGR (das duas áreas) é lida. Dados fictícios.
+ * legados). O comando único do sino leva, por provedor da Medicina, um `exists` de candidato
+ * (condição necessária e barata; exato na CAT); a função `org*Tx` só roda quando há candidato.
+ * Número de comandos FIXO por fixture: sem dado da Medicina (caminho curto) e com uma linha por
+ * fonte. Dados fictícios.
  */
 import type postgres from "postgres";
 
@@ -31,8 +33,6 @@ jest.mock("postgres", () => {
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { getDashboardSummary } from "@/shared/db/repositories/dashboard";
-import { readPending } from "@/shared/db/repositories/pending-items";
-import type { PendingProviderKey } from "@/shared/domains/platform/pending-providers";
 import { runAsActor } from "@/shared/db/session-actor";
 import {
   getNotifications,
@@ -54,13 +54,9 @@ const OWNER: TenantContext = {
   plan: "pro",
 };
 const SCOPED: TenantContext = { ...OWNER, userId: X.scoped, role: "org:member" };
-const MEDICAL: PendingProviderKey[] = [
-  "medical_communications_open",
-  "cat_notices_pending",
-  "custody_transfers_pending",
-  "immunization_pending",
-  "risk_change_exams_pending",
-];
+const HEALTH: TenantContext = { ...OWNER, userId: X.healthOnly, role: "collaborator" };
+const DOCTOR = "11111111-1111-1111-1111-1111111111f1";
+const ASSIGNMENT = "11111111-1111-1111-1111-1111111111f2";
 
 async function measure<T>(ctx: TenantContext, fn: () => Promise<T>) {
   const before = mockQueries.count;
@@ -89,7 +85,8 @@ const dataQueries = (statements: string[]) =>
     await seedAccessScopeFixtures(admin);
     await admin`insert into member_access_scopes
       (org_id, user_id, company_id, work_unit_id, area, granted_by) values
-      ('org_a', ${X.scoped}, ${X.companyA2}, null, 'safety', ${X.owner})`;
+      ('org_a', ${X.scoped}, ${X.companyA2}, null, 'safety', ${X.owner}),
+      ('org_a', ${X.healthOnly}, ${I.companyA}, null, 'health', ${X.owner})`;
     // Empresa A: PGR publicado e vencido + estoque abaixo do mínimo. A2: nada pendente.
     await admin.unsafe(`
       update public.pgr set published_at = now(), valid_until = '2020-01-01'
@@ -149,46 +146,127 @@ const dataQueries = (statements: string[]) =>
     }
   });
 
-  it("um comando de dados por carga (owner, + Medicina) e dois (colaborador: + áreas); mede antes × depois", async () => {
-    // M4: só as leituras da Medicina (as mesmas `org*Tx`), medidas à parte. O colaborador só de
-    // Segurança lê apenas a comunicação ao PGR.
-    const medicineFor = async (ctx: TenantContext, keys: PendingProviderKey[]) =>
-      dataQueries(
-        (
-          await measure(ctx, () =>
-            readPending(ctx.tenantId, ctx.userId, (r) => r.existence(keys)),
-          )
-        ).statements,
-      ).length;
-    const medicine = new Map([
-      [OWNER, await medicineFor(OWNER, MEDICAL)],
-      [SCOPED, await medicineFor(SCOPED, ["medical_communications_open"])],
-    ]);
-    expect(medicine.get(OWNER)).toBeGreaterThan(medicine.get(SCOPED)!);
-    for (const ctx of [OWNER, SCOPED]) {
-      const medicineData = medicine.get(ctx)!;
-      // Antes da P9, o sino chamava `listNotificationsAction` → dashboard inteiro.
-      const before = await measure(ctx, () => getDashboardSummary(ctx.tenantId));
+  /** Comandos de dados do sino para cada viewer (owner, só Medicina da A, só Segurança da A2). */
+  async function badgeData() {
+    const out: Record<string, number> = {};
+    for (const [name, ctx] of [
+      ["owner", OWNER],
+      ["health", HEALTH],
+      ["safety", SCOPED],
+    ] as const) {
       const after = await measure(ctx, () => getNotificationsBadge(ctx));
-      const page = await measure(ctx, () => getPendingOverview(ctx));
-      const data = dataQueries(after.statements);
-      // 1 comando para todos os provedores SQL (+ as áreas, no colaborador) + a Medicina visível.
-      expect(data).toHaveLength((ctx === OWNER ? 1 : 2) + medicineData);
+      expect(after.value.failed).toBe(false);
+      out[name] = dataQueries(after.statements).length;
       // Sem savepoint por provedor; só o das áreas do colaborador.
       expect(after.statements.filter((q) => /^\s*savepoint/i.test(q))).toHaveLength(
         ctx === OWNER ? 0 : 1,
       );
+    }
+    return out;
+  }
+
+  it("sem dado da Medicina: caminho curto — 1 comando (owner), 2 (colaborador: + áreas); mede antes × depois", async () => {
+    expect(await badgeData()).toEqual({ owner: 1, health: 2, safety: 2 });
+    for (const ctx of [OWNER, SCOPED]) {
+      // Antes da P9, o sino chamava `listNotificationsAction` → dashboard inteiro.
+      const before = await measure(ctx, () => getDashboardSummary(ctx.tenantId));
+      const after = await measure(ctx, () => getNotificationsBadge(ctx));
+      const page = await measure(ctx, () => getPendingOverview(ctx));
       expect(after.queries).toBeLessThan(before.queries);
-      expect(dataQueries(after.statements).length).toBeLessThan(
-        dataQueries(before.statements).length,
-      );
       console.log(
         `P9-MEDIDA sino (${ctx.role}): antes ${before.queries} comandos ` +
           `(${dataQueries(before.statements).length} consultas de dados), ` +
-          `depois ${after.queries} comandos (${data.length} de dados; Medicina ${medicineData}). ` +
+          `depois ${after.queries} comandos (${dataQueries(after.statements).length} de dados). ` +
           `Página /pending-items depois: ${page.queries} comandos ` +
           `(${dataQueries(page.statements).length} de dados), uma transação.`,
       );
     }
+  });
+
+  describe("com uma linha por fonte da Medicina", () => {
+    beforeAll(async () => {
+      // Empresa A: comunicação ao PGR aberta, CAT sem desfecho, termo de custódia aguardando o
+      // aceite (sucessor ainda não designado) e requisito de imunização sem dose no GES A.
+      // Empresa A2: mudança de lotação (troca de função) a avaliar.
+      await admin`insert into medicos (id, org_id, name, crm, profession, status)
+        values (${DOCTOR}, 'org_a', 'Dra. Ficticia Sino', '93101', 'physician', 'active')`;
+      await admin.unsafe(`
+        insert into public.pcmso_coordinator_assignments
+          (id, org_id, company_id, medico_id, starts_on, ends_on, end_reason, created_by)
+          values ('${ASSIGNMENT}', 'org_a', '${I.companyA}', '${DOCTOR}', '2025-01-01',
+                  '2025-12-31', 'Encerramento ficticio', '${X.owner}');
+        insert into public.medical_record_custody_transfers
+          (org_id, company_id, from_assignment_id, transfer_on, inventory_counts,
+           inventory_sha256, opened_by)
+          values ('org_a', '${I.companyA}', '${ASSIGNMENT}', '2025-12-31',
+                  '{"employees":0,"exams":0}'::jsonb, '${"a".repeat(64)}', '${X.owner}');
+        insert into public.medical_pgr_communications
+          (org_id, company_id, basis, scope_kind, ges_id, scope_label, subject, description,
+           destination, authored_by_medico_id, created_by) values
+          ('org_a', '${I.companyA}', 'other', 'ges', '${I.gesA}', 'GES A', 'Assunto sino',
+           'Descricao ficticia da comunicacao do sino.', 'internal_pgr', '${DOCTOR}', 'medico');
+        insert into public.medical_cat_notices
+          (org_id, company_id, employee_id, health_exam_id, nature, event_on, leave_recommended,
+           social_security_referral_recommended, authored_by_medico_id, created_by) values
+          ('org_a', '${I.companyA}', '${I.employeeA}', '${X.examA}', 'work_accident',
+           '2026-01-02', false, false, '${DOCTOR}', 'medico');
+        insert into public.occupational_immunization_requirements
+          (org_id, company_id, ges_id, vaccine_name, required_doses, basis_reference,
+           created_by_medico_id, updated_by_medico_id, created_by, updated_by) values
+          ('org_a', '${I.companyA}', '${I.gesA}', 'Vacina ficticia', 1,
+           'Referencia ficticia do requisito', '${DOCTOR}', '${DOCTOR}', 'medico', 'medico');
+        update public.employees set job_role_id = null where id = '${X.employeeA2}';
+      `);
+    });
+
+    it("cada provedor da Medicina aparece no sino, com as mesmas chaves das Notificações", async () => {
+      const owner = await runAsActor(OWNER.userId, () => getNotificationsBadge(OWNER));
+      expect(owner.keys).toEqual(
+        expect.arrayContaining([
+          "medical_communications_open",
+          "cat_notices_pending",
+          "custody_transfers_pending",
+          "immunization_pending",
+          "risk_change_exams_pending",
+        ]),
+      );
+      for (const ctx of [OWNER, HEALTH, SCOPED]) {
+        const badge = await runAsActor(ctx.userId, () => getNotificationsBadge(ctx));
+        const notes = await runAsActor(ctx.userId, () => getNotifications(ctx));
+        expect([...badge.keys].sort()).toEqual(
+          notes
+            .filter((n) => n.status === "ok")
+            .map((n) => n.key)
+            .sort(),
+        );
+      }
+    });
+
+    it("teto de comandos com dados: a função `org*Tx` só roda para o provedor com candidato", async () => {
+      // owner: 1 comando + comunicação (2) + termo (2) + imunização (4) + mudança de riscos (6);
+      // a CAT sai exata do comando único. health (só a A): áreas + 1 + comunicação, termo e
+      // imunização (a mudança é da A2). safety (só a A2, equipe do PGR): áreas + 1 (a comunicação
+      // é da A: sem candidato no escopo dele).
+      expect(await badgeData()).toEqual({ owner: 15, health: 10, safety: 2 });
+    });
+
+    it("falha de leitura da Medicina no sino → `failed`, nunca 'sem pendências'", async () => {
+      // No comando único (candidato da comunicação) e dentro de uma função `org*Tx` (registros de
+      // imunização, lidos só depois do candidato).
+      for (const table of [
+        "medical_pgr_communications",
+        "occupational_immunization_records",
+      ]) {
+        await admin.unsafe(`revoke select on public.${table} from app_runtime`);
+        try {
+          const badge = await runAsActor(OWNER.userId, () =>
+            getNotificationsBadge(OWNER),
+          );
+          expect({ table, badge }).toEqual({ table, badge: { keys: [], failed: true } });
+        } finally {
+          await admin.unsafe(`grant select on public.${table} to app_runtime`);
+        }
+      }
+    });
   });
 });
