@@ -5,7 +5,7 @@
  * - dono do escritório, na empresa alvo → sai o arquivo (controle positivo);
  * - outro escritório → 404 (nunca revela que o id existe);
  * - papel `client` → 403 antes de gerar qualquer coisa;
- * - serviço da empresa desligado → recusa pela regra existente;
+ * - serviço da empresa desligado → 404 (a RLS de módulo esconde o registro);
  * - colaborador com escopo em outra empresa → 404; na empresa do escopo → sai o arquivo.
  *
  * O período de teste (`emission-gate`) trava só a emissão do PGR; prévia, PCMSO e ASO seguem
@@ -16,6 +16,7 @@
  * suíte prova o acesso, não o layout (cada documento tem a sua suíte de conteúdo). Gotenberg e
  * Storage são simulados. Dados fictícios.
  */
+import { randomUUID } from "node:crypto";
 import type postgres from "postgres";
 import { NextRequest } from "next/server";
 
@@ -43,6 +44,15 @@ jest.mock("@/shared/integrations/storage/documents-storage", () => ({
   downloadDocumentObject: jest
     .fn()
     .mockResolvedValue({ status: "found", bytes: Buffer.from("arquivo fictício") }),
+  putDocumentObject: jest.fn(async (orgId: string, groupId: string) => ({
+    storagePath: `${orgId}/${groupId}/v1-fixture.pdf`,
+    sizeBytes: 4,
+  })),
+  removeDocumentObject: jest.fn(async () => undefined),
+  putGeneratedDocument: jest.fn(async (orgId: string, documentId: string) => ({
+    storagePath: `${orgId}/generated/${documentId}.docx`,
+    sizeBytes: 4,
+  })),
 }));
 jest.mock("@/shared/domains/medicine/aso-pdf-template", () => ({
   ...jest.requireActual("@/shared/domains/medicine/aso-pdf-template"),
@@ -78,7 +88,10 @@ jest.mock("@/shared/domains/medicine/result-receipt-template", () => ({
 import { GET as analyticalPdf } from "@/app/api/v1/analytical-reports/[id]/pdf/route";
 import { GET as pcmsoPdf } from "@/app/api/v1/companies/[id]/pcmso-documents/[docId]/pdf/route";
 import { GET as documentDownload } from "@/app/api/v1/documents/[id]/download/route";
-import { GET as listDocuments } from "@/app/api/v1/documents/route";
+import {
+  GET as listDocuments,
+  POST as createDocumentRoute,
+} from "@/app/api/v1/documents/route";
 import { GET as asoPdf } from "@/app/api/v1/health-exams/[id]/aso-documents/[docId]/pdf/route";
 import { GET as actionSchedulePdf } from "@/app/api/v1/pcmso-action-cycles/[cycleId]/pdf/route";
 import { GET as pgrDocxGet, POST as pgrDocxPost } from "@/app/api/v1/pgr/[id]/docx/route";
@@ -88,7 +101,14 @@ import { GET as reportPdf } from "@/app/api/v1/reports/[type]/route";
 import { GET as resultReceiptPdf } from "@/app/api/v1/result-receipts/[id]/pdf/route";
 import { ForbiddenError } from "@/shared/auth/errors";
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
+import { enqueuePgrPdf } from "@/shared/db/repositories/pdf-batch";
+import { insertFinalIssueDocument } from "@/shared/db/repositories/pgr-document-approvals";
+import type { Job } from "@/shared/db/schema/jobs";
+import { runAsActor } from "@/shared/db/session-actor";
+import { withOrg } from "@/shared/db/with-org";
 import { analyticalReportHash } from "@/shared/domains/medicine/analytical-report";
+import { toActionError } from "@/shared/server/action-error";
+import { processPdfBatchJob } from "@/shared/server/platform/pdf-batch-core";
 
 import {
   ACCESS_IDS as X,
@@ -209,18 +229,11 @@ function request(
 }
 const params = <T>(value: T) => ({ params: Promise.resolve(value) });
 
-type Gap = "moduleOff" | "scope";
-
 type RouteCase = {
   route: string;
   /** Serviço da empresa que a rota exige. */
   module: "pgr" | "medicine";
   call: (user: User, a: Artifacts) => Promise<Response>;
-  /**
-   * Lacuna conhecida, reportada e ainda sem correção: o caso roda como `it.failing` (passa
-   * enquanto a regra não é cumprida). Quando a correção entrar, ele quebra e a marca sai daqui.
-   */
-  gaps?: Gap[];
 };
 
 const ROUTES: RouteCase[] = [
@@ -246,10 +259,8 @@ const ROUTES: RouteCase[] = [
   {
     route: "GET /documents/{id}/download",
     module: "pgr",
-    // NOB-129 (achado): `documents` só tem isolamento por escritório. O arquivo do GED vinculado
-    // ao PGR de outra empresa (ex.: PGR emitido) sai para o colaborador com escopo e continua
-    // saindo com o serviço de PGR desligado.
-    gaps: ["moduleOff", "scope"],
+    // NOB-129 (0126): antes só isolava por escritório; o arquivo vinculado ao PGR de outra
+    // empresa saía para o colaborador com escopo e com o serviço de PGR desligado.
     call: (u, a) =>
       documentDownload(
         request(`documents/${a.document}/download`, u),
@@ -333,9 +344,7 @@ const ROUTES: RouteCase[] = [
       await seedArtifacts(admin, FOR_A2, X.employeeA2, "a2");
     });
 
-    describe.each(ROUTES)("$route", ({ module, call, gaps = [] }) => {
-      const knownGap = (gap: Gap) => (gaps.includes(gap) ? it.failing : it);
-
+    describe.each(ROUTES)("$route", ({ module, call }) => {
       it("dono do escritório recebe o arquivo", async () => {
         const response = await call(OWNER, FOR_A2);
         expect(response.status).toBe(200);
@@ -349,33 +358,155 @@ const ROUTES: RouteCase[] = [
         expect((await call(CLIENT, FOR_A2)).status).toBe(403);
       });
 
-      knownGap("moduleOff")("serviço da empresa desligado → 404", async () => {
+      it("serviço da empresa desligado → 404", async () => {
         await admin`update company_modules set enabled = false
         where org_id = 'org_a' and company_id = ${X.companyA2} and module = ${module}`;
         expect((await call(OWNER, FOR_A2)).status).toBe(404);
       });
 
-      knownGap("scope")(
-        "colaborador fora do escopo → 404; na empresa do escopo → 200",
-        async () => {
-          expect((await call(SCOPED, FOR_A)).status).toBe(200);
-          expect((await call(SCOPED, FOR_A2)).status).toBe(404);
-        },
-      );
+      it("colaborador fora do escopo → 404; na empresa do escopo → 200", async () => {
+        expect((await call(SCOPED, FOR_A)).status).toBe(200);
+        expect((await call(SCOPED, FOR_A2)).status).toBe(404);
+      });
     });
 
-    // Mesma lacuna do download, agora na lista: o id do documento fora do escopo é descobrível,
-    // não só adivinhável. `it.failing` enquanto a correção não entra.
-    it.failing(
-      "GED: a lista não mostra ao colaborador o documento do PGR fora do escopo",
-      async () => {
-        const response = await listDocuments(request("documents?pageSize=100", SCOPED));
+    describe("GED: vínculo com registro de empresa (0126)", () => {
+      const UNLINKED = "11111111-1111-4111-8111-0000000001c1";
+      const linkedIn = {
+        ges: "11111111-1111-4111-8111-0000000001c2",
+        risk: "11111111-1111-4111-8111-0000000001c3",
+        art: "11111111-1111-4111-8111-0000000001c4",
+      };
+      const linkedOut = {
+        ges: "33333333-3333-4333-8333-0000000002c2",
+        risk: "33333333-3333-4333-8333-0000000002c3",
+        art: "33333333-3333-4333-8333-0000000002c4",
+      };
+      const scopedCtx = {
+        tenantId: "org_a",
+        userId: X.scoped,
+        role: "collaborator" as const,
+        plan: "pro" as const,
+      };
+
+      async function seedLinked(id: string, type: string, entity: string) {
+        await admin`insert into documents
+            (id, org_id, document_group_id, name, doc_type, storage_path, size_bytes,
+             related_entity_type, related_entity_id)
+          values (${id}, 'org_a', gen_random_uuid(), ${`Anexo ${type}`}, 'Anexo',
+             ${`org_a/fixture/${id}.pdf`}, 10, ${type}, ${entity})`;
+      }
+
+      beforeEach(async () => {
+        await admin`insert into documents
+            (id, org_id, document_group_id, name, doc_type, storage_path, size_bytes)
+          values (${UNLINKED}, 'org_a', gen_random_uuid(), 'Procedimento do escritório', 'Procedimento',
+             'org_a/fixture/procedimento.pdf', 10)`;
+        await seedLinked(linkedIn.ges, "ges", I.gesA);
+        await seedLinked(linkedIn.risk, "risk", I.riskA);
+        await seedLinked(linkedIn.art, "responsible_technician", I.pgrA);
+        await seedLinked(linkedOut.ges, "ges", X.gesA2);
+        await seedLinked(linkedOut.risk, "risk", X.riskA2);
+        await seedLinked(linkedOut.art, "responsible_technician", X.pgrA2);
+      });
+
+      const listIds = async (user: User) => {
+        const response = await listDocuments(request("documents?pageSize=100", user));
         expect(response.status).toBe(200);
-        const ids = (await response.json()).rows.map((row: { id: string }) => row.id);
-        expect(ids).toContain(FOR_A.document);
-        expect(ids).not.toContain(FOR_A2.document);
-      },
-    );
+        return (await response.json()).rows.map(
+          (row: { id: string }) => row.id,
+        ) as string[];
+      };
+
+      it("a lista do colaborador traz só os vínculos do escopo e os documentos sem vínculo", async () => {
+        const visible = [FOR_A.document, UNLINKED, ...Object.values(linkedIn)];
+        const hidden = [FOR_A2.document, ...Object.values(linkedOut)];
+        const ids = await listIds(SCOPED);
+        expect(ids).toEqual(expect.arrayContaining(visible));
+        for (const id of hidden) expect(ids).not.toContain(id);
+        expect(await listIds(OWNER)).toEqual(
+          expect.arrayContaining([...visible, ...hidden]),
+        );
+      });
+
+      it("documento sem vínculo segue do escritório inteiro (download)", async () => {
+        const download = (user: User) =>
+          documentDownload(
+            request(`documents/${UNLINKED}/download`, user),
+            params({ id: UNLINKED }),
+          );
+        expect((await download(SCOPED)).status).toBe(200);
+        expect((await download(OWNER)).status).toBe(200);
+        await admin`update company_modules set enabled = false where org_id = 'org_a' and module = 'pgr'`;
+        expect((await download(OWNER)).status).toBe(200);
+      });
+
+      it("upload no GED pelo colaborador: vínculo no escopo grava; fora dele é recusado", async () => {
+        const upload = (relatedEntityId?: string) => {
+          const form = new FormData();
+          form.set(
+            "file",
+            new File([new Uint8Array([0x25, 0x50, 0x44, 0x46])], "a.pdf", {
+              type: "application/pdf",
+            }),
+          );
+          form.set("name", "Anexo do PGR");
+          form.set("docType", "Anexo");
+          if (relatedEntityId) {
+            form.set("relatedEntityType", "pgr");
+            form.set("relatedEntityId", relatedEntityId);
+          }
+          return createDocumentRoute(
+            new NextRequest("http://localhost/api/v1/documents", {
+              method: "POST",
+              body: form,
+              headers: {
+                "x-dev-tenant": "org_a",
+                "x-dev-user": X.scoped,
+                "x-dev-role": "collaborator",
+              },
+            }),
+          );
+        };
+        expect((await upload(I.pgrA)).status).toBe(201);
+        expect((await upload()).status).toBe(201);
+        expect((await upload(X.pgrA2)).status).toBe(403);
+        const [{ n }] = await admin`select count(*)::int as n from documents
+          where related_entity_type = 'pgr' and related_entity_id = ${X.pgrA2}`;
+        expect(n).toBe(1);
+      });
+
+      it("arquivar o PGR emitido: o colaborador grava no escopo; fora dele, a RLS recusa", async () => {
+        const archive = (pgrId: string) =>
+          runAsActor(X.scoped, () =>
+            withOrg("org_a", (tx) =>
+              insertFinalIssueDocument(tx, scopedCtx, pgrId, {
+                documentGroupId: randomUUID(),
+                name: "PGR emitido.docx",
+                storagePath: `org_a/fixture/${randomUUID()}.docx`,
+                sizeBytes: 10,
+              }),
+            ),
+          );
+        await expect(archive(I.pgrA)).resolves.toEqual(expect.any(String));
+        const refused = await archive(X.pgrA2).then(
+          () => null,
+          (error: unknown) => toActionError(error)?.code,
+        );
+        expect(refused).toBe("FORBIDDEN");
+      });
+
+      it("worker de lote (withOrg, sem ator) grava e conclui o documento do PGR", async () => {
+        const { documentId, jobId } = await enqueuePgrPdf("org_a", X.pgrA2, {
+          format: "docx",
+        });
+        const [job] =
+          await admin`select id, org_id as "orgId", payload from jobs where id = ${jobId}`;
+        await processPdfBatchJob(job as unknown as Job);
+        const [doc] = await admin`select status from documents where id = ${documentId}`;
+        expect(doc.status).toBe("ready");
+      });
+    });
 
     describe("GET /reports/{type} (relatório do escritório, sem id de empresa)", () => {
       const report = (type: string) =>

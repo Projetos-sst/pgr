@@ -869,6 +869,13 @@
       "when": 1797523740856,
       "tag": "0123_os_isolamento_por_empresa",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797530392317,
+      "tag": "0126_documents_escopo_do_vinculo",
+      "breakpoints": true
     }
   ]
 }

@@ -122,6 +122,12 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           await db`select count(*)::int as count from pg_policies where schemaname='public' and tablename=${table}`;
         expect(count).toBeGreaterThan(0);
       }
+      // NOB-129 (0126): arquivo do GED vinculado a registro de empresa segue a RLS do registro.
+      const [{ linkedScope }] =
+        await db`select count(*)::int as "linkedScope" from pg_policies
+      where schemaname='public' and tablename='documents' and policyname='documents_linked_entity_scope'
+        and permissive='RESTRICTIVE' and cmd='ALL'`;
+      expect(linkedScope).toBe(1);
       const [{ invalid }] = await db`select count(*)::int as invalid from pg_constraint
       where contype='f' and conrelid in (select oid from pg_class where relname in ${db(newTables)}) and not convalidated`;
       expect(invalid).toBe(0);
