@@ -41,7 +41,8 @@ const actorIsOwner = sql`exists (select 1 from public.org_memberships m where m.
  * profissão (CRM para médico, CRP para psicólogo) e `registration_uf` a UF do
  * conselho. `rqe` é o Registro de Qualificação de Especialista (Medicina do
  * Trabalho), só para médicos. `clinic` é a clínica/empregador do profissional
- * (texto livre — não é a empresa-cliente do tenant). Registro único por org.
+ * (texto livre — não é a empresa-cliente do tenant). Registro único por escritório, categoria,
+ * UF e texto do número (NOB-121).
  */
 export const medicos = pgTable(
   "medicos",
@@ -65,7 +66,11 @@ export const medicos = pgTable(
   },
   (table) => [
     index("idx_medicos_org_id").on(table.orgId),
-    uniqueIndex("uq_medicos_org_crm").on(table.orgId, table.crm),
+    // NOB-121 (0125): o mesmo texto de registro em outra UF ou outra categoria é outro registro.
+    // NULLS NOT DISTINCT: dois cadastros sem UF com o mesmo texto continuam duplicata.
+    unique("uq_medicos_org_registration")
+      .on(table.orgId, table.profession, table.registrationUf, table.crm)
+      .nullsNotDistinct(),
     // Alvo das FKs compostas (id, org_id): impede vínculo com profissional de outro tenant.
     uniqueIndex("uq_medicos_id_org").on(table.id, table.orgId),
     check(

@@ -1,3 +1,4 @@
+import { formatCnpj as formatInscription } from "./aso-external-conference";
 import { escapeHtml, formatCnpj, formatDateBr } from "./aso-pdf-template";
 import { formatPercentage, type Percentage } from "./analytical-report-v5";
 import { TRANSFERRED_RECORDS_LABELS } from "./analytical-report-v5";
@@ -347,6 +348,44 @@ function onDemand(fc: Rec) {
   );
 }
 
+/**
+ * Inscrição da empresa (§13, resíduo 12): conteúdo v7 traz `registration` (CNPJ, que aceita o
+ * alfanumérico, ou CAEPF só com os dígitos). Sem o campo (v1–v6), o texto de antes, byte a byte.
+ */
+function registration(c: Rec): { label: string; value: string } {
+  const r = obj(c.registration);
+  if (r.type === "caepf") return { label: "CAEPF", value: t(r.number) };
+  // Sem CNPJ cadastrado: "—", como na v1–v6.
+  if (r.type === "cnpj")
+    return {
+      label: "CNPJ",
+      value: has(r.number) ? escapeHtml(formatInscription(String(r.number))) : "—",
+    };
+  return {
+    label: "CNPJ",
+    value: escapeHtml(formatCnpj(String(obj(c.company).cnpj ?? ""))),
+  };
+}
+
+/**
+ * v7 (§13, resíduo 9): termos de transferência de prontuários com data no período, só data e
+ * situação. Sem o campo (v1–v6) → "".
+ */
+function sectionCustodyTransfers(ct: Rec) {
+  if (!has(ct.status)) return "";
+  const items = arr(ct.items);
+  return `<h2 id="transferencia-prontuarios">Termos de transferência de prontuários no período (${t(
+    ct.reference,
+  )})</h2>${
+    items.length
+      ? table(
+          ["Data do termo", "Situação na geração"],
+          items.map((i) => [formatDateBr(String(i.transferOn ?? "")), t(i.statusLabel)]),
+        )
+      : ""
+  }<p>${t(ct.note)}</p>`;
+}
+
 function sectionTransferred(tr: Rec) {
   if (!has(tr.status)) return "";
   const decl = obj(tr.declaration);
@@ -511,7 +550,7 @@ ${has(revision.reason) ? `<p class="warn">Retificação: ${t(revision.note)} Mot
 <h2 id="identificacao">Identificação</h2>
 <table class="meta"><tbody>
 <tr><td>Razão social</td><td>${t(company.razaoSocial)}</td></tr>
-<tr><td>CNPJ</td><td>${escapeHtml(formatCnpj(String(company.cnpj ?? "")))}</td></tr>
+<tr><td>${registration(c).label}</td><td>${registration(c).value}</td></tr>
 ${has(company.nomeFantasia) ? `<tr><td>Nome fantasia</td><td>${t(company.nomeFantasia)}</td></tr>` : ""}
 <tr><td>CNAE / atividade</td><td>${t(company.cnae, "não cadastrado")}${has(company.mainActivity) ? ` — ${t(company.mainActivity)}` : ""}</td></tr>
 <tr><td>Grau de risco</td><td>${t(company.riskGrade, "não cadastrado")}</td></tr>
@@ -545,7 +584,7 @@ ${itemD(obj(items.d))}
 ${itemE(obj(items.e))}
 ${itemF(obj(items.f))}
 ${sectionForecast(obj(c.forecast))}
-${sectionTransferred(obj(c.transferredRecords))}
+${sectionTransferred(obj(c.transferredRecords))}${sectionCustodyTransfers(obj(c.custodyTransfers))}
 ${has(insufficiency.doctorNote) ? `<h2 id="insuficiencias">Insuficiências registradas pelo médico (7.6.4)</h2><p class="free">${t(insufficiency.doctorNote)}</p>` : ""}
 ${
   has(pcmso.note)
@@ -569,6 +608,7 @@ export function buildAnalyticalReportPdfHeaderHtml(
   options: Pick<AnalyticalReportPdfOptions, "version" | "generatedAt">,
 ): string {
   const company = obj(obj(content).company);
+  const inscription = registration(obj(content));
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; }
@@ -581,7 +621,7 @@ body { margin: 0; }
 <div class="header"><div class="bar"><span class="left">Relatório analítico · NR-7 7.6.2</span><span class="mid">${t(
     company.razaoSocial,
     "",
-  )} · CNPJ ${escapeHtml(formatCnpj(String(company.cnpj ?? "")))} · versão ${options.version} · gerada em ${formatDateBr(
+  )} · ${inscription.label} ${inscription.value} · versão ${options.version} · gerada em ${formatDateBr(
     options.generatedAt,
   )}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div></div>
 </body></html>`;

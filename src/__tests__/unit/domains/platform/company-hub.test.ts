@@ -2,11 +2,15 @@
  * F8 · P5 — hub da empresa (domínio puro): estado do PGR e do PCMSO (§7.2/§7.3) e registro das
  * seções (`companyHubSections`) com a visibilidade por serviço e acesso.
  */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+
 import {
   companyDocumentStates,
   companyHubSections,
   hubDocumentLabel,
   hubLinkContext,
+  hubSectionLinks,
   hubSectionVisibility,
   pcmsoDocumentState,
   pgrDocumentState,
@@ -176,14 +180,21 @@ describe("companyHubSections", () => {
   const ctx = { companyId: COMPANY, pgrId: null, pgrUnknown: false };
   const section = (key: string) => companyHubSections.find((s) => s.key === key)!;
 
-  it("todo link é interno e leva a própria empresa", () => {
+  it("todo link é interno e leva a própria empresa (salvo as páginas do escritório inteiro)", () => {
     for (const s of companyHubSections)
       for (const link of s.links) {
         const href = link.href(ctx);
         expect(href.startsWith("/")).toBe(true);
         expect(href.startsWith("//")).toBe(false);
-        expect(href).toContain(COMPANY);
+        if (!link.officeWide)
+          expect([link.key, href]).toEqual([link.key, expect.stringContaining(COMPANY)]);
       }
+    // Só cadastros do escritório e o formulário de exame não levam a empresa.
+    expect(
+      companyHubSections.flatMap((s) =>
+        s.links.filter((l) => l.officeWide).map((l) => l.key),
+      ),
+    ).toEqual(["health_exam_new", "clinics", "medicos"]);
   });
 
   it("chaves únicas e âncora da Medicina estável (#medicina)", () => {
@@ -249,5 +260,67 @@ describe("companyHubSections", () => {
         medicine: "restricted",
       }),
     ).toBe("visible");
+  });
+});
+
+describe("seções da Medicina (F8 · M2)", () => {
+  const APP = join(__dirname, "..", "..", "..", "..", "app", "(protected)");
+  const ctx = (canWriteHealth: boolean) =>
+    hubLinkContext(
+      { companyId: COMPANY, pgrId: PGR, documents: { pgr: null, pcmso: null } },
+      { canWriteHealth },
+    );
+
+  /** Caminho da página no disco: `/companies/{id}/x` → `companies/[id]/x/page.tsx`. */
+  const pageOf = (href: string) => {
+    const path = href.split(/[?#]/)[0]!.replace(COMPANY, "[id]").replace(PGR, "[id]");
+    const dir = path === "/companies/[id]" ? "companies/[id]/(hub)" : path.slice(1);
+    return join(APP, ...dir.split("/"), "page.tsx");
+  };
+
+  it("todo link aponta para uma página que existe", () => {
+    for (const section of companyHubSections)
+      for (const link of section.links)
+        expect([link.key, existsSync(pageOf(link.href(ctx(true))))]).toEqual([
+          link.key,
+          true,
+        ]);
+  });
+
+  it("todas as seções médicas dependem do serviço Medicina (e da área Saúde)", () => {
+    const medical = companyHubSections.filter((s) => s.key.startsWith("medicine"));
+    expect(medical.map((s) => s.key)).toEqual([
+      "medicine",
+      "medicine_exams",
+      "medicine_schedules",
+      "medicine_workers",
+    ]);
+    for (const section of medical) {
+      expect(section.service).toBe("medicine");
+      expect(hubSectionVisibility(section, { medicine: "restricted" })).toBe("hidden");
+    }
+  });
+
+  it("link de cadastro só com a escrita confirmada na área Saúde", () => {
+    const exams = companyHubSections.find((s) => s.key === "medicine_exams")!;
+    const keys = (write: boolean) => hubSectionLinks(exams, ctx(write)).map((l) => l.key);
+    expect(keys(true)).toContain("health_exam_new");
+    expect(keys(false)).not.toContain("health_exam_new");
+    expect(keys(false)).toContain("health_exams");
+  });
+
+  it("transferência de guarda dos prontuários: rótulo pela coordenação, sem abrir prontuário", () => {
+    const link = companyHubSections
+      .find((s) => s.key === "medicine_workers")!
+      .links.find((l) => l.key === "custody_transfers")!;
+    expect(link.label).toBe("Transferência de guarda (coordenação)");
+    expect(link.href(ctx(true))).toBe(`/companies/${COMPANY}/pcmso-coordinator`);
+  });
+
+  it("nenhum link leva a prontuário ou a tela clínica individual", () => {
+    const hrefs = companyHubSections.flatMap((s) =>
+      s.links.map((l) => l.href(ctx(true))),
+    );
+    expect(hrefs.filter((h) => /clinical|prontuario/.test(h))).toEqual([]);
   });
 });

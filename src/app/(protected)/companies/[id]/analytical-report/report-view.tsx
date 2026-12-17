@@ -7,6 +7,7 @@ import {
   TRANSFERRED_RECORDS_LABELS,
   type Percentage,
 } from "@/shared/domains/medicine/analytical-report-v5";
+import { formatCnpj } from "@/shared/domains/medicine/aso-external-conference";
 import type { AnalyticalReportView } from "@/shared/server/medicine/analytical-report-core";
 
 /**
@@ -230,6 +231,8 @@ export function ReportView({ view }: { view: AnalyticalReportView }) {
   const forecast = obj(c.forecast);
   const transferred = obj(c.transferredRecords);
   const declaration = obj(transferred.declaration);
+  const custody = obj(c.custodyTransfers);
+  const registration = obj(c.registration);
   const revision = obj(c.revision);
   const pcmso = obj(c.pcmsoVersions);
   const dimension = obj(c.dimension);
@@ -270,6 +273,15 @@ export function ReportView({ view }: { view: AnalyticalReportView }) {
           {s(period.end)}
         </h2>
         <p className="text-text-subtle text-xs">
+          {has(registration.label)
+            ? `${s(registration.label)} ${
+                !has(registration.number)
+                  ? "não cadastrado"
+                  : registration.type === "cnpj"
+                    ? formatCnpj(String(registration.number))
+                    : s(registration.number)
+              }. `
+            : ""}
           {s(period.basis, "")} {s(author.name)} ({s(author.registration)}). Gerada em{" "}
           {formatInstantDate(report.generatedAt)} · conteúdo v{view.schemaVersion} ·
           SHA-256 <span className="break-all">{report.contentSha256}</span>
@@ -602,6 +614,25 @@ export function ReportView({ view }: { view: AnalyticalReportView }) {
             ] ?? s(declaration.status)}
             {has(declaration.note) ? ` — ${s(declaration.note)}` : ""}
           </p>
+        ) : null}
+        {/* v7 (§13, resíduo 9): termos de transferência do período, só data e situação. */}
+        {has(custody.status) ? (
+          <div>
+            <p>
+              Termos de transferência de prontuários no período ({s(custody.reference)}):{" "}
+              {s(custody.note)}
+            </p>
+            {arr(custody.items).length ? (
+              <ul className="list-disc pl-5">
+                {arr(custody.items).map((i, idx) => (
+                  <li key={idx}>
+                    Termo de {s(i.transferOn).split("-").reverse().join("/")} ·{" "}
+                    {s(i.statusLabel)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
         ) : null}
         {has(obj(c.insufficiency).doctorNote) ? (
           <p className="whitespace-pre-line">

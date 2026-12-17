@@ -169,21 +169,30 @@ export type HubLinkContext = {
    * nesse caso (evita PGR duplicado); abre a lista de PGRs.
    */
   pgrUnknown: boolean;
+  /**
+   * F8 · M2: quem pede pode registrar na área Saúde (`loadEffectiveCapabilities`, §10). Só decide
+   * se os links de CADASTRO aparecem; os de leitura dependem da seção (serviço e área).
+   */
+  canWriteHealth?: boolean;
 };
 
 /**
  * Contexto dos links a partir da trilha da empresa. Sem PGR de referência e com o estado do PGR
  * em erro, a leitura do PGR falhou (com ela ok, o `pgrId` existe ou o estado é `none`).
  */
-export function hubLinkContext(trail: {
-  companyId: string;
-  pgrId: string | null;
-  documents: CompanyDocumentStates;
-}): HubLinkContext {
+export function hubLinkContext(
+  trail: {
+    companyId: string;
+    pgrId: string | null;
+    documents: CompanyDocumentStates;
+  },
+  options: { canWriteHealth?: boolean } = {},
+): HubLinkContext {
   return {
     companyId: trail.companyId,
     pgrId: trail.pgrId,
     pgrUnknown: trail.pgrId === null && trail.documents.pgr?.state === "error",
+    canWriteHealth: options.canWriteHealth ?? false,
   };
 }
 
@@ -192,7 +201,25 @@ export type CompanyHubLink = {
   key: string;
   label: string;
   href: (ctx: HubLinkContext) => string;
+  /**
+   * Link de cadastro numa área (F8 · M2): só aparece quando a capacidade efetiva confirma a
+   * escrita nela. Sem o campo, é link de leitura.
+   */
+  write?: "health";
+  /**
+   * Página do escritório inteiro, sem filtro de empresa pela URL (cadastros de médicos e clínicas,
+   * formulário de exame que escolhe o funcionário). Todo outro link leva à própria empresa.
+   */
+  officeWide?: true;
 };
+
+/** Links da seção para quem pede: os de cadastro só com a escrita confirmada na área. */
+export function hubSectionLinks(
+  section: CompanyHubSection,
+  ctx: HubLinkContext,
+): CompanyHubLink[] {
+  return section.links.filter((link) => !link.write || ctx.canWriteHealth === true);
+}
 
 export type CompanyHubSection = {
   key: string;
@@ -215,8 +242,8 @@ const filtered = (path: string) => (c: HubLinkContext) =>
 
 /**
  * Registro das seções do hub. Só rotas que existem e, nos links de lista, só páginas que leem
- * `?companyId=` (as outras abrem a lista inteira, sem filtro). A pilha da Medicina acrescenta as
- * seções dela aqui (M2: cronograma, textos, campanhas, fadiga, clínicas).
+ * `?companyId=` (as outras abrem a lista inteira, sem filtro). As seções da Medicina (F8 · M2)
+ * dependem do serviço e da área Saúde de quem pede (a mesma regra da trilha).
  */
 export const companyHubSections: readonly CompanyHubSection[] = [
   {
@@ -258,31 +285,36 @@ export const companyHubSections: readonly CompanyHubSection[] = [
       },
     ],
   },
+  /*
+   * Medicina (F8 · M2): só telas que já existem, agrupadas pela jornada. Nenhum link leva a
+   * prontuário, diagnóstico ou dado clínico individual: afastamentos, CAT e imunização individual
+   * ficam na ficha do funcionário (com o gate dela), e a fadiga só tem dado agregado.
+   */
   {
     key: "medicine",
-    title: "Medicina do Trabalho",
+    title: "Medicina do Trabalho · PCMSO",
     anchor: "medicina",
     service: "medicine",
     links: [
       { key: "medicine_panel", label: "Painel da Medicina", href: filtered("/medicine") },
-      { key: "health_exams", label: "Exames e ASO", href: filtered("/health-exams") },
+      {
+        key: "pcmso_coordinator",
+        label: "Coordenação do PCMSO",
+        href: sub("/pcmso-coordinator"),
+      },
       {
         key: "medical_risks",
         label: "Riscos para Medicina",
         href: sub("/medical-risks"),
       },
-      {
-        key: "pcmso_coordinator",
-        label: "Coordenador do PCMSO",
-        href: sub("/pcmso-coordinator"),
-      },
       { key: "exam_proposal", label: "Proposta de exames", href: sub("/exam-proposal") },
       { key: "exam_plan", label: "Plano de exames", href: sub("/exam-plan") },
       {
         key: "interpretation_criteria",
-        label: "Critérios de interpretação",
+        label: "Critérios de interpretação e condutas",
         href: sub("/interpretation-criteria"),
       },
+      { key: "pcmso_text", label: "Texto-base do PCMSO", href: sub("/pcmso-text") },
       {
         key: "pcmso_readiness",
         label: "Conferência do PCMSO",
@@ -293,6 +325,89 @@ export const companyHubSections: readonly CompanyHubSection[] = [
         key: "analytical_report",
         label: "Relatório analítico",
         href: sub("/analytical-report"),
+      },
+    ],
+  },
+  {
+    key: "medicine_exams",
+    title: "Medicina do Trabalho · Exames e ASO",
+    anchor: "medicina-exames",
+    service: "medicine",
+    links: [
+      {
+        key: "health_exams",
+        label: "Exames, ASO e aptidões específicas",
+        href: filtered("/health-exams"),
+      },
+      {
+        key: "health_exam_new",
+        label: "Registrar exame",
+        href: () => "/health-exams/new",
+        write: "health",
+        officeWide: true,
+      },
+      {
+        key: "complementary",
+        label: "Exames complementares e recibos",
+        href: filtered("/health-exams/complementares"),
+      },
+      { key: "clinics", label: "Clínicas", href: () => "/clinics", officeWide: true },
+      { key: "medicos", label: "Médicos", href: () => "/medicos", officeWide: true },
+    ],
+  },
+  {
+    key: "medicine_schedules",
+    title: "Medicina do Trabalho · Cronogramas e ações de saúde",
+    anchor: "medicina-cronogramas",
+    service: "medicine",
+    links: [
+      {
+        key: "pcmso_schedule",
+        label: "Cronograma nominal de exames",
+        href: sub("/pcmso-schedule"),
+      },
+      {
+        key: "pcmso_action_schedule",
+        label: "Cronograma anual de ações",
+        href: sub("/pcmso-action-schedule"),
+      },
+      {
+        key: "health_campaigns",
+        label: "Campanhas de saúde",
+        href: sub("/health-campaigns"),
+      },
+      {
+        key: "immunization",
+        label: "Imunização ocupacional",
+        href: sub("/immunization"),
+      },
+      {
+        key: "fatigue_program",
+        label: "Programa de fadiga (dados agregados)",
+        href: sub("/fatigue-program"),
+      },
+    ],
+  },
+  {
+    key: "medicine_workers",
+    title: "Medicina do Trabalho · Acompanhamento",
+    anchor: "medicina-acompanhamento",
+    service: "medicine",
+    links: [
+      {
+        key: "employee_health",
+        label: "Afastamentos, CAT pendentes e imunização (na ficha do funcionário)",
+        href: filtered("/employees"),
+      },
+      {
+        key: "pgr_communications",
+        label: "Comunicações ao PGR",
+        href: sub("/pgr-communications"),
+      },
+      {
+        key: "custody_transfers",
+        label: "Transferência de guarda (coordenação)",
+        href: sub("/pcmso-coordinator"),
       },
     ],
   },

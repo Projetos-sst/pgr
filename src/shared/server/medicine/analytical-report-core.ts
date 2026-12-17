@@ -3,6 +3,7 @@ import "server-only";
 import { ForbiddenError } from "@/shared/auth/errors";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { getCompanyById } from "@/shared/db/repositories/companies";
+import { listCompanyCustodyTransfers } from "@/shared/db/repositories/medical-record-custody";
 import { loadPcmsoStructureSources } from "@/shared/db/repositories/pcmso-structure";
 import * as repo from "@/shared/db/repositories/pcmso-analytical-reports";
 import type { Medico } from "@/shared/db/schema/medicos";
@@ -34,7 +35,11 @@ import {
   type CoordinatorChange,
   type ExposureSummary,
 } from "@/shared/domains/medicine/analytical-report-v5";
-import { composeAnalyticalReportV6 } from "@/shared/domains/medicine/analytical-report-v6";
+import {
+  analyticalCustodyTransfers,
+  analyticalRegistration,
+  composeAnalyticalReportV7,
+} from "@/shared/domains/medicine/analytical-report-v7";
 import { formatDateBr } from "@/shared/domains/medicine/aso-pdf-template";
 import {
   pcmsoEstablishments,
@@ -295,18 +300,20 @@ type ComposeArgs = {
 };
 
 /**
- * Monta o conteúdo v6 com os dados reais (mesma regra para versão nova e retificação): o v5 inteiro
- * mais o anexo do cronograma anual (F5b).
+ * Monta o conteúdo v7 com os dados reais (mesma regra para versão nova e retificação): o v5 inteiro,
+ * o anexo do cronograma anual (v6, F5b), a inscrição e os termos de transferência do período (v7).
  */
 async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
   const { companyId: id, period, values } = args;
   const data = await repo.loadAnalyticalReportData(ctx, id, period, values.dimension);
   const today = todayInSaoPaulo();
-  const [company, { structure, planned, headcount }, exposures] = await Promise.all([
-    getCompanyById(ctx.tenantId, id),
-    plannedHeadcount(ctx, id, today),
-    exposureSummary(ctx, id),
-  ]);
+  const [company, { structure, planned, headcount }, exposures, custodyTerms] =
+    await Promise.all([
+      getCompanyById(ctx.tenantId, id),
+      plannedHeadcount(ctx, id, today),
+      exposureSummary(ctx, id),
+      listCompanyCustodyTransfers(ctx, id),
+    ]);
   if (!company) throw new NotFoundError();
   const workforce = workforceFigures({
     employees: data.employees,
@@ -359,7 +366,9 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
   const previousView = args.previous ? analyticalReportView(args.previous.content) : null;
   // v6 (F5b §8.2): anexo programado × realizado dos ciclos que cruzam o período (só agregado).
   const schedule = await analyticalScheduleAnnexFor(ctx, id, period, today);
-  return composeAnalyticalReportV6(
+  // v7 (§13, resíduos 9 e 12): inscrição (CAEPF quando é a escolhida) e termos de transferência
+  // de prontuários do período, só data e situação.
+  return composeAnalyticalReportV7(
     {
       period,
       generatedOn: today,
@@ -447,6 +456,10 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
       exposures,
     },
     schedule,
+    {
+      registration: analyticalRegistration(company),
+      custodyTransfers: analyticalCustodyTransfers(period, custodyTerms),
+    },
   );
 }
 
@@ -454,7 +467,7 @@ async function composeFromDatabase(ctx: TenantContext, args: ComposeArgs) {
  * Elaboração pelo médico coordenador (7.6.2): só a conta vinculada à designação em vigor hoje e
  * com acesso à empresa inteira. Período contíguo ao último relatório; simplificação só se
  * enquadrada (7.6.6); com relatório anterior, a discussão das variações é obrigatória (texto do
- * médico). Arquiva uma prévia imutável (conteúdo v6).
+ * médico). Arquiva uma prévia imutável (conteúdo v7).
  */
 export async function generateReport(
   ctx: TenantContext,

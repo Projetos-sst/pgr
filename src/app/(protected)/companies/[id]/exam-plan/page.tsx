@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate, formatInstantDateTime } from "@/shared/dates";
+import { examPlanLifecycle } from "@/shared/domains/documents/lifecycle";
 import { clinicLocation } from "@/shared/domains/medicine/clinics";
 import { examTypesLabel, itemScheduleProblem } from "@/shared/domains/medicine/exam-plan";
 import { getProcedure } from "@/shared/domains/medicine/procedure-catalog";
@@ -17,6 +18,7 @@ import {
   listExamPlansAction,
 } from "@/shared/server/actions/medicine/exam-plans";
 
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { PageHeader } from "../../../_ui/list";
 import {
   AddCriticalActivityForm,
@@ -30,16 +32,6 @@ import {
 } from "./plan-controls";
 
 export const dynamic = "force-dynamic";
-
-const STATUS = {
-  draft: "Rascunho",
-  approved: "Aprovado",
-  superseded: "Substituído",
-} as const;
-
-/** Substituído sem aprovação = rascunho arquivado por ter ficado desatualizado. */
-const statusLabel = (p: { status: keyof typeof STATUS; approvedAt: Date | null }) =>
-  p.status === "superseded" && !p.approvedAt ? "Rascunho descartado" : STATUS[p.status];
 
 /**
  * Plano de exames (NOB-150): a equipe prepara o rascunho; só a coordenadora do PCMSO com
@@ -99,8 +91,15 @@ export default async function ExamPlanPage({
 
       {plan ? (
         <section className="glass-card flex flex-col gap-4 rounded-xl p-5">
-          <h2 className="text-text text-base font-semibold">
-            Versão {plan.version} · {STATUS[plan.status]}
+          {/* F8 · M3: estado no vocabulário único (§7.3); o gate da aprovação é do servidor. */}
+          <h2 className="text-text flex flex-wrap items-center gap-2 text-base font-semibold">
+            Versão {plan.version}
+            <DocumentStatusBadge
+              {...examPlanLifecycle(plan, { stale: staleDraft })}
+              subject="plano de exames"
+              showDetail={staleDraft}
+              data-testid="exam-plan-state"
+            />
           </h2>
           {plan.status === "draft" && !plan.canDecide ? (
             <p role="note" className="text-sm text-amber-900">
@@ -328,8 +327,12 @@ export default async function ExamPlanPage({
           <h2 className="text-text text-base font-semibold">Versões</h2>
           <ul className="text-text-subtle list-disc pl-5 text-sm">
             {list.data.map((p) => (
-              <li key={p.id}>
-                Versão {p.version} · {statusLabel(p)}
+              <li key={p.id} className="flex flex-wrap items-center gap-2">
+                Versão {p.version}
+                <DocumentStatusBadge
+                  {...examPlanLifecycle(p, { stale: p.id === plan?.id && staleDraft })}
+                  subject={`plano de exames versão ${p.version}`}
+                />
               </li>
             ))}
           </ul>

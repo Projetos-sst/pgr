@@ -77,6 +77,8 @@ describe("CustodyTransfersSection", () => {
       />,
     );
     expect(screen.getByText("Abrir termo de designação anterior")).toBeInTheDocument();
+    // §13 (revisão F6, P3): as notas vão para o termo e o PDF.
+    expect(screen.getByText(/não cite trabalhador nem dado clínico/)).toBeInTheDocument();
   });
 });
 

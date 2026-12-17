@@ -140,7 +140,13 @@ async function hubPage(c: TenantContext, id: string) {
 
   it("colaborador só da Saúde: sem PGR (nem seção nem documento)", async () => {
     const a = await trailAs(HEALTH, I.companyA);
-    expect(visibleSections(a)).toEqual(["registry", "medicine"]);
+    expect(visibleSections(a)).toEqual([
+      "registry",
+      "medicine",
+      "medicine_exams",
+      "medicine_schedules",
+      "medicine_workers",
+    ]);
     expect(a.documents.pgr).toBeNull();
     expect(a.documents.pcmso?.state).toBe("none");
   });

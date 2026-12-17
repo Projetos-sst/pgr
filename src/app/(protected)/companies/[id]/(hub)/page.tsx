@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea } from "@/shared/domains/platform/capabilities";
+import { loadEffectiveCapabilities } from "@/shared/server/platform/capabilities";
 import { loadCompanyTrail } from "@/shared/server/platform/onboarding-progress";
 
 import { PageHeader } from "../../../_ui/list";
@@ -26,9 +28,15 @@ export default async function CompanyHubPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const session = await requireOfficeStaffPage();
   const { id } = await params;
-  const trail = await loadCompanyTrail(id);
+  // A seção da Medicina já depende do serviço e da área Saúde desta empresa (trilha); os links de
+  // cadastro dependem, além disso, da escrita confirmada na área (§10, F8 · M2).
+  const writeHealth = createInArea("health");
+  const [trail, caps] = await Promise.all([
+    loadCompanyTrail(id),
+    loadEffectiveCapabilities(session, [writeHealth]),
+  ]);
   if (
     !trail.ok &&
     (trail.error.code === "NOT_FOUND" || trail.error.code === "VALIDATION")
@@ -69,7 +77,7 @@ export default async function CompanyHubPage({
           }
         />
       </div>
-      <CompanyHub trail={trail.data} />
+      <CompanyHub trail={trail.data} canWriteHealth={caps.can(writeHealth)} />
     </div>
   );
 }

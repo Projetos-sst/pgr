@@ -576,6 +576,28 @@ const dose = (label: string, on: string) => ({
       await admin`select count(*)::int as n from occupational_immunization_records where employee_id = ${employeeId}`
     )[0].n;
 
+  it("§13 resíduo 4: o registro de imunização conta como último registro de saúde (guarda)", async () => {
+    // Trabalhador sem nenhum outro registro de saúde: só a imunização pode contar.
+    const worker = "aaaaaaaa-0000-4000-8000-00000000e013";
+    await admin`insert into employees (id, org_id, company_id, ges_id, full_name, cpf)
+      values (${worker}, 'org_a', ${I.companyA}, ${I.gesA}, 'Trabalhador Fictício 13', '39053344705')`;
+    await createImmunizationRequirement(coordinator, I.companyA, requirementBody());
+    const last = async () =>
+      (
+        await asRuntime(
+          "owner",
+          (tx) =>
+            tx`select public.health_record_last_activity('org_a', ${worker}::uuid)::text as d,
+              (now() at time zone 'America/Sao_Paulo')::date::text as today`,
+        )
+      )[0] as { d: string | null; today: string };
+    expect((await last()).d).toBeNull();
+    await recordEmployeeImmunization(staff, worker, dose("1", "2020-01-10"));
+    // O registro é um ato no prontuário: a data do registro conta, não só a da aplicação.
+    const after = await last();
+    expect(after.d).toBe(after.today);
+  });
+
   it("revisão P2: GES, unidade e empresa sem doses saem; o requisito cai junto", async () => {
     const g = await seedSet(1);
     expect(await countGesDependents("org_a", g.ges)).toMatchObject({

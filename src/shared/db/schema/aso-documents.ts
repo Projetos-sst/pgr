@@ -534,7 +534,8 @@ export const asoSignedDocuments = pgTable(
       "ck_aso_signed_not_self",
       sql`${t.replacesId} is null or ${t.replacesId} <> ${t.id}`,
     ),
-    // Campos do documento externo: só no fluxo B, todos ou nenhum (legado), CPF/CNPJ em dígitos.
+    // Campos do documento externo: só no fluxo B, todos ou nenhum (legado), CPF em dígitos. CNPJ
+    // numérico ou alfanumérico (12 letras/números + 2 dígitos verificadores; §13, 0124) ou CAEPF.
     check(
       "ck_aso_signed_external_doc",
       sql`(${t.origin} = 'external_clinic' or ${t.docWorkerName} is null)
@@ -544,7 +545,7 @@ export const asoSignedDocuments = pgTable(
         and (${t.docWorkerName} is null) = (${t.docExamDate} is null)
         and (${t.docWorkerName} is null or char_length(btrim(${t.docWorkerName})) > 0)
         and (${t.docWorkerCpf} is null or ${t.docWorkerCpf} ~ '^[0-9]{11}$')
-        and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[0-9]{14}$')
+        and (${t.docCompanyCnpj} is null or ${t.docCompanyCnpj} ~ '^[A-Z0-9]{12}[0-9]{2}$')
         and (${t.docExamType} is null or ${t.docExamType} in ('admissional','periodic','change_of_function','return_to_work','dismissal'))`,
     ),
     check(

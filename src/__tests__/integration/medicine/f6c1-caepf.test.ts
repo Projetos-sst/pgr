@@ -341,6 +341,37 @@ const externalDoc = (docCompanyCnpj: string) => ({
     expect(event.status).toBe("draft");
   });
 
+  it("ASO externo (fluxo B) com CNPJ alfanumérico (§13, resíduo 14): registra com as letras; letras trocadas divergem", async () => {
+    // Exemplo oficial do CNPJ alfanumérico (IN RFB 2.229/2024), dígitos verificadores válidos.
+    await admin`update companies set cnpj = '12ABC34501DE35' where id = ${I.companyA}`;
+    const e = await exam();
+    // Mesmos dígitos, letras diferentes: o app diverge (não compara só os dígitos).
+    await expect(
+      registerSignedAso(staff, e.id, externalDoc("12.XYZ.345/01DE-35"), pdf()),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    const signed = await registerSignedAso(
+      staff,
+      e.id,
+      externalDoc("12.abc.345/01de-35"),
+      pdf(),
+    );
+    const [row] =
+      await admin`select doc_company_cnpj, doc_company_registration_type from aso_signed_documents where id = ${signed.id}`;
+    expect(row).toEqual({
+      doc_company_cnpj: "12ABC34501DE35",
+      doc_company_registration_type: "cnpj",
+    });
+    const problem = (doc: string) =>
+      admin`select public.aso_external_conference_problem('org_a', ${e.id}::uuid, ${I.companyA}::uuid,
+        'Func A', ${WORKER_CPF}, ${doc}, 'admissional', '2026-10-20', '88001', 'PI', 'fit') as p`;
+    expect((await problem("12ABC34501DE35"))[0].p).toBeNull();
+    expect((await problem("12XYZ34501DE35"))[0].p).toMatch(/inscrição da empresa/);
+    // CHECK do banco: letras só nas 12 primeiras posições.
+    await expect(
+      admin`update aso_signed_documents set doc_company_cnpj = '12ABC34501DEXY' where id = ${signed.id}`,
+    ).rejects.toMatchObject({ code: "23514" });
+  });
+
   it("troca CNPJ → CAEPF depois do registro: o ASO externo fica desatualizado e a reconferência diz por quê", async () => {
     const e = await exam();
     const signed = await registerSignedAso(

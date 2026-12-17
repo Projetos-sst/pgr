@@ -11,6 +11,14 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+// Gotenberg real (GOTENBERG_URL): o mock só repassa, para o teste ler o HTML enviado.
+jest.mock("@/shared/integrations/pdf/gotenberg", () => {
+  const actual = jest.requireActual("@/shared/integrations/pdf/gotenberg");
+  return {
+    ...actual,
+    htmlToPdf: jest.fn((...args: unknown[]) => actual.htmlToPdf(...args)),
+  };
+});
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { todayInSaoPaulo } from "@/shared/dates";
 import { deleteCompany } from "@/shared/db/repositories/companies";
@@ -42,6 +50,9 @@ import {
 } from "@/app/api/v1/companies/[id]/custody-transfers/route";
 import { GET as GET_ONE } from "@/app/api/v1/custody-transfers/[id]/route";
 import { POST as EVENT } from "@/app/api/v1/custody-transfers/[id]/events/route";
+import { GET as PDF } from "@/app/api/v1/custody-transfers/[id]/pdf/route";
+import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { renderCustodyTransferPdf } from "@/shared/server/medicine/custody-transfer-core";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { MEDICINE_IDS as M, seedMedicine } from "../_helpers/medicine-seed";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -466,6 +477,83 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
           (tx) => tx`select * from custody_transfer_inventory('org_b', ${I.companyA})`,
         ),
       ).rejects.toMatchObject({ code: "42501" });
+    });
+
+    it("PDF do termo (§13, resíduo 8): partes, data, contagens e situação; sem lista nominal, nota ou dado clínico", async () => {
+      const originalGotenberg = process.env.GOTENBERG_URL;
+      await switchToSuccessor();
+      const [{ id }] = await listCompanyCustodyTransfers(owner, I.companyA);
+      await recordCustodyTransferEvent(successor, id, {
+        kind: "accepted_with_reservations",
+        note: "Faltou a ficha em papel de Func A (fictício).",
+      });
+      const spy = jest.mocked(htmlToPdf);
+      spy.mockClear();
+      try {
+        // Mesmo acesso da tela: colaborador com Medicina (sem a lista nominal) gera o PDF.
+        const { fileName, pdf } = await renderCustodyTransferPdf(staff, id);
+        expect(fileName).toBe(
+          `termo-transferencia-prontuarios-${today}-${id.slice(0, 8)}.pdf`,
+        );
+        expect(pdf.subarray(0, 4).toString()).toBe("%PDF");
+        const html = String(spy.mock.calls[0][0]);
+        for (const shown of [
+          "Termo de transferência de prontuários",
+          "Dra. Anterior Fictícia",
+          "Dr. Sucessor Fictício",
+          "Fichas em papel no arquivo da clínica, 1 caixa.",
+          "1 trabalhador(es) · 3 exame(s)",
+          "Aceito com ressalvas",
+        ])
+          expect(html).toContain(shown);
+        // Nem para o owner (que vê a lista na tela): sem nome de trabalhador, sem a nota do evento.
+        spy.mockClear();
+        await renderCustodyTransferPdf(owner, id);
+        const ownerHtml = String(spy.mock.calls[0][0]);
+        for (const hidden of ["Func A", I.employeeA, "Faltou a ficha"])
+          expect(ownerHtml).not.toContain(hidden);
+
+        const ok = await PDF(req(staff), params(id));
+        expect(ok.status).toBe(200);
+        expect(ok.headers.get("content-type")).toBe("application/pdf");
+        expect(ok.headers.get("content-disposition")).toContain(
+          "termo-transferencia-prontuarios-",
+        );
+        expect(ok.headers.get("cache-control")).toBe("no-store");
+        expect(
+          Buffer.from(await ok.arrayBuffer())
+            .subarray(0, 4)
+            .toString(),
+        ).toBe("%PDF");
+        expect((await PDF(req(client), params(id))).status).toBe(403);
+        expect((await PDF(req(ownerB), params(id))).status).toBe(404);
+        expect((await PDF(req(staff), params("nao-e-uuid"))).status).toBe(422);
+        process.env.GOTENBERG_URL = "http://127.0.0.1:9";
+        expect((await PDF(req(staff), params(id))).status).toBe(503);
+      } finally {
+        process.env.GOTENBERG_URL = originalGotenberg;
+      }
+    });
+
+    it("PDF do termo (revisão F6, P3): Medicina desligada e colaborador sem acesso à empresa → 404", async () => {
+      await switchToSuccessor();
+      const [{ id }] = await listCompanyCustodyTransfers(owner, I.companyA);
+      // Colaborador com escopo de saúde só em outra empresa do escritório.
+      const OTHER_COMPANY = "33333333-3333-4333-8333-3333333333f1";
+      await admin`insert into companies (id, org_id, cnpj, razao_social) values (${OTHER_COMPANY}, 'org_a', '33444555000181', 'Outra Fictícia Ltda')`;
+      await admin`insert into company_modules (org_id, company_id, module, enabled) values ('org_a', ${OTHER_COMPANY}, 'medicine', true)`;
+      await admin`insert into users (id, email) values ('scoped', 'sc@example.test')`;
+      await admin`insert into org_memberships (org_id, user_id, role) values ('org_a', 'scoped', 'collaborator')`;
+      await admin`insert into member_access_scopes (org_id, user_id, company_id, area, granted_by)
+        values ('org_a', 'scoped', ${OTHER_COMPANY}, 'health', 'owner')`;
+      const scoped: TenantContext = { ...owner, userId: "scoped", role: "collaborator" };
+      expect((await PDF(req(scoped), params(id))).status).toBe(404);
+      expect(jest.mocked(htmlToPdf)).not.toHaveBeenCalled();
+      // Sem Medicina na empresa: nem o owner gera o PDF.
+      await admin`update company_modules set enabled = false where company_id = ${I.companyA} and module = 'medicine'`;
+      expect((await PDF(req(owner), params(id))).status).toBe(404);
+      expect((await PDF(req(staff), params(id))).status).toBe(404);
+      expect(jest.mocked(htmlToPdf)).not.toHaveBeenCalled();
     });
   },
 );
