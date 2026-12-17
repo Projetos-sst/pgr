@@ -11,7 +11,7 @@ import type {
 import { nextPlanNumber, toPlanListItem } from "@/shared/domains/inspections/plans";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
-import { inspectionPlanItems, inspectionPlans, orgs } from "../schema";
+import { inspectionPlanItems, inspectionPlans } from "../schema";
 import { withOrg } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 
@@ -128,9 +128,12 @@ export async function createPlan(
 ): Promise<{ id: string }> {
   return auditedTenantWrite(orgId, WRITE_EVENT, () =>
     withOrg(orgId, async (tx) => {
-      // Lock da linha do tenant em `orgs`: serializa a numeração POR tenant (max+1);
-      // `UNIQUE(org_id, number)` é o backstop.
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`inspection_plans-number:${orgId}`}, 0))`,
+      );
       const [{ max }] = await tx
         .select({ max: sql<number | null>`max(${inspectionPlans.number})` })
         .from(inspectionPlans)

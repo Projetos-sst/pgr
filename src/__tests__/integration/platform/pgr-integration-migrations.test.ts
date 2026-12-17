@@ -490,5 +490,64 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         fs.rmSync(resolved, { recursive: true, force: true });
       }
     }, 120_000);
+
+    it("upgrades 0126 to 0127: accidents_max_number is a locked-down DEFINER (resíduo F7)", async () => {
+      const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0126-"));
+      try {
+        fs.mkdirSync(path.join(baseline, "meta"));
+        const entries = journal.entries.filter((e) => e.idx <= 126);
+        fs.writeFileSync(
+          path.join(baseline, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          fs.copyFileSync(
+            path.join(folder, `${entry.tag}.sql`),
+            path.join(baseline, `${entry.tag}.sql`),
+          );
+        await isolated(async (db) => {
+          await migrate(drizzle(db), { migrationsFolder: baseline });
+          const fn = () => db<
+            {
+              prosecdef: boolean;
+              proconfig: string[] | null;
+              public_exec: boolean;
+              runtime_exec: boolean;
+            }[]
+          >`select p.prosecdef, p.proconfig,
+              has_function_privilege('public', p.oid, 'EXECUTE') as public_exec,
+              has_function_privilege('app_runtime', p.oid, 'EXECUTE') as runtime_exec
+            from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+            where n.nspname = 'public' and p.proname = 'accidents_max_number'`;
+          expect(await fn()).toEqual([]);
+          // Segunda rodada do migrator, como no deploy: a 0127 não pode ser pulada.
+          await migrate(drizzle(db), { migrationsFolder: folder });
+          expect(await fn()).toEqual([
+            {
+              prosecdef: true,
+              proconfig: ["search_path=public, pg_temp"],
+              public_exec: false,
+              runtime_exec: true,
+            },
+          ]);
+          // Recusa outro escritório (42501) e devolve só o maior número da sessão.
+          await expect(
+            db.begin(async (tx) => {
+              await tx`select set_config('app.current_org', 'org_a', true)`;
+              return tx`select public.accidents_max_number('org_b')`;
+            }),
+          ).rejects.toMatchObject({ code: "42501" });
+          await assertFinal(db);
+        });
+      } finally {
+        const resolved = path.resolve(baseline);
+        if (
+          !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
+          !path.basename(resolved).startsWith("pgr-0126-")
+        )
+          throw new Error("Invalid migration rehearsal cleanup path.");
+        fs.rmSync(resolved, { recursive: true, force: true });
+      }
+    }, 120_000);
   },
 );

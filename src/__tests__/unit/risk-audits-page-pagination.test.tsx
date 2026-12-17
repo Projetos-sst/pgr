@@ -102,6 +102,24 @@ describe("/risk-audits — colunas paginadas no servidor", () => {
     ).toBe("/risk-audits?awaiting_analysis=5");
   });
 
+  it("página além da última: não mostra '151–30 de 130', oferece a última página", async () => {
+    render(
+      await RiskAuditsPage({
+        searchParams: Promise.resolve({ awaiting_analysis: "7" }),
+      }),
+    );
+    const nav = screen.getByRole("navigation", { name: /Páginas de/ });
+    expect(nav.textContent).not.toMatch(/Mostrando/);
+    expect(nav.textContent).toContain(
+      "Página 7 não existe; a coluna tem 130 auditoria(s).",
+    );
+    expect(
+      within(nav)
+        .getByRole("link", { name: "Ir para a última página" })
+        .getAttribute("href"),
+    ).toBe("/risk-audits?awaiting_analysis=6");
+  });
+
   it("falha em qualquer coluna → estado de erro, nunca colunas '(0)'", async () => {
     mockList.mockImplementation((input: { status: string }) =>
       input.status === "completed"

@@ -3,7 +3,8 @@
 -- empresas dele e calculava um número que já existia em outra empresa (23505 → DUPLICATE). Mesmo
 -- padrão da OS (0123, service_orders_max_number): SECURITY DEFINER só para ler o maior número do
 -- escritório DA SESSÃO (recusa outro org com 42501), search_path fixo, sem acesso de PUBLIC;
--- devolve um inteiro, nenhum dado do acidente. O chamador já trava a linha do escritório em orgs.
+-- devolve um inteiro, nenhum dado do acidente. A serialização da numeração é do chamador
+-- (pg_advisory_xact_lock por escritório, no repositório), não desta função.
 -- As outras numerações do servidor (inspection_plans, psychosocial_risk_factors,
 -- training_catalog) só têm a policy de tenant, sem escopo de ator: não precisam disto.
 CREATE OR REPLACE FUNCTION public.accidents_max_number(p_org text)

@@ -44,8 +44,6 @@ function ColumnPager({
 }) {
   if (total <= COLUMN_PAGE_SIZE && page === 1) return null;
   const lastPage = Math.max(1, Math.ceil(total / COLUMN_PAGE_SIZE));
-  const start = total === 0 ? 0 : (page - 1) * COLUMN_PAGE_SIZE + 1;
-  const end = Math.min(total, page * COLUMN_PAGE_SIZE);
   const href = (target: number) => {
     const query = new URLSearchParams();
     for (const s of RISK_AUDIT_STATUSES) {
@@ -56,6 +54,23 @@ function ColumnPager({
     return qs ? `/risk-audits?${qs}` : "/risk-audits";
   };
   const label = RISK_AUDIT_STATUS_LABELS[status];
+  // Página além da última (URL editada ou itens que saíram da coluna): nada de "101–30 de 30".
+  if (page > lastPage)
+    return (
+      <nav
+        aria-label={`Páginas de ${label}`}
+        className="text-text-subtle flex items-center justify-between gap-2 text-[11px]"
+      >
+        <span>
+          Página {page} não existe; a coluna tem {total} auditoria(s).
+        </span>
+        <Link href={href(lastPage)} className="hover:text-text underline">
+          {total > 0 ? "Ir para a última página" : "Voltar ao início"}
+        </Link>
+      </nav>
+    );
+  const start = (page - 1) * COLUMN_PAGE_SIZE + 1;
+  const end = Math.min(total, page * COLUMN_PAGE_SIZE);
   return (
     <nav
       aria-label={`Páginas de ${label}`}

@@ -35,14 +35,7 @@ import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-erro
 import { ValidationError } from "@/shared/errors/validation-error";
 import { resolvePageParams, type Paginated } from "@/shared/pagination";
 
-import {
-  accidents,
-  actionPlans,
-  companies,
-  employees,
-  orgs,
-  type Accident,
-} from "../schema";
+import { accidents, actionPlans, companies, employees, type Accident } from "../schema";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 
@@ -258,9 +251,12 @@ export async function createAccident(
       await assertCompanyInTenant(tx, orgId, values.companyId);
       await assertEmployeeInTenant(tx, orgId, values.employeeId);
 
-      // Lock da linha do tenant em `orgs`: serializa a numeração POR tenant (max+1) sem lock
-      // global; tenants distintos não bloqueiam entre si. `UNIQUE(org_id, number)` é o backstop.
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`accidents-number:${orgId}`}, 0))`,
+      );
       // Maior número do ESCRITÓRIO, não só dos acidentes visíveis ao ator (0127): sob o escopo
       // por empresa (`accidents_actor_scope`), max(number) colidiria com o de um acidente oculto.
       const [{ max }] = (await tx.execute(
