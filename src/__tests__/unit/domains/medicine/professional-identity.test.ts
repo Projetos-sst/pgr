@@ -107,6 +107,7 @@ describe("identityApprovalSchema", () => {
     crm: "1234",
     registrationUf: "ma",
     registrySource: "Consulta pública fictícia",
+    evidenceRef: "Ata fictícia da chamada 2026-12-17",
     challengeCode: "123456",
     checklist: {
       identityDocument: true,
@@ -133,6 +134,30 @@ describe("identityApprovalSchema", () => {
     expect(
       identityApprovalSchema.safeParse({ ...valid, verifiedBy: "owner" }).success,
     ).toBe(false);
+  });
+
+  it("referência de auditoria obrigatória e não vazia (decisão C: só metadados, com referência)", () => {
+    const { evidenceRef: _omit, ...withoutRef } = valid;
+    void _omit;
+    for (const input of [
+      withoutRef,
+      { ...valid, evidenceRef: "" },
+      { ...valid, evidenceRef: "   " },
+      { ...valid, evidenceRef: null },
+    ]) {
+      const parsed = identityApprovalSchema.safeParse(input);
+      expect(parsed.success).toBe(false);
+      expect(parsed.error!.issues).toEqual([
+        expect.objectContaining({
+          path: ["evidenceRef"],
+          message: "Informe a referência de auditoria.",
+        }),
+      ]);
+    }
+    expect(
+      identityApprovalSchema.parse({ ...valid, evidenceRef: "  Ata fictícia  " })
+        .evidenceRef,
+    ).toBe("Ata fictícia");
   });
 });
 

@@ -148,7 +148,7 @@ function findUniqueViolation(error: unknown): PgUniqueViolation | null {
 
 /**
  * Traduz as duas recusas de registro do banco para `DUPLICATE` no campo `crm`: o índice único
- * bruto `uq_medicos_org_crm` (mesmo texto) e o trigger de registro equivalente (mesmo número
+ * bruto `uq_medicos_org_registration` (mesmo texto, categoria e UF; NOB-121) e o trigger de registro equivalente (mesmo número
  * canônico; o DETAIL diz se a outra linha tem a mesma UF ou está sem UF). O trigger é o backstop
  * do lock + conferência da aplicação para gravações novas por qualquer caminho.
  */
@@ -157,7 +157,7 @@ async function withCrmFieldOnRawDuplicate<T>(write: () => Promise<T>): Promise<T
     return await write();
   } catch (error) {
     const violation = findUniqueViolation(error);
-    if (violation?.constraint === "uq_medicos_org_crm")
+    if (violation?.constraint === "uq_medicos_org_registration")
       throw new DuplicateError(MEDICO_CRM_TAKEN_MESSAGE, { field: "crm" });
     if (violation?.constraint === EQUIVALENT_REGISTRATION_CONSTRAINT)
       throw new DuplicateError(
