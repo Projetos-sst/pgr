@@ -45,6 +45,10 @@ jest.mock("@/shared/db/repositories/pgr-generation-snapshot", () => ({
 jest.mock("@/shared/db/repositories/pgr", () => ({
   getPgrById: jest.fn().mockResolvedValue(null),
 }));
+// §13: a conferência lê a contagem de comunicações da Medicina em aberto (aviso).
+jest.mock("@/shared/db/repositories/medical-pgr-communications", () => ({
+  countOpenInternalCommunications: jest.fn().mockResolvedValue(0),
+}));
 jest.mock("@/shared/db/repositories/pgr-document-approvals", () => ({
   listApprovalEvents: jest.fn().mockResolvedValue([]),
 }));
