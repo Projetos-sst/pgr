@@ -26,6 +26,11 @@ const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
 }));
+// §18: o trabalhador vem da busca no servidor (Combobox), só de empresas com Medicina.
+const mockSearchEmployees = jest.fn();
+jest.mock("@/shared/server/actions/pgr/employees", () => ({
+  searchEmployeeOptionsAction: (...args: unknown[]) => mockSearchEmployees(...args),
+}));
 jest.mock("@/shared/server/actions/medicine/standalone-procedures", () => ({
   createStandaloneProcedureAction: jest.fn(),
   updateStandaloneProcedureAction: jest.fn(),
@@ -156,15 +161,21 @@ describe("novo complementar", () => {
       ok: true,
       data: { id: PROCEDURE },
     });
-    render(
-      <StandaloneProcedureForm
-        employees={[
-          { value: EMPLOYEE, label: "Trabalhador Fictício — Empresa Fictícia" },
-        ]}
-        clinics={[]}
-        employeeId={EMPLOYEE}
-      />,
+    mockSearchEmployees.mockResolvedValue({
+      ok: true,
+      data: {
+        items: [{ value: EMPLOYEE, label: "Trabalhador Fictício" }],
+        hasMore: false,
+      },
+    });
+    render(<StandaloneProcedureForm clinics={[]} employeeId={EMPLOYEE} />);
+    // O pré-selecionado da URL só vale se a busca (tenant + Medicina) o reconhece pelo id.
+    await waitFor(() =>
+      expect(mockSearchEmployees).toHaveBeenCalledWith(
+        expect.objectContaining({ id: EMPLOYEE, module: "medicine" }),
+      ),
     );
+    expect(await screen.findByDisplayValue("Trabalhador Fictício")).toBeInTheDocument();
     expect(screen.queryByLabelText(/laudo|interpreta|aptid/i)).toBeNull();
     submit("Registrar complementar");
     await waitFor(() =>

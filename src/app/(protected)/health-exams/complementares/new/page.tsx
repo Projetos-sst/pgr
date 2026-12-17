@@ -2,7 +2,6 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { medicineErrorLabel } from "@/shared/domains/medicine/error-messages";
 import { STANDALONE_NO_ASO_NOTICE } from "@/shared/domains/medicine/standalone-procedures";
 import { listClinicOptionsAction } from "@/shared/server/actions/medicine/clinics";
-import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
 
 import { PageHeader } from "../../../_ui/list";
 import { ListErrorState, hrefWithParams } from "../../../_ui/list-error-state";
@@ -22,10 +21,8 @@ export default async function NewStandaloneProcedurePage({
   await requireOfficeStaffPage();
   const sp = await searchParams;
   const employeeId = sp.employeeId?.trim() || undefined;
-  const [employeesResult, clinicsResult] = await Promise.all([
-    listEmployeesAction({ pageSize: 200, module: "medicine" }),
-    listClinicOptionsAction(),
-  ]);
+  // §18: o trabalhador é buscado no servidor pelo formulário (sem lista com teto).
+  const clinicsResult = await listClinicOptionsAction();
 
   const header = (
     <PageHeader
@@ -36,29 +33,20 @@ export default async function NewStandaloneProcedurePage({
     />
   );
 
-  if (!employeesResult.ok || !clinicsResult.ok) {
-    const code = !employeesResult.ok
-      ? employeesResult.error.code
-      : !clinicsResult.ok
-        ? clinicsResult.error.code
-        : undefined;
+  if (!clinicsResult.ok) {
     return (
       <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
         {header}
         <ListErrorState
-          code={code ? medicineErrorLabel(code) : undefined}
+          code={medicineErrorLabel(clinicsResult.error.code)}
           title="Não foi possível abrir o formulário"
-          description="Não carregamos os trabalhadores ou as clínicas. Tente novamente."
+          description="Não carregamos as clínicas. Tente novamente."
           retryHref={hrefWithParams("/health-exams/complementares/new", { employeeId })}
         />
       </div>
     );
   }
 
-  const employees = employeesResult.data.rows.map((e) => ({
-    value: e.id,
-    label: `${e.fullName} — ${e.companyName}`,
-  }));
   const clinics = clinicsResult.data.map((c) => ({ value: c.id, label: c.name }));
 
   return (
@@ -69,19 +57,8 @@ export default async function NewStandaloneProcedurePage({
           {STANDALONE_NO_ASO_NOTICE} Não informe o resultado: aqui ficam só a realização,
           a situação do resultado e a entrega ao trabalhador.
         </p>
-        {employees.length === 0 ? (
-          <p className="text-text-muted text-[13px]">
-            Nenhum trabalhador de empresa com o módulo Medicina habilitado.
-          </p>
-        ) : (
-          <StandaloneProcedureForm
-            employees={employees}
-            clinics={clinics}
-            employeeId={
-              employees.some((e) => e.value === employeeId) ? employeeId : undefined
-            }
-          />
-        )}
+        {/* O id da URL só é aceito se a busca (tenant + Medicina) o reconhece. */}
+        <StandaloneProcedureForm clinics={clinics} employeeId={employeeId} />
       </section>
     </div>
   );

@@ -23,6 +23,9 @@ import {
   updateStandaloneProcedureAction,
   voidResultReceiptAction,
 } from "@/shared/server/actions/medicine/standalone-procedures";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
+
+import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
 
 import {
   FormError,
@@ -83,13 +86,18 @@ function text(fd: FormData, name: string): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
 }
 
+/**
+ * §18: trabalhador com busca no servidor, só de empresas com a Medicina habilitada. Antes era
+ * uma lista com `pageSize: 200`, cortada em silêncio em 100 (`PAGE_SIZE_MAX`).
+ */
+const searchMedicineEmployees: ComboboxSearch = (input) =>
+  searchEmployeeOptionsAction({ ...input, module: "medicine" });
+
 /** Registro do complementar feito sem exame clínico. Só datas e situação; nunca o resultado. */
 export function StandaloneProcedureForm({
-  employees,
   clinics,
   employeeId,
 }: {
-  employees: readonly Option[];
   clinics: readonly Option[];
   employeeId?: string;
 }) {
@@ -127,12 +135,14 @@ export function StandaloneProcedureForm({
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3">
       <FormError message={feedback.formError} details={feedback.details} />
-      <SelectField
+      <Combobox
         label="Trabalhador"
         name="employeeId"
         required
+        search={searchMedicineEmployees}
         defaultValue={employeeId ?? ""}
-        options={[...employees]}
+        placeholder="Digite o nome ou a matrícula"
+        emptyMessage="Nenhum trabalhador de empresa com o módulo Medicina habilitado."
         error={fields.employeeId}
       />
       <TextField

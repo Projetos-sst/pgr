@@ -12,10 +12,7 @@ import {
   CLINICAL_ACCESS_BASIS_LABELS,
   WORK_RESTRICTION_KIND_LABELS,
 } from "@/shared/domains/medicine/clinical-record";
-import {
-  getEmployeeAction,
-  listEmployeesAction,
-} from "@/shared/server/actions/pgr/employees";
+import { getEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import {
   getMedicoAction,
   listMedicoOptionsAction,
@@ -64,9 +61,8 @@ export default async function EditHealthExamPage({
 }) {
   const { role } = await requireOfficeStaffPage();
   const { id } = await params;
-  const [examResult, employeesResult, doctorsResult] = await Promise.all([
+  const [examResult, doctorsResult] = await Promise.all([
     getHealthExamAction(id),
-    listEmployeesAction({ pageSize: 200, module: "medicine" }),
     listMedicoOptionsAction(),
   ]);
   if (!examResult.ok) notFound();
@@ -80,12 +76,6 @@ export default async function EditHealthExamPage({
   const canOpenRecord = access.ok && access.data.allowed;
   const currentRestriction = restrictions.ok ? restrictions.data[0] : undefined;
   const eventRows = accessEvents?.ok ? accessEvents.data : [];
-  const employees = employeesResult.ok
-    ? employeesResult.data.rows.map((e) => ({
-        id: e.id,
-        fullName: `${e.fullName} — ${e.companyName}`,
-      }))
-    : [];
   const doctors = doctorsResult.ok ? [...doctorsResult.data] : [];
   // As opções trazem só médicos ativos. O médico gravado no exame (inativo, por exemplo) entra
   // como opção própria: sem ela, o select mostraria "sem médico" e salvar apagaria o examinador.
@@ -104,16 +94,13 @@ export default async function EditHealthExamPage({
         : { id: exam.doctorId, name: "Médico registrado no exame", crm: "—" },
     );
   }
-  // O funcionário do exame é fixo na edição; a lista tem teto de 200, então ele
-  // é buscado direto quando não está nela (mesmo tenant, já validado pelo exame).
-  let lockedEmployee = employees.find((e) => e.id === exam.employeeId);
-  if (!lockedEmployee) {
-    const employeeResult = await getEmployeeAction(exam.employeeId);
-    lockedEmployee = {
-      id: exam.employeeId,
-      fullName: employeeResult.ok ? employeeResult.data.fullName : "Funcionário do exame",
-    };
-  }
+  // O funcionário do exame é fixo na edição (só leitura): lido pelo id (mesmo tenant, já
+  // validado pelo exame). §18: antes vinha de uma lista de funcionários cortada em 100.
+  const employeeResult = await getEmployeeAction(exam.employeeId);
+  const lockedEmployee = {
+    id: exam.employeeId,
+    fullName: employeeResult.ok ? employeeResult.data.fullName : "Funcionário do exame",
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
@@ -139,7 +126,6 @@ export default async function EditHealthExamPage({
       </div>
       <HealthExamForm
         id={exam.id}
-        employees={employees}
         doctors={doctors}
         lockedEmployee={lockedEmployee}
         initial={{

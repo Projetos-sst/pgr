@@ -7,7 +7,7 @@ import { render, screen } from "@testing-library/react";
 
 import EditHealthExamPage from "@/app/(protected)/health-exams/[id]/edit/page";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
-import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
+import { getEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import {
   getMedicoAction,
   listMedicoOptionsAction,
@@ -33,8 +33,8 @@ jest.mock("@/shared/server/actions/pgr/health-exams", () => ({
   updateHealthExamAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/employees", () => ({
-  listEmployeesAction: jest.fn(),
   getEmployeeAction: jest.fn(),
+  searchEmployeeOptionsAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/medicos", () => ({
   listMedicoOptionsAction: jest.fn(),
@@ -70,14 +70,10 @@ function mockExam(doctorId: string | null) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  (listEmployeesAction as jest.Mock).mockResolvedValue({
+  // §18: o funcionário do exame é lido pelo id (antes: procurado numa lista com teto).
+  (getEmployeeAction as jest.Mock).mockResolvedValue({
     ok: true,
-    data: {
-      rows: [
-        { id: EMPLOYEE, fullName: "Pessoa Fictícia", companyName: "Empresa Fictícia" },
-      ],
-      total: 1,
-    },
+    data: { id: EMPLOYEE, fullName: "Pessoa Fictícia" },
   });
   (listMedicoOptionsAction as jest.Mock).mockResolvedValue({
     ok: true,
@@ -131,6 +127,19 @@ describe("EditHealthExamPage — médico responsável inativo", () => {
     expect(getMedicoAction).not.toHaveBeenCalled();
     expect(doctorSelect().value).toBe(ACTIVE);
     expect(screen.queryByRole("option", { name: /inativo/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("EditHealthExamPage — funcionário do exame (§18)", () => {
+  it("vem pelo id, só para leitura, sem carregar a lista de funcionários", async () => {
+    mockExam(ACTIVE);
+    await renderPage();
+    expect(getEmployeeAction).toHaveBeenCalledWith(EMPLOYEE);
+    const locked = screen.getByRole("textbox", {
+      name: /Funcionário/,
+    }) as HTMLInputElement;
+    expect(locked.value).toBe("Pessoa Fictícia");
+    expect(locked.readOnly).toBe(true);
   });
 });
 

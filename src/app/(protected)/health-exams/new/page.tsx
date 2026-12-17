@@ -3,10 +3,7 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { moduleIsEnabled } from "@/shared/domains/platform/company-modules";
 import { getCompanyModuleOverviewAction } from "@/shared/server/actions/platform/company-modules";
-import {
-  getEmployeeAction,
-  listEmployeesAction,
-} from "@/shared/server/actions/pgr/employees";
+import { getEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import { listMedicoOptionsAction } from "@/shared/server/actions/pgr/medicos";
 import { medicineErrorLabel } from "@/shared/domains/medicine/error-messages";
 
@@ -38,12 +35,8 @@ export default async function NewHealthExamPage({
   const returnTo = employee ? `/employees/${employee.id}` : undefined;
   const retryHref = hrefWithParams("/health-exams/new", { employeeId: employee?.id });
 
-  const [employeesResult, doctorsResult, moduleResult] = await Promise.all([
-    listEmployeesAction({
-      pageSize: 200,
-      module: "medicine",
-      companyId: employee?.companyId,
-    }),
+  // §18: o funcionário é buscado no servidor pelo formulário (sem lista com teto).
+  const [doctorsResult, moduleResult] = await Promise.all([
     listMedicoOptionsAction(),
     employee
       ? getCompanyModuleOverviewAction(employee.companyId, { pageSize: 1 })
@@ -86,16 +79,6 @@ export default async function NewHealthExamPage({
         />
       );
     }
-    if (!employeesResult.ok) {
-      return (
-        <ListErrorState
-          code={medicineErrorLabel(employeesResult.error.code)}
-          title="Não foi possível carregar os funcionários"
-          description="O formulário precisa da lista de funcionários. Tente novamente."
-          retryHref={retryHref}
-        />
-      );
-    }
     if (!doctorsResult.ok) {
       return (
         <ListErrorState
@@ -107,21 +90,12 @@ export default async function NewHealthExamPage({
       );
     }
 
-    const employees = employeesResult.data.rows.map((e) => ({
-      id: e.id,
-      fullName: `${e.fullName} — ${e.companyName}`,
-    }));
-    // A lista tem teto de 200; o funcionário pré-selecionado (já validado no
-    // tenant e com Medicina habilitada) entra mesmo se ficar além do teto.
-    if (employee && !employees.some((e) => e.id === employee.id)) {
-      employees.unshift({ id: employee.id, fullName: employee.fullName });
-    }
-
+    // O pré-selecionado (já validado no tenant e com Medicina habilitada) chega com o nome.
     return (
       <HealthExamForm
-        employees={employees}
         doctors={doctorsResult.data}
         defaultEmployeeId={employee?.id}
+        defaultEmployeeLabel={employee?.fullName}
         returnTo={returnTo}
       />
     );
