@@ -16,12 +16,18 @@ import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
+/** Página dos funcionários expostos (`?page=`); inválida → 1. */
+function pageFrom(value: string | undefined): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
 export default async function EditGesPage({
   params,
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ onboarding?: string }>;
+  searchParams: Promise<{ onboarding?: string; page?: string }>;
 }) {
   await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -51,7 +57,12 @@ export default async function EditGesPage({
         onboarding={sp.onboarding === "1"}
       />
       <SuggestRisksSection gesId={gesRow.id} />
-      <ExposedEmployeesSection gesId={gesRow.id} retryHref={`/ges/${gesRow.id}/edit`} />
+      <ExposedEmployeesSection
+        gesId={gesRow.id}
+        retryHref={`/ges/${gesRow.id}/edit`}
+        page={pageFrom(sp.page)}
+        params={{ onboarding: sp.onboarding }}
+      />
       <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />
     </div>
   );

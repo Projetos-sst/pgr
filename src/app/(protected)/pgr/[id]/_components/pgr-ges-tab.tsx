@@ -1,30 +1,36 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useCallback, useState, useTransition } from "react";
 
 import {
   addGesToPgrAction,
   removeGesFromPgrAction,
 } from "@/shared/server/actions/pgr/pgr-ges";
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 
 import { EmptyState, Table } from "../../../_ui/list";
 import { FormError } from "../../../_ui/form";
 import { ConfirmModal } from "../../../_ui/confirm-modal";
+import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
 
-const inputClass =
-  "glass-input text-text placeholder:text-text-subtle rounded-card px-3.5 py-2.5 text-sm outline-none w-full sm:w-80";
-
+/**
+ * GES do PGR. Resíduo F7: o seletor listava os 100 primeiros GES da empresa e cortava o resto
+ * sem aviso (um PGR de empresa com mais de 100 GES perdia GES). Agora é o `Combobox` com busca no
+ * servidor (P11), filtrado pela empresa do PGR: avisa para refinar quando há mais resultados.
+ * GES já vinculado continua aparecendo na busca; vincular de novo dá DUPLICATE, com a mensagem.
+ */
 export function PgrGesTab({
   pgrId,
+  companyId,
   links,
-  availableGes,
   readOnly = false,
 }: {
   pgrId: string;
+  /** Empresa do PGR: a busca de GES fica restrita a ela. */
+  companyId: string;
   links: PgrGesLinkItem[];
-  availableGes: { id: string; name: string }[];
   readOnly?: boolean;
 }) {
   const router = useRouter();
@@ -35,8 +41,10 @@ export function PgrGesTab({
   );
   const [pending, startTransition] = useTransition();
 
-  const linkedIds = new Set(links.map((l) => l.gesId));
-  const options = availableGes.filter((g) => !linkedIds.has(g.id));
+  const searchGes = useCallback<ComboboxSearch>(
+    (input) => searchGesOptionsAction({ ...input, companyId }),
+    [companyId],
+  );
 
   function add() {
     if (!selected) return;
@@ -92,28 +100,19 @@ export function PgrGesTab({
 
       {!readOnly ? (
         <div className="glass-card flex flex-wrap items-end gap-4 p-6">
-          <label className="flex min-w-[240px] flex-1 flex-col gap-1.5">
-            <span className="text-text-muted text-xs font-bold tracking-wider uppercase">
-              Selecione o GES
-            </span>
-            <select
+          <div className="min-w-[240px] flex-1">
+            <Combobox
+              label="Selecione o GES"
+              name="gesId"
+              search={searchGes}
+              contextKey={companyId}
               value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-              className={inputClass}
-              disabled={pending || options.length === 0}
-            >
-              <option value="">
-                {options.length === 0
-                  ? "Todos os GES já foram vinculados"
-                  : "— selecione um GES para vincular —"}
-              </option>
-              {options.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              onChange={(value) => setSelected(value)}
+              placeholder="Digite o nome do GES para buscar"
+              emptyMessage="Nenhum GES desta empresa encontrado."
+              disabled={pending}
+            />
+          </div>
           <button
             type="button"
             onClick={add}

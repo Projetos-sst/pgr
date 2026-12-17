@@ -120,7 +120,6 @@ function renderEditor(options: Options = {}) {
       isPublished={options.isPublished ?? false}
       companyName="Acme"
       workUnitName={null}
-      availableGes={[]}
       gesLinks={[
         { id: "l1", gesId: "g1", gesName: "GES Fictício", createdAt: new Date() },
       ]}

@@ -1,11 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { createDeliveryAction } from "@/shared/server/actions/pgr/epi-deliveries";
 import { listEpiStockAction } from "@/shared/server/actions/pgr/epi-stock";
 import type { EpiStockListItem } from "@/shared/domains/pgr/epi-stock";
+import { PAGE_SIZE_DEFAULT } from "@/shared/pagination";
 
 const inputClass = "glass-input text-text rounded-card px-3 py-2 text-sm outline-none";
 
@@ -18,33 +19,78 @@ function todayIso(): string {
  * (`listEpiStock withBalanceOnly`, fatia 010 — nenhum backend novo) + data →
  * confirmação chama `createDeliveryAction` (baixa transacional; saldo
  * insuficiente → erro e nada é gravado).
+ *
+ * Resíduo F7: lia os 100 primeiros itens e o resto sumia da entrega sem aviso. Agora a lista é
+ * paginada no servidor com o total real ("Mostrando X de N") e "Carregar mais"; os itens já
+ * marcados continuam selecionados ao carregar mais ou ao trocar a busca (e o resumo diz quantos).
  */
 export function DeliverEpi({ employeeId }: { employeeId: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [stock, setStock] = useState<EpiStockListItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [loadState, setLoadState] = useState<"loading" | "ok" | "error">("loading");
+  // Cada nova busca invalida um "Carregar mais" ainda em voo (não mistura listas).
+  const generation = useRef(0);
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [deliveryDate, setDeliveryDate] = useState(todayIso());
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
+  // Primeira página a cada abertura/busca; "Carregar mais" acrescenta as seguintes.
   useEffect(() => {
     if (!open) return;
     let active = true;
+    generation.current += 1;
     (async () => {
+      setLoadState("loading");
       const result = await listEpiStockAction({
         withBalanceOnly: true,
         search: search || undefined,
-        pageSize: 100,
+        page: 1,
+        pageSize: PAGE_SIZE_DEFAULT,
       });
       if (!active) return;
+      setPage(1);
       setStock(result.ok ? result.data.rows : []);
+      setTotal(result.ok ? result.data.total : 0);
+      setLoadState(result.ok ? "ok" : "error");
     })();
     return () => {
       active = false;
     };
   }, [open, search]);
+
+  function loadMore() {
+    const nextPage = page + 1;
+    const searchAtRequest = search;
+    const requestGeneration = generation.current;
+    setLoadState("loading");
+    (async () => {
+      const result = await listEpiStockAction({
+        withBalanceOnly: true,
+        search: searchAtRequest || undefined,
+        page: nextPage,
+        pageSize: PAGE_SIZE_DEFAULT,
+      });
+      if (requestGeneration !== generation.current) return;
+      if (!result.ok) {
+        setLoadState("error");
+        return;
+      }
+      setPage(nextPage);
+      setTotal(result.data.total);
+      setStock((prev) => {
+        const seen = new Set(prev.map((item) => item.id));
+        return [...prev, ...result.data.rows.filter((item) => !seen.has(item.id))];
+      });
+      setLoadState("ok");
+    })();
+  }
+
+  const selectedCount = Object.keys(quantities).length;
 
   function toggleItem(stockId: string, checked: boolean) {
     setQuantities((prev) => {
@@ -120,7 +166,14 @@ export function DeliverEpi({ employeeId }: { employeeId: string }) {
               </label>
             </div>
 
-            {stock.length === 0 ? (
+            {loadState === "error" && stock.length === 0 ? (
+              <p role="alert" className="text-sm text-red-600">
+                Não foi possível carregar o estoque. Feche e abra de novo para tentar
+                outra vez.
+              </p>
+            ) : loadState === "loading" && stock.length === 0 ? (
+              <p className="text-text-subtle text-sm">Carregando o estoque…</p>
+            ) : stock.length === 0 ? (
               <p className="text-text-subtle rounded-card border border-dashed border-white/60 px-4 py-6 text-center text-sm">
                 Nenhum item de estoque com saldo disponível.
               </p>
@@ -180,6 +233,30 @@ export function DeliverEpi({ employeeId }: { employeeId: string }) {
                 </table>
               </div>
             )}
+
+            {stock.length > 0 ? (
+              <div className="text-text-subtle flex flex-wrap items-center justify-between gap-3 text-sm">
+                <span>
+                  Mostrando {stock.length} de {total} item(ns) com saldo
+                  {selectedCount > 0 ? ` · ${selectedCount} selecionado(s)` : ""}
+                </span>
+                {stock.length < total ? (
+                  <button
+                    type="button"
+                    onClick={loadMore}
+                    disabled={loadState === "loading"}
+                    className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50"
+                  >
+                    {loadState === "loading" ? "Carregando…" : "Carregar mais"}
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+            {loadState === "error" && stock.length > 0 ? (
+              <p role="alert" className="text-sm text-red-600">
+                Não foi possível carregar mais itens. Tente de novo.
+              </p>
+            ) : null}
 
             {error ? <p className="text-sm text-red-600">{error}</p> : null}
 

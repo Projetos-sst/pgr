@@ -4,7 +4,6 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getPgrAction } from "@/shared/server/actions/pgr/pgr";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getWorkUnitAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
 import { listPgrGesAction } from "@/shared/server/actions/pgr/pgr-ges";
 import { listPgrRevisionsAction } from "@/shared/server/actions/pgr/pgr-revisions";
 import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consolidated";
@@ -44,7 +43,6 @@ export default async function PgrDetailPage({
     gesLinks,
     revisions,
     consolidated,
-    gesOptions,
     signature,
     linkedDocuments,
     technicianDocuments,
@@ -57,7 +55,6 @@ export default async function PgrDetailPage({
     listPgrGesAction(id),
     listPgrRevisionsAction(id),
     getPgrConsolidatedAction(id),
-    listGesAction({ companyId: doc.companyId, pageSize: 100 }),
     getPgrSignatureViewAction({ pgrId: id }),
     listDocumentsAction({
       relatedEntityType: "pgr",
@@ -84,9 +81,6 @@ export default async function PgrDetailPage({
   const companyName = companyResult.ok ? companyResult.data.razaoSocial : doc.companyId;
   const workUnitName =
     workUnitResult && workUnitResult.ok ? workUnitResult.data.name : null;
-  const availableGes = gesOptions.ok
-    ? gesOptions.data.rows.map((g) => ({ id: g.id, name: g.name }))
-    : [];
 
   // NR-18 só faz sentido em canteiro de obra; nas demais unidades o painel some
   // inteiro em vez de exibir um checklist irrelevante.
@@ -135,7 +129,6 @@ export default async function PgrDetailPage({
         isPublished={!!doc.publishedAt}
         companyName={companyName}
         workUnitName={workUnitName}
-        availableGes={availableGes}
         gesLinks={gesLinks.ok ? gesLinks.data : []}
         revisions={revisions.ok ? revisions.data : []}
         consolidated={consolidated.ok ? consolidated.data : null}
