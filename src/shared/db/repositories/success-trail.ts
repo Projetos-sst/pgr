@@ -332,10 +332,11 @@ async function readSafety(tx: FactTx, orgId: string, ids: string[]) {
     "safety",
     async (sp) => {
       const inIds = idList(ids);
-      const [plans, catalog, orders, trainings, inspectionRows] = await Promise.all([
-        // Plano de ação: a empresa vem da origem (risco → GES, medida → risco → GES, incidente).
-        // Cancelado não conta (mesmo filtro de OS e inspeção).
-        sp.execute(sql`
+      const [plans, catalog, epiInUse, orders, trainings, inspectionRows] =
+        await Promise.all([
+          // Plano de ação: a empresa vem da origem (risco → GES, medida → risco → GES, incidente).
+          // Cancelado não conta (mesmo filtro de OS e inspeção).
+          sp.execute(sql`
           select x.company_id as "companyId", count(*)::int as "n" from (
             select g.company_id from public.action_plans ap
               join public.risks r on r.id = ap.origin_id and r.org_id = ap.org_id
@@ -356,22 +357,42 @@ async function readSafety(tx: FactTx, orgId: string, ids: string[]) {
                 and ap.status <> 'cancelled'
           ) x where x.company_id in (${inIds}) group by x.company_id
         `),
-        // Catálogo de EPI: só itens do tipo EPI (máquina não conta), da empresa ou gerais do
-        // escritório (`company_id` nulo). O geral vale para todas porque o formulário normal de
-        // EPI oferece "escritório (todas)" como empresa — decisão registrada para o Carlos.
-        sp
-          .select({ companyId: epiCatalog.companyId, n: countExpr })
-          .from(epiCatalog)
-          .where(
-            and(
-              eq(epiCatalog.orgId, orgId),
-              eq(epiCatalog.type, "epi"),
-              or(inArray(epiCatalog.companyId, ids), isNull(epiCatalog.companyId)),
-            ),
-          )
-          .groupBy(epiCatalog.companyId),
-        // OS: a empresa vem da obra (ou, sem obra, do funcionário). Cancelada não conta.
-        sp.execute(sql`
+          // Catálogo de EPI: só itens do tipo EPI (máquina não conta), da empresa ou gerais do
+          // escritório (`company_id` nulo). O geral vale para todas porque o formulário normal de
+          // EPI oferece "escritório (todas)" como empresa — decisão registrada para o Carlos.
+          sp
+            .select({ companyId: epiCatalog.companyId, n: countExpr })
+            .from(epiCatalog)
+            .where(
+              and(
+                eq(epiCatalog.orgId, orgId),
+                eq(epiCatalog.type, "epi"),
+                or(inArray(epiCatalog.companyId, ids), isNull(epiCatalog.companyId)),
+              ),
+            )
+            .groupBy(epiCatalog.companyId),
+          // §17: EPI em uso na empresa — associado a um risco dela (risco → GES) ou entregue a um
+          // funcionário dela. Só item do tipo EPI. O catálogo (da empresa ou geral) só deixa o item
+          // disponível; é isto que conclui a etapa.
+          sp.execute(sql`
+          select x.company_id as "companyId", count(*)::int as "n" from (
+            select g.company_id from public.epi_risk er
+              join public.epi_catalog c on c.id = er.catalog_id and c.org_id = er.org_id
+                and c.type = 'epi'
+              join public.risks r on r.id = er.risk_id and r.org_id = er.org_id
+              join public.ges g on g.id = r.ges_id and g.org_id = er.org_id
+              where er.org_id = ${orgId}
+            union all
+            select e.company_id from public.epi_delivery_items di
+              join public.epi_catalog c on c.id = di.catalog_id and c.org_id = di.org_id
+                and c.type = 'epi'
+              join public.epi_deliveries d on d.id = di.delivery_id and d.org_id = di.org_id
+              join public.employees e on e.id = d.employee_id and e.org_id = di.org_id
+              where di.org_id = ${orgId}
+          ) x where x.company_id in (${inIds}) group by x.company_id
+        `),
+          // OS: a empresa vem da obra (ou, sem obra, do funcionário). Cancelada não conta.
+          sp.execute(sql`
           select x.company_id as "companyId", count(*)::int as "n" from (
             select coalesce(wu.company_id, e.company_id) as company_id
             from public.service_orders so
@@ -380,27 +401,32 @@ async function readSafety(tx: FactTx, orgId: string, ids: string[]) {
             where so.org_id = ${orgId} and so.status <> 'cancelled'
           ) x where x.company_id in (${inIds}) group by x.company_id
         `),
-        sp
-          .select({ companyId: employees.companyId, n: countExpr })
-          .from(trainingRecords)
-          .innerJoin(
-            employees,
-            and(eq(employees.id, trainingRecords.employeeId), eq(employees.orgId, orgId)),
-          )
-          .where(and(eq(trainingRecords.orgId, orgId), inArray(employees.companyId, ids)))
-          .groupBy(employees.companyId),
-        sp
-          .select({ companyId: inspections.companyId, n: countExpr })
-          .from(inspections)
-          .where(
-            and(
-              eq(inspections.orgId, orgId),
-              inArray(inspections.companyId, ids),
-              ne(inspections.status, "cancelled"),
-            ),
-          )
-          .groupBy(inspections.companyId),
-      ]);
+          sp
+            .select({ companyId: employees.companyId, n: countExpr })
+            .from(trainingRecords)
+            .innerJoin(
+              employees,
+              and(
+                eq(employees.id, trainingRecords.employeeId),
+                eq(employees.orgId, orgId),
+              ),
+            )
+            .where(
+              and(eq(trainingRecords.orgId, orgId), inArray(employees.companyId, ids)),
+            )
+            .groupBy(employees.companyId),
+          sp
+            .select({ companyId: inspections.companyId, n: countExpr })
+            .from(inspections)
+            .where(
+              and(
+                eq(inspections.orgId, orgId),
+                inArray(inspections.companyId, ids),
+                ne(inspections.status, "cancelled"),
+              ),
+            )
+            .groupBy(inspections.companyId),
+        ]);
       const byCompany = new Map<string, Counts>();
       grouped(
         plans as unknown as { companyId: string; n: number }[],
@@ -413,6 +439,11 @@ async function readSafety(tx: FactTx, orgId: string, ids: string[]) {
         if (own + officeWide > 0)
           byCompany.set(id, { ...byCompany.get(id), epiItems: own + officeWide });
       }
+      grouped(
+        epiInUse as unknown as { companyId: string; n: number }[],
+        "epiInUse",
+        byCompany,
+      );
       grouped(
         orders as unknown as { companyId: string; n: number }[],
         "serviceOrders",

@@ -176,6 +176,13 @@ describe("CTAs da Trilha: `companyId` só onde o destino o lê", () => {
     expect(href("pgr.employees")).toBe(`/employees/new?onboarding=1&companyId=${A.id}`);
     expect(href("pgr.draft")).toBe(`/pgr/new?onboarding=1&companyId=${A.id}`);
     expect(href("safety.epi")).toBe(`/epi-catalog/new?onboarding=1&companyId=${A.id}`);
+    // §17: com EPI disponível no catálogo, o passo seguinte é associá-lo a um risco da empresa.
+    const withEpi: TrailFacts = { ...f, counts: { ...f.counts, epiItems: 1 } };
+    expect(
+      pgrTrackDefs(withEpi)
+        .find((d) => d.key === "safety.epi")!
+        .href(A.id, withEpi),
+    ).toBe(`/risks?companyId=${A.id}`);
     expect(href("safety.inspection")).toBe(`/safety-inspections/new?companyId=${A.id}`);
     expect(href("safety.training")).toBe(`/employees?companyId=${A.id}`);
   });
