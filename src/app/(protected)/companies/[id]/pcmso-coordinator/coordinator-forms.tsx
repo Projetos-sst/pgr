@@ -2,6 +2,7 @@
 
 import { useId, useState, type FormEvent } from "react";
 
+import { CUSTODY_TERM_NOTE_HINT } from "@/shared/domains/medicine/custody-transfer";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   closePcmsoCoordinatorAction,
@@ -146,6 +147,9 @@ export function DesignateCoordinatorForm({
           <FieldError id={reasonErrorId} message={fields.rqeExceptionReason} />
         </label>
       ) : null}
+      <p role="note" className="text-text-subtle text-xs">
+        {CUSTODY_TERM_NOTE_HINT}
+      </p>
       <TextField
         label="Acervo físico em papel (opcional; vai para o termo de transferência na troca)"
         name="physicalArchiveNote"
@@ -208,6 +212,9 @@ export function CloseCoordinatorForm({
         <p role="note" className="text-text-subtle text-sm">
           Sem sucessor, o termo de transferência de prontuários fica aguardando a
           declaração de guarda pela organização (NR-7 7.6.1.2).
+        </p>
+        <p role="note" className="text-text-subtle text-xs">
+          {CUSTODY_TERM_NOTE_HINT}
         </p>
         <TextField
           label="Guarda dos prontuários: local e responsável (opcional)"

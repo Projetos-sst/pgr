@@ -3,7 +3,10 @@
 import Link from "next/link";
 import type { FormEvent } from "react";
 
-import type { CustodyTransferView } from "@/shared/domains/medicine/custody-transfer";
+import {
+  CUSTODY_TERM_NOTE_HINT,
+  type CustodyTransferView,
+} from "@/shared/domains/medicine/custody-transfer";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import { openCustodyTransferAction } from "@/shared/server/actions/medicine/custody-transfers";
 
@@ -60,6 +63,9 @@ function ManualTermForm({
           }))}
           error={feedback.fields.fromAssignmentId}
         />
+        <p role="note" className="text-text-subtle text-xs">
+          {CUSTODY_TERM_NOTE_HINT}
+        </p>
         <TextField
           label="Acervo físico em papel (opcional)"
           name="physicalArchiveNote"
