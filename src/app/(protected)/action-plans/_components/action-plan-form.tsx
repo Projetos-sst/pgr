@@ -17,9 +17,9 @@ import {
   updateActionPlanAction,
 } from "@/shared/server/actions/safety/action-plans";
 import { searchRiskOptionsAction } from "@/shared/server/actions/pgr/risks";
+import { searchIncidentOptionsAction } from "@/shared/server/actions/safety/accidents";
 
 import { Combobox } from "../../_ui/combobox";
-import { SectionLoadError } from "../../_ui/section-load-error";
 
 import {
   FieldError,
@@ -34,8 +34,6 @@ import {
   TextField,
   useFieldRequired,
 } from "../../_ui/form";
-
-type Option = { value: string; label: string };
 
 export type ActionPlanFormInitial = {
   type: string | null;
@@ -75,8 +73,6 @@ function ActionPlanFormFields({
   id,
   fixedOrigin,
   presetOrigin,
-  incidentOptions,
-  incidentOptionsFailed = false,
   initial,
 }: {
   id?: string;
@@ -87,10 +83,6 @@ function ActionPlanFormFields({
    * A origem aparece só como leitura e vai no envio.
    */
   presetOrigin?: { type: "medical_communication"; id: string; label: string } | null;
-  /** Incidentes como origem (lista curta). Riscos usam a busca no servidor (G-21). */
-  incidentOptions: Option[];
-  /** A leitura dos incidentes falhou: o seletor diz isso em vez de parecer vazio. */
-  incidentOptionsFailed?: boolean;
   initial: ActionPlanFormInitial;
 }) {
   const router = useRouter();
@@ -193,6 +185,7 @@ function ActionPlanFormFields({
             {originType === "risk" ? (
               // G-21 (F8 · P11): risco de origem com busca no servidor, sem teto de 100.
               <Combobox
+                key="risk"
                 label="Origem"
                 name="originId"
                 value={originId}
@@ -203,23 +196,19 @@ function ActionPlanFormFields({
                 error={errors.originId}
               />
             ) : (
-              <SelectField
+              // §18: incidente de origem também com busca no servidor (antes: 100 sem aviso).
+              <Combobox
+                key="incident"
                 label="Origem"
                 name="originId"
                 value={originId}
                 onChange={setOriginId}
-                options={incidentOptions}
-                emptyLabel={
-                  incidentOptionsFailed ? "— incidentes não carregados —" : undefined
-                }
+                search={searchIncidentOptionsAction}
+                placeholder="Nº (INC-0001), local ou área do incidente"
+                emptyMessage="Nenhum incidente registrado no escritório."
                 error={errors.originId}
               />
             )}
-            {originType === "incident" && incidentOptionsFailed ? (
-              <div className="sm:col-span-2">
-                <SectionLoadError what="os incidentes" retryHref="/action-plans/new" />
-              </div>
-            ) : null}
           </>
         )}
       </section>

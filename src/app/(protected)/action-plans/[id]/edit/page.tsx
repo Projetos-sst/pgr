@@ -38,7 +38,6 @@ export default async function EditActionPlanPage({
             ? null
             : { typeLabel: originTypeLabel(origin.type), label: origin.title ?? "—" }
         }
-        incidentOptions={[]}
         initial={{
           type: plan.type,
           what: plan.what,

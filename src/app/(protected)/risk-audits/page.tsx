@@ -8,17 +8,12 @@ import {
   type RiskAuditListItem,
   type RiskAuditStatus,
 } from "@/shared/domains/safety/risk-audit";
-import {
-  listRiskAuditIncidentOptionsAction,
-  listRiskAuditRiskOptionsAction,
-  listRiskAuditsAction,
-} from "@/shared/server/actions/safety/risk-audits";
+import { listRiskAuditsAction } from "@/shared/server/actions/safety/risk-audits";
 
 import { ListErrorState } from "../_ui/list-error-state";
 import { PageHeader } from "../_ui/list";
 import { CreateRiskAudit } from "./_components/create-risk-audit";
 import { RiskAuditTransition } from "./_components/risk-audit-transition";
-import { OptionsLoadError } from "../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -57,15 +52,10 @@ function AuditCard({ audit }: { audit: RiskAuditListItem }) {
 
 export default async function RiskAuditsPage() {
   await requireOfficeStaffPage();
-  const [auditsResult, riskOptionsResult, incidentOptionsResult] = await Promise.all([
-    listRiskAuditsAction({ pageSize: 100 }),
-    listRiskAuditRiskOptionsAction(),
-    listRiskAuditIncidentOptionsAction(),
-  ]);
+  // Origens (risco/incidente) com busca no servidor dentro de `CreateRiskAudit` (§18).
+  const auditsResult = await listRiskAuditsAction({ pageSize: 100 });
 
   const audits = auditsResult.ok ? auditsResult.data.rows : [];
-  const riskOptions = riskOptionsResult.ok ? riskOptionsResult.data : [];
-  const incidentOptions = incidentOptionsResult.ok ? incidentOptionsResult.data : [];
 
   const byStatus = (status: RiskAuditStatus) => audits.filter((a) => a.status === status);
 
@@ -76,13 +66,7 @@ export default async function RiskAuditsPage() {
         description="Kanban de análise por origem (risco ou incidente). Transições são sempre explícitas."
       />
 
-      <OptionsLoadError
-        results={[
-          ["os riscos", riskOptionsResult],
-          ["os incidentes", incidentOptionsResult],
-        ]}
-      />
-      <CreateRiskAudit riskOptions={riskOptions} incidentOptions={incidentOptions} />
+      <CreateRiskAudit />
 
       {!auditsResult.ok ? (
         // Erro ≠ vazio: sem isto o kanban mostrava três colunas "(0)".

@@ -441,7 +441,8 @@ description }] }` na voz imperativa, sem repetir os itens que a OS já tem. **N�
   **`no_injury`** ("Sem lesão") para quase-acidentes. Dado de saúde é **P0**: só office staff (`client` →
   `403 FORBIDDEN`), nunca em log/audit/erro. **`GET /incidents`** aceita `?search=` (busca **apenas** em
   campos não-sensíveis: número do incidente, `location`, `responsible_area`, `cat_number` — **nunca** por
-  nome de funcionário/PII, por privacidade) e os filtros `?status`, `?type`, `?category`, `?severity`,
+  nome de funcionário/PII, por privacidade; `%`/`_` literais), `?q=` (modo seletor, ver "Seletor com
+  busca") e os filtros `?status`, `?type`, `?category`, `?severity`,
   `?company_id`, `?employee_id`, `?occurred_from`/`?occurred_to`. Cross-tenant → `404`. `PUT
 /{id}/status` aplica a state machine (`incident-lifecycle`, fonte única); **conclusão** exige justificativa
   e é **bloqueada** enquanto houver plano de ação ativo (→ `422 VALIDATION`). Sem upload de fotos (a aba
@@ -2933,7 +2934,7 @@ mesmas chaves de `/notifications` com pendência, lidas num único `select exist
 Seletores de formulário com busca no servidor (componente `_ui/combobox.tsx`, padrão WAI-ARIA
 "combobox with listbox popup"). Contrato em `domains/platform/select-options.ts`; consulta em
 cada repositório (`search*Options`), dentro de `withOrg` — tenant da sessão e escopo do
-colaborador pelas policies `*_actor_scope`, como na listagem. **Sem rota nova:** as seis
+colaborador pelas policies `*_actor_scope`, como na listagem. **Sem rota nova:** as sete
 listagens abaixo respondem no modo seletor quando a URL traz `q` (mesmo vazio); sem `q`, a
 listagem paginada continua igual.
 
@@ -2955,10 +2956,13 @@ listagem paginada continua igual.
 | `pgr/work-units.searchWorkUnitOptionsAction`      | `/api/v1/work-units`  | `companyId`                        | nome, nº do contrato              | contrato · empresa (sem `companyId`)        |
 | `pgr/risks.searchRiskOptionsAction`               | `/api/v1/risks`       | `companyId`, `workUnitId`, `gesId` | descrição                         | GES · grupo do agente                       |
 | `inspections/vehicles.searchVehicleOptionsAction` | `/api/v1/vehicles`    | `companyId`                        | placa, marca, modelo              | marca modelo                                |
+| `safety/accidents.searchIncidentOptionsAction`    | `/api/v1/incidents`   | `companyId`                        | nº (`INC-0007`), local, área, CAT | empresa · local (sem funcionário/saúde)     |
 
 Exemplos: `GET /api/v1/ges?q=solda&companyId={id}` (só GES da empresa) ·
 `GET /api/v1/employees?q=&id={id}` (rótulo do funcionário escolhido) ·
-`GET /api/v1/companies?q=&module=pgr`. Testes: `__tests__/integration/platform/select-options.test.ts`
+`GET /api/v1/companies?q=&module=pgr` · `GET /api/v1/incidents?q=INC-0007`. Incidentes (§18): rótulo
+`INC-0007 · Típico — 2026-03-10`, ordem do nº mais recente (não alfabética); a busca textual da
+listagem de incidentes continua em `?search=`. Testes: `__tests__/integration/platform/select-options.test.ts`
 (tenant, escopo, contexto, curingas, limite, sigilo e REST = Action).
 
 ## Rotas de UI (superfície HTTP navegável)

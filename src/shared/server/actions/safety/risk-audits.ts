@@ -3,8 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import * as repo from "@/shared/db/repositories/risk-audits";
-import { listRisks } from "@/shared/db/repositories/risks";
-import { listAccidents } from "@/shared/db/repositories/accidents";
 import {
   riskAuditCreateSchema,
   riskAuditFiltersSchema,
@@ -16,7 +14,6 @@ import {
   type RiskAuditListItem,
   type RiskAuditStatusTransitionInput,
 } from "@/shared/domains/safety/risk-audit";
-import { accidentTypeLabel } from "@/shared/domains/safety/accident";
 import type { ActionPlanOriginType } from "@/shared/domains/safety/action-plan-origin";
 import {
   runSuggestActionPlan,
@@ -28,31 +25,6 @@ import type { ActionResult } from "@/shared/server/result";
 import type { Paginated } from "@/shared/pagination";
 
 const BASE = "/risk-audits";
-
-export type OriginOption = { value: string; label: string };
-
-/** Riscos do tenant como origens selecionáveis (rótulo = descrição do risco). */
-export async function listRiskAuditRiskOptionsAction(): Promise<
-  ActionResult<OriginOption[]>
-> {
-  return officeAction("safety.risk_audits.risk_options", async ({ tenantId }) => {
-    const { rows } = await listRisks(tenantId, { pageSize: 100 });
-    return rows.map((r) => ({ value: r.id, label: r.description }));
-  });
-}
-
-/** Incidentes do tenant como origens (rótulo **seguro**: tipo + data; sem dado médico). */
-export async function listRiskAuditIncidentOptionsAction(): Promise<
-  ActionResult<OriginOption[]>
-> {
-  return officeAction("safety.risk_audits.incident_options", async ({ tenantId }) => {
-    const { rows } = await listAccidents(tenantId, { pageSize: 100 });
-    return rows.map((a) => ({
-      value: a.id,
-      label: `${accidentTypeLabel(a.type)} — ${a.occurredAt.slice(0, 10)}`,
-    }));
-  });
-}
 
 export async function listRiskAuditsAction(
   input: RiskAuditFilters = {},

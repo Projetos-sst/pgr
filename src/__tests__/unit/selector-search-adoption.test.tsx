@@ -12,6 +12,7 @@ import { ActionPlanForm } from "@/app/(protected)/action-plans/_components/actio
 import { EmployeeForm } from "@/app/(protected)/employees/_components/employee-form";
 import { GesForm } from "@/app/(protected)/ges/_components/ges-form";
 import { PgrForm } from "@/app/(protected)/pgr/_components/pgr-form";
+import { CreateRiskAudit } from "@/app/(protected)/risk-audits/_components/create-risk-audit";
 import { RiskFilters } from "@/app/(protected)/risks/_components/risk-filters";
 import { RiskForm } from "@/app/(protected)/risks/_components/risk-form";
 import TrainingExpiryPage from "@/app/(protected)/training-expiry/page";
@@ -19,7 +20,9 @@ import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employe
 import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import { searchRiskOptionsAction } from "@/shared/server/actions/pgr/risks";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchIncidentOptionsAction } from "@/shared/server/actions/safety/accidents";
 import { createActionPlanAction } from "@/shared/server/actions/safety/action-plans";
+import { createRiskAuditAction } from "@/shared/server/actions/safety/risk-audits";
 import {
   getTrainingDueSummaryAction,
   listTrainingExpiryAction,
@@ -65,9 +68,15 @@ jest.mock("@/shared/server/actions/pgr/pgr", () => ({
   updatePgrAction: jest.fn(),
   listPgrAction: jest.fn(async () => ({ ok: true, data: { rows: [], total: 0 } })),
 }));
+jest.mock("@/shared/server/actions/safety/accidents", () => ({
+  searchIncidentOptionsAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/safety/action-plans", () => ({
   createActionPlanAction: jest.fn(),
   updateActionPlanAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/safety/risk-audits", () => ({
+  createRiskAuditAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/training-records", () => ({
   listTrainingExpiryAction: jest.fn(),
@@ -254,7 +263,7 @@ describe("G-21 — origem do plano de ação", () => {
       .mocked(createActionPlanAction)
       .mockResolvedValue({ ok: false, error: { code: "VALIDATION", message: "x" } });
     const user = userEvent.setup();
-    render(<ActionPlanForm incidentOptions={[]} initial={initial} />);
+    render(<ActionPlanForm initial={initial} />);
     await user.type(screen.getByRole("combobox", { name: /^Origem/ }), "Ruí");
     await waitFor(() =>
       expect(searchRiskOptionsAction).toHaveBeenLastCalledWith({ q: "Ruí" }),
@@ -268,18 +277,98 @@ describe("G-21 — origem do plano de ação", () => {
     );
   });
 
-  it("incidentes que não carregaram: o aviso diz que a leitura falhou", async () => {
-    render(
-      <ActionPlanForm incidentOptions={[]} incidentOptionsFailed initial={initial} />,
-    );
+  it("§18: o incidente de origem vem da busca no servidor (sem teto de 100) e vai no mesmo campo", async () => {
+    const INCIDENT = {
+      value: "a7777777-7777-4777-8777-777777777777",
+      label: "INC-0007 · Típico — 2026-03-10",
+      description: "Alfa Fictícia Ltda · Galpão",
+    };
+    jest.mocked(searchIncidentOptionsAction).mockResolvedValue(page([INCIDENT]) as never);
+    jest
+      .mocked(createActionPlanAction)
+      .mockResolvedValue({ ok: false, error: { code: "VALIDATION", message: "x" } });
+    const user = userEvent.setup();
+    render(<ActionPlanForm initial={initial} />);
     await act(async () => {
       fireEvent.change(screen.getByRole("combobox", { name: /^Tipo de origem/ }), {
         target: { value: "incident" },
       });
     });
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      "Não foi possível carregar os incidentes",
+    await user.type(screen.getByRole("combobox", { name: /^Origem/ }), "INC-7");
+    await waitFor(() =>
+      expect(searchIncidentOptionsAction).toHaveBeenLastCalledWith({ q: "INC-7" }),
     );
+    expect(searchRiskOptionsAction).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole("option", { name: /INC-0007/ }));
+    await user.click(screen.getByRole("button", { name: "Criar plano" }));
+    await waitFor(() =>
+      expect(createActionPlanAction).toHaveBeenCalledWith(
+        expect.objectContaining({ originType: "incident", originId: INCIDENT.value }),
+      ),
+    );
+  });
+
+  it("§18: falha da busca de incidentes aparece como erro, nunca como 'nenhum'", async () => {
+    jest.mocked(searchIncidentOptionsAction).mockResolvedValue(failure as never);
+    const user = userEvent.setup();
+    render(<ActionPlanForm initial={initial} />);
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: /^Tipo de origem/ }), {
+        target: { value: "incident" },
+      });
+    });
+    await user.click(screen.getByRole("combobox", { name: /^Origem/ }));
+    expect(await screen.findByText(/Tentar novamente/)).toBeInTheDocument();
+    expect(screen.queryByText(/Nenhum incidente/)).not.toBeInTheDocument();
+  });
+});
+
+describe("§18 — origem da auditoria de risco", () => {
+  const INCIDENT = {
+    value: "a8888888-8888-4888-8888-888888888888",
+    label: "INC-0123 · Trajeto — 2026-04-02",
+  };
+
+  it("risco e incidente vêm da busca no servidor; a auditoria é criada com o id escolhido", async () => {
+    jest.mocked(searchRiskOptionsAction).mockResolvedValue(page([RISK]) as never);
+    jest.mocked(searchIncidentOptionsAction).mockResolvedValue(page([INCIDENT]) as never);
+    jest
+      .mocked(createRiskAuditAction)
+      .mockResolvedValue({ ok: true, data: { id: "x" } } as never);
+    const user = userEvent.setup();
+    render(<CreateRiskAudit />);
+    await user.type(screen.getByRole("combobox", { name: /^Origem/ }), "Ruí");
+    await waitFor(() =>
+      expect(searchRiskOptionsAction).toHaveBeenLastCalledWith({ q: "Ruí" }),
+    );
+    expect(await screen.findByRole("option", { name: /Ruído contínuo/ })).toBeVisible();
+
+    await act(async () => {
+      fireEvent.change(screen.getByRole("combobox", { name: /^Tipo de origem/ }), {
+        target: { value: "incident" },
+      });
+    });
+    await user.type(screen.getByRole("combobox", { name: /^Origem/ }), "0123");
+    await waitFor(() =>
+      expect(searchIncidentOptionsAction).toHaveBeenLastCalledWith({ q: "0123" }),
+    );
+    await user.click(await screen.findByRole("option", { name: /INC-0123/ }));
+    await user.click(screen.getByRole("button", { name: "Criar auditoria" }));
+    await waitFor(() =>
+      expect(createRiskAuditAction).toHaveBeenCalledWith({
+        originType: "incident",
+        originId: INCIDENT.value,
+      }),
+    );
+  });
+
+  it("sem origem escolhida, não chama o servidor e pede a origem", async () => {
+    jest.mocked(searchRiskOptionsAction).mockResolvedValue(page([]) as never);
+    const user = userEvent.setup();
+    render(<CreateRiskAudit />);
+    await user.click(screen.getByRole("button", { name: "Criar auditoria" }));
+    expect(createRiskAuditAction).not.toHaveBeenCalled();
+    expect(screen.getByText("Selecione a origem da auditoria.")).toBeInTheDocument();
   });
 });
 
