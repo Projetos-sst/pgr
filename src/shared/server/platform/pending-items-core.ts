@@ -86,8 +86,10 @@ export type NotificationsBadge = {
 
 /**
  * Leitura mínima do sino (roda em toda carga do layout da equipe): mesmo registro e mesmas
- * consultas das Pendências, mas um único comando `select exists(…), …` — sem contagens nem
- * savepoints. Falha → `failed: true` (o sino mostra "!"), nunca "sem pendências".
+ * consultas das Pendências, sem contagens nem savepoints: um comando `select exists(…), …` com os
+ * provedores SQL e os candidatos da Medicina; a função `org*Tx` de um provedor da Medicina só roda
+ * quando ele tem candidato (M4). Falha → `failed: true` (o sino mostra "!"), nunca "sem
+ * pendências".
  */
 export async function getNotificationsBadge(
   ctx: TenantContext,

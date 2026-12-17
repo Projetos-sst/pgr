@@ -57,8 +57,19 @@ type PendingRowsQuery = (p: PendingQueryParams) => SQL;
  * textos: fica só `overdue` e o id do alvo (`focus`, empresa ou trabalhador).
  */
 type PendingRowsLoader = (tx: FactTx, p: PendingQueryParams) => Promise<PendingRow[]>;
+/**
+ * Leitura em TypeScript + o `exists` de CANDIDATO que o sino põe no comando único (P2-1 da
+ * revisão da M4): condição NECESSÁRIA e barata (sem candidato, não há pendência), lida na mesma
+ * transação/RLS. O sino só chama `loadRows` quando há candidato. `exact`: o candidato É o
+ * critério (as linhas nunca vêm atrasadas) e o sino nem chama `loadRows`.
+ */
+type PendingRowsLoaderSource = {
+  loadRows: PendingRowsLoader;
+  candidate: (p: PendingQueryParams) => SQL;
+  exact?: true;
+};
 /** Fonte de um provedor: consulta SQL (uma linha por pendência) ou leitura em TypeScript. */
-export type PendingRowSource = PendingRowsQuery | { loadRows: PendingRowsLoader };
+export type PendingRowSource = PendingRowsQuery | PendingRowsLoaderSource;
 
 /** Mudança de riscos atrasada (revisão F6a, P2): prazo anterior a hoje, inclusive "a avaliar". */
 function riskChangeLate(r: { deadline: string | null }, today: string): boolean {
@@ -177,6 +188,17 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
   `,
   // M4 — Medicina: os MESMOS critérios dos grupos legados (as mesmas funções `org*Tx`).
   medical_communications_open: {
+    // Candidato: comunicação (com a empresa) sem evento de encerramento ou cancelamento — as
+    // únicas situações não abertas de `deriveCommunicationStatus`.
+    candidate: (p) => sql`exists (
+      select 1 from public.medical_pgr_communications c
+      join public.companies co on co.id = c.company_id and co.org_id = ${p.orgId}
+      where c.org_id = ${p.orgId} and not exists (
+        select 1 from public.medical_pgr_communication_events ev
+        where ev.org_id = ${p.orgId} and ev.communication_id = c.id
+          and ev.kind in ('closed', 'cancelled')
+      )
+    )`,
     loadRows: async (tx, p) =>
       (await orgOpenCommunicationsTx(tx, p.orgId)).map((c) => ({
         overdue: false,
@@ -184,6 +206,17 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
       })),
   },
   cat_notices_pending: {
+    // EXATO (= `orgPendingCatNoticesTx`: indicação com o trabalhador, sem nenhum desfecho). A
+    // contagem segue pela função (o `focus` vem dela); o sino lê só este `exists`.
+    exact: true,
+    candidate: (p) => sql`exists (
+      select 1 from public.medical_cat_notices n
+      join public.employees e on e.id = n.employee_id and e.org_id = ${p.orgId}
+      where n.org_id = ${p.orgId} and not exists (
+        select 1 from public.medical_cat_notice_events ev
+        where ev.org_id = ${p.orgId} and ev.notice_id = n.id
+      )
+    )`,
     loadRows: async (tx, p) =>
       (await orgPendingCatNoticesTx(tx, p.orgId)).map((c) => ({
         overdue: false,
@@ -191,6 +224,23 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
       })),
   },
   custody_transfers_pending: {
+    // Candidato: termo (com a empresa) sem evento ou com algum evento que deixa pendente
+    // (`successor_designated`, `not_received`). Pendente exige o ÚLTIMO evento nesse conjunto ou
+    // nenhum; o candidato não depende da ordem (mais fraco, sempre necessário).
+    candidate: (p) => sql`exists (
+      select 1 from public.medical_record_custody_transfers t
+      join public.companies co on co.id = t.company_id and co.org_id = t.org_id
+      where t.org_id = ${p.orgId} and (
+        not exists (
+          select 1 from public.medical_record_custody_transfer_events ev
+          where ev.org_id = ${p.orgId} and ev.transfer_id = t.id
+        ) or exists (
+          select 1 from public.medical_record_custody_transfer_events ev
+          where ev.org_id = ${p.orgId} and ev.transfer_id = t.id
+            and ev.kind in ('successor_designated', 'not_received')
+        )
+      )
+    )`,
     loadRows: async (tx, p) =>
       (await orgPendingCustodyTransfersTx(tx, p.orgId)).map((c) => ({
         overdue: false,
@@ -200,6 +250,14 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
   // Uma linha por GES com pendência (como `immunizationPendingTotal`); atrasado = há reforço
   // atrasado no GES (como `immunizationOverdueTotal`).
   immunization_pending: {
+    // Candidato: requisito ativo com algum trabalhador não desligado no GES, da mesma empresa
+    // (sem isso `countFacts` não tem o que contar). A regra de doses e reforços fica na função.
+    candidate: (p) => sql`exists (
+      select 1 from public.occupational_immunization_requirements r
+      join public.employees e on e.org_id = ${p.orgId} and e.ges_id = r.ges_id
+        and e.company_id = r.company_id and e.status <> 'dismissed'
+      where r.org_id = ${p.orgId} and r.status = 'active'
+    )`,
     loadRows: async (tx, p) =>
       (await orgImmunizationPendenciesTx(tx, p.orgId, p.today)).map((g) => ({
         overdue: g.overdue > 0,
@@ -207,6 +265,16 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
       })),
   },
   risk_change_exams_pending: {
+    // Candidato: mudança de lotação, com o trabalhador, numa empresa com Medicina ativa. Não há
+    // condição mais estreita sem reescrever a regra (avaliações, casamento de exames, atraso):
+    // uma mudança antiga pode seguir atrasada. Follow-up: filtrar os estados terminais.
+    candidate: (p) => sql`exists (
+      select 1 from public.employee_assignment_changes c
+      join public.employees e on e.id = c.employee_id and e.org_id = ${p.orgId}
+      join public.company_modules cm on cm.org_id = ${p.orgId} and cm.company_id = c.company_id
+        and cm.module = 'medicine' and cm.enabled = true
+      where c.org_id = ${p.orgId}
+    )`,
     loadRows: async (tx, p) =>
       (await orgRiskChangePendingsTx(tx, p.orgId, p.today)).map((r) => ({
         overdue: riskChangeLate(r, p.today),
@@ -224,7 +292,11 @@ export type PendingReader = {
   scopeAreas(): Promise<FactRead<AccessArea[]>>;
   /** Contagem de um provedor num savepoint: a falha dele não derruba os outros. */
   counts(key: PendingProviderKey): Promise<FactRead<PendingCounts>>;
-  /** Leitura mínima do sino: um único comando `select exists(…), exists(…)`. Lança em falha. */
+  /**
+   * Leitura mínima do sino: um único comando `select exists(…), …` (provedores SQL + os
+   * candidatos da Medicina) e, só para o provedor da Medicina com candidato e sem `exists` exato,
+   * a função `org*Tx` dele — na mesma transação, sem savepoint. Lança em falha.
+   */
   existence(
     keys: readonly PendingProviderKey[],
   ): Promise<Map<PendingProviderKey, PendingExistence>>;
@@ -284,34 +356,39 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
 
     existence: async (keys) => {
       const result = new Map<PendingProviderKey, PendingExistence>();
-      const sqlKeys: { key: PendingProviderKey; rows: SQL }[] = [];
-      const loaded: { key: PendingProviderKey; load: PendingRowsLoader }[] = [];
-      for (const key of keys) {
+      if (keys.length === 0) return result;
+      const columns = keys.flatMap((key, i) => {
         const source = PENDING_ROW_QUERIES[key];
-        if (typeof source === "function") sqlKeys.push({ key, rows: source(p) });
-        else loaded.push({ key, load: source.loadRows });
-      }
-      if (sqlKeys.length > 0) {
-        const columns = sqlKeys.flatMap(({ rows }, i) => [
+        if (typeof source !== "function")
+          return [sql`${source.candidate(p)} as ${sql.identifier(`c${i}`)}`];
+        const rows = source(p);
+        return [
           sql`exists (select 1 from (${rows}) t where t.overdue) as ${sql.identifier(`o${i}`)}`,
           sql`exists (select 1 from (${rows}) t where not t.overdue) as ${sql.identifier(`d${i}`)}`,
-        ]);
-        const rows = (await tx.execute(
-          sql`select ${sql.join(columns, sql`, `)}`,
-        )) as unknown as Record<string, boolean>[];
-        sqlKeys.forEach(({ key }, i) =>
+        ];
+      });
+      const [row] = (await tx.execute(
+        sql`select ${sql.join(columns, sql`, `)}`,
+      )) as unknown as Record<string, boolean>[];
+      // Em série (uma conexão): a função `org*Tx` só para o candidato que não é exato.
+      for (const [i, key] of keys.entries()) {
+        const source = PENDING_ROW_QUERIES[key];
+        if (typeof source === "function") {
           result.set(key, {
-            overdue: rows[0]?.[`o${i}`] === true,
-            notOverdue: rows[0]?.[`d${i}`] === true,
-          }),
-        );
-      }
-      // M4: os provedores lidos em TypeScript (Medicina), na mesma transação; falha lança.
-      for (const { key, load } of loaded) {
-        const rows = await load(tx, p);
+            overdue: row?.[`o${i}`] === true,
+            notOverdue: row?.[`d${i}`] === true,
+          });
+          continue;
+        }
+        const candidate = row?.[`c${i}`] === true;
+        if (!candidate || source.exact) {
+          result.set(key, { overdue: false, notOverdue: candidate });
+          continue;
+        }
+        const rows = await source.loadRows(tx, p);
         result.set(key, {
-          overdue: rows.some((row) => row.overdue),
-          notOverdue: rows.some((row) => !row.overdue),
+          overdue: rows.some((r) => r.overdue),
+          notOverdue: rows.some((r) => !r.overdue),
         });
       }
       return result;
@@ -437,7 +514,9 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
 
 /**
  * Abre UMA transação `withOrg` (tenant da sessão + ator → `*_actor_scope`) e entrega o leitor.
- * Sem segunda conexão e sem N+1: um comando por provedor, cada um no seu savepoint.
+ * Sem segunda conexão e sem N+1: na página, cada provedor no seu savepoint (um comando por
+ * provedor SQL; os da Medicina, os comandos fixos da função `org*Tx`); no sino, um comando único
+ * mais as funções da Medicina com candidato.
  */
 export async function readPending<T>(
   orgId: string,
