@@ -34,8 +34,10 @@ type NotificationSpec = {
   /** Sem título/descrição próprios (provedores novos): os do provedor das Pendências. */
   title?: (n: number) => string;
   description?: string;
-  href: string;
-  severity: NotificationSeverity;
+  /** Sem destino próprio (M4): o `href` do provedor (que pode ir direto à única empresa). */
+  href?: string;
+  /** Sem gravidade própria (M4): a do provedor (alta quando há atraso). */
+  severity?: NotificationSeverity;
 };
 
 /**
@@ -152,6 +154,13 @@ const NOTIFICATION_SPECS: Record<PendingProviderKey, readonly NotificationSpec[]
       severity: "medium",
     },
   ],
+  // M4 — Medicina: um aviso por provedor (chave = a do provedor), com título, destino e
+  // gravidade do próprio provedor (só contagem; nada clínico, nenhum nome).
+  medical_communications_open: [{ key: "medical_communications_open", part: "all" }],
+  cat_notices_pending: [{ key: "cat_notices_pending", part: "all" }],
+  custody_transfers_pending: [{ key: "custody_transfers_pending", part: "all" }],
+  immunization_pending: [{ key: "immunization_pending", part: "all" }],
+  risk_change_exams_pending: [{ key: "risk_change_exams_pending", part: "all" }],
 };
 
 /** Chave do aviso de falha de um provedor (nunca se confunde com a do aviso normal). */
@@ -200,8 +209,8 @@ export function buildNotifications(
         type: spec.key,
         title: spec.title ? spec.title(n) : provider.label,
         description: spec.description ?? provider.description,
-        href: spec.href,
-        severity: spec.severity,
+        href: spec.href ?? provider.href ?? "/pending-items",
+        severity: spec.severity ?? provider.severity ?? "medium",
         status: "ok",
         audience: provider.audience,
         count: n,

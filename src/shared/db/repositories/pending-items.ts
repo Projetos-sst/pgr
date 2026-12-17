@@ -6,10 +6,12 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import type { AccessArea } from "@/shared/domains/platform/access-scopes";
 import type { PendingItemGroups } from "@/shared/domains/platform/pending-items";
 import {
+  countPendingRows,
   PENDING_CA_DUE_WINDOW_DAYS,
   PENDING_DUE_WINDOW_DAYS,
   type PendingCounts,
   type PendingProviderKey,
+  type PendingRow,
 } from "@/shared/domains/platform/pending-providers";
 
 import { memberAccessScopes } from "../schema";
@@ -48,6 +50,22 @@ export type PendingQueryParams = {
 type PendingRowsQuery = (p: PendingQueryParams) => SQL;
 
 /**
+ * M4 — linha de um provedor lida em TypeScript: a situação de alguns grupos da Medicina é
+ * DERIVADA em código (eventos da comunicação, do termo de custódia, da mudança de riscos; doses e
+ * reforços da imunização). Para não divergir, o provedor reaproveita a MESMA função `org*Tx` dos
+ * grupos legados, no savepoint da mesma transação (tenant + ator + RLS), e descarta nomes e
+ * textos: fica só `overdue` e o id do alvo (`focus`, empresa ou trabalhador).
+ */
+type PendingRowsLoader = (tx: FactTx, p: PendingQueryParams) => Promise<PendingRow[]>;
+/** Fonte de um provedor: consulta SQL (uma linha por pendência) ou leitura em TypeScript. */
+export type PendingRowSource = PendingRowsQuery | { loadRows: PendingRowsLoader };
+
+/** Mudança de riscos atrasada (revisão F6a, P2): prazo anterior a hoje, inclusive "a avaliar". */
+function riskChangeLate(r: { deadline: string | null }, today: string): boolean {
+  return r.deadline !== null && r.deadline < today;
+}
+
+/**
  * PGR vigente de cada empresa e obra: o publicado por ÚLTIMO (`published_at`, D-1); rascunho não
  * vale. Sem validade informada, o vigente não entra na contagem (não há prazo a afirmar).
  */
@@ -79,9 +97,9 @@ const lastRequestPending = (
 
 /**
  * Mapa chave → consulta. O tipo `Record<PendingProviderKey, …>` obriga cada provedor do registro
- * a ter a sua consulta (a M4 acrescenta as da Medicina aqui ou num repositório próprio).
+ * a ter a sua consulta.
  */
-export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowsQuery> = {
+export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> = {
   // Revisão designada a MIM (ctx.userId): designação em vigor (a última `assigned` do PGR), sem
   // revogação nem parecer sobre ela. Espelha `reduceApprovalReview`; parecer desatualizado por
   // nova versão do documento (`stale`) exige o snapshot do PGR e não entra nesta contagem.
@@ -157,6 +175,44 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowsQuery> =
     where so.org_id = ${p.orgId} and so.status <> 'cancelled'
       and ${lastRequestPending(p, "service_order", sql`so.id`)}
   `,
+  // M4 — Medicina: os MESMOS critérios dos grupos legados (as mesmas funções `org*Tx`).
+  medical_communications_open: {
+    loadRows: async (tx, p) =>
+      (await orgOpenCommunicationsTx(tx, p.orgId)).map((c) => ({
+        overdue: false,
+        focus: c.companyId,
+      })),
+  },
+  cat_notices_pending: {
+    loadRows: async (tx, p) =>
+      (await orgPendingCatNoticesTx(tx, p.orgId)).map((c) => ({
+        overdue: false,
+        focus: c.employeeId,
+      })),
+  },
+  custody_transfers_pending: {
+    loadRows: async (tx, p) =>
+      (await orgPendingCustodyTransfersTx(tx, p.orgId)).map((c) => ({
+        overdue: false,
+        focus: c.companyId,
+      })),
+  },
+  // Uma linha por GES com pendência (como `immunizationPendingTotal`); atrasado = há reforço
+  // atrasado no GES (como `immunizationOverdueTotal`).
+  immunization_pending: {
+    loadRows: async (tx, p) =>
+      (await orgImmunizationPendenciesTx(tx, p.orgId, p.today)).map((g) => ({
+        overdue: g.overdue > 0,
+        focus: g.companyId,
+      })),
+  },
+  risk_change_exams_pending: {
+    loadRows: async (tx, p) =>
+      (await orgRiskChangePendingsTx(tx, p.orgId, p.today)).map((r) => ({
+        overdue: riskChangeLate(r, p.today),
+        focus: r.employeeId,
+      })),
+  },
 };
 
 /** Há linha vencida? Há linha não vencida? (o sino separa vencido × a vencer sem contar). */
@@ -213,10 +269,13 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
         tx,
         key,
         async (sp) => {
+          const source = PENDING_ROW_QUERIES[key];
+          if (typeof source !== "function")
+            return countPendingRows(await source.loadRows(sp, p));
           const rows = (await sp.execute(sql`
             select count(*)::int as "count",
               (count(*) filter (where t.overdue))::int as "overdue"
-            from (${PENDING_ROW_QUERIES[key](p)}) t
+            from (${source(p)}) t
           `)) as unknown as PendingCounts[];
           return { count: rows[0]?.count ?? 0, overdue: rows[0]?.overdue ?? 0 };
         },
@@ -225,23 +284,36 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
 
     existence: async (keys) => {
       const result = new Map<PendingProviderKey, PendingExistence>();
-      if (keys.length === 0) return result;
-      const columns = keys.flatMap((key, i) => {
-        const rows = PENDING_ROW_QUERIES[key](p);
-        return [
+      const sqlKeys: { key: PendingProviderKey; rows: SQL }[] = [];
+      const loaded: { key: PendingProviderKey; load: PendingRowsLoader }[] = [];
+      for (const key of keys) {
+        const source = PENDING_ROW_QUERIES[key];
+        if (typeof source === "function") sqlKeys.push({ key, rows: source(p) });
+        else loaded.push({ key, load: source.loadRows });
+      }
+      if (sqlKeys.length > 0) {
+        const columns = sqlKeys.flatMap(({ rows }, i) => [
           sql`exists (select 1 from (${rows}) t where t.overdue) as ${sql.identifier(`o${i}`)}`,
           sql`exists (select 1 from (${rows}) t where not t.overdue) as ${sql.identifier(`d${i}`)}`,
-        ];
-      });
-      const rows = (await tx.execute(
-        sql`select ${sql.join(columns, sql`, `)}`,
-      )) as unknown as Record<string, boolean>[];
-      keys.forEach((key, i) =>
+        ]);
+        const rows = (await tx.execute(
+          sql`select ${sql.join(columns, sql`, `)}`,
+        )) as unknown as Record<string, boolean>[];
+        sqlKeys.forEach(({ key }, i) =>
+          result.set(key, {
+            overdue: rows[0]?.[`o${i}`] === true,
+            notOverdue: rows[0]?.[`d${i}`] === true,
+          }),
+        );
+      }
+      // M4: os provedores lidos em TypeScript (Medicina), na mesma transação; falha lança.
+      for (const { key, load } of loaded) {
+        const rows = await load(tx, p);
         result.set(key, {
-          overdue: rows[0]?.[`o${i}`] === true,
-          notOverdue: rows[0]?.[`d${i}`] === true,
-        }),
-      );
+          overdue: rows.some((row) => row.overdue),
+          notOverdue: rows.some((row) => !row.overdue),
+        });
+      }
       return result;
     },
 
@@ -290,11 +362,11 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
 
       // NOB-110 (F6a/F6b/F6c2): grupos da Medicina no contrato legado da REST, na MESMA
       // transação (tenant + ator → RLS `*_actor_scope`). Nada clínico: nome, situação e prazo.
+      // A área do colaborador com escopo vem da RLS de `company_modules` (M4, ver api-design).
       const riskChanges = await orgRiskChangePendingsTx(tx, p.orgId, p.today);
       // Revisão F6a (P2): qualquer pendência (inclusive "a avaliar") com prazo anterior a hoje
       // está atrasada.
-      const isLate = (r: { deadline: string | null }) =>
-        r.deadline !== null && r.deadline < p.today;
+      const isLate = (r: { deadline: string | null }) => riskChangeLate(r, p.today);
       const communications = await orgOpenCommunicationsTx(tx, p.orgId);
       const catNotices = await orgPendingCatNoticesTx(tx, p.orgId);
       const custody = await orgPendingCustodyTransfersTx(tx, p.orgId);
