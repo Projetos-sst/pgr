@@ -705,7 +705,11 @@ OS (fora desta entrega, que não toca a REST de OS).
 
 O `restHandler` lê o corpo pelo `readJsonBody`: JSON malformado em qualquer `POST`/`PUT`/`PATCH`
 de `/api/v1/**` → `422 VALIDATION` ("Corpo JSON inválido."), nunca `500` (§16 F7, Q-07
-generalizado; antes, 93 rotas liam `req.json()` cru). Teste:
+generalizado; antes, 93 rotas liam `req.json()` cru). Corpo vazio também é `422` nas rotas que
+exigem corpo. Exceção de contrato: `POST /pgr/{id}/signature` e `POST /service-orders/{id}/signature`
+continuam aceitando ir **sem corpo** (vazio = `{}`, só `ttlSeconds?` é opcional), mas JSON
+malformado nelas também é `422` (`readOptionalJsonBody`; antes era ignorado). Rotas multipart
+(`formData()`) não passam pelo leitor de JSON. Teste:
 `__tests__/integration/shared/api/malformed-json.test.ts`.
 
 ## Pré-condições comuns (toda action de CRUD)
@@ -2982,8 +2986,10 @@ listagem paginada continua igual.
 
 Exemplos: `GET /api/v1/ges?q=solda&companyId={id}` (só GES da empresa) ·
 `GET /api/v1/employees?q=&id={id}` (rótulo do funcionário escolhido) ·
-`GET /api/v1/companies?q=&module=pgr` · `GET /api/v1/incidents?q=INC-0007`. Incidentes (§18): rótulo
-`INC-0007 · Típico — 2026-03-10`, ordem do nº mais recente (não alfabética); a busca textual da
+`GET /api/v1/companies?q=&module=pgr` · `GET /api/v1/incidents?q=INC-0007`. Funcionário: sem
+`companyId`, o `label` é `Nome — Razão social` (distingue homônimos; nunca CPF); com `companyId`,
+só o nome. Incidentes (§18): rótulo `INC-0007 · Típico — 2026-03-10` (data no fuso
+`America/Sao_Paulo`), ordem do nº mais recente (não alfabética); a busca textual da
 listagem de incidentes continua em `?search=`. Testes: `__tests__/integration/platform/select-options.test.ts`
 (tenant, escopo, contexto, curingas, limite, sigilo e REST = Action).
 

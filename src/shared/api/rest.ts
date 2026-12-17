@@ -129,8 +129,8 @@ export async function restHandler<T>(
   opts: { status?: number; tenantAccess?: boolean } = {},
 ): Promise<NextResponse> {
   let ctx: TenantContext | null = null;
-  withSafeJsonBody(req);
   try {
+    withSafeJsonBody(req);
     const resolved = opts.tenantAccess
       ? await resolveTenantContext(req)
       : await resolveContext(req);
