@@ -23,6 +23,7 @@ const summary: DashboardSummary = {
     episCaExpired: 0,
     episCaDueSoon: 0,
   },
+  pendingUnverified: false,
 };
 
 describe("registro de relatórios", () => {
@@ -108,6 +109,30 @@ describe("buildOrgSummaryHtml", () => {
     expect(html).toContain("Empresas");
     expect(html).toContain(">3<"); // KPI empresas
     expect(html).toContain("2026-07-14");
+  });
+
+  it("§17: pendência fora do acesso (null) sai como '—', nunca 0", () => {
+    const html = buildOrgSummaryHtml(
+      "Escritório A",
+      { ...summary, pending: { ...summary.pending, pgrsExpired: null } },
+      "2026-07-14",
+    );
+    expect(html).toContain("<td>—</td>");
+    expect(html).not.toContain("não puderam ser verificadas");
+  });
+
+  it("§17: pendências não verificadas → o relatório explica o '—'", () => {
+    const html = buildOrgSummaryHtml(
+      "Escritório A",
+      {
+        ...summary,
+        pending: { ...summary.pending, pgrsExpired: null, controlsOverdue: null },
+        pendingUnverified: true,
+      },
+      "2026-07-14",
+    );
+    expect(html).toContain("não puderam ser verificadas");
+    expect(html).toContain("<td>—</td>");
   });
 
   it("escapa HTML do nome da organização (anti-injeção no template)", () => {

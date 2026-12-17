@@ -21,11 +21,14 @@ import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import { toDomainRole } from "@/shared/tenant/roles";
 
 /**
- * Quem pede e o que ler. Papel e usuário vêm da sessão (`ctx`), nunca de input. O administrador
+ * Quem pede e o que ler (também o dashboard, §17: mesmo plano, mesmos números). Papel e usuário vêm da sessão (`ctx`), nunca de input. O administrador
  * nunca é restrito por escopo; só o colaborador lê as próprias áreas (como na Trilha). Se essa
  * leitura falhar, os provedores com área viram erro (nunca somem, nunca viram 0).
  */
-async function planFor(ctx: TenantContext, reader: PendingReader): Promise<PendingPlan> {
+export async function planPendingFor(
+  ctx: TenantContext,
+  reader: PendingReader,
+): Promise<PendingPlan> {
   const role = toDomainRole(ctx.role);
   if (role === "owner")
     return planPendingProviders(officeTrailViewer(role, [...ACCESS_AREAS]), true);
@@ -46,7 +49,7 @@ async function loadViews(
   ctx: TenantContext,
   reader: PendingReader,
 ): Promise<PendingProviderView[]> {
-  const plan = await planFor(ctx, reader);
+  const plan = await planPendingFor(ctx, reader);
   const reads = new Map<PendingProviderKey, PendingRead>();
   for (const provider of plan.load)
     reads.set(provider.key, await reader.counts(provider.key));
@@ -96,7 +99,7 @@ export async function getNotificationsBadge(
 ): Promise<NotificationsBadge> {
   try {
     return await readPending(ctx.tenantId, ctx.userId, async (reader) => {
-      const plan = await planFor(ctx, reader);
+      const plan = await planPendingFor(ctx, reader);
       const found = await reader.existence(plan.load.map((provider) => provider.key));
       return {
         keys: plan.load.flatMap((p) => {

@@ -32,12 +32,12 @@ jest.mock("postgres", () => {
 });
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
-import { getDashboardSummary } from "@/shared/db/repositories/dashboard";
 import { runAsActor } from "@/shared/db/session-actor";
 import {
   getNotifications,
   getNotificationsBadge,
 } from "@/shared/server/platform/notifications-core";
+import { getDashboardSummary } from "@/shared/server/platform/dashboard-core";
 import { getPendingOverview } from "@/shared/server/platform/pending-items-core";
 
 import { ACCESS_IDS as X, seedAccessScopeFixtures } from "../_helpers/access-scope-seed";
@@ -169,7 +169,7 @@ const dataQueries = (statements: string[]) =>
     expect(await badgeData()).toEqual({ owner: 1, health: 2, safety: 2 });
     for (const ctx of [OWNER, SCOPED]) {
       // Antes da P9, o sino chamava `listNotificationsAction` → dashboard inteiro.
-      const before = await measure(ctx, () => getDashboardSummary(ctx.tenantId));
+      const before = await measure(ctx, () => getDashboardSummary(ctx));
       const after = await measure(ctx, () => getNotificationsBadge(ctx));
       const page = await measure(ctx, () => getPendingOverview(ctx));
       expect(after.queries).toBeLessThan(before.queries);

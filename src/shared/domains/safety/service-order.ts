@@ -4,6 +4,11 @@ import { optionalIsoDate, optionalUuid } from "@/shared/domains/pgr/form-fields"
 import { EXAM_TYPE_LABELS, examTypeSchema } from "@/shared/domains/pgr/health-exams";
 import type { ExamType } from "@/shared/domains/pgr/health-exams";
 import type { ServiceOrder, ServiceOrderItem } from "@/shared/db/schema";
+import {
+  serviceOrderLifecycle,
+  toLifecycleState,
+  type LifecycleStateDto,
+} from "@/shared/domains/documents/lifecycle";
 
 import { computeDaysOpen } from "./service-order-number";
 import type { ServiceOrderSignatureState } from "./service-order-signature";
@@ -214,9 +219,19 @@ export type ServiceOrderListItem = {
   employeeName: string | null;
   companyName: string | null;
   signatureState: ServiceOrderSignatureState;
+  /** Rótulo legado (compatibilidade da REST); a tela usa `signatureState`/`lifecycleState`. */
   signatureLabel: string;
+  /** §16 (aditivo): estado do documento pela assinatura (`serviceOrderLifecycle`). */
+  lifecycleState: LifecycleStateDto;
   itemCount: number;
 };
+
+/** Estado estruturado da OS para a REST (§16, aditivo): o mesmo vocabulário da tela. */
+export function serviceOrderLifecycleState(
+  signatureState: ServiceOrderSignatureState,
+): LifecycleStateDto {
+  return toLifecycleState(serviceOrderLifecycle(signatureState));
+}
 
 export type ServiceOrderDetail = {
   order: ServiceOrder;
@@ -224,6 +239,8 @@ export type ServiceOrderDetail = {
   daysOpen: number;
   employee: { id: string; fullName: string } | null;
   items: ServiceOrderItem[];
+  /** §16 (aditivo): estado do documento pela última solicitação de assinatura. */
+  lifecycleState: LifecycleStateDto;
 };
 
 export function toServiceOrderListItem(
@@ -259,6 +276,7 @@ export function toServiceOrderListItem(
     companyName: row.companyName,
     signatureState: row.signatureState,
     signatureLabel: serviceOrderSignatureListLabel(row.signatureState),
+    lifecycleState: serviceOrderLifecycleState(row.signatureState),
     itemCount: row.itemCount,
   };
 }

@@ -241,6 +241,7 @@ export function DashboardClientWrapper({
       {/* Painel de Pendências */}
       {config.pending ? (
         <PendingPanel
+          unverified={data.pendingUnverified}
           items={[
             {
               label: "PGRs vencidos",

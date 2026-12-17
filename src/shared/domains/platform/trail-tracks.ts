@@ -228,7 +228,13 @@ export type CompanyTrailCounts = {
   /** 1 quando o PGR de referência tem elaborador registrado (`created_by`). */
   refHasAuthor: number;
   actionPlans: number;
+  /** Itens do tipo EPI disponíveis à empresa: do catálogo dela ou do geral do escritório. */
   epiItems: number;
+  /**
+   * §17: EPI em uso na empresa — associações a riscos dela e itens entregues a funcionários dela.
+   * É o que conclui a etapa de EPI; o catálogo sozinho só deixa o item disponível.
+   */
+  epiInUse: number;
   serviceOrders: number;
   trainings: number;
   inspections: number;
@@ -341,12 +347,19 @@ const SAFETY_STEPS: TrackStepDef[] = [
     count: "actionPlans",
   },
   {
+    // §17: o catálogo (da empresa ou geral do escritório) deixa o EPI disponível, mas não conclui
+    // a etapa: ela pede o EPI associado a um risco da empresa ou entregue a um funcionário dela.
+    // Com item disponível, o destino são os riscos da empresa (associação); sem item, o catálogo.
     key: "safety.epi",
-    title: "Cadastrar um EPI no catálogo",
-    description: "Item do catálogo da empresa ou do catálogo geral do escritório.",
-    href: (companyId?: string) => withCompany("/epi-catalog/new?onboarding=1", companyId),
-    ctaLabel: "Abrir formulário",
-    count: "epiItems",
+    title: "Associar um EPI a um risco ou entregá-lo",
+    description:
+      "O EPI do catálogo (da empresa ou geral do escritório) fica disponível; a etapa conclui quando ele é associado a um risco da empresa ou entregue a um funcionário dela.",
+    href: (companyId?: string, facts?: TrailFacts) =>
+      facts && count(facts, "epiItems") > 0
+        ? withCompany("/risks", companyId)
+        : withCompany("/epi-catalog/new?onboarding=1", companyId),
+    ctaLabel: "Continuar",
+    count: "epiInUse",
   },
   {
     key: "safety.service_order",

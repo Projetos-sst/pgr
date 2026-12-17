@@ -211,25 +211,55 @@ const detail = (id: string, userId: string, role: string, tenant?: string) =>
     }
   });
 
-  // Revisão P4 · P2-1: item de máquina não conclui a etapa de EPI. O catálogo geral do
-  // escritório (sem empresa) continua valendo para todas: o formulário oferece essa opção.
-  it("EPI: só itens do tipo EPI contam (da empresa ou gerais); máquina não", async () => {
+  // §17: o catálogo (da empresa ou geral do escritório) só deixa o EPI DISPONÍVEL; a etapa
+  // conclui com o EPI associado a um risco da empresa ou entregue a um funcionário dela. Item de
+  // máquina não conta (Revisão P4 · P2-1). Seed: o EPI geral A está ligado ao risco A e entregue
+  // ao funcionário A (empresa A); a A2 só o tem disponível.
+  it("EPI: catálogo só disponibiliza; associar a risco ou entregar conclui; máquina não", async () => {
     const MACHINE_CATEGORY = "11111111-1111-1111-1111-1111111111c5";
-    await admin`update epi_catalog set company_id = ${I.companyA} where id = ${I.epiCatalogA}`;
+    const MACHINE = "11111111-1111-1111-1111-1111111111e5";
+    const DELIVERY_A2 = "33333333-3333-3333-3333-3333333333e6";
     await admin`insert into categories (id, org_id, type, name)
       values (${MACHINE_CATEGORY}, 'org_a', 'machine', 'Prensa')`;
-    await admin`insert into epi_catalog (org_id, type, category_id, name, company_id)
-      values ('org_a', 'machine', ${MACHINE_CATEGORY}, 'Prensa 10t', ${X.companyA2})`;
+    await admin`insert into epi_catalog (id, org_id, type, category_id, name, company_id)
+      values (${MACHINE}, 'org_a', 'machine', ${MACHINE_CATEGORY}, 'Prensa 10t', ${X.companyA2})`;
     try {
       const a = await as(OWNER, (c) => getCompanyTrail(c, I.companyA));
-      const a2 = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
       expect(status(a.tracks, "safety.epi")).toBe("done");
-      expect(status(a2.tracks, "safety.epi")).toBe("todo");
-      await admin`update epi_catalog set company_id = null where id = ${I.epiCatalogA}`;
-      const general = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
-      expect(status(general.tracks, "safety.epi")).toBe("done");
+
+      // Catálogo geral + item próprio de máquina: disponível, a etapa segue a fazer e leva aos
+      // riscos da empresa (associação).
+      const available = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
+      expect(status(available.tracks, "safety.epi")).toBe("todo");
+      expect(
+        track(available.tracks, "pgr").steps.find((s) => s.key === "safety.epi")?.cta
+          ?.href,
+      ).toBe(`/risks?companyId=${X.companyA2}`);
+
+      // Máquina associada a um risco da A2: não conta.
+      await admin`insert into epi_risk (org_id, catalog_id, risk_id, neutralization)
+        values ('org_a', ${MACHINE}, ${X.riskA2}, 'neutralizes')`;
+      const machine = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
+      expect(status(machine.tracks, "safety.epi")).toBe("todo");
+
+      // EPI associado a um risco da A2 → conclui.
+      await admin`insert into epi_risk (org_id, catalog_id, risk_id, neutralization)
+        values ('org_a', ${I.epiCatalogA}, ${X.riskA2}, 'neutralizes')`;
+      const linked = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
+      expect(status(linked.tracks, "safety.epi")).toBe("done");
+
+      // Só a entrega a um funcionário da A2 (sem associação) também conclui.
+      await admin`delete from epi_risk where risk_id = ${X.riskA2}`;
+      await admin`insert into epi_deliveries (id, org_id, employee_id, signature_status)
+        values (${DELIVERY_A2}, 'org_a', ${X.employeeA2}, 'pending')`;
+      await admin`insert into epi_delivery_items (org_id, delivery_id, catalog_id, quantity)
+        values ('org_a', ${DELIVERY_A2}, ${I.epiCatalogA}, 1)`;
+      const delivered = await as(OWNER, (c) => getCompanyTrail(c, X.companyA2));
+      expect(status(delivered.tracks, "safety.epi")).toBe("done");
     } finally {
-      await admin`update epi_catalog set company_id = null where id = ${I.epiCatalogA}`;
+      await admin`delete from epi_delivery_items where delivery_id = ${DELIVERY_A2}`;
+      await admin`delete from epi_deliveries where id = ${DELIVERY_A2}`;
+      await admin`delete from epi_risk where risk_id = ${X.riskA2}`;
       await admin`delete from epi_catalog where category_id = ${MACHINE_CATEGORY}`;
       await admin`delete from categories where id = ${MACHINE_CATEGORY}`;
     }

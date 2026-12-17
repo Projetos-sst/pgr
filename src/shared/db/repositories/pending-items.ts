@@ -293,6 +293,15 @@ export type PendingReader = {
   /** Contagem de um provedor num savepoint: a falha dele não derruba os outros. */
   counts(key: PendingProviderKey): Promise<FactRead<PendingCounts>>;
   /**
+   * §17 — contagens de vários provedores SQL num ÚNICO comando, sem savepoint (o dashboard: um
+   * número por provedor, mesma consulta e mesmos parâmetros das Pendências, sem multiplicar
+   * comandos). Lança em falha, como o resto do dashboard. Só provedores SQL; um provedor lido em
+   * TypeScript (Medicina) lança `Error`, porque o dashboard não os usa.
+   */
+  countMany(
+    keys: readonly PendingProviderKey[],
+  ): Promise<Map<PendingProviderKey, PendingCounts>>;
+  /**
    * Leitura mínima do sino: um único comando `select exists(…), …` (provedores SQL + os
    * candidatos da Medicina) e, só para o provedor da Medicina com candidato e sem `exists` exato,
    * a função `org*Tx` dele — na mesma transação, sem savepoint. Lança em falha.
@@ -353,6 +362,28 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
         },
         OPERATION,
       ),
+
+    countMany: async (keys) => {
+      const result = new Map<PendingProviderKey, PendingCounts>();
+      if (keys.length === 0) return result;
+      const columns = keys.map((key, i) => {
+        const source = PENDING_ROW_QUERIES[key];
+        if (typeof source !== "function")
+          throw new Error(`countMany: provedor ${key} não é SQL`);
+        return sql`(select json_build_object(
+          'count', count(*)::int,
+          'overdue', (count(*) filter (where t.overdue))::int
+        ) from (${source(p)}) t) as ${sql.identifier(`k${i}`)}`;
+      });
+      const [row] = (await tx.execute(
+        sql`select ${sql.join(columns, sql`, `)}`,
+      )) as unknown as Record<string, PendingCounts>[];
+      for (const [i, key] of keys.entries()) {
+        const value = row?.[`k${i}`];
+        result.set(key, { count: value?.count ?? 0, overdue: value?.overdue ?? 0 });
+      }
+      return result;
+    },
 
     existence: async (keys) => {
       const result = new Map<PendingProviderKey, PendingExistence>();
@@ -510,6 +541,18 @@ function reader(tx: FactTx, p: PendingQueryParams): PendingReader {
       };
     },
   };
+}
+
+/**
+ * §17 — o leitor das Pendências sobre uma transação `withOrg` JÁ aberta (o dashboard lê os mesmos
+ * provedores na transação dele, sem uma segunda). Tenant e usuário da sessão, nunca de input.
+ */
+export function pendingReaderTx(
+  tx: FactTx,
+  orgId: string,
+  userId: string,
+): PendingReader {
+  return reader(tx, pendingParams(orgId, userId));
 }
 
 /**

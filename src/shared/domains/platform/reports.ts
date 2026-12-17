@@ -55,9 +55,11 @@ export function buildOrgSummaryHtml(
 ): string {
   const k = summary.kpis;
   const p = summary.pending;
-  const rows = (items: { label: string; count: number }[]) =>
+  // §17: pendência fora do acesso da sessão (ou não verificada) é `null` → "—", nunca 0. Se
+  // não foi verificada (`pendingUnverified`), o relatório diz por quê.
+  const rows = (items: { label: string; count: number | null }[]) =>
     items
-      .map((i) => `<tr><td>${escapeHtml(i.label)}</td><td>${i.count}</td></tr>`)
+      .map((i) => `<tr><td>${escapeHtml(i.label)}</td><td>${i.count ?? "—"}</td></tr>`)
       .join("");
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
@@ -79,7 +81,12 @@ td{border-bottom:1px solid #ddd;padding:6px 4px}
     { label: "Riscos", count: k.risks },
     { label: "PGRs", count: k.pgrs },
   ])}</table>
-<h2>Pendências</h2>
+<h2>Pendências</h2>${
+    summary.pendingUnverified
+      ? `
+<p class="meta">Algumas pendências não puderam ser verificadas na geração deste relatório (as áreas de acesso não foram lidas); por isso aparecem como "—". Isso não significa que não há pendências.</p>`
+      : ""
+  }
 <table>${rows([
     { label: "PGRs vencidos", count: p.pgrsExpired },
     { label: "Controles em atraso", count: p.controlsOverdue },

@@ -320,6 +320,14 @@ describe("erro isolado por serviço e por grupo", () => {
     expect(medicine.state).toBe("error");
   });
 
+  it("§17: EPI só no catálogo deixa a etapa a fazer; associado a risco ou entregue conclui", () => {
+    const onlyCatalog = tracks(facts({ ...DRAFT, epiItems: 2 })).pgr;
+    expect(status(onlyCatalog, "safety.epi")).toBe("todo");
+    expect(step(onlyCatalog, "safety.epi")?.cta?.href).toBe(`/risks?companyId=${A}`);
+    const inUse = tracks(facts({ ...DRAFT, epiItems: 2, epiInUse: 1 })).pgr;
+    expect(status(inUse, "safety.epi")).toBe("done");
+  });
+
   it("falha nos opcionais (Segurança) não muda o resumo das essenciais", () => {
     const ok = tracks(facts(DRAFT)).pgr;
     const failed = tracks(facts(DRAFT, ["safety"])).pgr;

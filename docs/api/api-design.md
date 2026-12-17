@@ -691,15 +691,48 @@ lado deles, as respostas abaixo trazem `lifecycleState: { state, reason, label }
 awaiting_signature|signed|available|delivered|superseded|history|unverified`; `reason`
 (`archived|cancelled|expired|voided`) só em `history`, senão `null`; `label` = o texto da tela.
 
-| Resposta                                                        | Mapeador               |
-| --------------------------------------------------------------- | ---------------------- |
-| `GET /epi-deliveries` (cada linha) · `GET /epi-deliveries/{id}` | `epiDeliveryLifecycle` |
-| `GET /employees/{id}/epi-record` (cada linha)                   | `epiDeliveryLifecycle` |
-| `GET /form-controls` (cada linha)                               | `formControlLifecycle` |
+| Resposta                                                        | Mapeador                |
+| --------------------------------------------------------------- | ----------------------- |
+| `GET /epi-deliveries` (cada linha) · `GET /epi-deliveries/{id}` | `epiDeliveryLifecycle`  |
+| `GET /employees/{id}/epi-record` (cada linha)                   | `epiDeliveryLifecycle`  |
+| `GET /form-controls` (cada linha)                               | `formControlLifecycle`  |
+| `GET /service-orders` (cada linha) · `GET /service-orders/{id}` | `serviceOrderLifecycle` |
 
-Ordens de serviço (`signatureLabel` em `/service-orders`) ainda **não** têm `lifecycleState`:
-falta aplicar `serviceOrderLifecycle(signatureState)` na listagem e no detalhe do repositório de
-OS (fora desta entrega, que não toca a REST de OS).
+Nas ordens de serviço o estado vem da **última** solicitação de assinatura (a mesma de
+`signatureState`/`signatureLabel`, lida na mesma consulta do detalhe): sem solicitação →
+`draft` ("Rascunho"); pendente e no prazo → `awaiting_signature`; assinada → `available`
+("Disponível"); link expirado ou cancelado → `draft` (gere outro). `signatureLabel` continua igual.
+
+### Dashboard: pendências unificadas (§17)
+
+`GET /dashboard/summary` (e a Server Action e o relatório "Resumo da organização") lê as
+pendências **dos mesmos provedores da tela Pendências** (`GET /pending-items` → `providers[]`),
+com o **mesmo plano por papel e área da sessão** e as mesmas consultas (um comando só, na
+transação do dashboard). Para o mesmo tenant e o mesmo ator, o número do card é o da tela:
+
+| Campo de `pending`                      | Provedor                                            |
+| --------------------------------------- | --------------------------------------------------- |
+| `pgrsExpired`                           | `pgr_validity.overdue` (PGR vigente vencido)        |
+| `controlsOverdue`                       | `controls_overdue.count`                            |
+| `episLowStock`                          | `epi_low_stock.count`                               |
+| `trainingsExpired` · `trainingsDueSoon` | `trainings_validity`: `overdue` · `count − overdue` |
+| `episCaExpired` · `episCaDueSoon`       | `epi_ca_validity`: `overdue` · `count − overdue`    |
+| `episPendingReturn`                     | total de `/epi-returns` (sem provedor, ver abaixo)  |
+
+`episPendingReturn` não é provedor das Pendências de propósito (EPI entregue e não devolvido é
+EPI em uso, sem prazo — revisão P9 · P2-1); o card bate com o total da tela de destino,
+`/epi-returns` (mesma contagem, com join em `employees`: o colaborador só conta as empresas do
+escopo dele), e só é contado para quem vê a Segurança.
+
+**Mudança de tipo (não aditiva).** Cada campo de `pending` passa de `number` a `number | null`:
+o tipo **alarga** e pode quebrar cliente estrito que trate o campo como número (soma, comparação,
+`toFixed`). Motivo: antes, um colaborador sem a área de Segurança (ex.: só da Saúde) recebia os
+números da Segurança do escritório inteiro, fora do acesso dele; devolver `0` seria afirmar
+"nada pendente" sem ter lido. Agora `null` = não contado para esta sessão (fora do acesso ou não
+verificado). Clientes devem tratar `null` como "sem informação" (a UI mostra "—" ou oculta o
+item). Campo novo `pendingUnverified: boolean` (este sim aditivo): as áreas do colaborador não
+puderam ser lidas, então as pendências vêm `null` e nada indica "tudo em dia". O colaborador
+conta só o que vê (RLS de ator). Os KPIs são os mesmos fatos `registry` da Trilha.
 
 ### Corpo JSON malformado (toda rota REST)
 

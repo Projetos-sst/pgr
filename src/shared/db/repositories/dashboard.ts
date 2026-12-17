@@ -1,22 +1,8 @@
 import "server-only";
 
-import {
-  and,
-  eq,
-  gt,
-  gte,
-  isNotNull,
-  isNull,
-  lt,
-  lte,
-  ne,
-  notExists,
-  sql,
-} from "drizzle-orm";
+import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { PgTransaction } from "drizzle-orm/pg-core";
-
-import { todayInSaoPaulo } from "@/shared/dates";
 
 import {
   accidents,
@@ -25,9 +11,6 @@ import {
   controlMeasures,
   employees,
   epiCatalog,
-  epiDeliveries,
-  epiDeliveryItems,
-  epiStock,
   ges,
   memberAccessScopes,
   orgMemberships,
@@ -39,31 +22,25 @@ import {
 } from "../schema";
 import { withOrg } from "../with-org";
 import { readFactGroup, type FactRead } from "./fact-group";
-import { getTrainingDueSummary } from "./training-compliance";
+import { countPendingReturnsTx } from "./epi-returns";
+import { pendingReaderTx, type PendingReader } from "./pending-items";
 import {
+  dashboardPendingFrom,
+  dashboardPendingKeys,
+  dashboardPendingUnverified,
   fillActionPlansByLevel,
   fillRisksByAgentType,
   type DashboardKpis,
   type DashboardSummary,
 } from "@/shared/domains/platform/dashboard";
+import type { PendingPlan } from "@/shared/domains/platform/pending-providers";
 import type { AccessArea } from "@/shared/domains/platform/access-scopes";
 import type {
   OnboardingFactGroup,
   OnboardingFacts,
 } from "@/shared/domains/platform/onboarding";
-import { EPI_CA_DUE_WINDOW_DAYS } from "@/shared/domains/pgr/epi-relation";
 
 const countExpr = sql<number>`count(*)::int`;
-
-// Janela de "a vencer" do CA de EPI. A constante passou a viver no domínio
-// (`domains/pgr/epi-relation.ts`, #48) para que o KPI do dashboard e a relação de
-// EPIs do PGR não usem prazos diferentes para a mesma pergunta.
-
-/** "Hoje + N dias" (`YYYY-MM-DD`) — mesmo cálculo do `addDays` privado de `domains/pgr/trainings.ts`. */
-function addDaysIso(isoDate: string, days: number): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Tx = PgTransaction<any, any, any>;
@@ -237,14 +214,29 @@ export async function getOnboardingFacts(
   });
 }
 
-/**
- * Read-model do dashboard: agregações escopadas ao tenant (todas as queries
- * filtram `org_id` explicitamente, além do backstop RLS via `withOrg`).
- */
-export async function getDashboardSummary(orgId: string): Promise<DashboardSummary> {
-  const today = todayInSaoPaulo();
+/** Quem pede o dashboard e como planejar as Pendências (o plano vem do núcleo, por papel/área). */
+export type DashboardViewer = {
+  /** Usuário da sessão (as Pendências "minhas" e o escopo do colaborador). */
+  userId: string;
+  /** O MESMO plano da tela Pendências (`planPendingFor`), lido nesta transação. */
+  planPending: (reader: PendingReader) => Promise<PendingPlan>;
+};
 
-  const summary = await withOrg(orgId, async (tx) => {
+/**
+ * Read-model do dashboard: agregações escopadas ao tenant (todas as queries filtram `org_id`
+ * explicitamente, além do backstop RLS via `withOrg`, que também leva o ator: as policies
+ * `*_actor_scope` valem e o colaborador só conta o que vê).
+ *
+ * §17 — as pendências NÃO têm regra própria: vêm dos provedores da tela Pendências, com o mesmo
+ * plano (papel e área) e as mesmas consultas, num único comando (`countMany`) dentro desta mesma
+ * transação. Assim o card e a tela mostram o mesmo número para a mesma sessão. Os KPIs núcleo são
+ * os mesmos fatos `registry` da Trilha (`computeCoreKpis`).
+ */
+export async function getDashboardSummary(
+  orgId: string,
+  viewer: DashboardViewer,
+): Promise<DashboardSummary> {
+  return withOrg(orgId, async (tx) => {
     const kpis = await computeCoreKpis(tx as Tx, orgId);
 
     const employeeStatusRows = await tx
@@ -293,78 +285,19 @@ export async function getDashboardSummary(orgId: string): Promise<DashboardSumma
     const archivedAcc = accMap.get("cancelled") ?? 0;
     const totalAcc = openAcc + analysisAcc + resolvedAcc + archivedAcc;
 
-    const [{ n: pgrsExpired }] = await tx
-      .select({ n: countExpr })
-      .from(pgr)
-      .where(and(eq(pgr.orgId, orgId), lt(pgr.validUntil, today)));
+    // §17: o mesmo leitor e o mesmo plano das Pendências, nesta transação.
+    const reader = pendingReaderTx(tx as Tx, orgId, viewer.userId);
+    const plan = await viewer.planPending(reader);
+    const keys = dashboardPendingKeys(plan);
+    const counts = await reader.countMany(keys);
 
-    const [{ n: controlsOverdue }] = await tx
-      .select({ n: countExpr })
-      .from(controlMeasures)
-      .where(
-        and(
-          eq(controlMeasures.orgId, orgId),
-          eq(controlMeasures.applicable, true),
-          lt(controlMeasures.actionDeadline, today),
-        ),
-      );
-
-    const [{ n: episLowStock }] = await tx
-      .select({ n: countExpr })
-      .from(epiStock)
-      .where(and(eq(epiStock.orgId, orgId), lt(epiStock.balance, epiStock.minQuantity)));
-
-    const [{ n: episPendingReturn }] = await tx
-      .select({ n: countExpr })
-      .from(epiDeliveryItems)
-      .innerJoin(
-        epiDeliveries,
-        and(
-          eq(epiDeliveries.id, epiDeliveryItems.deliveryId),
-          eq(epiDeliveries.orgId, orgId),
-        ),
-      )
-      .where(
-        and(
-          eq(epiDeliveryItems.orgId, orgId),
-          isNull(epiDeliveryItems.returnedAt),
-          ne(epiDeliveries.signatureStatus, "pending"),
-        ),
-      );
-
-    // CA de EPI vencido/a vencer (#34, espelha getTrainingDueSummary): só itens
-    // com saldo em uso (`balance > 0`, mesma lógica de `episLowStock`); sem
-    // validade cadastrada (`caValidUntil` nulo) não entra em nenhuma contagem.
-    const [{ n: episCaExpired }] = await tx
-      .select({ n: countExpr })
-      .from(epiStock)
-      .innerJoin(
-        epiCatalog,
-        and(eq(epiCatalog.id, epiStock.catalogId), eq(epiCatalog.orgId, orgId)),
-      )
-      .where(
-        and(
-          eq(epiStock.orgId, orgId),
-          gt(epiStock.balance, 0),
-          lt(epiCatalog.caValidUntil, today),
-        ),
-      );
-
-    const [{ n: episCaDueSoon }] = await tx
-      .select({ n: countExpr })
-      .from(epiStock)
-      .innerJoin(
-        epiCatalog,
-        and(eq(epiCatalog.id, epiStock.catalogId), eq(epiCatalog.orgId, orgId)),
-      )
-      .where(
-        and(
-          eq(epiStock.orgId, orgId),
-          gt(epiStock.balance, 0),
-          gte(epiCatalog.caValidUntil, today),
-          lte(epiCatalog.caValidUntil, addDaysIso(today, EPI_CA_DUE_WINDOW_DAYS)),
-        ),
-      );
+    // EPI a devolver NÃO é provedor das Pendências de propósito (revisão P9 · P2-1: EPI
+    // entregue e não devolvido é EPI em uso, sem prazo). A fonte é a da tela de destino do card,
+    // `/epi-returns` (`countPendingReturnsTx`, com join em `employees` → RLS de ator), contada
+    // só para quem vê a Segurança (mesmo gate de `epi_low_stock`).
+    const episPendingReturn = keys.includes("epi_low_stock")
+      ? await countPendingReturnsTx(tx as Tx, orgId)
+      : null;
 
     return {
       kpis,
@@ -374,14 +307,8 @@ export async function getDashboardSummary(orgId: string): Promise<DashboardSumma
       },
       risksByAgentType: fillRisksByAgentType(risksByAgent),
       actionPlansByLevel: fillActionPlansByLevel(plansByLevel),
-      pending: {
-        pgrsExpired,
-        controlsOverdue,
-        episLowStock,
-        episPendingReturn,
-        episCaExpired,
-        episCaDueSoon,
-      },
+      pending: dashboardPendingFrom(counts, episPendingReturn),
+      pendingUnverified: dashboardPendingUnverified(plan),
       serviceOrdersSummary: {
         signed: signedSO,
         pending: pendingSO,
@@ -397,16 +324,4 @@ export async function getDashboardSummary(orgId: string): Promise<DashboardSumma
       },
     };
   });
-
-  // Vencimentos de treinamento reutilizam a lógica de janela já existente.
-  const training = await getTrainingDueSummary(orgId);
-
-  return {
-    ...summary,
-    pending: {
-      ...summary.pending,
-      trainingsExpired: training.expired,
-      trainingsDueSoon: training.dueSoon,
-    },
-  };
 }

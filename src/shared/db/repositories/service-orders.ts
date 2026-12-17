@@ -7,6 +7,7 @@ import {
   isServiceOrderEditable,
   isServiceOrderTerminal,
   toServiceOrderListItem,
+  serviceOrderLifecycleState,
   serviceOrderStatusLabel,
   type ServiceOrderCreateValues,
   type ServiceOrderDetail,
@@ -58,20 +59,21 @@ const itemCountExpr = sql<number>`(
 )`;
 
 // Estado de assinatura derivado da ÚLTIMA solicitação da OS (infra genérica,
-// sem coluna na OS). Dois campos da mesma linha mais recente por created_at.
+// sem coluna na OS). Dois campos da mesma linha mais recente por created_at, com desempate
+// por id (o mesmo `order by` do provedor `service_order_signatures_pending`).
 const latestSigStatusExpr = sql<SignatureStatusValue | null>`(
   select sr.status from signature_requests sr
   where sr.target_type = ${SERVICE_ORDER_TARGET_TYPE}
     and sr.target_id = "service_orders"."id"
     and sr.org_id = "service_orders"."org_id"
-  order by sr.created_at desc limit 1
+  order by sr.created_at desc, sr.id desc limit 1
 )`;
 const latestSigExpiresExpr = sql<Date | null>`(
   select sr.expires_at from signature_requests sr
   where sr.target_type = ${SERVICE_ORDER_TARGET_TYPE}
     and sr.target_id = "service_orders"."id"
     and sr.org_id = "service_orders"."org_id"
-  order by sr.created_at desc limit 1
+  order by sr.created_at desc, sr.id desc limit 1
 )`;
 // EXISTS de captura concluída (usado pelas abas OS Abertas/Assinadas).
 const hasSignedExpr = sql`exists (
@@ -211,12 +213,23 @@ export async function getServiceOrderById(
 ): Promise<ServiceOrderDetail | null> {
   const today = todayInSaoPaulo();
   return withOrg(orgId, async (tx) => {
-    const [order] = await tx
-      .select()
+    // A última solicitação de assinatura vem na MESMA consulta (subconsultas da listagem).
+    const [found] = await tx
+      .select({
+        order: serviceOrders,
+        sigStatus: latestSigStatusExpr,
+        sigExpiresAt: latestSigExpiresExpr,
+      })
       .from(serviceOrders)
       .where(and(eq(serviceOrders.orgId, orgId), eq(serviceOrders.id, id)))
       .limit(1);
-    if (!order) return null;
+    if (!found) return null;
+    const { order } = found;
+    const signatureState = deriveServiceOrderSignatureState(
+      found.sigStatus != null && found.sigExpiresAt != null
+        ? { status: found.sigStatus, expiresAt: new Date(found.sigExpiresAt) }
+        : null,
+    );
 
     const [employee] = order.assignedEmployeeId
       ? await tx
@@ -234,6 +247,7 @@ export async function getServiceOrderById(
       daysOpen: computeDaysOpen(order.openedAt, order.closedAt, today),
       employee: employee ?? null,
       items,
+      lifecycleState: serviceOrderLifecycleState(signatureState),
     };
   });
 }
