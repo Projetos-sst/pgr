@@ -390,7 +390,7 @@ export function NavMenu({
 
   return (
     <div ref={containerRef} className="flex items-center">
-      <nav className="hidden items-center gap-1 xl:flex">
+      <nav className="hidden items-center gap-1 min-[1440px]:flex">
         {nav.map((entry) => {
           if (entry.kind === "link") {
             const active = isActive(pathname, entry.href);
@@ -531,7 +531,7 @@ export function NavMenu({
         })}
       </nav>
 
-      <div className="xl:hidden">
+      <div className="min-[1440px]:hidden">
         <button
           type="button"
           aria-expanded={mobileOpen}
@@ -567,13 +567,13 @@ export function NavMenu({
           ? createPortal(
               <>
                 <div
-                  className="animate-fade-in fixed inset-0 z-[999] bg-black/60 backdrop-blur-xs xl:hidden"
+                  className="animate-fade-in fixed inset-0 z-[999] bg-black/60 backdrop-blur-xs min-[1440px]:hidden"
                   onClick={closeAll}
                 />
 
                 <div
                   id="nav-mobile-panel"
-                  className="animate-drawer-slide-left fixed inset-y-0 left-0 z-[999] flex w-[340px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white text-[#1b1f2e] shadow-2xl sm:w-[380px] xl:hidden"
+                  className="animate-drawer-slide-left fixed inset-y-0 left-0 z-[999] flex w-[340px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white text-[#1b1f2e] shadow-2xl min-[1440px]:hidden sm:w-[380px]"
                 >
                   <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5">
                     <Link

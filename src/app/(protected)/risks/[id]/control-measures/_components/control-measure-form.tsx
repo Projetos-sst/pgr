@@ -16,6 +16,7 @@ import {
   measureStatusLabel,
   type ControlMeasureInput,
 } from "@/shared/domains/pgr/control-measure";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import {
   riskClassificationLabel,
   type RiskClassification,
@@ -300,8 +301,8 @@ export function ControlMeasureForm({
         <TextField
           label="Custo estimado (R$)"
           name="actionCost"
-          defaultValue={initial.actionCost ?? ""}
-          placeholder="Ex.: 1500.00"
+          defaultValue={formatDecimalInput(initial.actionCost)}
+          placeholder="Ex.: 1.500,00"
           isMono
           error={errors.actionCost}
         />

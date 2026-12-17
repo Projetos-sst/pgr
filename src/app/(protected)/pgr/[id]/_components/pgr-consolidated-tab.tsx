@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import {
   controlLevelLabel,
@@ -31,6 +31,7 @@ import {
   riskClassificationGuidance,
   type RiskClassification,
 } from "@/shared/domains/pgr/methodology";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 
 import { MeasureStatusBadge } from "../../../risks/[id]/control-measures/_components/measure-status-badge";
 
@@ -162,7 +163,7 @@ function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: strin
       "Unidade de medida",
       risk.measurementUnit ? measurementUnitLabel(risk.measurementUnit) : null,
     ],
-    ["Concentração/intensidade", risk.concentrationIntensity],
+    ["Concentração/intensidade", formatDecimalInput(risk.concentrationIntensity)],
     // Avaliação quantitativa NR-09 (#39) — vem da avaliação vigente, não do risco.
     ["Método de avaliação (NR-09)", risk.assessment?.evaluationMethod ?? null],
     [
@@ -388,6 +389,28 @@ function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: strin
   );
 }
 
+export const RISK_GRID_COLUMNS =
+  "@4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.7fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.2fr)_5.5rem]";
+
+function RiskCell({
+  label,
+  className = "",
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className={`flex min-w-0 flex-col gap-0.5 ${className}`}>
+      <span className="text-text-subtle font-mono text-[10px] font-bold tracking-wider uppercase @4xl:hidden">
+        {label}
+      </span>
+      {children}
+    </div>
+  );
+}
+
 function RiskRow({
   risk,
   pgrId,
@@ -404,42 +427,53 @@ function RiskRow({
   const agentColor = AGENT_TYPE_COLOR[risk.agentType] ?? "text-primary";
   const sevText = risk.assessment ? formatSeverity(risk.assessment.severity) : "—";
   const probText = risk.assessment ? formatProbability(risk.assessment.probability) : "—";
+  const sourceText = risk.sources ?? "—";
 
   return (
     <div className="border-t border-black/5 transition-colors">
-      {/* Linha principal compacta e limpa (estilo do mockup) */}
       <div
         onClick={onToggle}
-        className={`grid cursor-pointer grid-cols-2 items-center gap-3 px-6 py-3.5 hover:bg-white/40 sm:grid-cols-[1.1fr_1.6fr_1fr_0.9fr_0.9fr_0.9fr_1fr_auto] ${
+        className={`grid cursor-pointer grid-cols-2 gap-x-3 gap-y-3 px-6 py-3.5 hover:bg-white/40 @4xl:items-center ${RISK_GRID_COLUMNS} ${
           isEven ? "bg-white/20" : ""
         }`}
       >
-        <div>
-          <span className={`text-xs font-bold ${agentColor}`}>
+        <RiskCell label="Tipo">
+          <span className={`text-xs font-bold break-words ${agentColor}`}>
             {riskAgentTypeLabel(risk.agentType)}
           </span>
-        </div>
-        <div>
-          <span className="text-text text-xs font-bold">{risk.description}</span>
-        </div>
-        <div className="hidden sm:block">
-          <span className="text-text-subtle block truncate text-xs font-medium">
-            {risk.sources ?? "—"}
+        </RiskCell>
+        <RiskCell label="Agente / Fator" className="col-span-2 @4xl:col-span-1">
+          <span className="text-text text-xs font-bold break-words">
+            {risk.description}
           </span>
-        </div>
-        <div className="hidden sm:block">
-          <span className="text-text text-xs font-medium">{sevText}</span>
-        </div>
-        <div className="hidden sm:block">
-          <span className="text-text text-xs font-medium">{probText}</span>
-        </div>
-        <div>{getRiskBadge(risk.riskLevel, risk.result)}</div>
-        <div>
-          <PlanCoverageBadge coverage={risk.planCoverage} />
-        </div>
-        <div className="flex justify-end">
+        </RiskCell>
+        <RiskCell label="Fonte" className="col-span-2 @4xl:col-span-1">
+          <span
+            title={sourceText}
+            className="text-text-subtle text-xs font-medium break-words @4xl:line-clamp-2"
+          >
+            {sourceText}
+          </span>
+        </RiskCell>
+        <RiskCell label="Severidade">
+          <span className="text-text text-xs font-medium break-words">{sevText}</span>
+        </RiskCell>
+        <RiskCell label="Probabilidade">
+          <span className="text-text text-xs font-medium break-words">{probText}</span>
+        </RiskCell>
+        <RiskCell label="Nível">
+          <div>{getRiskBadge(risk.riskLevel, risk.result)}</div>
+        </RiskCell>
+        <RiskCell label="Plano">
+          <div>
+            <PlanCoverageBadge coverage={risk.planCoverage} />
+          </div>
+        </RiskCell>
+        <div className="col-span-2 flex justify-end @4xl:col-span-1">
           <button
             type="button"
+            aria-expanded={expanded}
+            aria-label={`${expanded ? "Ocultar" : "Ver"} detalhes do risco: ${risk.description}`}
             onClick={(e) => {
               e.stopPropagation();
               onToggle();
@@ -486,7 +520,7 @@ function GesBlock({
   toggleExpand: (id: string) => void;
 }) {
   return (
-    <section className="glass-card flex flex-col overflow-hidden rounded-[20px]">
+    <section className="glass-card @container flex flex-col overflow-hidden rounded-[20px]">
       <div className="flex items-center gap-3 border-b border-black/5 bg-white/20 px-6 py-4">
         <span className="text-primary bg-primary/10 rounded-[8px] px-2.5 py-1 font-mono text-xs font-bold">
           GES
@@ -504,8 +538,9 @@ function GesBlock({
         </div>
       ) : (
         <div>
-          {/* Header da Tabela em telas médias/grandes (Espelhado do mockup) */}
-          <div className="text-text-subtle hidden grid-cols-[1.1fr_1.6fr_1fr_0.9fr_0.9fr_0.9fr_1fr_auto] gap-3 bg-black/5 px-6 py-2.5 font-mono text-[10px] font-bold tracking-wider uppercase sm:grid">
+          <div
+            className={`text-text-subtle hidden gap-3 bg-black/5 px-6 py-2.5 font-mono text-[10px] font-bold tracking-wider uppercase @4xl:grid ${RISK_GRID_COLUMNS}`}
+          >
             <span>Tipo</span>
             <span>Agente / Fator</span>
             <span>Fonte</span>
