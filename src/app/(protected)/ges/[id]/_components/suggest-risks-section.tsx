@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
 import { AgentProgress } from "@/app/(protected)/_ui/agent-progress";
@@ -45,11 +46,12 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
 type DraftCard = { id: number; values: RiskDraft };
 
 export function SuggestRisksSection({ gesId }: { gesId: string }) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [cards, setCards] = useState<DraftCard[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<SavedNotice | null>(null);
   const [generating, startGenerate] = useTransition();
   const [pending, startTransition] = useTransition();
 
@@ -95,15 +97,17 @@ export function SuggestRisksSection({ gesId }: { gesId: string }) {
         return;
       }
       setOpen(false);
+      setNotice({
+        created: result.data.created,
+        titles: cards.map((card) => card.values.hazard.trim() || card.values.description),
+      });
       setCards([]);
-      setNotice(
-        `${result.data.created} risco(s) salvo(s) como rascunho. Complete a avaliação e os controles em cada risco.`,
-      );
+      router.refresh();
     });
   }
 
   return (
-    <section className="glass-card flex flex-col gap-3 p-4">
+    <section id="riscos-ia" className="glass-card flex scroll-mt-24 flex-col gap-3 p-4">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-text text-lg font-semibold">
@@ -118,7 +122,7 @@ export function SuggestRisksSection({ gesId }: { gesId: string }) {
       </header>
 
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
-      {notice ? <p className="text-sm text-green-700">{notice}</p> : null}
+      {notice ? <SavedRisksNotice notice={notice} /> : null}
 
       {open ? (
         <ReviewModal
@@ -141,6 +145,22 @@ export function SuggestRisksSection({ gesId }: { gesId: string }) {
         onCancel={() => setConfirming(false)}
       />
     </section>
+  );
+}
+
+type SavedNotice = { created: number; titles: string[] };
+
+function SavedRisksNotice({ notice }: { notice: SavedNotice }) {
+  const count =
+    notice.created === 1 ? "1 risco salvo" : `${notice.created} riscos salvos`;
+  return (
+    <p role="status" className="text-sm text-green-700">
+      {`${count} sem avaliação: ${notice.titles.join(", ")}. Avalie cada um e cadastre as medidas em `}
+      <a href="#riscos" className="font-semibold underline underline-offset-2">
+        Riscos deste GES
+      </a>
+      .
+    </p>
   );
 }
 

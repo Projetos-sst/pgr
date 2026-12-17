@@ -214,18 +214,13 @@ describe("GES — unidade de obra como pré-requisito", () => {
 describe("GES — funções vinculadas", () => {
   const mockedLinked = listGesJobRolesAction as jest.Mock;
   const mockedAvailable = listAvailableJobRolesAction as jest.Mock;
-  // F8 · P3: salvar a função volta para as funções deste GES.
-  const createHref =
-    `/job-roles/new?companyId=${A.id}&gesId=${GES_ID}` +
-    `&returnTo=${encodeURIComponent(`/ges/${GES_ID}/edit#funcoes`)}`;
-
   async function renderSection() {
     await act(async () => {
       render(<ManageFunctions gesId={GES_ID} companyId={A.id} />);
     });
   }
 
-  it("empresa sem funções: explica e oferece 'Criar função' já com a empresa e o GES", async () => {
+  it("empresa sem funções: explica e oferece o botão 'Criar função' que abre o diálogo", async () => {
     mockedLinked.mockResolvedValue({ ok: true, data: [] });
     mockedAvailable.mockResolvedValue({ ok: true, data: [] });
     await renderSection();
@@ -233,10 +228,11 @@ describe("GES — funções vinculadas", () => {
     expect(
       screen.getByText(/A empresa deste GES ainda não tem funções cadastradas/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Criar função" })).toHaveAttribute(
-      "href",
-      createHref,
-    );
+    expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Criar função" }));
+    expect(
+      await screen.findByRole("dialog", { name: "Criar função" }),
+    ).toBeInTheDocument();
   });
 
   it("todas já vinculadas: diz isso e oferece criar outra", async () => {
@@ -250,24 +246,20 @@ describe("GES — funções vinculadas", () => {
     expect(
       screen.getByText(/Todas as funções da empresa já estão vinculadas/),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Criar função" })).toHaveAttribute(
-      "href",
-      createHref,
-    );
+    expect(screen.getByRole("button", { name: "Criar função" })).toBeInTheDocument();
   });
 
-  it("GES aberto pela Trilha: 'Criar função' volta às funções sem perder a Trilha", async () => {
+  it("GES aberto pela Trilha: o botão abre o diálogo sem sair da página", async () => {
     mockedLinked.mockResolvedValue({ ok: true, data: [] });
     mockedAvailable.mockResolvedValue({ ok: true, data: [] });
-    await act(async () => {
-      render(<ManageFunctions gesId={GES_ID} companyId={A.id} onboarding />);
-    });
+    await renderSection();
 
-    expect(screen.getByRole("link", { name: "Criar função" })).toHaveAttribute(
-      "href",
-      `/job-roles/new?companyId=${A.id}&gesId=${GES_ID}` +
-        `&returnTo=${encodeURIComponent(`/ges/${GES_ID}/edit?onboarding=1#funcoes`)}`,
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Criar função" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "Criar função" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
   });
 
   it("falha de leitura: alerta com Tentar novamente; nem 'nenhuma função' nem CTA", async () => {
@@ -285,10 +277,10 @@ describe("GES — funções vinculadas", () => {
       /Não foi possível carregar as funções/,
     );
     expect(screen.queryByText(/Nenhuma função vinculada/)).toBeNull();
-    expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Criar função" })).toBeNull();
   });
 
-  it("há funções disponíveis: sem CTA de criação", async () => {
+  it("há funções disponíveis: o botão de criação continua visível", async () => {
     mockedLinked.mockResolvedValue({ ok: true, data: [] });
     mockedAvailable.mockResolvedValue({
       ok: true,
@@ -297,7 +289,7 @@ describe("GES — funções vinculadas", () => {
     await renderSection();
 
     expect(screen.getByRole("option", { name: "Pedreiro" })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Criar função" })).toBeInTheDocument();
   });
 
   it("revisão Nit-2: falha só na lista vinculada → nunca 'ainda não tem funções'", async () => {
@@ -311,7 +303,7 @@ describe("GES — funções vinculadas", () => {
     expect(screen.getByRole("alert")).toBeInTheDocument();
     expect(screen.queryByText(/ainda não tem funções cadastradas/)).toBeNull();
     expect(screen.queryByText(/já estão vinculadas/)).toBeNull();
-    expect(screen.queryByRole("link", { name: "Criar função" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Criar função" })).toBeNull();
   });
 });
 

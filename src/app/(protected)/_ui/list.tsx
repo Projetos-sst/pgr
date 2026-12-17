@@ -132,6 +132,29 @@ export function EmptyStateLink({
   );
 }
 
+export function SecondaryLink({
+  href,
+  label,
+  isCompact,
+  children,
+}: {
+  href: string;
+  label?: string;
+  isCompact?: boolean;
+  children: ReactNode;
+}) {
+  const size = isCompact ? "h-9 px-4 text-xs" : "h-11 px-5 text-sm";
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      className={`glass-panel text-text-muted hover:text-text rounded-pill inline-flex items-center justify-center font-bold transition-colors ${size}`}
+    >
+      {children}
+    </Link>
+  );
+}
+
 function buildQuery(
   params: Record<string, string | undefined>,
   overrides: Record<string, string>,
