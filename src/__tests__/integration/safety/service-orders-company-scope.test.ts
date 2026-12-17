@@ -22,10 +22,8 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { runAsActor } from "@/shared/db/session-actor";
-import {
-  getDashboardSummary,
-  getOnboardingFacts,
-} from "@/shared/db/repositories/dashboard";
+import { getOnboardingFacts } from "@/shared/db/repositories/dashboard";
+import { getDashboardSummary } from "@/shared/server/platform/dashboard-core";
 import { fetchServiceOrderInstructionContext } from "@/shared/db/repositories/ai-service-order-instructions";
 import {
   createServiceOrderAction,
@@ -261,9 +259,9 @@ const UPDATE_BASE = {
   });
 
   it("contagens do dashboard, da trilha e das pendências de C excluem a OS de Y", async () => {
-    const dashC = await asActor(C, () => getDashboardSummary("org_a"));
+    const dashC = await asActor(C, () => getDashboardSummary(C));
     expect(dashC.serviceOrdersSummary?.total).toBe(2);
-    const dashOwner = await asActor(OWNER, () => getDashboardSummary("org_a"));
+    const dashOwner = await asActor(OWNER, () => getDashboardSummary(OWNER));
     expect(dashOwner.serviceOrdersSummary?.total).toBe(4);
 
     const factsC = await asActor(C, () => getOnboardingFacts("org_a", X.scoped));

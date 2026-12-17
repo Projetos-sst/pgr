@@ -13827,7 +13827,17 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "dashboard", "summary"]
             }
-          }
+          },
+          "response": [
+            {
+              "name": "200 — pendências unificadas com as Pendências (§17)",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": 1,\n    \"controlsOverdue\": 0,\n    \"episLowStock\": 2,\n    \"episPendingReturn\": 0,\n    \"trainingsExpired\": 1,\n    \"trainingsDueSoon\": 3,\n    \"episCaExpired\": 0,\n    \"episCaDueSoon\": 1\n  },\n  \"pendingUnverified\": false,\n  \"_nota\": \"pending.* = mesmos provedores de GET /pending-items (mesmo plano da sessão); null = fora do acesso da sessão\"\n}"
+            }
+          ]
         }
       ]
     },
@@ -16307,7 +16317,17 @@
                 }
               ]
             }
-          }
+          },
+          "response": [
+            {
+              "name": "200 — lista com lifecycleState (aditivo; signatureLabel legado mantido)",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"rows\": [\n    {\n      \"id\": \"{{serviceOrderId}}\",\n      \"number\": 12,\n      \"title\": \"OS manutencao prensa\",\n      \"osType\": \"admissional\",\n      \"osTypeLabel\": \"Admissional\",\n      \"status\": \"open\",\n      \"statusLabel\": \"Aberta\",\n      \"openedAt\": \"2026-07-15\",\n      \"dueDate\": null,\n      \"closedAt\": null,\n      \"daysOpen\": 3,\n      \"employeeName\": \"Funcionario Ficticio\",\n      \"companyName\": \"Empresa Ficticia LTDA\",\n      \"signatureState\": \"pending\",\n      \"signatureLabel\": \"Enviada\",\n      \"lifecycleState\": {\n        \"state\": \"awaiting_signature\",\n        \"reason\": null,\n        \"label\": \"Aguardando assinatura\"\n      },\n      \"itemCount\": 1\n    }\n  ],\n  \"total\": 1\n}"
+            }
+          ]
         },
         {
           "name": "POST /service-orders (create, 201)",
@@ -16357,7 +16377,17 @@
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "service-orders", "{{serviceOrderId}}"]
             }
-          }
+          },
+          "response": [
+            {
+              "name": "200 — detalhe com lifecycleState (aditivo)",
+              "status": "OK",
+              "code": 200,
+              "_postman_previewlanguage": "json",
+              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "body": "{\n  \"order\": {\n    \"id\": \"{{serviceOrderId}}\",\n    \"number\": 12,\n    \"title\": \"OS manutencao prensa\",\n    \"status\": \"open\"\n  },\n  \"statusLabel\": \"Aberta\",\n  \"daysOpen\": 3,\n  \"employee\": {\n    \"id\": \"{{employeeId}}\",\n    \"fullName\": \"Funcionario Ficticio\"\n  },\n  \"items\": [\n    {\n      \"description\": \"Trocar protetor auricular\"\n    }\n  ],\n  \"lifecycleState\": {\n    \"state\": \"draft\",\n    \"reason\": null,\n    \"label\": \"Rascunho\"\n  }\n}"
+            }
+          ]
         },
         {
           "name": "PUT /service-orders/:id (update; itens imutáveis se assinada)",

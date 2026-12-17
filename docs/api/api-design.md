@@ -691,15 +691,38 @@ lado deles, as respostas abaixo trazem `lifecycleState: { state, reason, label }
 awaiting_signature|signed|available|delivered|superseded|history|unverified`; `reason`
 (`archived|cancelled|expired|voided`) só em `history`, senão `null`; `label` = o texto da tela.
 
-| Resposta                                                        | Mapeador               |
-| --------------------------------------------------------------- | ---------------------- |
-| `GET /epi-deliveries` (cada linha) · `GET /epi-deliveries/{id}` | `epiDeliveryLifecycle` |
-| `GET /employees/{id}/epi-record` (cada linha)                   | `epiDeliveryLifecycle` |
-| `GET /form-controls` (cada linha)                               | `formControlLifecycle` |
+| Resposta                                                        | Mapeador                |
+| --------------------------------------------------------------- | ----------------------- |
+| `GET /epi-deliveries` (cada linha) · `GET /epi-deliveries/{id}` | `epiDeliveryLifecycle`  |
+| `GET /employees/{id}/epi-record` (cada linha)                   | `epiDeliveryLifecycle`  |
+| `GET /form-controls` (cada linha)                               | `formControlLifecycle`  |
+| `GET /service-orders` (cada linha) · `GET /service-orders/{id}` | `serviceOrderLifecycle` |
 
-Ordens de serviço (`signatureLabel` em `/service-orders`) ainda **não** têm `lifecycleState`:
-falta aplicar `serviceOrderLifecycle(signatureState)` na listagem e no detalhe do repositório de
-OS (fora desta entrega, que não toca a REST de OS).
+Nas ordens de serviço o estado vem da **última** solicitação de assinatura (a mesma de
+`signatureState`/`signatureLabel`, lida na mesma consulta do detalhe): sem solicitação →
+`draft` ("Rascunho"); pendente e no prazo → `awaiting_signature`; assinada → `available`
+("Disponível"); link expirado ou cancelado → `draft` (gere outro). `signatureLabel` continua igual.
+
+### Dashboard: pendências unificadas (§17)
+
+`GET /dashboard/summary` (e a Server Action e o relatório "Resumo da organização") lê as
+pendências **dos mesmos provedores da tela Pendências** (`GET /pending-items` → `providers[]`),
+com o **mesmo plano por papel e área da sessão** e as mesmas consultas (um comando só, na
+transação do dashboard). Para o mesmo tenant e o mesmo ator, o número do card é o da tela:
+
+| Campo de `pending`                      | Provedor                                            |
+| --------------------------------------- | --------------------------------------------------- |
+| `pgrsExpired`                           | `pgr_validity.overdue` (PGR vigente vencido)        |
+| `controlsOverdue`                       | `controls_overdue.count`                            |
+| `episLowStock`                          | `epi_low_stock.count`                               |
+| `trainingsExpired` · `trainingsDueSoon` | `trainings_validity`: `overdue` · `count − overdue` |
+| `episCaExpired` · `episCaDueSoon`       | `epi_ca_validity`: `overdue` · `count − overdue`    |
+| `episPendingReturn`                     | sem provedor; contado para quem vê a Segurança      |
+
+Mudança aditiva no tipo: cada campo passa a `number | null`. `null` = fora do acesso da sessão
+(ex.: colaborador só da Saúde) ou não verificado; nunca `0` falso. `pendingUnverified: boolean`
+indica que as áreas do colaborador não puderam ser lidas. O colaborador conta só o que vê (RLS
+de ator). Os KPIs são os mesmos fatos `registry` da Trilha.
 
 ### Corpo JSON malformado (toda rota REST)
 

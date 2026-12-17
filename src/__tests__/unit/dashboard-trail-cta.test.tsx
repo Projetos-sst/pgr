@@ -40,6 +40,7 @@ function summary(kpis: Partial<DashboardKpis> = {}): DashboardSummary {
       episCaExpired: 0,
       episCaDueSoon: 0,
     },
+    pendingUnverified: false,
   };
 }
 

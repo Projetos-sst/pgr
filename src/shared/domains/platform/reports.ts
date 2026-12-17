@@ -55,9 +55,10 @@ export function buildOrgSummaryHtml(
 ): string {
   const k = summary.kpis;
   const p = summary.pending;
-  const rows = (items: { label: string; count: number }[]) =>
+  // §17: pendência fora do acesso da sessão (ou não verificada) é `null` → "—", nunca 0.
+  const rows = (items: { label: string; count: number | null }[]) =>
     items
-      .map((i) => `<tr><td>${escapeHtml(i.label)}</td><td>${i.count}</td></tr>`)
+      .map((i) => `<tr><td>${escapeHtml(i.label)}</td><td>${i.count ?? "—"}</td></tr>`)
       .join("");
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">

@@ -118,7 +118,11 @@ d("GET /api/v1/reports/[type]", () => {
   });
 
   it("generateReport (core) também isola por tenant", async () => {
-    const a = await generateReport("org_a", "Org A", "esocial-events");
+    const a = await generateReport(
+      { tenantId: "org_a", userId: "u", role: "owner", plan: "free" },
+      "Org A",
+      "esocial-events",
+    );
     const htmlA = htmlToPdf.mock.calls.at(-1)![0] as string;
     expect(htmlA).toContain(REF_A);
     expect(htmlA).not.toContain(REF_B);
