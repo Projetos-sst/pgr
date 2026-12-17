@@ -365,5 +365,86 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         fs.rmSync(resolved, { recursive: true, force: true });
       }
     }, 120_000);
+
+    it("upgrades 0124 to 0125: CRM unique per profession and UF; evidence reference required only for new rows (NOB-121)", async () => {
+      const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0124-"));
+      try {
+        fs.mkdirSync(path.join(baseline, "meta"));
+        const entries = journal.entries.filter((e) => e.idx <= 124);
+        fs.writeFileSync(
+          path.join(baseline, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          fs.copyFileSync(
+            path.join(folder, `${entry.tag}.sql`),
+            path.join(baseline, `${entry.tag}.sql`),
+          );
+        await isolated(async (db) => {
+          await migrate(drizzle(db), { migrationsFolder: baseline });
+          await seedPgrBase(db);
+          // Legado possível sob (org_id, crm): textos distintos por escritório, com e sem UF.
+          const [m1] = await db<{ id: string }[]>`insert into medicos
+            (org_id, name, crm, profession, registration_uf) values
+            ('org_a', 'Dra. Legado Fictícia', '90001', 'physician', 'MA'),
+            ('org_a', 'Dr. Sem UF Fictício', '90002', 'physician', null),
+            ('org_a', 'Psicóloga Fictícia', '06/12345', 'psychologist', 'SP'),
+            ('org_b', 'Dra. Outro Escritório', '90001', 'physician', null)
+            returning id`;
+          const [request] = await db<
+            { id: string }[]
+          >`insert into professional_identity_requests
+            (org_id, medico_id, user_id) values ('org_a', ${m1.id}, 'doctor-legacy') returning id`;
+          await db`insert into professional_identity_verifications
+            (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, verified_by, expires_at)
+            values ('org_a', ${request.id}, ${m1.id}, 'doctor-legacy', '90001', 'MA', 'live_video',
+              '{"identityDocument":true,"professionalDocument":true,"registryStatus":true,"personMatches":true,"accountControl":true}'::jsonb,
+              'Consulta fictícia legada', 'verifier-legacy', now() + interval '12 months')`;
+
+          await migrate(drizzle(db), { migrationsFolder: folder });
+          await assertFinal(db);
+
+          // Nada colide nem some: a chave nova contém a antiga.
+          expect(
+            await db`select count(*)::int as n from medicos where org_id in ('org_a','org_b') and crm in ('90001','90002','06/12345')`,
+          ).toEqual([{ n: 4 }]);
+          const indexes = await db<{ name: string; def: string }[]>`
+            select indexname as name, indexdef as def from pg_indexes
+            where schemaname = 'public' and tablename = 'medicos' and indexname like 'uq_medicos_org_%'`;
+          expect(indexes.map((i) => i.name)).toEqual(["uq_medicos_org_registration"]);
+          expect(indexes[0].def).toMatch(
+            /\(org_id, profession, registration_uf, crm\) NULLS NOT DISTINCT/,
+          );
+          await db`insert into medicos (org_id, name, crm, profession, registration_uf)
+            values ('org_a', 'Dr. Outra UF Fictício', '90001', 'physician', 'PI')`;
+          await expect(
+            db`insert into medicos (org_id, name, crm, profession, registration_uf)
+              values ('org_a', 'Dr. Repetido Fictício', '90002', 'physician', null)`,
+          ).rejects.toMatchObject({ code: "23505" });
+
+          // Verificação legada sem referência fica (NOT VALID); a constraint vale para as novas.
+          const [legacy] = await db<{ evidence_ref: string | null }[]>`
+            select evidence_ref from professional_identity_verifications where request_id = ${request.id}`;
+          expect(legacy.evidence_ref).toBeNull();
+          const [constraint] = await db<{ convalidated: boolean; def: string }[]>`
+            select convalidated, pg_get_constraintdef(oid) as def from pg_constraint
+            where conname = 'ck_identity_verifications_evidence_ref'`;
+          expect(constraint.convalidated).toBe(false);
+          expect(constraint.def).toMatch(/evidence_ref IS NOT NULL/);
+          await expect(
+            db`update professional_identity_verifications set registry_source = 'Consulta fictícia editada'
+              where request_id = ${request.id}`,
+          ).rejects.toMatchObject({ code: "23514" });
+        });
+      } finally {
+        const resolved = path.resolve(baseline);
+        if (
+          !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
+          !path.basename(resolved).startsWith("pgr-0124-")
+        )
+          throw new Error("Invalid migration rehearsal cleanup path.");
+        fs.rmSync(resolved, { recursive: true, force: true });
+      }
+    }, 120_000);
   },
 );

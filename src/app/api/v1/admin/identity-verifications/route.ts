@@ -21,7 +21,7 @@ export function GET(req: NextRequest) {
   });
 }
 
-// Aprovação: { requestId, method, crm, registrationUf, registrySource, evidenceRef?, challengeCode, checklist }.
+// Aprovação: { requestId, method, crm, registrationUf, registrySource, evidenceRef (obrigatória desde a 0125), challengeCode, checklist }.
 export function POST(req: NextRequest) {
   return restHandler(
     req,

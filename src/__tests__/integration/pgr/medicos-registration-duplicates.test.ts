@@ -241,16 +241,52 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     );
   });
 
-  it("mesmo texto de registro (índice bruto) → DUPLICATE com mensagem no campo crm", async () => {
+  it("NOB-121: mesmo texto de registro com outra UF ou outra categoria não é duplicata; mesma chave → DUPLICATE no campo crm", async () => {
+    // Texto com letras fica fora da forma canônica: só o índice bruto
+    // `uq_medicos_org_registration (org_id, profession, registration_uf, crm)` decide.
     expect((await createMedicoAction(medico("CRM 01.111/MA"))).ok).toBe(true);
-    const dup = await createMedicoAction(
-      medico("CRM 01.111/MA", { registrationUf: "PI" }),
-    );
+    // Antes (índice `(org_id, crm)` da 0029) isto era recusado como DUPLICATE em falso.
+    expect(
+      (await createMedicoAction(medico("CRM 01.111/MA", { registrationUf: "PI" }))).ok,
+    ).toBe(true);
+    expect(
+      (await createMedicoAction(medico("CRM 01.111/MA", { profession: "psychologist" })))
+        .ok,
+    ).toBe(true);
+    expect(await countMedicos()).toBe(3);
+    const dup = await createMedicoAction(medico("CRM 01.111/MA"));
     expect(dup.ok).toBe(false);
     if (!dup.ok) {
       expect(dup.error.code).toBe("DUPLICATE");
       expect(dup.error.fields?.crm).toBe(MEDICO_CRM_TAKEN_MESSAGE);
     }
+    expect(await countMedicos()).toBe(3);
+  });
+
+  it("NOB-121 banco: SQL direto como app_runtime com o mesmo texto em outra UF passa; UF nula repetida → 23505", async () => {
+    await expect(runtimeInsert("CRM 02.222/MA", "MA")).resolves.toBeDefined();
+    await expect(runtimeInsert("CRM 02.222/MA", "PI")).resolves.toBeDefined();
+    await expect(
+      runtimeInsert("CRM 02.222/MA", "MA", { profession: "psychologist" }),
+    ).resolves.toBeDefined();
+    await expect(runtimeInsert("CRM 02.222/MA", "MA")).rejects.toMatchObject({
+      code: "23505",
+      constraint_name: "uq_medicos_org_registration",
+    });
+    // NULLS NOT DISTINCT: dois cadastros sem UF com o mesmo texto continuam duplicata.
+    await expect(runtimeInsert("CRM 03.333/MA", null)).resolves.toBeDefined();
+    await expect(runtimeInsert("CRM 03.333/MA", null)).rejects.toMatchObject({
+      code: "23505",
+      constraint_name: "uq_medicos_org_registration",
+    });
+    expect(await countMedicos()).toBe(4);
+    const [index] = await admin<{ def: string }[]>`
+      select pg_get_indexdef(indexrelid) as def from pg_index
+      where indexrelid = 'public.uq_medicos_org_registration'::regclass`;
+    expect(index.def).toMatch(/NULLS NOT DISTINCT/);
+    const [old] = await admin<{ found: string | null }[]>`
+      select to_regclass('public.uq_medicos_org_crm')::text as found`;
+    expect(old.found).toBeNull();
   });
 
   it("duas criações concorrentes de números equivalentes, em conexões separadas: só uma passa", async () => {

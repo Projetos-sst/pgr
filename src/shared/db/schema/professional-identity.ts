@@ -181,6 +181,12 @@ export const professionalIdentityVerifications = pgTable(
     ),
     check("ck_identity_verifications_independent", sql`${t.verifiedBy} <> ${t.userId}`),
     check("ck_identity_verifications_source", sql`btrim(${t.registrySource}) <> ''`),
+    // Decisão C (0125): referência de auditoria obrigatória nas verificações novas. NOT VALID na
+    // migration: verificações anteriores sem referência continuam gravadas (não são reescritas).
+    check(
+      "ck_identity_verifications_evidence_ref",
+      sql`${t.evidenceRef} is not null and btrim(${t.evidenceRef}) <> ''`,
+    ),
     pgPolicy("identity_verifications_isolation", {
       for: "all",
       to: appRuntimeRole,
