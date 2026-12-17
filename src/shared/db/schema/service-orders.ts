@@ -70,7 +70,10 @@ export const serviceOrders = pgTable(
       name: "fk_service_orders_company",
       columns: [table.companyId, table.orgId],
       foreignColumns: [companies.id, companies.orgId],
-    }).onDelete("cascade"),
+      // RESTRICT: excluir a empresa não pode apagar OS (assinada é imutável, FR-018) nem deixar
+      // assinaturas órfãs; a exclusão vira IN_USE ("inative a empresa"). SET NULL não serve: o
+      // gatilho repõe a empresa anterior.
+    }).onDelete("restrict"),
     // NOB-110 (0123): escopo por empresa/obra; sem empresa → só ator sem restrição.
     pgPolicy("service_orders_actor_scope", {
       as: "restrictive",

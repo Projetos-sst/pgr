@@ -42,6 +42,11 @@ import {
   signManually,
 } from "@/shared/server/actions/signatures";
 import { getPendingOverview } from "@/shared/server/platform/pending-items-core";
+import {
+  deleteCompanyAction,
+  getCompanyDependentsAction,
+} from "@/shared/server/actions/pgr/companies";
+import { getServiceOrderSignatureSource } from "@/shared/db/repositories/service-order-signature";
 
 import { ACCESS_IDS as X, seedAccessScopeFixtures } from "../_helpers/access-scope-seed";
 import {
@@ -324,5 +329,55 @@ const UPDATE_BASE = {
       expect(created.data.companyId).toBe(I.companyA);
       expect(created.data.number).toBe(5);
     }
+  });
+
+  it("excluir empresa com OS (assinada ou não) → IN_USE; a OS continua lá", async () => {
+    const Z = "11111111-1111-4111-8111-1111111111e1";
+    const WZ = "11111111-1111-4111-8111-1111111111e2";
+    const OS_Z1 = "11111111-1111-4111-8111-1111111111e3";
+    const OS_Z2 = "11111111-1111-4111-8111-1111111111e4";
+    await admin.unsafe(`
+      insert into public.companies (id, org_id, cnpj, razao_social)
+        values ('${Z}', 'org_a', '66777888000199', 'Z Ltda');
+      insert into public.work_units (id, org_id, company_id, name, description)
+        values ('${WZ}', 'org_a', '${Z}', 'WU Z', 'desc');
+      insert into public.service_orders (id, org_id, number, title, opened_at, work_unit_id) values
+        ('${OS_Z1}', 'org_a', 10, 'OS Z aberta', '2026-07-01', '${WZ}'),
+        ('${OS_Z2}', 'org_a', 11, 'OS Z assinada', '2026-07-01', '${WZ}');
+      insert into public.signature_requests
+        (org_id, target_type, target_id, token_hash, payload, status, expires_at, used_at)
+        values ('org_a', 'service_order', '${OS_Z2}', 'scope-os-z2', '{}'::jsonb, 'signed',
+                now() + interval '1 day', now());
+    `);
+    as(OWNER);
+    expect(await getCompanyDependentsAction(Z)).toMatchObject({
+      ok: true,
+      data: { workUnits: 1, serviceOrders: 2 },
+    });
+    expect(await deleteCompanyAction(Z)).toMatchObject({
+      ok: false,
+      error: { code: "IN_USE" },
+    });
+    const kept =
+      await admin`select id from service_orders where id in (${OS_Z1}, ${OS_Z2})`;
+    expect(kept).toHaveLength(2);
+
+    // Sem OS, a empresa continua excluível.
+    await admin`delete from service_orders where id in (${OS_Z1}, ${OS_Z2})`;
+    expect(await deleteCompanyAction(Z)).toMatchObject({ ok: true });
+  });
+
+  it("assinatura da OS mostra a empresa da OS (obra), não a do funcionário", async () => {
+    const src = await asActor(OWNER, () =>
+      getServiceOrderSignatureSource("org_a", OS_X_WU),
+    );
+    expect(src?.companyName).toBe("A Ltda");
+  });
+
+  it("INSERT sem obra e sem funcionário ignora company_id vindo do cliente", async () => {
+    const [row] =
+      await admin`insert into service_orders (org_id, number, title, opened_at, company_id)
+      values ('org_a', 99, 'cliente manda empresa', '2026-07-01', ${I.companyA}) returning company_id`;
+    expect(row.company_id).toBeNull();
   });
 });

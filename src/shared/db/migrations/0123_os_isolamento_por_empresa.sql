@@ -11,13 +11,16 @@ UPDATE public.service_orders so
        WHERE e.id = so.assigned_employee_id AND e.org_id = so.org_id))
  WHERE so.company_id IS NULL;--> statement-breakpoint
 ALTER TABLE public.service_orders ENABLE TRIGGER set_updated_at_service_orders;--> statement-breakpoint
-ALTER TABLE "service_orders" ADD CONSTRAINT "fk_service_orders_company" FOREIGN KEY ("company_id","org_id") REFERENCES "public"."companies"("id","org_id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "service_orders" ADD CONSTRAINT "fk_service_orders_company" FOREIGN KEY ("company_id","org_id") REFERENCES "public"."companies"("id","org_id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX "idx_service_orders_company" ON "service_orders" USING btree ("org_id","company_id");--> statement-breakpoint
 -- NOB-110 (0123): a empresa da OS é derivada no banco, nunca do cliente. SECURITY DEFINER é
 -- indispensável: sob a RLS do ator, a obra ou o funcionário de outra empresa ficaria invisível e a
 -- derivação daria NULL (ou manteria a empresa antiga), deixando passar OS de funcionário alheio e a
 -- incoerência obra × funcionário. A função só lê work_units/employees pela chave, no escritório da
 -- própria linha, e não devolve nada ao chamador; EXECUTE revogado de PUBLIC.
+-- Limitação conhecida: a empresa é fixada quando a OS ganha ou troca obra/funcionário. Se o
+-- funcionário for transferido de empresa depois, a OS continua na empresa de origem (é o registro
+-- emitido para aquela empresa); nada aqui acompanha a transferência.
 CREATE OR REPLACE FUNCTION public.service_orders_derive_company()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -61,12 +64,10 @@ BEGIN
   END IF;
 
   v_derived := coalesce(v_wu_company, v_emp_company);
-  IF v_derived IS NOT NULL THEN
-    IF TG_OP = 'INSERT' AND NEW.company_id IS NOT NULL AND NEW.company_id <> v_derived THEN
-      RAISE EXCEPTION 'Valor fora do permitido.' USING ERRCODE = '23514';
-    END IF;
+  IF v_derived IS NOT NULL OR TG_OP = 'INSERT' THEN
+    -- Na criação a empresa é SEMPRE a derivada (NULL sem obra e sem funcionário), nunca a do cliente.
     NEW.company_id := v_derived;
-  ELSIF TG_OP = 'UPDATE' THEN
+  ELSE
     -- Tirar obra e funcionário não devolve a OS a "sem empresa": a empresa já registrada se
     -- perderia e a OS sumiria da equipe com escopo nela.
     NEW.company_id := OLD.company_id;
