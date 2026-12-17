@@ -586,6 +586,16 @@ const params = (id: string, signedId: string) => ({
     await expect(sendBatch(staff, [eventId, other.id])).resolves.toMatchObject({
       count: 2,
     });
+    // Revisão F12R: a tela do ASO recebe o protocolo do lote e rotula pela regra única.
+    const afterBatch = (await getS2220ForSignedAso(staff, examId, signedId))!;
+    expect(afterBatch.status).toBe("sent");
+    expect(afterBatch.protocolNumber).toMatch(/^SIMULADO-/);
+    // Gerar de novo com o evento além do rascunho: a mensagem nunca diz "Enviado".
+    await expect(
+      generateS2220FromSignedAso(staff, examId, signedId, {}),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('na situação "Simulação"'),
+    });
 
     // Módulo Medicina desligado na empresa: o S-2220 some da leitura e do relatório genéricos.
     await admin`update company_modules set enabled = false where company_id = ${I.companyA} and module = 'medicine'`;

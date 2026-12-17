@@ -40,10 +40,12 @@ export function eventTypeLabel(value: string): string {
 export const EVENT_STATUS_LABELS: Record<EsocialEventStatus, string> = {
   draft: "Rascunho",
   pending: "Pendente",
-  sent: "Enviado",
-  accepted: "Aceito",
-  rejected: "Rejeitado",
-  error: "Erro",
+  // Revisão F12R: não há transmissão ao eSocial; os status pós-envio nunca dizem "Enviado"/
+  // "Aceito". Estes rótulos servem ao filtro (sem protocolo); a linha usa `esocialEventStatusView`.
+  sent: "Em lote (não transmitido)",
+  accepted: "Retorno registrado (não transmitido)",
+  rejected: "Marcado como rejeitado (não transmitido)",
+  error: "Marcado com erro (não transmitido)",
 };
 
 export function eventStatusLabel(value: string): string {

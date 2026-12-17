@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 
-import { eventStatusLabel } from "@/shared/domains/esocial/events";
+import { esocialEventStatusView } from "@/shared/domains/esocial/events";
 import {
   AUDIOMETRY_ORDER_LABELS,
   type AudiometryOrder,
@@ -23,6 +23,8 @@ const S2220_STALE_DRAFT_LABEL =
 export type S2220CurrentView = {
   eventId: string;
   status: string;
+  /** Protocolo do lote: o rótulo nunca diz "Enviado"/"Aceito" sem transmissão (revisão F12R). */
+  protocolNumber?: string | null;
   updatedAt: string;
   /** NOB-110 (A2): rascunho gerado antes de o ASO deixar de ser elegível (não é apagado). */
   stale?: boolean;
@@ -83,8 +85,9 @@ export function S2220Panel({
       {current && current.stale ? (
         <div role="alert" className="rounded-lg bg-amber-50 p-2 text-xs text-amber-900">
           <p className="font-semibold">
-            Evento atual: {eventStatusLabel(current.status)} {S2220_STALE_DRAFT_LABEL} ·
-            gerado em {new Date(current.updatedAt).toLocaleString("pt-BR")}
+            Evento atual: {esocialEventStatusView(current).label}{" "}
+            {S2220_STALE_DRAFT_LABEL} · gerado em{" "}
+            {new Date(current.updatedAt).toLocaleString("pt-BR")}
           </p>
           {current.staleReasons?.length ? (
             <ul className="list-disc pl-5">
@@ -96,7 +99,7 @@ export function S2220Panel({
         </div>
       ) : current ? (
         <p className="text-text-subtle text-xs" role="status">
-          Evento atual: {eventStatusLabel(current.status)} · gerado em{" "}
+          Evento atual: {esocialEventStatusView(current).label} · gerado em{" "}
           {new Date(current.updatedAt).toLocaleString("pt-BR")} · validado no XSD na
           geração (gere de novo para validar no esquema vigente hoje)
         </p>
