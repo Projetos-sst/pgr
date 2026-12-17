@@ -309,6 +309,14 @@ describe("seções da Medicina (F8 · M2)", () => {
     expect(keys(false)).toContain("health_exams");
   });
 
+  it("transferência de guarda dos prontuários: rótulo pela coordenação, sem abrir prontuário", () => {
+    const link = companyHubSections
+      .find((s) => s.key === "medicine_workers")!
+      .links.find((l) => l.key === "custody_transfers")!;
+    expect(link.label).toBe("Transferência de guarda (coordenação)");
+    expect(link.href(ctx(true))).toBe(`/companies/${COMPANY}/pcmso-coordinator`);
+  });
+
   it("nenhum link leva a prontuário ou a tela clínica individual", () => {
     const hrefs = companyHubSections.flatMap((s) =>
       s.links.map((l) => l.href(ctx(true))),

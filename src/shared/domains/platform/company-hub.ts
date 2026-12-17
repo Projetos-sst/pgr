@@ -406,7 +406,7 @@ export const companyHubSections: readonly CompanyHubSection[] = [
       },
       {
         key: "custody_transfers",
-        label: "Transferência de prontuários (na coordenação)",
+        label: "Transferência de guarda (coordenação)",
         href: sub("/pcmso-coordinator"),
       },
     ],
