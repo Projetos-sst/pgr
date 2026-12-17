@@ -897,7 +897,7 @@ de entrada). REST espelho em `/api/v1/categories` (GET, POST) · `/api/v1/catego
 
 Cadastro de profissionais de saúde — médicos (CRM) e psicólogos (CRP), da equipe ou externos (NOB-121) —
 responsáveis por exames/ASO e pelo PCMSO (catálogo do escritório, isolado por tenant). `clinic` ("Empresa" na listagem) é a clínica/empregador do médico — **texto livre**, não a
-empresa-cliente do tenant. CRM único por org (`UNIQUE(org_id, crm)` → `DUPLICATE`). Sem `/dependents`.
+empresa-cliente do tenant. Registro único por escritório, categoria, UF e texto do número (`uq_medicos_org_registration`, `UNIQUE NULLS NOT DISTINCT (org_id, profession, registration_uf, crm)` desde a 0125, NOB-121 → `DUPLICATE`). Sem `/dependents`.
 Exclusão recusada → `IN_USE` (409), o cadastro deve ser inativado: **examinador de exames registrados**
 (`health_exams.doctor_id`, inclusive ASO/ASO assinado do exame, ou `aso_examiner_conclusions.examiner_medico_id`
 — conferido antes da exclusão; a FK `health_exams.doctor_id` passou de `SET NULL` para `NO ACTION` na 0081 e
@@ -936,8 +936,8 @@ gravação com `pg_advisory_xact_lock` por (escritório, categoria, UF, número 
 concorrentes: só uma passa. **Sem índice canônico** (duplicatas antigas da homologação fariam a
 migration falhar): o legado não é juntado, apagado nem corrigido; editar um cadastro antigo sem mudar o registro
 (número canônico, categoria, UF já informada — completar UF nula não conta como mudança) continua permitido.
-Texto de registro idêntico (índice bruto `uq_medicos_org_crm`, mesmo em outra UF/categoria) → `DUPLICATE` com
-`fields.crm`. Leitura operacional: `countMedicoRegistrationDuplicateGroups(orgId)` (repositório, só a contagem
+Texto de registro idêntico na mesma categoria e UF (`uq_medicos_org_registration`; UF nula conta como igual) →
+`DUPLICATE` com `fields.crm`; o mesmo texto em outra UF ou outra categoria é outro registro (NOB-121, 0125). Leitura operacional: `countMedicoRegistrationDuplicateGroups(orgId)` (repositório, só a contagem
 de grupos, sem dado pessoal; não exposto em HTTP). **Backstop no banco (migration 0081):** o trigger
 `medicos_registration_guard` (BEFORE INSERT OR UPDATE OF `crm`, `profession`, `registration_uf`; SECURITY INVOKER)
 aplica a mesma regra a **gravações novas por qualquer caminho**, inclusive INSERT/UPDATE direto por SQL como
@@ -1088,7 +1088,7 @@ Todas as policies clínicas e as checagens do servidor (`repositories/clinical-a
 | `requestIdentityVerificationAction` | `{ medicoId* }`                                                                                             | pedido                                         |
 | `reconfirmLegacyLinkAction`         | `linkId`                                                                                                    | reconfirmação                                  |
 | `getVerificationQueueAction`        | — (master + designado)                                                                                      | pedidos em aberto e verificações vigentes      |
-| `approveIdentityVerificationAction` | `{ requestId*, method*, crm*, registrationUf*, registrySource*, evidenceRef?, challengeCode*, checklist* }` | verificação                                    |
+| `approveIdentityVerificationAction` | `{ requestId*, method*, crm*, registrationUf*, registrySource*, evidenceRef*, challengeCode*, checklist* }` | verificação                                    |
 | `rejectIdentityRequestAction`       | `requestId, { reason* }`                                                                                    | decisão                                        |
 | `revokeIdentityVerificationAction`  | `verificationId, { reason* }`                                                                               | decisão                                        |
 
@@ -1098,6 +1098,7 @@ REST:
 - `POST /api/v1/me/medico-links/{linkId}/reconfirm`;
 - `GET|POST /api/v1/admin/identity-verifications`;
 - `POST /api/v1/admin/identity-verifications/requests/{id}/reject` · `POST /api/v1/admin/identity-verifications/{id}/revoke`;
+- a aprovação exige `evidenceRef` (referência de auditoria, decisão C; sem ela ou em branco → `VALIDATION` 422). No banco, `ck_identity_verifications_evidence_ref` (0125, `NOT VALID`) recusa verificação nova sem referência (23514); as anteriores sem referência ficam como estão;
 - as rotas `/admin/identity-verifications(…)` exigem o mesmo gate das Server Actions: **master pela sessão Clerk real** (`requireMaster`) **e** designação no banco. A conta do operador vem da sessão de master, nunca do header `x-dev-user`; o bypass dev não substitui a sessão (sem master → `403`);
 - com o bypass dev ligado, `GET /me/professional-identity` devolve `challengeCode: null`: a conta vem de headers forjáveis, e o código de controle só aparece na sessão real (`/professional-identity`);
 - `POST /api/v1/medicos/{id}/user-link-invitations/{inv}/complete`.
