@@ -12,7 +12,8 @@ export function GET(req: NextRequest) {
   return restHandler(req, ({ tenantId }) => repo.listBatches(tenantId));
 }
 
-// POST { eventIds: string[] } — envia (agrupa) eventos pending num lote. S-2220 passa pela regra
+// POST { eventIds: string[] } — sem transmissão contratada → 409 `ESOCIAL_NOT_CONTRACTED` e nada é
+// gravado; na simulação local, agrupa os pending num lote `SIMULADO-…`. S-2220 passa pela regra
 // central da saída (NOB-110, auditoria C-08): sem conferência → 422 e nada é enviado.
 export function POST(req: NextRequest) {
   return restHandler(

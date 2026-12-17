@@ -37,6 +37,8 @@ const HTTP_BY_CODE: Record<string, number> = {
   DISCARD_BLOCKED: 409,
   EMISSION_BLOCKED: 402,
   PAYMENT_REQUIRED: 402,
+  // Transmissão ao eSocial não contratada (revisão F9): estado da conta, não falha transitória.
+  ESOCIAL_NOT_CONTRACTED: 409,
 };
 
 const BLOCKED_CODES = new Set(["FORBIDDEN", "NO_TENANT_CONTEXT", "UNAUTHORIZED"]);

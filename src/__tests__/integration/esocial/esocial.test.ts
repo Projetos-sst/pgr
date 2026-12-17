@@ -2,6 +2,10 @@
  * Integração do módulo eSocial SST (Fase 10) contra Postgres efêmero. Cobre
  * geração/persistência de eventos, fontes (funcionário/risco) escopadas ao
  * tenant, envio em lote (só pending), consulta de retorno e isolamento.
+ *
+ * Revisão F9 (P0): não há transmissão real. O lote e o retorno só funcionam com a simulação
+ * local ligada EXPLICITAMENTE (`ESOCIAL_TRANSMISSION=simulation`, `APP_ENV=test`) e saem
+ * rotulados; sem ela, recusa `ESOCIAL_NOT_CONTRACTED` (REST 409) sem mudar o banco.
  */
 import type postgres from "postgres";
 
@@ -9,9 +13,17 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 
+import { NextRequest } from "next/server";
+
+import { POST as BATCH_POST } from "@/app/api/v1/esocial-batches/route";
+import { POST as RETURN_POST } from "@/app/api/v1/esocial-batches/[id]/return/route";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/esocial-events";
 import { buildEsocialXml } from "@/shared/domains/esocial/builders";
+import {
+  ESOCIAL_NOT_CONTRACTED_MESSAGE,
+  ESOCIAL_SIMULATION_RESPONSE,
+} from "@/shared/domains/esocial/transmission";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase } from "../_helpers/pgr-seed";
@@ -44,8 +56,33 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
   return id;
 }
 
+const simulationOn = () => {
+  process.env.ESOCIAL_TRANSMISSION = "simulation";
+  process.env.APP_ENV = "test";
+};
+const simulationOff = () => {
+  delete process.env.ESOCIAL_TRANSMISSION;
+};
+const restReq = (method: string, body?: unknown) =>
+  new NextRequest("http://localhost/api/v1/esocial-batches", {
+    method,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    headers: {
+      "content-type": "application/json",
+      "x-dev-tenant": "org_a",
+      "x-dev-user": "owner",
+      "x-dev-role": "owner",
+    },
+  });
+
 (shouldRun ? describe : describe.skip)("eSocial — eventos e lote", () => {
   let admin: ReturnType<typeof postgres>;
+  const originalEnv = { ...process.env };
+
+  beforeEach(() => {
+    process.env.DEV_API_AUTH_BYPASS = "true";
+    simulationOn();
+  });
 
   beforeAll(async () => {
     admin = adminClient();
@@ -58,6 +95,7 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
   });
 
   afterAll(async () => {
+    process.env = originalEnv;
     await admin.end();
   });
 
@@ -93,7 +131,8 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
 
     const result = await repo.sendBatch(ctxA, [a, b]);
     expect(result!.count).toBe(2);
-    expect(result!.protocolNumber).toMatch(/^PROT-/);
+    // Simulação local, ligada explicitamente: protocolo rotulado.
+    expect(result!.protocolNumber).toMatch(/^SIMULADO-/);
     const evA = await repo.getEvent("org_a", a);
     expect(evA!.status).toBe("sent");
     expect(evA!.batchId).toBe(result!.batchId);
@@ -104,7 +143,66 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
     // consulta retorno → aceitos
     const ret = await repo.queryBatchReturn("org_a", result!.batchId);
     expect(ret!.updated).toBe(2);
-    expect((await repo.getEvent("org_a", a))!.status).toBe("accepted");
+    const accepted = await repo.getEvent("org_a", a);
+    expect(accepted!.status).toBe("accepted");
+    // Rotulado: nada foi transmitido nem aceito pelo governo.
+    expect(accepted!.governmentResponse).toBe(ESOCIAL_SIMULATION_RESPONSE);
+    const [batch] =
+      await admin`select raw_response from esocial_batches where id = ${result!.batchId}`;
+    expect(batch.raw_response).toContain(ESOCIAL_SIMULATION_RESPONSE);
+  });
+
+  it("sem configuração: envio e retorno recusados (app e REST 409) e o banco não muda", async () => {
+    const queued = await seedEvent();
+    const sentEarlier = await seedEvent();
+    const earlier = await repo.sendBatch(ctxA, [sentEarlier]);
+    simulationOff();
+    const snapshot = async () => ({
+      events:
+        await admin`select id, status, batch_id, government_response from esocial_events where org_id = 'org_a' order by id`,
+      batches:
+        await admin`select id, status, protocol_number, raw_response from esocial_batches where org_id = 'org_a' order by id`,
+    });
+    const before = await snapshot();
+    await expect(repo.sendBatch(ctxA, [queued])).rejects.toMatchObject({
+      code: "ESOCIAL_NOT_CONTRACTED",
+      message: ESOCIAL_NOT_CONTRACTED_MESSAGE,
+    });
+    await expect(repo.queryBatchReturn("org_a", earlier!.batchId)).rejects.toMatchObject({
+      code: "ESOCIAL_NOT_CONTRACTED",
+    });
+    const send = await BATCH_POST(restReq("POST", { eventIds: [queued] }));
+    expect(send.status).toBe(409);
+    expect(await send.json()).toMatchObject({
+      error: { code: "ESOCIAL_NOT_CONTRACTED", message: ESOCIAL_NOT_CONTRACTED_MESSAGE },
+    });
+    const ret = await RETURN_POST(restReq("POST"), {
+      params: Promise.resolve({ id: earlier!.batchId }),
+    });
+    expect(ret.status).toBe(409);
+    expect(await snapshot()).toEqual(before);
+    expect((await repo.getEvent("org_a", queued))!.status).toBe("pending");
+    expect((await repo.getEvent("org_a", sentEarlier))!.status).toBe("sent");
+  });
+
+  it("simulação só em ambiente local ou de teste: em produção, recusa e nada muda", async () => {
+    const queued = await seedEvent();
+    for (const appEnv of ["production", "homolog", ""]) {
+      process.env.APP_ENV = appEnv;
+      await expect(repo.sendBatch(ctxA, [queued])).rejects.toMatchObject({
+        code: "ESOCIAL_NOT_CONTRACTED",
+      });
+    }
+    process.env.APP_ENV = "test";
+    process.env.VERCEL = "1";
+    try {
+      await expect(repo.sendBatch(ctxA, [queued])).rejects.toMatchObject({
+        code: "ESOCIAL_NOT_CONTRACTED",
+      });
+    } finally {
+      delete process.env.VERCEL;
+    }
+    expect((await repo.getEvent("org_a", queued))!.status).toBe("pending");
   });
 
   it("sendBatch ignora ids de outro tenant", async () => {

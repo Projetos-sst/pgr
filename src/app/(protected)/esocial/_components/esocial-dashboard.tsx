@@ -1,4 +1,5 @@
 import type { EsocialDashboard } from "@/shared/domains/esocial/events";
+import type { EsocialTransmissionStatus } from "@/shared/domains/esocial/transmission";
 
 import { StatusBadge, type StatusTone } from "../../_ui/data-list";
 
@@ -49,16 +50,27 @@ function Kpi({
   );
 }
 
-export function EsocialDashboardPanel({ data }: { data: EsocialDashboard }) {
+export function EsocialDashboardPanel({
+  data,
+  transmission,
+}: {
+  data: EsocialDashboard;
+  /** Revisão F9: não há transmissão real; o card não pode sugerir envio ao governo. */
+  transmission: EsocialTransmissionStatus;
+}) {
   const maxType = Math.max(1, ...data.byType.map((t) => t.count));
 
   return (
     <div className="flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
-          label="Transmitidos"
+          label="Em lote"
           value={String(data.transmitted)}
-          hint="Enviados ao eSocial"
+          hint={
+            transmission === "simulation"
+              ? "Simulação local: nada foi transmitido ao eSocial"
+              : "Nenhum transmitido: transmissão não contratada"
+          }
           tone="indigo"
         />
         <Kpi

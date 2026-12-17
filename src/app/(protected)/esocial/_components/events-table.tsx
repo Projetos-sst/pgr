@@ -5,6 +5,11 @@ import { useState, useTransition } from "react";
 
 import type { EventListItem } from "@/shared/domains/esocial/events";
 import {
+  ESOCIAL_NOT_CONTRACTED_REASON,
+  ESOCIAL_SIMULATION_LABEL,
+  type EsocialTransmissionStatus,
+} from "@/shared/domains/esocial/transmission";
+import {
   generateReportAction,
   queryBatchReturnAction,
   sendBatchAction,
@@ -44,10 +49,14 @@ const STATUS_TONE: Record<string, StatusTone> = {
 export function EventsTable({
   events,
   batches,
+  transmission,
 }: {
   events: EventListItem[];
   batches: BatchRow[];
+  /** Revisão F9: sem transmissão real; fechado salvo na simulação local. */
+  transmission: EsocialTransmissionStatus;
 }) {
+  const canTransmit = transmission === "simulation";
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -72,7 +81,7 @@ export function EventsTable({
       const r = await sendBatchAction([...selected]);
       if (r.ok) {
         setMessage(
-          `Lote enviado · protocolo ${r.data.protocolNumber} (${r.data.count} evento(s)).`,
+          `Simulação local · protocolo ${r.data.protocolNumber} (${r.data.count} evento(s)). Nada foi transmitido ao eSocial.`,
         );
         setError(null);
         setSelected(new Set());
@@ -87,7 +96,9 @@ export function EventsTable({
     startTransition(async () => {
       const r = await queryBatchReturnAction(batchId);
       if (r.ok) {
-        setMessage(`Retorno consultado · ${r.data.updated} evento(s) atualizado(s).`);
+        setMessage(
+          `Simulação local · ${r.data.updated} evento(s) marcado(s) como aceito(s); nenhum retorno veio do eSocial.`,
+        );
         setError(null);
         router.refresh();
       } else {
@@ -109,12 +120,17 @@ export function EventsTable({
       <div className="flex flex-wrap items-center gap-2">
         <button
           type="button"
-          disabled={pending || selected.size === 0}
+          disabled={!canTransmit || pending || selected.size === 0}
           onClick={onSend}
+          aria-describedby="esocial-transmission-note"
+          title={canTransmit ? undefined : ESOCIAL_NOT_CONTRACTED_REASON}
           className="btn-primary flex h-11 items-center rounded-xl px-4 text-[13px] font-bold transition-colors disabled:opacity-40"
         >
           Enviar selecionados ({selected.size})
         </button>
+        {canTransmit ? (
+          <StatusBadge tone="amber">{ESOCIAL_SIMULATION_LABEL}</StatusBadge>
+        ) : null}
         <button
           type="button"
           disabled={pending}
@@ -124,6 +140,16 @@ export function EventsTable({
           Gerar relatório
         </button>
       </div>
+
+      <p
+        id="esocial-transmission-note"
+        role="note"
+        className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-[13px] text-amber-900"
+      >
+        {canTransmit
+          ? "Simulação local: nada é transmitido ao eSocial. Protocolos SIMULADO- e retornos rotulados servem só para teste."
+          : `${ESOCIAL_NOT_CONTRACTED_REASON}: nenhum evento é enviado ao eSocial (sem certificado nem webservice). Use "Gerar relatório" para exportar o XML de rascunho.`}
+      </p>
 
       {message ? <p className="text-sm text-[#0e9f6e]">{message}</p> : null}
       {error ? <p className="text-sm text-[#d33a3f]">{error}</p> : null}
@@ -193,7 +219,9 @@ export function EventsTable({
 
       {batches.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <h2 className="text-text text-sm font-bold">Lotes enviados</h2>
+          <h2 className="text-text text-sm font-bold">
+            Lotes registrados (nenhum foi transmitido ao eSocial)
+          </h2>
           <ul className="flex flex-col gap-2">
             {batches.map((b) => (
               <li
@@ -209,7 +237,8 @@ export function EventsTable({
                 {b.status === "sent" ? (
                   <button
                     type="button"
-                    disabled={pending}
+                    disabled={!canTransmit || pending}
+                    title={canTransmit ? undefined : ESOCIAL_NOT_CONTRACTED_REASON}
                     onClick={() => onQuery(b.id)}
                     className="text-text-muted hover:text-text rounded-xl border border-white/70 bg-white/50 px-3.5 py-2 text-[13px] font-semibold transition-colors disabled:opacity-50"
                   >

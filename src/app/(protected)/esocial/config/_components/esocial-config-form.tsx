@@ -181,6 +181,20 @@ export function EsocialConfigForm({
                     </button>
                   ))}
                 </div>
+                {/* Revisão F9: nenhum ambiente transmite (sem certificado nem webservice). */}
+                {environment === "production" ? (
+                  <p
+                    role="alert"
+                    className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"
+                  >
+                    Produção selecionada, mas não há transmissão ao eSocial contratada:
+                    nenhum evento é enviado ao governo. A escolha só fica registrada.
+                  </p>
+                ) : null}
+                <p role="note" className="text-text-subtle mt-2 text-xs">
+                  Não há transmissão ao eSocial contratada: o ambiente escolhido só fica
+                  registrado, e os eventos saem apenas como XML de rascunho.
+                </p>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
