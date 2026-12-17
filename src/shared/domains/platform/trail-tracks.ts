@@ -254,6 +254,10 @@ export type CompanyTrailCounts = {
   medRiskEntries: number;
   /** Riscos validados nas fontes não substituídas. */
   medRisksValidated: number;
+  /** 1 quando a empresa tem autorizador de riscos indicado (`company_risk_authorizers`). */
+  medRiskAuthorizer: number;
+  /** Autorizações profissionais ativas para validar riscos (`professional_risk_authorizations`). */
+  medRiskProfessionals: number;
   /** Declarações formais de inexistência de riscos nas fontes não substituídas. */
   medRiskAbsences: number;
   /** Planos de exames em rascunho ou aprovados. */
@@ -668,6 +672,9 @@ export const ANALYTICAL_REPORT_NOT_YET_REASON =
 const companyPath = (path: string) => (companyId?: string) =>
   `/companies/${encodeURIComponent(companyId ?? "")}${path}`;
 
+const companyRiskAuthorizationsHref = (companyId?: string) =>
+  `/risk-authorizations/${encodeURIComponent(companyId ?? "")}`;
+
 type MedicineStepInput = Omit<TrackStepDef, "track" | "area" | "facts"> & {
   facts?: readonly string[];
 };
@@ -711,6 +718,9 @@ function pcmsoStep(
  */
 export function medicineTrackDefs(facts: TrailFacts): TrackStepDef[] {
   const overlap = count(facts, "medCoordinatorsInForce") > 1;
+  // Sem indicação, quem age é o administrador (ou o representante da empresa-cliente, que não é
+  // staff); indicado o autorizador, é ele quem concede a autorização profissional.
+  const appointed = count(facts, "medRiskAuthorizer") > 0;
   return [
     MEDICINE_ENABLE,
     medStep({
@@ -784,13 +794,26 @@ export function medicineTrackDefs(facts: TrailFacts): TrackStepDef[] {
       doneWhen: has("medRiskSources"),
     }),
     medStep({
+      key: "med.risk_authorizer",
+      group: "essential",
+      title: "Indicar quem autoriza a validação de riscos",
+      description: appointed
+        ? "O autorizador indicado concede a autorização profissional a quem valida os riscos da empresa."
+        : "O administrador do escritório (ou o representante da empresa) indica o autorizador de riscos, que depois concede a autorização profissional a quem valida.",
+      actor: appointed ? "risk_authorizer" : "owner",
+      dependsOn: ["med.enable"],
+      href: companyRiskAuthorizationsHref,
+      ctaLabel: "Indicar autorizador",
+      doneWhen: has("medRiskProfessionals"),
+    }),
+    medStep({
       key: "med.risks_validated",
       group: "essential",
       title: "Validar os riscos dos GES para a Medicina",
       description:
         "O profissional autorizado pela empresa valida os riscos da fonte vigente, ou declara formalmente a inexistência de riscos. Risco pendente não entra no PCMSO.",
       actor: "risk_authorizer",
-      dependsOn: ["med.risk_source"],
+      dependsOn: ["med.risk_source", "med.risk_authorizer"],
       href: companyPath("/medical-risks"),
       ctaLabel: "Abrir riscos",
       appliesWhen: (f) =>

@@ -359,6 +359,8 @@ describe("Medicina (F8 · M1)", () => {
     medRiskSources: 1,
     medRiskEntries: 3,
     medRisksValidated: 2,
+    medRiskAuthorizer: 1,
+    medRiskProfessionals: 1,
     medPlansPrepared: 1,
     medPlansApproved: 1,
     medCriteriaMissing: 0,
@@ -377,6 +379,7 @@ describe("Medicina (F8 · M1)", () => {
     "med.coordinator_account",
     "med.coordinator_identity",
     "med.risk_source",
+    "med.risk_authorizer",
     "med.risks_validated",
     "med.pcmso_texts",
     "med.exam_plan_draft",
@@ -428,6 +431,7 @@ describe("Medicina (F8 · M1)", () => {
     expect(status["med.doctors"]).toBe("todo");
     expect(status["med.coordinator"]).toBe("blocked");
     expect(status["med.risk_source"]).toBe("todo");
+    expect(status["med.risk_authorizer"]).toBe("todo");
     expect(status["med.first_exam"]).toBe("todo");
     // Relatório analítico só depois de 12 meses do primeiro PCMSO assinado.
     expect(status["med.analytical_report"]).toBe("not_applicable");
@@ -493,11 +497,15 @@ describe("Medicina (F8 · M1)", () => {
         medRiskSources: 1,
         medRisksValidated: 1,
         medRiskEntries: 1,
+        medRiskAuthorizer: 1,
+        medRiskProfessionals: 1,
         medSignedOver12Months: 1,
         pcmsoExempt: 1,
       }),
     );
     const status = statusOf(medicine);
+    // A validação de riscos sustenta a própria dispensa: indicação e validação seguem exigidas.
+    expect(status["med.risk_authorizer"]).toBe("done");
     for (const key of PCMSO_ONLY)
       expect([key, status[key]]).toEqual([key, "not_applicable"]);
     expect(step(medicine, "med.pcmso_signed")?.reason).toMatch(/NR-01 1\.8\.6/);
@@ -566,6 +574,43 @@ describe("Medicina (F8 · M1)", () => {
     });
   });
 
+  it("autorizador de riscos: o administrador indica (CTA para a tela existente); depois, aguarda o autorizador", () => {
+    const base = { medicineEnabled: 1, medRiskSources: 1, medRiskEntries: 1 };
+    const owner = tracks(facts(base)).medicine;
+    expect(step(owner, "med.risk_authorizer")).toMatchObject({
+      status: "todo",
+      actor: "owner",
+      cta: { href: `/risk-authorizations/${A}` },
+    });
+    // Sem autorizador, validar riscos fica bloqueado pela indicação (nunca "aguardando" sem saída).
+    expect(step(owner, "med.risks_validated")).toMatchObject({
+      status: "blocked",
+      blockedBy: ["med.risk_authorizer"],
+    });
+    expect(
+      step(tracks(facts(base), COLLABORATOR).medicine, "med.risk_authorizer"),
+    ).toMatchObject({
+      status: "waiting",
+      waitingFor: "owner",
+      cta: null,
+    });
+    // Indicado, sem autorização profissional ativa: quem age é o autorizador indicado.
+    const appointed = tracks(facts({ ...base, medRiskAuthorizer: 1 })).medicine;
+    expect(step(appointed, "med.risk_authorizer")).toMatchObject({
+      status: "waiting",
+      waitingFor: "risk_authorizer",
+      cta: null,
+    });
+    const authorized = tracks(
+      facts({ ...base, medRiskAuthorizer: 1, medRiskProfessionals: 1 }),
+    ).medicine;
+    expect(step(authorized, "med.risk_authorizer")?.status).toBe("done");
+    expect(step(authorized, "med.risks_validated")).toMatchObject({
+      status: "waiting",
+      waitingFor: "risk_authorizer",
+    });
+  });
+
   it("o coordenador (conta vinculada) age nas etapas dele; a equipe aguarda", () => {
     const f = facts({ ...MED_DONE, medPlansApproved: 0 });
     const coordinator: TrailViewer = { ...COLLABORATOR, coordinatorOf: [A] };
@@ -597,7 +642,9 @@ describe("Medicina (F8 · M1)", () => {
     const { medicine } = tracks(facts({ medicineEnabled: 1 }));
     for (const s of medicine.steps.filter((x) => x.cta)) {
       expect(s.cta!.href).toMatch(
-        new RegExp(`^/(companies/${A}|medicos|health-exams\\?companyId=${A})`),
+        new RegExp(
+          `^/(companies/${A}|medicos|health-exams\\?companyId=${A}|risk-authorizations/${A}$)`,
+        ),
       );
     }
   });

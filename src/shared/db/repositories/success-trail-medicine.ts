@@ -67,6 +67,8 @@ type AggregateRow = {
   | "medRiskEntries"
   | "medRisksValidated"
   | "medRiskAbsences"
+  | "medRiskAuthorizer"
+  | "medRiskProfessionals"
   | "medPlansPrepared"
   | "medPlansApproved"
   | "medActionCycles"
@@ -128,6 +130,12 @@ function aggregate(sp: FactTx, orgId: string, ids: readonly string[]) {
         join public.medical_risk_sources s on s.id = d.source_id and s.org_id = d.org_id
         where d.org_id = co.org_id and d.company_id = co.id and ${liveSource("s")}
       ) as "medRiskAbsences",
+      (select count(*)::int from public.company_risk_authorizers ra
+        where ra.org_id = co.org_id and ra.company_id = co.id and ra.user_id is not null
+      ) as "medRiskAuthorizer",
+      (select count(*)::int from public.professional_risk_authorizations pa
+        where pa.org_id = co.org_id and pa.company_id = co.id and pa.active = true
+      ) as "medRiskProfessionals",
       (select count(*)::int from public.medical_exam_plans p
         where p.org_id = co.org_id and p.company_id = co.id and p.status in ('draft', 'approved')
       ) as "medPlansPrepared",
