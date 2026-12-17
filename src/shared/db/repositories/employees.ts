@@ -208,19 +208,29 @@ export async function searchEmployeeOptions(
         fullName: employees.fullName,
         registration: employees.registration,
         jobRoleTitle: jobRoles.title,
+        companyName: companies.razaoSocial,
       })
       .from(employees)
       .leftJoin(
         jobRoles,
         and(eq(jobRoles.id, employees.jobRoleId), eq(jobRoles.orgId, orgId)),
       )
+      .leftJoin(
+        companies,
+        and(eq(companies.id, employees.companyId), eq(companies.orgId, orgId)),
+      )
       .where(and(...filters))
       .orderBy(asc(employees.fullName), asc(employees.id))
       .limit(SELECT_OPTIONS_LIMIT + 1),
   );
+  // Sem empresa no contexto, o rótulo leva a empresa ("Nome — Empresa") para distinguir
+  // homônimos (revisão P3). Nunca o CPF.
   return toOptionsPage(rows, (row) => ({
     value: row.id,
-    label: row.fullName,
+    label:
+      !query.companyId && row.companyName
+        ? `${row.fullName} — ${row.companyName}`
+        : row.fullName,
     description: joinDescription(
       row.registration ? `Matrícula ${row.registration}` : null,
       row.jobRoleTitle,

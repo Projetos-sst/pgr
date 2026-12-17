@@ -2,6 +2,8 @@ import "server-only";
 
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 
+import { dateInSaoPaulo } from "@/shared/dates";
+
 import {
   SELECT_OPTIONS_LIMIT,
   containsPattern,
@@ -227,7 +229,8 @@ export async function searchIncidentOptions(
   );
   return toOptionsPage(rows, (row) => ({
     value: row.id,
-    label: `${formatIncidentNumber(row.number)} · ${accidentTypeLabel(row.type)} — ${row.occurredAt.toISOString().slice(0, 10)}`,
+    // Data no fuso do negócio: às 22h em SP o UTC já está no dia seguinte.
+    label: `${formatIncidentNumber(row.number)} · ${accidentTypeLabel(row.type)} — ${dateInSaoPaulo(row.occurredAt) ?? "—"}`,
     description: joinDescription(row.companyName, row.location),
   }));
 }

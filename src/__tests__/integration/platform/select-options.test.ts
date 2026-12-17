@@ -108,7 +108,7 @@ function restRequest(path: string, user: string, role: string, tenant = "org_a")
     // nem no rótulo; só nº, tipo, data, empresa, local e área.
     await admin`insert into accidents (id, org_id, number, company_id, employee_id,
         occurred_at, type, category, severity, location, responsible_area, description) values
-      (${INCIDENT_A}, 'org_a', 7, ${I.companyA}, ${I.employeeA}, '2026-03-10T12:00:00Z',
+      (${INCIDENT_A}, 'org_a', 7, ${I.companyA}, ${I.employeeA}, '2026-03-11T01:00:00Z',
         'typical', 'with_leave', 'minor', 'Galpão 50%', 'Manutenção', 'Fratura exposta'),
       (${INCIDENT_A2}, 'org_a', 8, ${X.companyA2}, null, '2026-04-02T12:00:00Z',
         'commute', 'without_leave', 'no_injury', 'Portaria', null, null),
@@ -209,23 +209,26 @@ function restRequest(path: string, user: string, role: string, tenant = "org_a")
     expect(page.items).toHaveLength(20);
     expect(page.hasMore).toBe(true);
     expect(page.items[0]).toEqual(
-      expect.objectContaining({ label: "Lote 01", description: "Matrícula M1" }),
+      // Sem empresa no contexto, o rótulo leva a empresa (homônimos; revisão P3). Nunca o CPF.
+      expect.objectContaining({ label: "Lote 01 — A Ltda", description: "Matrícula M1" }),
     );
     expect(labels(page)).toEqual([...labels(page)].sort());
     const narrowed = await as(OWNER, () => searchEmployeeOptionsAction({ q: "Lote 2" }));
-    expect(labels(narrowed)).toEqual([
-      "Lote 20",
-      "Lote 21",
-      "Lote 22",
-      "Lote 23",
-      "Lote 24",
-      "Lote 25",
-    ]);
+    expect(labels(narrowed)).toEqual(
+      ["Lote 20", "Lote 21", "Lote 22", "Lote 23", "Lote 24", "Lote 25"].map(
+        (name) => `${name} — A Ltda`,
+      ),
+    );
     expect(narrowed.hasMore).toBe(false);
     const byRegistration = await as(OWNER, () =>
       searchEmployeeOptionsAction({ q: "M25" }),
     );
-    expect(labels(byRegistration)).toEqual(["Lote 25"]);
+    expect(labels(byRegistration)).toEqual(["Lote 25 — A Ltda"]);
+    // Restrito a uma empresa, o nome basta.
+    const inCompany = await as(OWNER, () =>
+      searchEmployeeOptionsAction({ q: "M25", companyId: I.companyA }),
+    );
+    expect(labels(inCompany)).toEqual(["Lote 25"]);
   });
 
   it("sigilo: o seletor de funcionário mostra nome, matrícula e função; nunca o CPF", async () => {
@@ -265,6 +268,7 @@ function restRequest(path: string, user: string, role: string, tenant = "org_a")
     ]);
     expect(all.items[1]).toEqual({
       value: INCIDENT_A,
+      // 22h de 10/03 em São Paulo = 01h de 11/03 em UTC: a data do rótulo é a de SP.
       label: "INC-0007 · Típico — 2026-03-10",
       description: "A Ltda · Galpão 50%",
     });
@@ -347,6 +351,11 @@ function restRequest(path: string, user: string, role: string, tenant = "org_a")
     expect(invalid.status).toBe(422);
     const client = await gesRoute(restRequest("ges?q=", X.representative, "client"));
     expect(client.status).toBe(403);
+    // Incidente é dado de saúde (P0): o modo seletor também barra `client`.
+    const clientIncidents = await incidentsRoute(
+      restRequest("incidents?q=", X.representative, "client"),
+    );
+    expect(clientIncidents.status).toBe(403);
     const foreign = await gesRoute(
       restRequest(`ges?q=&id=${I.gesA}`, "select-owner-b", "owner", "org_b"),
     );
