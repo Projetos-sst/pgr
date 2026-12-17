@@ -20650,6 +20650,32 @@
           }
         },
         {
+          "name": "PDF do termo",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/custody-transfers/{{custodyTransferId}}/pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "custody-transfers", "{{custodyTransferId}}", "pdf"]
+            },
+            "description": "PDF do termo (application/pdf, anexo termo-transferencia-prontuarios-{data}-{id8}.pdf): partes, data, contagens com o SHA-256 do inventário e situação com os eventos (rótulo e data). Sem lista nominal, notas dos eventos ou dado clínico. client → 403; outro tenant → 404; Gotenberg fora → 503. Use \"Send and Download\". NOB-110 §13."
+          }
+        },
+        {
           "name": "Aceitar (sucessor)",
           "request": {
             "method": "POST",
