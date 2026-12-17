@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { getEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
@@ -81,7 +83,7 @@ export default async function EmployeeDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const { id } = await params;
   const employeeResult = await getEmployeeAction(id);
   if (!employeeResult.ok) notFound();
@@ -117,6 +119,10 @@ export default async function EmployeeDetailPage({
     : moduleIsEnabled(moduleResult.data.modules, "medicine")
       ? "enabled"
       : "disabled";
+  // §10: o CTA de exame só aparece para quem escreve na Medicina; o escopo só é lido quando a
+  // seção é exibida (Medicina habilitada na empresa).
+  const canRegisterExam =
+    medicineState === "enabled" && (await canPerform(ctx, createInArea("health")));
 
   // Afastamentos (NOB-139): só com Medicina habilitada na empresa; sem dado clínico.
   const absencesResult =
@@ -411,6 +417,7 @@ export default async function EmployeeDetailPage({
         exams={healthExamsResult}
         today={todayInSaoPaulo()}
         dismissal={dismissal}
+        canRegisterExam={canRegisterExam}
       />
 
       {guardResult ? (
