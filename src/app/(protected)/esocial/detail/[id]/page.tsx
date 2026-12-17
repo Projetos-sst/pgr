@@ -27,6 +27,19 @@ export default async function EsocialDetalhePage({
         description={`Status: ${eventStatusLabel(event.status)}`}
       />
 
+      {event.stale ? (
+        <div role="alert" className="glass-card border border-amber-500/40 p-4 text-sm">
+          <p className="font-medium">
+            Rascunho desatualizado — gere o S-2220 novamente a partir do ASO assinado.
+          </p>
+          <ul className="mt-2 list-disc pl-5">
+            {event.staleReasons.map((r) => (
+              <li key={r.code}>{r.message}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
       {event.governmentResponse ? (
         <div className="glass-card p-4 text-sm">
           <span className="font-medium">Retorno do governo: </span>

@@ -15,6 +15,12 @@ import { workUnits, type WorkUnit } from "../schema/work-units";
 import { companies } from "../schema/companies";
 import { ges } from "../schema/ges";
 import { auditedTenantWrite } from "./audited-write";
+import {
+  assertWorkUnitWithoutImmunizationRecordsTx,
+  isRestrictFkViolation,
+  workUnitImmunizationDependentsTx,
+} from "./immunization-guard";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 
 export type ListWorkUnitsParams = PageParams & {
   companyId?: string;
@@ -150,26 +156,45 @@ export async function updateWorkUnit(
 }
 
 export async function deleteWorkUnit(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, "pgr.work_units.write_rejected", () =>
-    withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(workUnits)
-        .where(and(eq(workUnits.orgId, orgId), eq(workUnits.id, id)))
-        .returning({ id: workUnits.id });
-      return rows.length > 0;
-    }),
-  );
+  return auditedTenantWrite(orgId, "pgr.work_units.write_rejected", async () => {
+    try {
+      return await withOrg(orgId, async (tx) => {
+        // NOB-110 (F6c2): registros de imunização dos lotados nos GES da unidade barram.
+        await assertWorkUnitWithoutImmunizationRecordsTx(tx, orgId, id);
+        const rows = await tx
+          .delete(workUnits)
+          .where(and(eq(workUnits.orgId, orgId), eq(workUnits.id, id)))
+          .returning({ id: workUnits.id });
+        return rows.length > 0;
+      });
+    } catch (error) {
+      // FK RESTRICT na cadeia (ex.: máquina instalada) → em uso (409), não "referência
+      // inexistente" (422).
+      if (isRestrictFkViolation(error))
+        throw new EntityInUseError(
+          "A unidade tem registros vinculados que impedem a exclusão.",
+        );
+      throw error;
+    }
+  });
 }
+
+export type WorkUnitDependents = {
+  ges: number;
+  immunizationRecords: number;
+  /** 1 quando a Medicina está desligada na empresa: registros de saúde podem não aparecer. */
+  healthRecordsMayBeHidden: number;
+};
 
 export async function countWorkUnitDependents(
   orgId: string,
   id: string,
-): Promise<{ ges: number }> {
+): Promise<WorkUnitDependents> {
   return withOrg(orgId, async (tx) => {
     const [{ total }] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(ges)
       .where(and(eq(ges.orgId, orgId), eq(ges.workUnitId, id)));
-    return { ges: total };
+    return { ges: total, ...(await workUnitImmunizationDependentsTx(tx, orgId, id)) };
   });
 }

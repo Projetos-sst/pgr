@@ -21,6 +21,8 @@ import {
   type CompanyModule,
 } from "@/shared/domains/platform/company-modules";
 import { companyModuleScope } from "../schema/module-policy";
+import { currentActor } from "../session-actor";
+import { recordSystemComparisonsTx } from "./employee-assignment-changes";
 
 export type ListEmployeesParams = PageParams & {
   module?: CompanyModule;
@@ -204,14 +206,25 @@ export async function createEmployee(
   );
 }
 
+/**
+ * Atualiza o funcionário. NOB-110 (F6a, lacuna 5): a troca de GES, função ou empresa entra no
+ * histórico de lotação pelo gatilho do banco, com a data da mudança `assignmentEffectiveOn` (não
+ * futura; sem ela, hoje). Na mesma transação, a comparação de riscos do sistema é gravada quando a
+ * empresa tem o módulo de Medicina. Nada bloqueia o RH (D5.6).
+ */
 export async function updateEmployee(
   orgId: string,
   id: string,
   input: EmployeeValues,
+  options: { assignmentEffectiveOn?: string } = {},
 ): Promise<Employee | null> {
   return auditedTenantWrite(orgId, "pgr.employees.write_rejected", () =>
     withOrg(orgId, async (tx) => {
       await assertReferences(tx, orgId, input);
+      if (options.assignmentEffectiveOn)
+        await tx.execute(
+          sql`select set_config('app.assignment_effective_on', ${options.assignmentEffectiveOn}, true)`,
+        );
       const [row] = await tx
         .update(employees)
         .set({
@@ -221,10 +234,15 @@ export async function updateEmployee(
         })
         .where(and(eq(employees.orgId, orgId), eq(employees.id, id)))
         .returning();
+      if (row) await recordSystemComparisonsTx(tx, orgId, row.id, currentActor());
       return row ?? null;
     }),
   );
 }
+
+/** Mensagem genérica: não revela qual registro de saúde existe (NOB-110, F2a). */
+export const EMPLOYEE_WITH_HEALTH_HISTORY_MESSAGE =
+  "Funcionário com histórico de saúde registrado (exames, prontuário, afastamentos ou restrição) não é excluído: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação para desligado.";
 
 export async function deleteEmployee(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.employees.write_rejected", async () => {
@@ -233,7 +251,7 @@ export async function deleteEmployee(orgId: string, id: string): Promise<boolean
         // Prévias de ASO são histórico médico (NR-7 7.6.1.1): o funcionário não é apagado com elas.
         if (await hasAsoDocumentsTx(tx, orgId, { employeeId: id }))
           throw new EntityInUseError(
-            "Funcionário com prévia de ASO arquivada não pode ser excluído; altere a situação para desligado.",
+            "Funcionário com prévia de ASO arquivada, ASO assinado, dispensa médica ou aproveitamento de exame complementar não pode ser excluído; altere a situação para desligado.",
           );
         const rows = await tx
           .delete(employees)
@@ -242,11 +260,10 @@ export async function deleteEmployee(orgId: string, id: string): Promise<boolean
         return rows.length > 0;
       });
     } catch (error) {
-      // Prontuário e comunicação de restrição (NOB-155) barram a cascata pela FK RESTRICT.
+      // Exames, prontuário, afastamentos e comunicação de restrição barram a cascata pela FK
+      // RESTRICT (NOB-155; NOB-110 F2a, 0108).
       if (isClinicalHistoryFkViolation(error))
-        throw new EntityInUseError(
-          "Funcionário com histórico médico registrado (prontuário ou restrição) não pode ser excluído; altere a situação para desligado.",
-        );
+        throw new EntityInUseError(EMPLOYEE_WITH_HEALTH_HISTORY_MESSAGE);
       throw error;
     }
   });

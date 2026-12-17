@@ -33,7 +33,30 @@ const newTables = [
   "employee_absence_events",
   "employee_absence_clinical_notes",
   "absence_clinical_access_events",
+  "employee_chronic_conditions",
+  "employee_chronic_condition_events",
+  "medical_exam_plan_critical_activities",
+  "health_exam_specific_aptitudes",
+  "health_exam_specific_aptitude_events",
+  "fatigue_programs",
+  "fatigue_questionnaire_versions",
+  "fatigue_questions",
+  "fatigue_checkins",
+  "fatigue_checkin_answers",
 ];
+/**
+ * Tabelas novas com DELETE por desenho, restrito pela RLS (NOB-110): retirar atividade crítica do
+ * RASCUNHO do plano (coordenadora) e retirar aptidão específica do exame (só o examinador).
+ * NOB-142: rascunho do questionário de fadiga e suas perguntas (só o coordenador; publicada não).
+ */
+const deletableTables = new Set([
+  "medical_exam_plan_critical_activities",
+  "health_exam_specific_aptitudes",
+  "fatigue_questionnaire_versions",
+  "fatigue_questions",
+]);
+/** Histórico só de inclusão gravado por gatilho (NOB-110): o app_runtime só lê. */
+const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
 
 (enabled ? describe : describe.skip)(
   "PGR integration official Drizzle migration chain",
@@ -90,8 +113,8 @@ const newTables = [
           has_table_privilege('app_runtime',${`public.${table}`},'DELETE') as deletable`;
         expect(privileges).toEqual({
           readable: true,
-          insertable: true,
-          deletable: false,
+          insertable: !readOnlyTables.has(table),
+          deletable: deletableTables.has(table),
         });
         const [{ count }] =
           await db`select count(*)::int as count from pg_policies where schemaname='public' and tablename=${table}`;
@@ -152,9 +175,19 @@ const newTables = [
               "company_origin_confirmed_by",
               "company_origin_confirmed_at",
               "company_origin_note",
+              // NOB-110 (0097): modalidade do exame clínico; legado fica NULL (nada é presumido)
+              // e o ASO bloqueia até a equipe informar.
+              "clinical_exam_modality",
+              // NOB-110 (0108): anulação auditada no lugar de DELETE; legado fica sem anulação.
+              "annulled_at",
+              "annulled_by",
+              "annulment_reason",
             ],
             // NOB-111 (0079): proveniência do PGR externo; legado fica vazio, nada é presumido.
             medical_risk_sources: ["document_date", "prepared_by", "review_due_on"],
+            // NOB-110 (F6c1, 0120): inscrição da empresa (CNPJ ou CAEPF); legado fica `cnpj`, sem
+            // CAEPF nem CPF do empregador (nada é presumido). Conferido à parte abaixo.
+            companies: ["registration_type", "caepf", "employer_cpf"],
           };
           const read = async () => {
             const records: Record<string, unknown> = {};
@@ -177,6 +210,9 @@ const newTables = [
           await assertFinal(db);
           expect(await read()).toEqual(before);
           expect(
+            await db`select count(*)::int as n from companies where registration_type <> 'cnpj' or caepf is not null or employer_cpf is not null`,
+          ).toEqual([{ n: 0 }]);
+          expect(
             await db`select count(*)::int as n from medical_risk_sources where document_date is not null or prepared_by is not null or review_due_on is not null`,
           ).toEqual([{ n: 0 }]);
           // NOB-152 (MED-07): exames antigos ficam sem empresa de origem (não comprovada); nada é
@@ -185,6 +221,10 @@ const newTables = [
             await db`select count(*) filter (where company_id is null and company_origin is null)::int as unverified, count(*)::int as total from health_exams`;
           expect(total).toBeGreaterThan(0);
           expect(unverified).toBe(total);
+          // NOB-110 (0108): nenhum exame antigo fica anulado pelo upgrade.
+          expect(
+            await db`select count(*)::int as n from health_exams where annulled_at is not null or annulled_by is not null or annulment_reason is not null`,
+          ).toEqual([{ n: 0 }]);
           // NOB-155: cada observação antiga está no prontuário do mesmo exame e tenant, sem perda,
           // sem autoria presumida, com a data da última alteração do exame; o campo antigo ficou vazio.
           expect(notesBefore.length).toBeGreaterThan(0);

@@ -225,6 +225,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         examType: "periodic",
         performedAt: "2026-10-20",
         aptitude: "fit",
+        clinicalExamModality: "in_person",
       });
       const codes = async () =>
         (await getAsoReadiness(staff, exam.id)).items
@@ -372,6 +373,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
           examType: "periodic",
           performedAt: "2026-10-20",
           aptitude: "fit",
+          clinicalExamModality: "in_person",
         });
         examId = exam.id;
       });

@@ -1,7 +1,7 @@
 /**
  * Integração da camada REST /api/v1/health-exams contra Postgres efêmero, via
  * bypass dev — espelho do rest-epi-catalog. Cobre verbos, filtro por tipo, busca
- * por rótulo de exame, cross-tenant 404, papel client 403 e ciclo delete.
+ * por rótulo de exame, cross-tenant 404, papel client 403 e DELETE recusado (409, F2a).
  */
 import type postgres from "postgres";
 import { NextRequest } from "next/server";
@@ -57,6 +57,7 @@ const VALID_INPUT = {
   performedAt: "2026-01-14",
   validUntil: "2027-01-14",
   aptitude: "fit",
+  clinicalExamModality: "in_person",
 };
 
 (shouldRun ? describe : describe.skip)("REST /api/v1/health-exams", () => {
@@ -153,7 +154,9 @@ const VALID_INPUT = {
     expect(res.status).toBe(404);
   });
 
-  it("PUT atualiza no tenant (200) e DELETE remove (204 → 404)", async () => {
+  // NOB-110 (F2a, D2.8): o exame é prontuário (NR-7 7.6.1); o DELETE continua existindo para não
+  // quebrar clientes, mas é sempre 409 IN_USE (antes: 204 e o exame sumia). A correção é a anulação.
+  it("PUT atualiza no tenant (200) e DELETE é recusado (409 IN_USE), o exame fica", async () => {
     const created = await POST(
       req({ method: "POST", body: JSON.stringify(VALID_INPUT) }),
     );
@@ -173,11 +176,12 @@ const VALID_INPUT = {
     const del = await DELETE_ID(req({ method: "DELETE" }), {
       params: Promise.resolve({ id }),
     });
-    expect(del.status).toBe(204);
+    expect(del.status).toBe(409);
+    expect((await del.json()).error.code).toBe("IN_USE");
 
-    const gone = await GET_ID(req({ method: "GET" }), {
+    const kept = await GET_ID(req({ method: "GET" }), {
       params: Promise.resolve({ id }),
     });
-    expect(gone.status).toBe(404);
+    expect(kept.status).toBe(200);
   });
 });

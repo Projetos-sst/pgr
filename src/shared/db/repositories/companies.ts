@@ -7,6 +7,7 @@ import type {
   CompanyListItem,
   CompanyStatus,
 } from "@/shared/domains/pgr/companies";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import { withOrg } from "../with-org";
@@ -16,6 +17,10 @@ import { ges } from "../schema/ges";
 import { jobRoles } from "../schema/job-roles";
 import { employees } from "../schema/employees";
 import { auditedTenantWrite } from "./audited-write";
+import {
+  isClinicalHistoryFkViolation,
+  isImmunizationRecordFkViolation,
+} from "./clinical-records";
 import {
   companyModuleSchema,
   type CompanyModule,
@@ -36,9 +41,26 @@ export type CompanyDependents = {
   employees: number;
 };
 
-function toCompanyColumns(input: CompanyValues) {
+/**
+ * Inscrição (NOB-110 F6c1): com o tipo informado, grava tipo, CAEPF e CPF do empregador (este só
+ * com CAEPF). Sem o tipo: na criação, CNPJ; na edição, nada muda (mantém a inscrição atual).
+ */
+function registrationColumns(input: CompanyValues, mode: "create" | "update") {
+  if (input.registrationType === undefined)
+    return mode === "create"
+      ? { registrationType: "cnpj" as const, caepf: null, employerCpf: null }
+      : {};
+  return {
+    registrationType: input.registrationType,
+    caepf: input.caepf ?? null,
+    employerCpf: input.registrationType === "caepf" ? (input.employerCpf ?? null) : null,
+  };
+}
+
+function toCompanyColumns(input: CompanyValues, mode: "create" | "update") {
   return {
     cnpj: input.cnpj ?? null,
+    ...registrationColumns(input, mode),
     razaoSocial: input.razaoSocial,
     nomeFantasia: input.nomeFantasia ?? null,
     phone: input.phone ?? null,
@@ -72,7 +94,13 @@ export async function listCompanies(
     filters.push(companyModuleScope(companies.orgId, companies.id, selectedModule));
   if (search) {
     const term = `%${search}%`;
-    filters.push(or(ilike(companies.razaoSocial, term), ilike(companies.cnpj, term))!);
+    filters.push(
+      or(
+        ilike(companies.razaoSocial, term),
+        ilike(companies.cnpj, term),
+        ilike(companies.caepf, term),
+      )!,
+    );
   }
   if (params.state) filters.push(eq(companies.state, params.state));
   if (params.status) filters.push(eq(companies.status, params.status));
@@ -99,6 +127,8 @@ export async function listCompanies(
         pgrEnabled: companyModuleScope(companies.orgId, companies.id, "pgr"),
         medicineEnabled: companyModuleScope(companies.orgId, companies.id, "medicine"),
         cnpj: companies.cnpj,
+        registrationType: companies.registrationType,
+        caepf: companies.caepf,
         city: companies.city,
         state: companies.state,
         status: companies.status,
@@ -180,7 +210,7 @@ export async function createCompany(
     withOrg(orgId, async (tx) => {
       const [row] = await tx
         .insert(companies)
-        .values({ orgId, ...toCompanyColumns(input) })
+        .values({ orgId, ...toCompanyColumns(input, "create") })
         .returning();
       return row;
     }),
@@ -196,7 +226,7 @@ export async function updateCompany(
     withOrg(orgId, async (tx) => {
       const [row] = await tx
         .update(companies)
-        .set({ ...toCompanyColumns(input), updatedAt: new Date() })
+        .set({ ...toCompanyColumns(input, "update"), updatedAt: new Date() })
         .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
         .returning();
       return row ?? null;
@@ -204,16 +234,34 @@ export async function updateCompany(
   );
 }
 
+/** Mensagem genérica: não revela qual registro de saúde existe (NOB-110, F2a). */
+export const COMPANY_WITH_HEALTH_HISTORY_MESSAGE =
+  "Empresa com histórico de saúde registrado (exames, ASO, afastamentos, acidentes ou prontuário) não é excluída: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação da empresa para inativa.";
+
+/** NOB-110 (F6c2): registros de imunização (dado de saúde) barram a cascata da empresa. */
+export const COMPANY_WITH_IMMUNIZATION_RECORDS_MESSAGE =
+  "Empresa com registros de imunização de trabalhadores (dado de saúde) não é excluída: os registros ficam sob guarda (NR-7 7.6.1.1). Altere a situação da empresa para inativa.";
+
 export async function deleteCompany(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, "pgr.companies.write_rejected", () =>
-    withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(companies)
-        .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
-        .returning({ id: companies.id });
-      return rows.length > 0;
-    }),
-  );
+  return auditedTenantWrite(orgId, "pgr.companies.write_rejected", async () => {
+    try {
+      return await withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .delete(companies)
+          .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
+          .returning({ id: companies.id });
+        return rows.length > 0;
+      });
+    } catch (error) {
+      // Histórico de saúde (exames, ASO, afastamentos, acidentes, prontuário...) barra a cascata
+      // pela FK RESTRICT (NR-7 7.6.1.1; 0108).
+      if (isImmunizationRecordFkViolation(error))
+        throw new EntityInUseError(COMPANY_WITH_IMMUNIZATION_RECORDS_MESSAGE);
+      if (isClinicalHistoryFkViolation(error))
+        throw new EntityInUseError(COMPANY_WITH_HEALTH_HISTORY_MESSAGE);
+      throw error;
+    }
+  });
 }
 
 export async function countCompanyDependents(

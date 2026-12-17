@@ -9,6 +9,7 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/esocial-events";
 import { buildEsocialXml } from "@/shared/domains/esocial/builders";
 
@@ -22,6 +23,13 @@ const shouldRun = !!APP_RUNTIME_URL && !!ADMIN_URL;
 const EMPLOYEE_A = "11111111-1111-1111-1111-1111111111a4";
 const EMPLOYEE_B = "22222222-2222-2222-2222-2222222222b4";
 const RISK_A = "11111111-1111-1111-1111-1111111111d1";
+/** O lote recebe o contexto da sessão (NOB-110, C-08: a regra do S-2220 usa ator e tenant). */
+const ctxA: TenantContext = {
+  tenantId: "org_a",
+  userId: "owner",
+  role: "owner",
+  plan: "free",
+};
 
 async function seedEvent(status: "pending" | "draft" = "pending"): Promise<string> {
   const payload = buildEsocialXml("S-2210", {
@@ -83,7 +91,7 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
     const a = await seedEvent();
     const b = await seedEvent();
 
-    const result = await repo.sendBatch("org_a", [a, b]);
+    const result = await repo.sendBatch(ctxA, [a, b]);
     expect(result!.count).toBe(2);
     expect(result!.protocolNumber).toMatch(/^PROT-/);
     const evA = await repo.getEvent("org_a", a);
@@ -91,7 +99,7 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
     expect(evA!.batchId).toBe(result!.batchId);
 
     // reenviar os mesmos (agora sent) → nenhum elegível
-    expect(await repo.sendBatch("org_a", [a, b])).toBeNull();
+    expect(await repo.sendBatch(ctxA, [a, b])).toBeNull();
 
     // consulta retorno → aceitos
     const ret = await repo.queryBatchReturn("org_a", result!.batchId);
@@ -111,7 +119,7 @@ async function seedEvent(status: "pending" | "draft" = "pending"): Promise<strin
       payload: otherPayload,
     });
     // org_a tenta enviar incluindo o evento de org_b → só o próprio entra
-    const result = await repo.sendBatch("org_a", [mine, other.id]);
+    const result = await repo.sendBatch(ctxA, [mine, other.id]);
     expect(result!.count).toBe(1);
     // o evento de org_b permanece pending
     expect((await repo.getEvent("org_b", other.id))!.status).toBe("pending");

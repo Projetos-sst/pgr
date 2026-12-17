@@ -3,7 +3,14 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate, formatInstantDateTime } from "@/shared/dates";
+import { clinicLocation } from "@/shared/domains/medicine/clinics";
+import { examTypesLabel, itemScheduleProblem } from "@/shared/domains/medicine/exam-plan";
 import { getProcedure } from "@/shared/domains/medicine/procedure-catalog";
+import {
+  CRITICAL_ACTIVITY_HINT_MESSAGE,
+  getSpecificActivity,
+} from "@/shared/domains/medicine/specific-aptitudes";
+import { listClinicOptionsAction } from "@/shared/server/actions/medicine/clinics";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import {
   getExamPlanAction,
@@ -12,10 +19,14 @@ import {
 
 import { PageHeader } from "../../../_ui/list";
 import {
+  AddCriticalActivityForm,
+  CopyPreviousCriticalActivitiesButton,
   AddItemForm,
   ApproveForm,
   CreateDraftButton,
   ItemDecisionForm,
+  RemoveCriticalActivityButton,
+  WithdrawPreviousCriticalActivityForm,
 } from "./plan-controls";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +67,13 @@ export default async function ExamPlanPage({
   const detail = current ? await getExamPlanAction(current.id) : null;
   const plan = detail?.ok ? detail.data : null;
   const editable = plan?.status === "draft" && plan.canDecide;
+  const clinicOptions = editable ? await listClinicOptionsAction() : null;
+  const clinics = clinicOptions?.ok
+    ? clinicOptions.data.map((c) => ({
+        id: c.id,
+        label: clinicLocation(c) === "—" ? c.name : `${c.name} · ${clinicLocation(c)}`,
+      }))
+    : [];
   // Rascunho sobre riscos que já mudaram não se aprova; um novo rascunho o arquiva.
   const staleDraft =
     plan?.status === "draft" && (plan.basis === "outdated" || plan.basis === "legacy");
@@ -111,8 +129,8 @@ export default async function ExamPlanPage({
           ) : null}
           {plan.items.length === 0 ? (
             <p className="text-text-subtle text-sm">
-              Nenhum exame complementar sugerido pelos riscos validados. O exame clínico é
-              sempre obrigatório (NR-7, itens 7.5.6 e 7.5.7).
+              Nenhum exame no plano. O exame clínico é sempre obrigatório (NR-7, itens
+              7.5.6 e 7.5.7).
             </p>
           ) : (
             <ul className="flex flex-col gap-3">
@@ -135,6 +153,20 @@ export default async function ExamPlanPage({
                       : "acrescentado pelo médico"}
                   </p>
                   <p className="text-text-subtle">Periodicidade: {item.periodicity}</p>
+                  <p className="text-text-subtle">
+                    Tipos: {examTypesLabel(item.examTypes) || "a definir"}
+                    {item.examTypes?.includes("periodic")
+                      ? ` · periódico a cada ${item.periodicityMonths ?? "?"} meses`
+                      : ""}
+                    {" · "}Clínica: {item.clinicName ?? "a definir"}
+                  </p>
+                  {itemScheduleProblem(item) ? (
+                    <p className="text-amber-900">
+                      {itemScheduleProblem(item) === "missing_types"
+                        ? "Defina os tipos de exame antes de aprovar."
+                        : "Informe o intervalo do periódico em meses antes de aprovar."}
+                    </p>
+                  ) : null}
                   {item.justification ? (
                     <p className="text-text-subtle">
                       Justificativa: {item.justification}
@@ -148,16 +180,126 @@ export default async function ExamPlanPage({
                       periodicity={item.periodicity}
                       justification={item.justification}
                       origin={item.origin}
+                      examTypes={item.examTypes}
+                      periodicityMonths={item.periodicityMonths}
+                      clinicId={item.clinicId}
+                      clinicName={item.clinicName}
+                      clinics={clinics}
                     />
                   ) : null}
                 </li>
               ))}
             </ul>
           )}
+          <div className="flex flex-col gap-2">
+            <h3 className="text-text text-sm font-semibold">
+              Atividades críticas (NR-7 7.5.3)
+            </h3>
+            <p className="text-text-subtle text-xs">
+              Declaradas pela coordenadora no rascunho. No plano aprovado, o ASO dos
+              funcionários do grupo exige a aptidão específica (NR-7 7.5.19.2). O sistema
+              não infere atividade crítica.
+            </p>
+            {plan.criticalActivities.length === 0 ? (
+              <p className="text-text-subtle text-sm">
+                Nenhuma atividade crítica declarada nesta versão.
+              </p>
+            ) : (
+              <ul className="flex flex-col gap-2">
+                {plan.criticalActivities.map((activity) => {
+                  const catalog = getSpecificActivity(activity.activityCode);
+                  return (
+                    <li
+                      key={activity.id}
+                      className="rounded-lg border border-white/50 p-3 text-sm"
+                    >
+                      <p className="text-text font-semibold">
+                        {catalog?.label ?? activity.activityCode}
+                        {catalog ? ` (${catalog.reference})` : ""}
+                      </p>
+                      <p className="text-text-subtle">
+                        {activity.exposureGroup}
+                        {activity.jobRole
+                          ? ` · ${activity.jobRole}`
+                          : " · todas as funções"}
+                      </p>
+                      {editable ? (
+                        <RemoveCriticalActivityButton
+                          planId={plan.id}
+                          activityId={activity.id}
+                        />
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+            {plan.status === "draft"
+              ? plan.criticalActivityHints.map((hint) => (
+                  <p
+                    key={`${hint.exposureGroup}|${hint.jobRole ?? ""}`}
+                    role="note"
+                    className="text-sm text-amber-900"
+                  >
+                    {hint.exposureGroup}
+                    {hint.jobRole ? ` · ${hint.jobRole}` : ""}:{" "}
+                    {CRITICAL_ACTIVITY_HINT_MESSAGE} ({hint.risks.join("; ")})
+                  </p>
+                ))
+              : null}
+            {plan.status === "draft" && plan.previousCriticalActivities.length > 0 ? (
+              <div className="flex flex-col gap-2">
+                <h4 className="text-text text-sm font-semibold">
+                  Atividades críticas da versão aprovada em vigor
+                </h4>
+                <p className="text-text-subtle text-xs">
+                  Cada uma precisa seguir nesta versão ou ser retirada com motivo; senão a
+                  aprovação é recusada.
+                </p>
+                <ul className="flex flex-col gap-2">
+                  {plan.previousCriticalActivities.map((activity) => {
+                    const catalog = getSpecificActivity(activity.activityCode);
+                    return (
+                      <li
+                        key={`${activity.exposureGroup}|${activity.jobRole ?? ""}|${activity.activityCode}`}
+                        className="rounded-lg border border-white/50 p-3 text-sm"
+                      >
+                        <p className="text-text font-semibold">
+                          {catalog?.label ?? activity.activityCode} ·{" "}
+                          {activity.exposureGroup}
+                          {activity.jobRole
+                            ? ` · ${activity.jobRole}`
+                            : " · todas as funções"}
+                        </p>
+                        <p className="text-text-subtle">
+                          {activity.state === "carried"
+                            ? "Segue nesta versão."
+                            : activity.state === "withdrawn"
+                              ? `Retirada: ${activity.reason ?? ""}`
+                              : "Pendente: copie ou retire com motivo."}
+                        </p>
+                        {editable && activity.state === "pending" ? (
+                          <WithdrawPreviousCriticalActivityForm
+                            planId={plan.id}
+                            activity={activity}
+                          />
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {editable &&
+                plan.previousCriticalActivities.some((a) => a.state === "pending") ? (
+                  <CopyPreviousCriticalActivitiesButton planId={plan.id} />
+                ) : null}
+              </div>
+            ) : null}
+            {editable ? <AddCriticalActivityForm planId={plan.id} /> : null}
+          </div>
           {editable ? (
             <>
               <h3 className="text-text text-sm font-semibold">Acrescentar exame</h3>
-              <AddItemForm planId={plan.id} />
+              <AddItemForm planId={plan.id} clinics={clinics} />
               {staleDraft ? null : (
                 <>
                   <h3 className="text-text text-sm font-semibold">Aprovação</h3>

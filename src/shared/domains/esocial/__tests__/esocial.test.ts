@@ -70,6 +70,12 @@ describe("builders eSocial", () => {
 
   it("escapa caracteres reservados", () => {
     expect(xmlEscape("a<b>&\"'")).toBe("a&lt;b&gt;&amp;&quot;&apos;");
+    // Controle inválido no XML 1.0 e surrogate solto saem; tab, LF e CR ficam.
+    expect(xmlEscape("a\u0000b\u0008c\u000Bd\u000Ce\u001Ff\uFFFEg\uD800h")).toBe(
+      "abcdefgh",
+    );
+    expect(xmlEscape("a\tb\nc\rd")).toBe("a\tb\nc\rd");
+    expect(xmlEscape("emoji 😀")).toBe("emoji 😀");
     const xml = buildEsocialXml("S-2210", {
       cpf: "12345678901",
       dataAcidente: "2026-02-01",

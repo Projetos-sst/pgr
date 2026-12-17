@@ -12,6 +12,7 @@ import {
   type EmployeeListItem,
 } from "@/shared/domains/pgr/employees";
 import { validatePhotoFile } from "@/shared/domains/pgr/employee-photo";
+import { parseAssignmentEffectiveOn } from "@/shared/domains/medicine/risk-change";
 import type { JobRoleOption } from "@/shared/domains/pgr/ges";
 import type { Paginated } from "@/shared/pagination";
 import * as repo from "@/shared/db/repositories/employees";
@@ -57,13 +58,17 @@ export async function createEmployeeAction(
 
 export async function updateEmployeeAction(
   id: string,
-  input: EmployeeInput,
+  input: EmployeeInput & { assignmentEffectiveOn?: string | null },
 ): Promise<ActionResult<Employee>> {
   return officeAction(
     "pgr.employees.update",
     async ({ tenantId }) => {
       const data = employeeInputSchema.parse(input);
-      const row = await repo.updateEmployee(tenantId, id, data);
+      // NOB-110 (F6a): data da troca de GES/função/empresa no histórico de lotação (não futura).
+      const assignmentEffectiveOn = parseAssignmentEffectiveOn(input);
+      const row = await repo.updateEmployee(tenantId, id, data, {
+        assignmentEffectiveOn,
+      });
       if (!row) throw new NotFoundError();
       revalidatePath(BASE_PATH);
       revalidatePath(`${BASE_PATH}/${id}`);

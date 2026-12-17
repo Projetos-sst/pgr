@@ -30,8 +30,17 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { moduleIsEnabled } from "@/shared/domains/platform/company-modules";
 import { getCompanyModuleOverviewAction } from "@/shared/server/actions/platform/company-modules";
 import { listAbsencesAction } from "@/shared/server/actions/medicine/absences";
+import { listEmployeeCatNoticesAction } from "@/shared/server/actions/medicine/cat-notices";
+import { listAccidentsAction } from "@/shared/server/actions/safety/accidents";
 import { AbsencesSection } from "./_components/absences-section";
+import { CatNoticesSection } from "./_components/cat-notices-section";
+import { listAssignmentChangesAction } from "@/shared/server/actions/medicine/assignment-changes";
+import { AssignmentChangesSection } from "./_components/assignment-changes-section";
+import { getEmployeeImmunizationAction } from "@/shared/server/actions/medicine/immunization";
+import { ImmunizationSection } from "./_components/immunization-section";
 import { listHealthExamsAction } from "@/shared/server/actions/pgr/health-exams";
+import { getEmployeeHealthRecordGuardAction } from "@/shared/server/actions/retention/retention";
+import { HealthRecordGuardCard } from "./_components/health-record-guard-card";
 import {
   OccupationalHealthSection,
   type MedicineModuleState,
@@ -111,6 +120,39 @@ export default async function EmployeeDetailPage({
   // Afastamentos (NOB-139): só com Medicina habilitada na empresa; sem dado clínico.
   const absencesResult =
     medicineState === "enabled" ? await listAbsencesAction(employee.id) : null;
+  // Indicações de CAT do médico (NOB-110, F6b): sem CID/diagnóstico; a nota livre só para
+  // clínicos. Listadas pela empresa da indicação: quem mudou para empresa sem Medicina continua
+  // com a indicação e o desfecho alcançáveis (link de /pending-items).
+  const catNoticesLoaded = await listEmployeeCatNoticesAction(employee.id);
+  const catNoticesResult =
+    medicineState === "enabled" ||
+    !catNoticesLoaded.ok ||
+    catNoticesLoaded.data.length > 0
+      ? catNoticesLoaded
+      : null;
+  const pendingCat =
+    catNoticesResult?.ok &&
+    catNoticesResult.data.some((n) => n.availableEvents.includes("cat_registered"));
+  const accidentsResult = pendingCat
+    ? await listAccidentsAction({ employeeId: employee.id, pageSize: 50 })
+    : null;
+  const accidentOptions = accidentsResult?.ok
+    ? accidentsResult.data.rows.map((a) => ({
+        id: a.id,
+        label: `${a.numberLabel} · ${a.typeLabel} · ${a.occurredAt.slice(0, 10).split("-").reverse().join("/")}`,
+      }))
+    : [];
+  // Histórico de lotação (NOB-110, F6a): sempre (empresa só PGR também registra a troca); a
+  // situação do exame de mudança de riscos só vem com Medicina na empresa da mudança.
+  const assignmentChangesResult = await listAssignmentChangesAction(employee.id);
+  // Imunização ocupacional (NOB-110, F6c2; NR-7 7.3.2 l): só com Medicina na empresa atual.
+  const immunizationResult =
+    medicineState === "enabled" ? await getEmployeeImmunizationAction(employee.id) : null;
+  // Guarda do prontuário (NOB-110, F2a): só datas e bases normativas.
+  const guardResult =
+    medicineState === "enabled"
+      ? await getEmployeeHealthRecordGuardAction(employee.id)
+      : null;
 
   const trainingRows = trainingRecordsResult.ok ? trainingRecordsResult.data.rows : [];
   const trainingOptions = trainingOptionsResult.ok ? trainingOptionsResult.data : [];
@@ -355,6 +397,13 @@ export default async function EmployeeDetailPage({
         dismissal={dismissal}
       />
 
+      {guardResult ? (
+        <HealthRecordGuardCard
+          guard={guardResult.ok ? guardResult.data : null}
+          loadError={guardResult.ok ? null : guardResult.error.message}
+        />
+      ) : null}
+
       {absencesResult ? (
         <AbsencesSection
           employeeId={employee.id}
@@ -362,6 +411,32 @@ export default async function EmployeeDetailPage({
           loadError={absencesResult.ok ? null : absencesResult.error.message}
         />
       ) : null}
+
+      {catNoticesResult ? (
+        <CatNoticesSection
+          items={catNoticesResult.ok ? catNoticesResult.data : []}
+          loadError={catNoticesResult.ok ? null : catNoticesResult.error.message}
+          accidentsError={
+            accidentsResult && !accidentsResult.ok ? accidentsResult.error.message : null
+          }
+          accidents={accidentOptions}
+        />
+      ) : null}
+
+      {immunizationResult ? (
+        <ImmunizationSection
+          employeeId={employee.id}
+          view={immunizationResult.ok ? immunizationResult.data : null}
+          loadError={immunizationResult.ok ? null : immunizationResult.error.message}
+        />
+      ) : null}
+
+      <AssignmentChangesSection
+        items={assignmentChangesResult.ok ? assignmentChangesResult.data : []}
+        loadError={
+          assignmentChangesResult.ok ? null : assignmentChangesResult.error.message
+        }
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Placeholder title="Histórico" />

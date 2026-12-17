@@ -62,6 +62,7 @@ function mockExam(doctorId: string | null) {
       performedAt: "2026-10-20",
       validUntil: null,
       aptitude: "fit",
+      clinicalExamModality: "in_person",
       certificatePath: null,
     },
   });

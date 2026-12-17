@@ -4,6 +4,8 @@ import { useState, useTransition, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 import {
+  HEALTH_RECORDS_FLOOR_MONTHS,
+  HEALTH_RECORDS_STARTING_POINT,
   RETENTION_CATEGORIES,
   RETENTION_CATEGORY_CATALOG,
   RETENTION_STARTING_POINTS,
@@ -95,11 +97,17 @@ export function RetentionPolicyForm({ terms }: { terms: RetentionTerms }) {
       >
         {terms.categories.map((row) => {
           const label = RETENTION_CATEGORY_CATALOG[row.category].label;
+          // NOB-110 (F2a): registros de saúde têm piso normativo e marco fixo (NR-7 7.6.1.1).
+          const isHealth = row.category === "health_records";
           return [
             <TextField
               key={`months.${row.category}`}
               name={`months.${row.category}`}
-              label={`${label}: prazo de guarda (meses)`}
+              label={
+                isHealth
+                  ? `${label}: prazo de guarda (meses; mínimo ${HEALTH_RECORDS_FLOOR_MONTHS}, NR-7 7.6.1.1)`
+                  : `${label}: prazo de guarda (meses)`
+              }
               type="number"
               defaultValue={String(row.retentionMonths)}
               required
@@ -108,8 +116,14 @@ export function RetentionPolicyForm({ terms }: { terms: RetentionTerms }) {
               key={`start.${row.category}`}
               name={`start.${row.category}`}
               label={`${label}: marco inicial`}
-              defaultValue={row.startingPoint}
-              options={STARTING_POINT_OPTIONS}
+              defaultValue={isHealth ? HEALTH_RECORDS_STARTING_POINT : row.startingPoint}
+              options={
+                isHealth
+                  ? STARTING_POINT_OPTIONS.filter(
+                      (o) => o.value === HEALTH_RECORDS_STARTING_POINT,
+                    )
+                  : STARTING_POINT_OPTIONS
+              }
               required
             />,
           ];

@@ -28,7 +28,7 @@ import {
 } from "../_ui/data-list";
 import { ListErrorState, hrefWithParams } from "../_ui/list-error-state";
 import { MedicineEmptyState } from "../medicine/_components/medicine-empty-state";
-import { DeleteHealthExam } from "./_components/delete-health-exam";
+import { AnnulHealthExam } from "./_components/annul-health-exam";
 import { HealthExamFilters } from "./_components/health-exam-filters";
 import { HealthExamIcon } from "./_components/health-exam-icon";
 
@@ -54,6 +54,7 @@ type SearchParams = Promise<{
   examType?: string;
   companyId?: string;
   employeeId?: string;
+  includeAnnulled?: string;
   page?: string;
 }>;
 
@@ -76,6 +77,8 @@ export default async function HealthExamsPage({
   const search = sp.search?.trim() || undefined;
   const companyId = sp.companyId?.trim() || undefined;
   const employeeId = sp.employeeId?.trim() || undefined;
+  // Registros anulados (NOB-110, F2a) ficam fora da lista; "mostrar anulados" os inclui.
+  const includeAnnulled = sp.includeAnnulled === "true" ? "true" : undefined;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
   });
@@ -91,18 +94,27 @@ export default async function HealthExamsPage({
       examType: rawExamType,
       companyId,
       employeeId,
+      includeAnnulled,
       page,
     }),
     listCompanyOptionsAction("medicine"),
   ]);
   const today = todayInSaoPaulo();
   // Filtros ativos (sem `page`) — preservados na paginação e no "Tentar novamente".
-  const filterParams = { search, examType, companyId, employeeId };
+  const filterParams = { search, examType, companyId, employeeId, includeAnnulled };
+  const annulledToggleHref = hrefWithParams("/health-exams", {
+    search,
+    examType,
+    companyId,
+    employeeId,
+    includeAnnulled: includeAnnulled ? undefined : "true",
+  });
   const retryHref = hrefWithParams("/health-exams", { ...filterParams, page: sp.page });
   const clearEmployeeHref = hrefWithParams("/health-exams", {
     search,
     examType,
     companyId,
+    includeAnnulled,
   });
   const companies = companiesResult.ok
     ? companiesResult.data.map((c) => ({ id: c.id, razaoSocial: c.razaoSocial }))
@@ -129,6 +141,14 @@ export default async function HealthExamsPage({
             companyId={companyId}
             employeeId={employeeId}
           />
+          <a
+            href={annulledToggleHref}
+            className="text-primary text-[13px] font-semibold hover:underline"
+          >
+            {includeAnnulled
+              ? "Ocultar registros anulados"
+              : "Mostrar registros anulados"}
+          </a>
           <ToolbarButton href="/health-exams/new">Novo Exame</ToolbarButton>
         </ListToolbar>
 
@@ -230,7 +250,11 @@ export default async function HealthExamsPage({
                         >
                           <ViewIcon />
                         </a>
-                        <DeleteHealthExam id={row.id} />
+                        <AnnulHealthExam
+                          id={row.id}
+                          annulledAt={row.annulledAt ?? null}
+                          canReinstate={ctx.role === "owner"}
+                        />
                       </span>
                     </Cell>
                   </GridRow>

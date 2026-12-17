@@ -286,16 +286,19 @@ export {
   type NewMedico,
   type PcmsoCoordinatorAssignment,
 } from "./medicos";
+export { clinics, clinicStatus, type Clinic, type NewClinic } from "./clinics";
 export {
   medicalExamPlans,
   medicalExamPlanItems,
   medicalExamPlanEvents,
+  medicalExamPlanCriticalActivities,
   examPlanStatus,
   examPlanItemOrigin,
   examPlanItemDecision,
   type MedicalExamPlan,
   type MedicalExamPlanItem,
   type MedicalExamPlanEvent,
+  type MedicalExamPlanCriticalActivity,
 } from "./medical-exam-plans";
 export {
   pcmsoDocuments,
@@ -310,6 +313,7 @@ export {
   pcmsoInterpretationCriteria,
   type PcmsoInterpretationCriterion,
 } from "./pcmso-interpretation-criteria";
+export { pcmsoTextBlocks, type PcmsoTextBlock } from "./pcmso-text-blocks";
 export {
   pcmsoAnalyticalReports,
   pcmsoAnalyticalReportEvents,
@@ -318,11 +322,13 @@ export {
 export {
   healthExams,
   healthExamProcedures,
+  healthRecordLifecycleEvents,
   examType,
   examAptitude,
   type HealthExam,
   type NewHealthExam,
   type HealthExamProcedure,
+  type HealthRecordLifecycleEvent,
 } from "./health-exams";
 export {
   medicalRiskAbsenceDeclarations,
@@ -339,10 +345,17 @@ export {
 export {
   asoDocuments,
   asoExaminerConclusions,
+  asoProcedureWaivers,
+  asoProcedureReuses,
   asoSignedDocuments,
   asoDeliveries,
+  asoExternalReleases,
+  type AsoExternalRelease,
+  type AsoExternalReleaseAction,
   type AsoDocument,
   type AsoExaminerConclusion,
+  type AsoProcedureWaiver,
+  type AsoProcedureReuse,
   type AsoSignedDocument,
   type AsoSignatureMethod,
   type AsoSignedOrigin,
@@ -376,6 +389,12 @@ export {
   type EmployeeAbsenceEvent,
   type EmployeeAbsenceClinicalNote,
 } from "./employee-absences";
+export {
+  assignmentChangeRiskAssessments,
+  employeeAssignmentChanges,
+  type AssignmentChangeRiskAssessment,
+  type EmployeeAssignmentChange,
+} from "./employee-assignment-changes";
 export {
   identityVerifiers,
   professionalIdentityRequests,
@@ -412,3 +431,82 @@ export {
   billingInvoiceItems,
   commercialReconciliations,
 } from "./billing";
+export {
+  companyHealthCampaigns,
+  companyHealthCampaignEvents,
+  healthCampaignStatus,
+  type CompanyHealthCampaign,
+  type CompanyHealthCampaignEvent,
+  type HealthCampaignEventType,
+} from "./health-campaigns";
+export {
+  employeeChronicConditions,
+  employeeChronicConditionEvents,
+  type EmployeeChronicCondition,
+  type EmployeeChronicConditionEvent,
+  type ChronicConditionEventKind,
+} from "./chronic-conditions";
+export {
+  healthExamSpecificAptitudes,
+  healthExamSpecificAptitudeEvents,
+  type HealthExamSpecificAptitude,
+  type HealthExamSpecificAptitudeEvent,
+} from "./health-exam-specific-aptitudes";
+export {
+  fatiguePrograms,
+  fatigueQuestionnaireVersions,
+  fatigueQuestions,
+  fatigueCheckins,
+  fatigueCheckinAnswers,
+  fatigueAggregatePublications,
+  type FatigueProgram,
+  type FatigueQuestionnaireVersion,
+  type FatigueQuestion,
+  type FatigueCheckin,
+  type FatigueCheckinAnswer,
+} from "./fatigue-program";
+export {
+  standaloneComplementaryProcedures,
+  complementaryResultReceipts,
+  type StandaloneComplementaryProcedure,
+  type ComplementaryResultReceipt,
+} from "./standalone-procedures";
+export {
+  pcmsoActionCycles,
+  pcmsoScheduleActions,
+  pcmsoScheduleEvents,
+  pcmsoScheduleExamTargets,
+  type PcmsoActionCycle,
+  type PcmsoScheduleAction,
+  type PcmsoScheduleEvent,
+  type PcmsoScheduleExamTarget,
+} from "./pcmso-action-schedule";
+export {
+  medicalPgrCommunications,
+  medicalPgrCommunicationEvents,
+  type MedicalPgrCommunication,
+  type MedicalPgrCommunicationEvent,
+} from "./medical-pgr-communications";
+export {
+  medicalCatNotices,
+  medicalCatNoticeEvents,
+  type MedicalCatNotice,
+  type MedicalCatNoticeEvent,
+} from "./medical-cat-notices";
+export {
+  medicalRecordCustodyTransfers,
+  medicalRecordCustodyTransferItems,
+  medicalRecordCustodyTransferEvents,
+  type MedicalRecordCustodyTransfer,
+  type MedicalRecordCustodyTransferEvent,
+} from "./medical-record-custody";
+export {
+  companyPcmsoExemptionDeclarations,
+  type CompanyPcmsoExemptionDeclaration,
+} from "./pcmso-exemption";
+export {
+  occupationalImmunizationRequirements,
+  occupationalImmunizationRecords,
+  type OccupationalImmunizationRequirement,
+  type OccupationalImmunizationRecord,
+} from "./occupational-immunization";

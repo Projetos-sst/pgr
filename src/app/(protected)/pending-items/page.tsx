@@ -92,6 +92,76 @@ export default async function MinhasTarefasPage({
         badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
       });
     });
+
+    // NOB-110 (F6a; NR-7 7.5.10): exame de mudança de riscos (só empresas com Medicina). Nome,
+    // situação e prazo; nada clínico.
+    items.riskChangeExamsPending.forEach((r) => {
+      allRealTasks.push({
+        id: `risk-change-${r.id}`,
+        category: "Medicina",
+        primary: `Exame de mudança de riscos: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: r.overdue ? "overdue" : "duesoon",
+        badgeColor: r.overdue
+          ? "bg-red-500/10 text-red-600 border-red-200"
+          : "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
+
+    // NOB-110 (F6b; NR-7 7.5.5, 7.5.19.4, 7.5.19.5 d): comunicação da Medicina ao PGR em aberto.
+    // Empresa, situação e assunto; sem trabalhador e sem dado clínico.
+    items.medicalCommunicationsOpen.forEach((r) => {
+      allRealTasks.push({
+        id: `medical-communication-${r.id}`,
+        category: "Medicina → PGR",
+        primary: `Comunicação da Medicina ao PGR: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
+    // NOB-110 (F6b, lacuna 10; NR-7 7.5.19.5): CAT indicada pelo médico, sem desfecho da
+    // organização. Nome, natureza e data do evento; sem CID nem diagnóstico.
+    items.catNoticesPending.forEach((r) => {
+      allRealTasks.push({
+        id: `cat-notice-${r.id}`,
+        category: "Medicina → CAT",
+        primary: `CAT indicada pelo médico: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
+    // NOB-110 (F6b, lacuna 3; NR-7 7.6.1.2): termo de transferência de prontuários pendente.
+    items.custodyTransfersPending.forEach((r) => {
+      allRealTasks.push({
+        id: `custody-transfer-${r.id}`,
+        category: "Medicina → prontuários",
+        primary: `Termo de transferência de prontuários: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: "duesoon",
+        badgeColor: "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
+    // NOB-110 (F6c2, lacuna 8; NR-7 7.3.2 l): imunização pendente por GES. Empresa, GES e
+    // contagens; nunca o nome do trabalhador (o RH vê só a situação).
+    items.immunizationPending.forEach((r) => {
+      allRealTasks.push({
+        id: `immunization-${r.id}`,
+        category: "Medicina → imunização",
+        primary: `Imunização pendente: ${r.primary}`,
+        secondary: r.secondary,
+        href: r.href,
+        status: r.overdue ? "overdue" : "duesoon",
+        badgeColor: r.overdue
+          ? "bg-red-500/10 text-red-600 border-red-200"
+          : "bg-amber-500/10 text-amber-600 border-amber-200",
+      });
+    });
   }
 
   if (p) {
@@ -140,10 +210,28 @@ export default async function MinhasTarefasPage({
     p.episLowStock +
     (p.episPendingReturn > 0 ? 1 : 0) +
     (p.trainingsExpired > 0 ? 1 : 0) +
-    (p.trainingsDueSoon > 0 ? 1 : 0);
+    (p.trainingsDueSoon > 0 ? 1 : 0) +
+    items.riskChangeExamsPendingTotal +
+    items.medicalCommunicationsOpenTotal +
+    items.catNoticesPendingTotal +
+    items.custodyTransfersPendingTotal +
+    items.immunizationPendingTotal;
+  const riskChangeOverdue = items.riskChangeExamsOverdueTotal;
+  const immunizationOverdue = items.immunizationOverdueTotal;
   const overdueCount =
-    p.pgrsExpired + p.controlsOverdue + (p.trainingsExpired > 0 ? 1 : 0);
-  const dueSoonCount = p.episLowStock + (p.trainingsDueSoon > 0 ? 1 : 0);
+    p.pgrsExpired +
+    p.controlsOverdue +
+    (p.trainingsExpired > 0 ? 1 : 0) +
+    riskChangeOverdue +
+    immunizationOverdue;
+  const dueSoonCount =
+    p.episLowStock +
+    (p.trainingsDueSoon > 0 ? 1 : 0) +
+    (items.riskChangeExamsPendingTotal - riskChangeOverdue) +
+    items.medicalCommunicationsOpenTotal +
+    items.catNoticesPendingTotal +
+    items.custodyTransfersPendingTotal +
+    (items.immunizationPendingTotal - immunizationOverdue);
   const onTimeCount = p.episPendingReturn > 0 ? 1 : 0;
   const completedCount = 0;
 

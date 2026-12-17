@@ -56,6 +56,7 @@ function Field({
 export function ActionPlanForm({
   id,
   fixedOrigin,
+  presetOrigin,
   riskOptions,
   incidentOptions,
   initial,
@@ -63,6 +64,11 @@ export function ActionPlanForm({
   id?: string;
   /** Em edição, a origem é imutável — mostrada apenas como leitura. */
   fixedOrigin?: { typeLabel: string; label: string } | null;
+  /**
+   * Criação a partir de uma origem já escolhida (NOB-110, F6b: comunicação da Medicina ao PGR).
+   * A origem aparece só como leitura e vai no envio.
+   */
+  presetOrigin?: { type: "medical_communication"; id: string; label: string } | null;
   riskOptions: Option[];
   incidentOptions: Option[];
   initial: ActionPlanFormInitial;
@@ -102,13 +108,15 @@ export function ActionPlanForm({
       if (id) {
         result = await updateActionPlanAction(id, content as ActionPlanUpdateInput);
       } else {
-        if (!originId) {
+        const origin = presetOrigin
+          ? { originType: presetOrigin.type, originId: presetOrigin.id }
+          : { originType, originId };
+        if (!origin.originId) {
           setFormError("Selecione a origem do plano.");
           return;
         }
         result = await createActionPlanAction({
-          originType,
-          originId,
+          ...origin,
           ...content,
         } as ActionPlanCreateInput);
       }
@@ -127,7 +135,14 @@ export function ActionPlanForm({
       <FormError message={formError} />
 
       <section className="glass-card grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
-        {id ? (
+        {presetOrigin && !id ? (
+          <div className="sm:col-span-2">
+            <span className="text-text-muted text-sm font-semibold">Origem</span>
+            <p className="text-text text-sm">
+              {`${ORIGIN_TYPE_LABELS[presetOrigin.type]}: ${presetOrigin.label}`}
+            </p>
+          </div>
+        ) : id ? (
           <div className="sm:col-span-2">
             <span className="text-text-muted text-sm font-semibold">Origem</span>
             <p className="text-text text-sm">
