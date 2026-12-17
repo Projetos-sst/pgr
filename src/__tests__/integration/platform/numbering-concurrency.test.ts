@@ -7,11 +7,15 @@
  *
  * Determinismo: cada criação roda no código real do repositório, cada uma na SUA conexão (o
  * módulo `db` é carregado duas vezes com `jest.isolateModules`; o pool de cada um tem max 1). Uma
- * terceira conexão (owner) segura um `LOCK TABLE … IN EXCLUSIVE MODE` na tabela numerada: a leitura
- * do máximo passa (ACCESS SHARE), o INSERT espera. Só soltamos o lock quando as DUAS criações estão
- * esperando um lock (`pg_stat_activity`). Sem trava real, ambas já leram o mesmo máximo → colisão.
- * Com o `pg_advisory_xact_lock`, a segunda espera o advisory ANTES de ler o máximo → sem colisão.
- * Dados fictícios.
+ * terceira conexão (owner) segura A MESMA chave de advisory lock que o repositório usa
+ * (`<tabela>-number:<org>`), e só a solta quando as DUAS criações estão esperando essa chave
+ * (`pg_locks`, advisory não concedido). Ao soltar, elas passam uma de cada vez → números distintos.
+ * Sem a trava no repositório (o `FOR UPDATE` antigo em `orgs`), ninguém espera a chave: a espera
+ * estoura o prazo curto e o teste falha com mensagem clara.
+ *
+ * Nada de LOCK TABLE: com integração em paralelo, um lock de tabela enfileirava os
+ * `TRUNCATE orgs … CASCADE` dos helpers das outras suítes (timeouts de 30 s nelas). A chave
+ * advisory só afeta quem numera ESTA entidade neste org. Dados fictícios.
  */
 import type postgres from "postgres";
 
@@ -32,6 +36,11 @@ const shouldRun =
   !!process.env.INTEGRATION_APP_RUNTIME_URL && !!process.env.INTEGRATION_DATABASE_URL;
 
 type Create = () => Promise<unknown>;
+
+/** Escritório dos dados do teste (seed `pgr-seed`). */
+const ORG = "org_a";
+/** Prazo para as duas criações chegarem à fila da chave advisory. */
+const WAIT_DEADLINE_MS = 5_000;
 type Isolated = { create: Create; close: () => Promise<void> };
 
 /** O repositório e o seu próprio `db` (uma conexão) num registro de módulos isolado. */
@@ -62,7 +71,7 @@ const ENTITIES: { table: string; load: () => Create }[] = [
         category: "without_leave",
         severity: "minor",
       });
-      return () => repo.createAccident("org_a", values);
+      return () => repo.createAccident(ORG, values);
     },
   },
   {
@@ -73,7 +82,7 @@ const ENTITIES: { table: string; load: () => Create }[] = [
         title: "OS concorrente",
         openedAt: "2026-07-10",
       });
-      return () => repo.createServiceOrder("org_a", values);
+      return () => repo.createServiceOrder(ORG, values);
     },
   },
   {
@@ -87,7 +96,7 @@ const ENTITIES: { table: string; load: () => Create }[] = [
         description: "Diário",
         items: [{ description: "Freios", defaultValue: true }],
       });
-      return () => repo.createPlan("org_a", values);
+      return () => repo.createPlan(ORG, values);
     },
   },
   {
@@ -101,7 +110,7 @@ const ENTITIES: { table: string; load: () => Create }[] = [
         assessmentMethod: "Questionário",
         status: "in_action",
       });
-      return () => repo.createPsychosocialRiskFactor("org_a", values);
+      return () => repo.createPsychosocialRiskFactor(ORG, values);
     },
   },
   {
@@ -116,7 +125,7 @@ const ENTITIES: { table: string; load: () => Create }[] = [
           workloadHours: "8",
           periodicity: "annual",
         });
-        return repo.createTrainingCatalog("org_a", values);
+        return repo.createTrainingCatalog(ORG, values);
       };
     },
   },
@@ -140,17 +149,30 @@ const ENTITIES: { table: string; load: () => Create }[] = [
       await admin?.end({ timeout: 5 });
     });
 
-    /** Espera até `n` sessões do `app_runtime` estarem bloqueadas esperando um lock. */
-    async function waitForBlocked(n: number): Promise<void> {
-      const deadline = Date.now() + 15_000;
+    /**
+     * Espera (prazo curto) até `n` sessões do `app_runtime` estarem na fila da chave advisory
+     * `key` (64 bits = `classid` alto + `objid` baixo em `pg_locks`).
+     */
+    async function waitForAdvisoryWaiters(key: string, n: number): Promise<void> {
+      const deadline = Date.now() + WAIT_DEADLINE_MS;
       for (;;) {
-        const [row] = await watcher<{ blocked: number }[]>`
-        select count(*)::int as blocked from pg_stat_activity
-        where datname = current_database() and usename = 'app_runtime'
-          and wait_event_type = 'Lock'`;
-        if (row.blocked >= n) return;
+        const [row] = await watcher<{ waiting: number }[]>`
+        with k as (select hashtextextended(${key}, 0) as v)
+        select count(*)::int as waiting
+        from pg_locks l
+        join pg_stat_activity a on a.pid = l.pid
+        cross join k
+        where l.locktype = 'advisory' and not l.granted
+          and l.database = (select oid from pg_database where datname = current_database())
+          and a.usename = 'app_runtime'
+          and l.classid::bigint = (k.v >> 32) & 4294967295
+          and l.objid::bigint = k.v & 4294967295`;
+        if (row.waiting >= n) return;
         if (Date.now() > deadline)
-          throw new Error(`só ${row.blocked} de ${n} sessões bloqueadas`);
+          throw new Error(
+            `em ${WAIT_DEADLINE_MS} ms, só ${row.waiting} de ${n} criações esperaram a chave ` +
+              `advisory "${key}": o repositório não serializa a numeração por essa chave.`,
+          );
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
     }
@@ -161,21 +183,33 @@ const ENTITIES: { table: string; load: () => Create }[] = [
         const maxNumber = async () => {
           const [row] = await admin.unsafe(
             `select coalesce(max(number), 0)::int as max from public.${entity.table}
-           where org_id = 'org_a'`,
+           where org_id = $1`,
+            [ORG],
           );
           return row.max as number;
         };
         const before = await maxNumber();
+        const key = `${entity.table}-number:${ORG}`;
         const a = isolated(entity.load);
         const b = isolated(entity.load);
+        let results: Promise<PromiseSettledResult<unknown>[]> | null = null;
         try {
-          let results!: Promise<PromiseSettledResult<unknown>[]>;
+          // A transação do admin segura a chave; ao terminar (ok ou erro), a chave é solta.
           await admin.begin(async (tx) => {
-            await tx.unsafe(`lock table public.${entity.table} in exclusive mode`);
+            const [{ pid }] = await tx<{ pid: number }[]>`
+              select pg_backend_pid() as pid, pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
             results = Promise.allSettled([a.create(), b.create()]);
-            await waitForBlocked(2);
+            await waitForAdvisoryWaiters(key, 2);
+            // A sessão que segura a chave não trava tabela nenhuma (não enfileira o TRUNCATE
+            // das outras suítes): só o advisory e o próprio id de transação.
+            const held = await watcher<{ locktype: string }[]>`
+              select distinct locktype from pg_locks where pid = ${pid}`;
+            expect(held.map((h) => h.locktype).sort()).toEqual([
+              "advisory",
+              "virtualxid",
+            ]);
           });
-          const settled = await results;
+          const settled = await results!;
           const failures = settled
             .filter((r): r is PromiseRejectedResult => r.status === "rejected")
             .map((r) => {
@@ -187,6 +221,8 @@ const ENTITIES: { table: string; load: () => Create }[] = [
           // Dois números novos e consecutivos (UNIQUE(org_id, number) garante que não repetem).
           expect(await maxNumber()).toBe(before + 2);
         } finally {
+          // Nada pendurado: as criações já foram liberadas (a transação do admin terminou).
+          if (results) await results;
           await a.close();
           await b.close();
         }
