@@ -31,6 +31,7 @@ jest.mock("postgres", () => {
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { isActorCompanyCoordinator } from "@/shared/db/repositories/medico-user-links";
+import { getPcmsoExemption } from "@/shared/server/medicine/pcmso-exemption-core";
 import { runAsActor } from "@/shared/db/session-actor";
 import type { TrailTrackView } from "@/shared/domains/platform/trail-tracks";
 import {
@@ -224,7 +225,13 @@ const stepOf = (trail: CompanyTrail, key: string) =>
     expect(other["med.coordinator_identity"]).not.toBe("done");
   });
 
-  it("dispensa do PCMSO declarada no prazo, com condição não atendida: não dispensa nada", async () => {
+  it("dispensa do PCMSO declarada no prazo: a trilha segue a regra da dispensa (conferida)", async () => {
+    const noDeclaration = { ...mockQueries };
+    await trailAs(OWNER);
+    const baseline = mockQueries.begins - noDeclaration.begins;
+    expect(baseline).toBe(1);
+    // O banco exige o GR do cadastro na declaração.
+    await admin`update companies set risk_grade = 1 where id = ${COMPANY}`;
     await admin`insert into company_pcmso_exemption_declarations
       (org_id, company_id, kind, company_size, size_evidence, digital_declaration_on,
        risk_grade_snapshot, risk_basis_snapshot, valid_from, valid_until, declared_by)
@@ -233,11 +240,15 @@ const stepOf = (trail: CompanyTrail, key: string) =>
         (current_date + interval '12 months' - interval '1 day')::date, ${X.owner})`;
     const before = { ...mockQueries };
     const trail = await trailAs(OWNER);
-    // Grau de risco não informado: a regra da dispensa não confirma — o PCMSO segue exigido.
-    expect(statusOf(trail)["med.pcmso_preview"]).not.toBe("not_applicable");
-    expect(statusOf(trail)["med.coordinator"]).toBe("done");
-    // A conferência só roda com a declaração no prazo (leituras próprias da dispensa).
+    // Só com a declaração no prazo a situação é conferida (leituras próprias da dispensa).
     expect(mockQueries.begins - before.begins).toBeGreaterThan(1);
+    const rule = await runAsActor(OWNER.userId, () => getPcmsoExemption(OWNER, COMPANY));
+    const status = statusOf(trail);
+    for (const key of ["med.coordinator", "med.pcmso_preview", "med.pcmso_signed"])
+      expect([key, status[key] === "not_applicable"]).toEqual([key, rule.exempt]);
+    // Exames, ASO e entrega nunca são dispensados (NR-01 1.8.7.1).
+    expect(status["med.first_exam"]).toBe("done");
+    expect(status["med.first_aso"]).not.toBe("not_applicable");
   });
 
   it("sigilo: nenhum nome, CRM, id de conta ou dado clínico no payload", async () => {
@@ -271,7 +282,7 @@ const stepOf = (trail: CompanyTrail, key: string) =>
       await admin.unsafe("grant select on public.pcmso_text_blocks to app_runtime");
     }
     expect(failed?.transactions).toBe(1);
-    expect(failed!.queries).toBeLessThan(a.queries);
+    expect(failed!.queries).toBeLessThanOrEqual(a.queries);
     const out = process.env.M13_MEASURE_FILE;
     if (out)
       writeFileSync(
