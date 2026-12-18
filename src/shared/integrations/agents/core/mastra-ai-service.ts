@@ -47,6 +47,7 @@ export class MastraAiService {
             jsonPromptInjection: "auto",
           },
           modelSettings: { maxOutputTokens: definition.maxOutputTokens },
+          providerOptions: { openrouter: { reasoning: { enabled: false } } },
           abortSignal: AbortSignal.timeout(definition.timeoutMs),
         },
       );

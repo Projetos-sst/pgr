@@ -71,15 +71,31 @@ caminho nativo do Mastra devolvia objeto vazio. No modo automático o Mastra inj
 no prompt quando o modelo não suporta o nativo — foi o que fez a saída estruturada
 funcionar de fato no tier gratuito.
 
+## Por que o raciocínio vai desligado
+
+Os gratuitos da OpenRouter são modelos de raciocínio, e o raciocínio conta no limite de
+saída de cada agente (`maxOutputTokens`). Ligado, ele consumia o limite inteiro: a resposta
+chegava cortada (`finish_reason = length`), sem objeto, e o usuário via "IA indisponível".
+Por isso `MastraAiService` manda `reasoning: { enabled: false }`. Consequência: todo modelo da
+cadeia precisa aceitar o raciocínio desligado. Modelo que o exige (GLM, Flint, LFM) responde
+400 e só gasta uma tentativa.
+
+## Trocar de modelo
+
+Compare antes com `npm run ai:benchmark` (guia em `scripts/ai-model-benchmark/README.md`):
+roda os 3 agentes reais com casos sintéticos, um modelo por vez, só ids `:free`, dentro de
+30% da cota diária da chave.
+
 ## Ambiente
 
-| Variável                    | Papel                                                               |
-| --------------------------- | ------------------------------------------------------------------- |
-| `OPENROUTER_API_KEY`        | Chave do provedor. **Server-only**; ausente → `AI_UNAVAILABLE`.     |
-| `AI_SUGGESTION_MODEL`       | Modelo primário (id do catálogo da OpenRouter).                     |
-| `AI_FALLBACK_MODELS`        | Fallbacks separados por vírgula, na ordem de tentativa.             |
-| `AI_MAX_RETRIES_PER_MODEL`  | Tentativas por modelo antes de cair para o próximo.                 |
-| `OPENROUTER_BASE_URL`       | Override da base URL. Só em teste/E2E, apontando ao mock local.     |
-| `MASTRA_TELEMETRY_DISABLED` | `1` — a plataforma trata dado de saúde e não exporta para terceiro. |
+| Variável                    | Papel                                                                                                                                   |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `OPENROUTER_API_KEY`        | Chave do provedor. **Server-only**; ausente → `AI_UNAVAILABLE`.                                                                         |
+| `AI_SUGGESTION_MODEL`       | Modelo primário (id do catálogo da OpenRouter).                                                                                         |
+| `AI_FALLBACK_MODELS`        | Fallbacks separados por vírgula, na ordem de tentativa. Preenchida, é a lista completa e `AI_FALLBACK_MODEL` é ignorada.                |
+| `AI_FALLBACK_MODEL`         | Fallback único. Só vale com `AI_FALLBACK_MODELS` vazia: entra primeiro e depois vêm os padrões do código. Ambas vazias → só os padrões. |
+| `AI_MAX_RETRIES_PER_MODEL`  | Tentativas por modelo antes de cair para o próximo.                                                                                     |
+| `OPENROUTER_BASE_URL`       | Override da base URL. Só em teste/E2E, apontando ao mock local.                                                                         |
+| `MASTRA_TELEMETRY_DISABLED` | `1` — a plataforma trata dado de saúde e não exporta para terceiro.                                                                     |
 
 Mock local para E2E: `node tests/e2e/support/openrouter-mock.mjs`.

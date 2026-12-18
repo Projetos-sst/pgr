@@ -79,3 +79,6 @@ novas-correcoes
 
 # PGR em DOCX: intermediário do gerador (scripts/pgr-docx/build-template.ts)
 /templates/pgr/build/
+
+# Benchmark de modelos de IA (scripts/ai-model-benchmark): registros locais, amostras e gabarito
+/.ai-benchmark/
