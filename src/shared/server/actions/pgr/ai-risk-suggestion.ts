@@ -2,11 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 
+import { fetchGesKnownRisks } from "@/shared/db/repositories/ai-risk-suggestion";
 import { officeAction } from "@/shared/server/office-action";
 import type { ActionResult } from "@/shared/server/result";
 import type {
   AcceptSuggestedRisksInput,
+  KnownRisk,
   RiskFillFocusInput,
+  SuggestRisksInput,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import {
   runAcceptSuggestedRisks,
@@ -25,11 +28,20 @@ const RISKS_PATH = "/risks";
  */
 export async function suggestRisks(
   gesId: string,
+  input?: SuggestRisksInput,
 ): Promise<ActionResult<SuggestRisksResult>> {
   return officeAction(
     "pgr.ai_risk_suggestion.suggest",
-    (ctx) => runSuggestRisks(ctx, gesId),
+    (ctx) => runSuggestRisks(ctx, gesId, input),
     { audit: true },
+  );
+}
+
+export async function listGesKnownRisksAction(
+  gesId: string,
+): Promise<ActionResult<KnownRisk[]>> {
+  return officeAction("pgr.ai_risk_suggestion.known_risks", (ctx) =>
+    fetchGesKnownRisks(ctx.tenantId, gesId),
   );
 }
 

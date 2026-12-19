@@ -1,14 +1,16 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
-import type { GesRiskContext } from "@/shared/domains/pgr/ai-risk-suggestion";
+import type { GesRiskContext, KnownRisk } from "@/shared/domains/pgr/ai-risk-suggestion";
 
 import { withOrg } from "../with-org";
 import { ges } from "../schema/ges";
 import { gesJobRoles } from "../schema/ges-job-roles";
 import { jobRoles } from "../schema/job-roles";
 import { aiUsageEvents } from "../schema/ai-usage-events";
+import { risks } from "../schema/risks";
+import { assertCompanyModuleTx } from "./company-modules";
 
 /**
  * Contexto **não-PII** do GES para alimentar o prompt: campos descritivos do GES +
@@ -32,11 +34,13 @@ export async function fetchGesRiskContext(
         lighting: ges.lighting,
         ventilation: ges.ventilation,
         otherCharacteristics: ges.otherCharacteristics,
+        companyId: ges.companyId,
       })
       .from(ges)
       .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
       .limit(1);
     if (!row) return null;
+    await assertCompanyModuleTx(tx, orgId, row.companyId, "pgr");
 
     const roles = await tx
       .select({ title: jobRoles.title, workerCount: gesJobRoles.workerCount })
@@ -47,7 +51,32 @@ export async function fetchGesRiskContext(
       )
       .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, gesId)));
 
-    return { ...row, roles };
+    const { companyId: _companyId, ...fields } = row;
+    return { ...fields, roles };
+  });
+}
+
+export async function fetchGesKnownRisks(
+  orgId: string,
+  gesId: string,
+): Promise<KnownRisk[]> {
+  return withOrg(orgId, async (tx) => {
+    const [parent] = await tx
+      .select({ companyId: ges.companyId })
+      .from(ges)
+      .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
+      .limit(1);
+    if (!parent) return [];
+    await assertCompanyModuleTx(tx, orgId, parent.companyId, "pgr");
+    return tx
+      .select({
+        agentType: risks.agentType,
+        hazard: risks.hazard,
+        description: risks.description,
+      })
+      .from(risks)
+      .where(and(eq(risks.orgId, orgId), eq(risks.gesId, gesId)))
+      .orderBy(asc(risks.createdAt), asc(risks.id));
   });
 }
 

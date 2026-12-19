@@ -5,6 +5,7 @@ import { getPgrAction } from "@/shared/server/actions/pgr/pgr";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getWorkUnitAction } from "@/shared/server/actions/pgr/work-units";
 import { listPgrGesAction } from "@/shared/server/actions/pgr/pgr-ges";
+import { listGesAction } from "@/shared/server/actions/pgr/ges";
 import { listPgrRevisionsAction } from "@/shared/server/actions/pgr/pgr-revisions";
 import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consolidated";
 import { getPgrSignatureViewAction } from "@/shared/server/actions/pgr/pgr-signature";
@@ -41,6 +42,7 @@ export default async function PgrDetailPage({
     companyResult,
     workUnitResult,
     gesLinks,
+    companyGes,
     revisions,
     consolidated,
     signature,
@@ -53,6 +55,7 @@ export default async function PgrDetailPage({
     getCompanyAction(doc.companyId),
     doc.workUnitId ? getWorkUnitAction(doc.workUnitId) : Promise.resolve(null),
     listPgrGesAction(id),
+    listGesAction({ companyId: doc.companyId, pageSize: 1 }),
     listPgrRevisionsAction(id),
     getPgrConsolidatedAction(id),
     getPgrSignatureViewAction({ pgrId: id }),
@@ -130,6 +133,7 @@ export default async function PgrDetailPage({
         companyName={companyName}
         workUnitName={workUnitName}
         gesLinks={gesLinks.ok ? gesLinks.data : []}
+        companyGesCount={companyGes.ok ? companyGes.data.total : undefined}
         revisions={revisions.ok ? revisions.data : []}
         consolidated={consolidated.ok ? consolidated.data : null}
         signature={signature.ok ? signature.data : undefined}

@@ -2,7 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useState, useTransition, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 
 import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
@@ -23,6 +31,7 @@ import {
   SubmitButton,
   TextField,
 } from "../../_ui/form";
+import { Button } from "../../_ui/button";
 import { FieldHint } from "../../_ui/field-hint";
 import { Combobox } from "../../_ui/combobox";
 import { gesAfterSave, withOnboarding } from "../../_ui/after-save";
@@ -65,6 +74,7 @@ function GesFormFields({
   exposedWorkers,
   initialCompanyId,
   onboarding = false,
+  onDirtyChange,
 }: {
   companies: CompanyOption[];
   ges?: Ges;
@@ -73,6 +83,7 @@ function GesFormFields({
   initialCompanyId?: string;
   /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
   onboarding?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -80,6 +91,28 @@ function GesFormFields({
   const [pending, startTransition] = useTransition();
   const [companyId, setCompanyId] = useState(ges?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(ges?.workUnitId ?? "");
+  const formRef = useRef<HTMLFormElement>(null);
+  const savedSnapshot = useRef<string | null>(null);
+  const readSnapshot = useCallback(
+    () =>
+      JSON.stringify([
+        companyId,
+        workUnitId,
+        ...new FormData(formRef.current ?? undefined),
+      ]),
+    [companyId, workUnitId],
+  );
+  const reportedDirty = useRef(false);
+  const reportDirty = useCallback(() => {
+    const dirty = readSnapshot() !== savedSnapshot.current;
+    if (dirty === reportedDirty.current) return;
+    reportedDirty.current = dirty;
+    onDirtyChange?.(dirty);
+  }, [readSnapshot, onDirtyChange]);
+  useEffect(() => {
+    if (savedSnapshot.current === null) savedSnapshot.current = readSnapshot();
+    reportDirty();
+  }, [readSnapshot, reportDirty]);
   // A empresa tem alguma unidade? (pré-requisito do GES). As opções vêm do Combobox.
   const [unitCount, setUnitCount] = useState<number | null>(null);
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -151,6 +184,8 @@ function GesFormFields({
         ? await updateGesAction(ges.id, input)
         : await createGesAction(input);
       if (result.ok) {
+        savedSnapshot.current = readSnapshot();
+        reportDirty();
         router.push(
           gesAfterSave({
             mode: ges ? "update" : "create",
@@ -167,7 +202,12 @@ function GesFormFields({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+    <form
+      ref={formRef}
+      onSubmit={handleSubmit}
+      onChange={reportDirty}
+      className="flex flex-col gap-4"
+    >
       <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação">
@@ -192,19 +232,17 @@ function GesFormFields({
           error={errors.workUnitId}
         />
         {loadFailed ? (
-          <p
+          <div
             role="alert"
-            className="rounded-field border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-900 sm:col-span-full"
+            className="rounded-field flex flex-wrap items-center gap-3 border border-red-200 bg-red-50 px-3.5 py-2.5 text-[13px] text-red-900 sm:col-span-full"
           >
-            Não foi possível carregar as unidades de obra desta empresa.{" "}
-            <button
-              type="button"
+            <span>Não foi possível carregar as unidades de obra desta empresa.</span>
+            <Button
+              label="Tentar novamente"
+              variant="secondary"
               onClick={() => setReloadKey((k) => k + 1)}
-              className="font-semibold underline"
-            >
-              Tentar novamente
-            </button>
-          </p>
+            />
+          </div>
         ) : null}
         {noWorkUnits ? (
           // Quem enxerga a empresa no seletor pode cadastrar unidade nela: o colaborador
