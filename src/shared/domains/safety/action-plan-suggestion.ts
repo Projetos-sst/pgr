@@ -4,8 +4,8 @@ import { actionPlanOriginTypeSchema } from "./action-plan-origin";
 
 /**
  * Domínio **puro** da sugestão de plano 5W2H por IA (Fase 06 / US7). Sem acesso a banco nem
- * ao provedor — só a **allowlist não-PII** de entrada (P0 de privacidade) e a validação da
- * saída 5W2H. A regra de sanitização vive aqui uma única vez: o input enviado ao provedor é
+ * ao provedor — só as origens aceitas (só risco), a **allowlist não-PII** de entrada (P0 de
+ * privacidade) e a validação da saída 5W2H. A regra de sanitização vive aqui uma única vez: o input enviado ao provedor é
  * **construído campo a campo** a partir de uma allowlist, nunca copiado do registro cru (que
  * pode conter nome/CPF/hospital/lesão/testemunhas). Testado por ausência dessas chaves.
  */
@@ -38,31 +38,8 @@ export const riskSuggestionContextSchema = z
   })
   .strict();
 
-/**
- * Versão **anônima e mínima** de um **incidente**: só classificação e circunstâncias técnicas
- * não identificáveis. **Proibido**: nome/employee_id/CPF, hospital, lesão, parte do corpo,
- * agente causador identificável, testemunhas, investigation_notes, CAT, fotos, IDs internos.
- */
-export const incidentSuggestionContextSchema = z
-  .object({
-    kind: z.literal("incident"),
-    type: z.string().min(1),
-    category: z.string().min(1),
-    severity: z.string().min(1),
-    location: z.string().optional(),
-    description: z.string().optional(),
-    causes: z.string().optional(),
-    activityProcedure: z.string().optional(),
-    responsibleArea: z.string().optional(),
-    environmentalImpact: z.string().optional(),
-    materialLoss: z.string().optional(),
-  })
-  .strict();
-
-export const suggestionInputSchema = z.discriminatedUnion("kind", [
-  riskSuggestionContextSchema,
-  incidentSuggestionContextSchema,
-]);
+/** Só o risco chega ao provedor: incidente/acidente nunca (ver `aiSuggestionBlockedReason`). */
+export const suggestionInputSchema = riskSuggestionContextSchema;
 export type SuggestionInput = z.infer<typeof suggestionInputSchema>;
 
 /** Chaves da allowlist por origem — a única superfície que pode chegar ao provedor. */
@@ -79,19 +56,37 @@ export const RISK_SUGGESTION_ALLOWED_KEYS = [
   "roleTitles",
 ] as const;
 
-export const INCIDENT_SUGGESTION_ALLOWED_KEYS = [
-  "kind",
-  "type",
-  "category",
-  "severity",
-  "location",
-  "description",
-  "causes",
-  "activityProcedure",
-  "responsibleArea",
-  "environmentalImpact",
-  "materialLoss",
-] as const;
+// ── Origens com sugestão por IA (revisão F12R, P2) ─────────────────────────────
+
+/**
+ * Só o **risco** vai à IA. Incidente/acidente é dado de saúde P0, "nunca em log/IA/fixture"
+ * (Fase 06, fatia 023): mesmo tipo + categoria (`occupational_disease`, `fatal`, `with_leave`)
+ * + data exata reidentificam o caso, então a origem incidente é bloqueada por inteiro, antes da
+ * cota e do provedor. A comunicação da Medicina também nunca vai (texto do médico, F6b) e a
+ * medida de controle não tem contexto de sugestão. Reabilitar o incidente com campos mínimos
+ * é decisão do Carlos (registrada no api-design).
+ */
+export const AI_SUGGESTION_ORIGIN_TYPES = ["risk"] as const;
+
+export const INCIDENT_AI_SUGGESTION_BLOCKED_MESSAGE =
+  "A sugestão por IA não está disponível para planos de ação originados de incidentes.";
+
+const BLOCKED_ORIGIN_MESSAGES: Record<string, string> = {
+  incident: INCIDENT_AI_SUGGESTION_BLOCKED_MESSAGE,
+  control_measure:
+    "A sugestão por IA não está disponível para planos de ação originados de medidas de controle.",
+  medical_communication:
+    "A sugestão por IA não está disponível para planos de ação originados de comunicações da Medicina.",
+};
+
+/** `null` quando a origem aceita sugestão por IA; senão, o motivo exibido ao usuário. */
+export function aiSuggestionBlockedReason(originType: string): string | null {
+  if ((AI_SUGGESTION_ORIGIN_TYPES as readonly string[]).includes(originType)) return null;
+  return (
+    BLOCKED_ORIGIN_MESSAGES[originType] ??
+    "A sugestão por IA não está disponível para esta origem de plano de ação."
+  );
+}
 
 /**
  * Constrói o input do **risco** campo a campo (allowlist). Recebe um objeto cru arbitrário
@@ -116,28 +111,6 @@ export function sanitizeRiskSuggestionContext(
     processDescription: clamp(raw.processDescription),
     environment: clamp(raw.environment),
     roleTitles: roleTitles && roleTitles.length > 0 ? roleTitles : undefined,
-  });
-}
-
-/**
- * Constrói o input do **incidente** campo a campo (allowlist anônima). Descarta qualquer
- * campo pessoal/médico presente no objeto cru — só as chaves permitidas sobrevivem.
- */
-export function sanitizeIncidentSuggestionContext(
-  raw: Record<string, unknown>,
-): SuggestionInput {
-  return incidentSuggestionContextSchema.parse({
-    kind: "incident",
-    type: clamp(raw.type) ?? "",
-    category: clamp(raw.category) ?? "",
-    severity: clamp(raw.severity) ?? "",
-    location: clamp(raw.location),
-    description: clamp(raw.description),
-    causes: clamp(raw.causes),
-    activityProcedure: clamp(raw.activityProcedure),
-    responsibleArea: clamp(raw.responsibleArea),
-    environmentalImpact: clamp(raw.environmentalImpact),
-    materialLoss: clamp(raw.materialLoss),
   });
 }
 

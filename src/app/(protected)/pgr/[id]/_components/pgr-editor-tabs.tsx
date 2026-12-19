@@ -30,7 +30,7 @@ import { PgrRevisionsTab } from "./pgr-revisions-tab";
 import { PgrConsolidatedTab } from "./pgr-consolidated-tab";
 import { PgrSignaturePanel } from "./pgr-signature-panel";
 import { PgrDocumentsTab, type PgrFinalIssueItem } from "./pgr-documents-tab";
-import { parsePgrEditorTab, type PgrEditorTab } from "./pgr-editor-tab";
+import { parseOpenRiskId, parsePgrEditorTab, type PgrEditorTab } from "./pgr-editor-tab";
 
 type TabKey = PgrEditorTab;
 
@@ -65,8 +65,8 @@ export function PgrEditorTabs({
   isPublished,
   companyName,
   workUnitName,
-  availableGes,
   gesLinks,
+  companyGesCount,
   revisions,
   consolidated,
   signature,
@@ -80,15 +80,14 @@ export function PgrEditorTabs({
   finalIssues = [],
   readiness,
   initialTab = "basic",
-  focusRiskId,
 }: {
   pgrId: string;
   pgr: Pgr;
   isPublished: boolean;
   companyName: string;
   workUnitName: string | null;
-  availableGes: { id: string; name: string }[];
   gesLinks: PgrGesLinkItem[];
+  companyGesCount?: number;
   revisions: PgrRevisionListItem[];
   consolidated: PgrConsolidated | null;
   signature?: PgrSignatureView;
@@ -108,7 +107,6 @@ export function PgrEditorTabs({
   readiness: PgrReadinessReport | null;
   /** Aba pedida pela URL (`?tab=`, já validada); bloqueada cai na Identificação. */
   initialTab?: TabKey;
-  focusRiskId?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -315,6 +313,7 @@ export function PgrEditorTabs({
     setRequested(key);
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.set("tab", key);
+    params.delete("risk");
     window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
   }
 
@@ -667,8 +666,9 @@ export function PgrEditorTabs({
           {active === "ges" ? (
             <PgrGesTab
               pgrId={pgrId}
+              companyId={pgr.companyId}
               links={gesLinks}
-              availableGes={availableGes}
+              companyGesCount={companyGesCount}
               readOnly={isLocked}
             />
           ) : null}
@@ -676,7 +676,7 @@ export function PgrEditorTabs({
             <PgrConsolidatedTab
               consolidated={consolidated}
               readOnly={isLocked}
-              focusRiskId={focusRiskId}
+              openRiskId={parseOpenRiskId(searchParams?.get("risk")) ?? null}
             />
           ) : null}
           {active === "revisions" ? (

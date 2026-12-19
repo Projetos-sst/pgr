@@ -2,10 +2,10 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
+import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import { riskClassificationSchema } from "@/shared/domains/pgr/methodology";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 import { getControlMeasureAction } from "@/shared/server/actions/pgr/control-measures";
-import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
 
 import { PageHeader } from "../../../../../_ui/list";
 import { returnLabel } from "../../../../../_ui/return-to";
@@ -33,16 +33,15 @@ export default async function EditControlMeasurePage({
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();
 
+  // Empresa do risco (pelo GES): as sugestões de responsável vêm da busca no servidor, só
+  // dessa empresa (resíduo F7; antes eram os 100 primeiros funcionários do escritório).
+  const gesResult = await getGesAction(riskResult.data.gesId);
+  const companyId = gesResult.ok ? gesResult.data.ges.companyId : null;
   const assessmentResult = await getCurrentRiskAssessmentAction(riskId);
   const currentAssessment = assessmentResult.ok ? assessmentResult.data : null;
   // `result` é texto no banco: só vale como classificação se for um valor conhecido.
   const riskClassification =
     riskClassificationSchema.safeParse(currentAssessment?.result).data ?? null;
-
-  const employeesResult = await listEmployeesAction({ pageSize: 100 });
-  const employees = employeesResult.ok
-    ? employeesResult.data.rows.map((e) => ({ id: e.id, fullName: e.fullName }))
-    : [];
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
@@ -55,10 +54,10 @@ export default async function EditControlMeasurePage({
       <RiskContext risk={riskResult.data} assessment={currentAssessment} />
       <ControlMeasureForm
         riskId={riskId}
+        companyId={companyId}
         measureId={measure.id}
         lockLevel
         returnTo={returnTo}
-        employees={employees}
         riskClassification={riskClassification}
         initial={{
           controlLevel: measure.controlLevel,

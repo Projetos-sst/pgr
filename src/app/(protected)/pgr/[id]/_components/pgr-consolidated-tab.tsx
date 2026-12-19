@@ -274,22 +274,23 @@ function GesBlock({
 
 export function PgrConsolidatedTab({
   consolidated,
-  readOnly,
-  focusRiskId,
+  readOnly = false,
+  openRiskId = null,
 }: {
   consolidated: PgrConsolidated | null;
-  readOnly: boolean;
-  focusRiskId?: string;
+  readOnly?: boolean;
+  openRiskId?: string | null;
 }) {
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() =>
-    focusRiskId ? { [focusRiskId]: true } : {},
+    openRiskId ? { [openRiskId]: true } : {},
   );
   const [notice, setNotice] = useState("");
   const headingRef = useRef<HTMLHeadingElement>(null);
 
   useEffect(() => {
-    if (focusRiskId) document.getElementById(`risk-${focusRiskId}`)?.scrollIntoView();
-  }, [focusRiskId]);
+    if (!openRiskId) return;
+    document.getElementById(`risk-${openRiskId}`)?.scrollIntoView({ block: "start" });
+  }, [openRiskId]);
 
   function announce(message: string) {
     setNotice(message);

@@ -544,6 +544,17 @@ const params = (id: string, signedId: string) => ({
     expect((await read(client)).status).toBe(403);
     expect((await read(ownerB)).status).toBe(404);
 
+    // Revisão F9 (P0): sem transmissão contratada, o lote é recusado antes de tudo, nada muda, e o
+    // S-2220 continua exportável como XML de rascunho (leitura e relatório).
+    delete process.env.ESOCIAL_TRANSMISSION;
+    await expect(sendBatch(staff, [eventId])).rejects.toMatchObject({
+      code: "ESOCIAL_NOT_CONTRACTED",
+    });
+    expect((await read()).status).toBe(200);
+    expect(await generateEsocialXmlReport(staff)).toContain(generated.xml);
+    // As regras do S-2220 no lote abaixo rodam na simulação local, ligada explicitamente.
+    process.env.ESOCIAL_TRANSMISSION = "simulation";
+
     // Lote: S-2220 sem carimbo v2 (legado do caminho genérico) recusa o lote inteiro.
     const [legacy] =
       await admin`insert into esocial_events (org_id, event_type, reference_id, payload, status)
@@ -574,6 +585,16 @@ const params = (id: string, signedId: string) => ({
     await admin`update employees set registration = 'MAT-A-001' where id = ${I.employeeA}`;
     await expect(sendBatch(staff, [eventId, other.id])).resolves.toMatchObject({
       count: 2,
+    });
+    // Revisão F12R: a tela do ASO recebe o protocolo do lote e rotula pela regra única.
+    const afterBatch = (await getS2220ForSignedAso(staff, examId, signedId))!;
+    expect(afterBatch.status).toBe("sent");
+    expect(afterBatch.protocolNumber).toMatch(/^SIMULADO-/);
+    // Gerar de novo com o evento além do rascunho: a mensagem nunca diz "Enviado".
+    await expect(
+      generateS2220FromSignedAso(staff, examId, signedId, {}),
+    ).rejects.toMatchObject({
+      message: expect.stringContaining('na situação "Simulação"'),
     });
 
     // Módulo Medicina desligado na empresa: o S-2220 some da leitura e do relatório genéricos.

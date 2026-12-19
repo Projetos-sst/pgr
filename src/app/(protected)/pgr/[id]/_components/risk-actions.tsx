@@ -2,6 +2,7 @@ import Link from "next/link";
 
 import {
   controlLevelLabel,
+  isNr09EligibleAgent,
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
@@ -19,7 +20,22 @@ const FIX_LINK_CLASS =
 
 export function inventoryReturnTo(pgrId: string, riskId?: string): string {
   const base = `/pgr/${pgrId}?tab=consolidated`;
-  return riskId ? `${base}&risk=${riskId}#risk-${riskId}` : base;
+  return riskId ? `${base}&risk=${riskId}` : base;
+}
+
+export function measurementLink(
+  risk: ConsolidatedRisk,
+  pgrId: string,
+  readOnly: boolean,
+): { href: string; label: string } | null {
+  if (readOnly || !isNr09EligibleAgent(risk.agentType)) return null;
+  return {
+    href: withReturnTo(
+      `/risks/${risk.id}/assessments/new?criterion=quantitative`,
+      inventoryReturnTo(pgrId, risk.id),
+    ),
+    label: risk.assessment?.measuredValue ? "Lançar nova medição" : "Lançar medição",
+  };
 }
 
 export function coverageFixLink(

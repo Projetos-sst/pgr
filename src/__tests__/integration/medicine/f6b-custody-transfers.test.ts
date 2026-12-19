@@ -11,12 +11,19 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
-// Gotenberg real (GOTENBERG_URL): o mock só repassa, para o teste ler o HTML enviado.
+// Com GOTENBERG_URL (local, via itest-wt.sh) o mock repassa ao Gotenberg real; sem ele (job de
+// integração do CI, que não sobe o conversor) devolve um PDF fictício. Nos dois casos o teste lê o
+// HTML enviado, então as checagens de conteúdo e de sigilo rodam sempre; o 503 com o conversor
+// fora do ar também (a URL inválida é setada no próprio teste e vai ao caminho real).
 jest.mock("@/shared/integrations/pdf/gotenberg", () => {
   const actual = jest.requireActual("@/shared/integrations/pdf/gotenberg");
   return {
     ...actual,
-    htmlToPdf: jest.fn((...args: unknown[]) => actual.htmlToPdf(...args)),
+    htmlToPdf: jest.fn((...args: unknown[]) =>
+      process.env.GOTENBERG_URL
+        ? actual.htmlToPdf(...args)
+        : Promise.resolve(Buffer.from("%PDF-1.7 fictício (sem conversor no ambiente)")),
+    ),
   };
 });
 import type { TenantContext } from "@/shared/auth/require-tenant-context";

@@ -3,7 +3,10 @@ import {
   buildControlMeasurePrompt,
   controlMeasureOutputSchema,
 } from "@/shared/integrations/agents/control-measure/prompt";
-import type { RiskControlContext } from "@/shared/domains/pgr/ai-control-measure-suggestion";
+import type {
+  ControlMeasureFillFocus,
+  RiskControlContext,
+} from "@/shared/domains/pgr/ai-control-measure-suggestion";
 
 const CTX: RiskControlContext = {
   agentType: "physical",
@@ -55,6 +58,76 @@ describe("buildControlMeasurePrompt", () => {
     expect(p).not.toContain("Ambiente:");
     expect(p).not.toContain("Classificação vigente:");
     expect(p).not.toContain("Níveis JÁ cadastrados");
+  });
+});
+
+describe("buildControlMeasurePrompt com foco", () => {
+  const FOCUS: ControlMeasureFillFocus = {
+    controlLevel: "collective_protection",
+    status: "introduced",
+    actionWhat: "Instalar enclausuramento acústico",
+  };
+
+  it("sem foco a mensagem é a de sempre", () => {
+    expect(buildControlMeasurePrompt(CTX)).toBe(
+      [
+        "Proponha as medidas de controle para o risco ocupacional abaixo.",
+        "",
+        "- Grupo do agente: physical",
+        "- Descrição do risco: Exposição a ruído contínuo acima de 85 dB(A)",
+        "- Perigo: Ruído",
+        "- Fontes geradoras: Esmerilhadeira",
+        "- Possíveis lesões (genérico): Perda auditiva",
+        "- GES: Setor de Solda",
+        "- Descrição do processo: Soldagem MIG/MAG",
+        "- Ambiente: Galpão industrial",
+        "- Funções expostas: Soldador",
+        "- Classificação vigente: Substancial (nível 15) — Plano de ação prioritário, com prazo curto e responsável definidos.",
+        "- Níveis JÁ cadastrados (não repita): ppe (V — EPI)",
+      ].join("\n"),
+    );
+  });
+
+  it("pede exatamente uma medida no nível, com status e texto digitado", () => {
+    const p = buildControlMeasurePrompt({ ...CTX, focus: FOCUS });
+    const first = p.split("\n")[0] ?? "";
+    expect(first).toContain("exatamente UMA medida");
+    expect(first).toContain("collective_protection");
+    expect(first).toContain("Introduzida");
+    expect(p).toContain("- Já digitado — o quê: Instalar enclausuramento acústico");
+    expect(p).toMatch(/acompanhamento/);
+    expect(p).toMatch(/aferição/);
+  });
+
+  it("pede o nome do nível, não o código em inglês, na justificativa (a IA escrevia 'collective_protection')", () => {
+    const first =
+      buildControlMeasurePrompt({ ...CTX, focus: FOCUS }).split("\n")[0] ?? "";
+    expect(first).toContain(
+      "No campo 'controlLevel', devolva exatamente o código collective_protection",
+    );
+    expect(first).toContain(
+      'cite o nível pelo nome ("III — Controles de Engenharia (Proteção Coletiva)"), nunca pelo código',
+    );
+  });
+
+  it("não lista o nível do foco entre os outros níveis cadastrados", () => {
+    const p = buildControlMeasurePrompt({
+      ...CTX,
+      existingLevels: ["collective_protection", "ppe"],
+      focus: FOCUS,
+    });
+    expect(p).toContain("Outros níveis já cadastrados");
+    expect(p).toMatch(/Outros níveis já cadastrados[^\n]*ppe/);
+    expect(p).not.toMatch(/Outros níveis já cadastrados[^\n]*collective_protection/);
+  });
+
+  it("omite a linha de níveis quando só o nível do foco está cadastrado", () => {
+    const p = buildControlMeasurePrompt({
+      ...CTX,
+      existingLevels: ["collective_protection"],
+      focus: FOCUS,
+    });
+    expect(p).not.toContain("Outros níveis já cadastrados");
   });
 });
 

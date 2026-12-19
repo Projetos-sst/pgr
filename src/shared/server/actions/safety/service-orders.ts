@@ -3,8 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import * as repo from "@/shared/db/repositories/service-orders";
-import { listEmployees } from "@/shared/db/repositories/employees";
-import { listWorkUnits } from "@/shared/db/repositories/work-units";
 import {
   serviceOrderCreateSchema,
   serviceOrderFiltersSchema,
@@ -25,30 +23,9 @@ import type { Paginated } from "@/shared/pagination";
 
 const BASE = "/service-orders";
 
-export type EmployeeOption = { value: string; label: string };
-
-/** Opções de funcionário (opcional) para atribuir a OS e sugerir itens do GES. */
-export async function listEmployeeOptionsAction(): Promise<
-  ActionResult<EmployeeOption[]>
-> {
-  return officeAction("safety.service_orders.employee_options", async ({ tenantId }) => {
-    const { rows } = await listEmployees(tenantId, { pageSize: 100 });
-    return rows.map((e) => ({ value: e.id, label: e.fullName }));
-  });
-}
-
-/** Opções de unidade/obra para o campo "Unidade / Obra" do formulário. */
-export async function listWorkUnitOptionsAction(): Promise<
-  ActionResult<EmployeeOption[]>
-> {
-  return officeAction("safety.service_orders.work_unit_options", async ({ tenantId }) => {
-    const { rows } = await listWorkUnits(tenantId, { pageSize: 100 });
-    return rows.map((u) => ({
-      value: u.id,
-      label: u.companyName ? `${u.name} · ${u.companyName}` : u.name,
-    }));
-  });
-}
+// Resíduo F7: `listEmployeeOptionsAction`/`listWorkUnitOptionsAction` (os 100 primeiros, sem
+// aviso) saíram. O formulário da OS escolhe funcionário e obra pelo `Combobox` com busca no
+// servidor (`searchEmployeeOptionsAction`/`searchWorkUnitOptionsAction`, P11).
 
 export async function listServiceOrdersAction(
   input: ServiceOrderFilters = {},

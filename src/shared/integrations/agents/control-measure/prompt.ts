@@ -1,9 +1,11 @@
 import { z } from "zod";
 
+import { measureStatusLabel } from "@/shared/domains/pgr/control-measure";
 import {
   MAX_MEASURE_SUGGESTIONS,
   controlLevelLabel,
   riskClassificationLabel,
+  type ControlMeasureFillFocus,
   type RiskControlContext,
 } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 import { riskClassificationGuidance } from "@/shared/domains/pgr/methodology";
@@ -44,6 +46,12 @@ export const controlMeasureOutputSchema = z.object({
           "Por que a ação é necessária — o motivo técnico ligado a este risco.",
         ),
         actionHow: flexibleText("Como implementar — passos concretos e verificáveis."),
+        actionTracking: flexibleOptionalText(
+          "Formas de acompanhamento da execução da ação. Só no pedido de UMA medida; no pedido de várias, omita.",
+        ),
+        actionMeasurement: flexibleOptionalText(
+          "Como aferir o resultado da ação. Só no pedido de UMA medida; no pedido de várias, omita.",
+        ),
         monitoring: flexibleOptionalText(
           "Como verificar se a medida segue eficaz ao longo do tempo.",
         ),
@@ -81,6 +89,25 @@ export const CONTROL_MEASURE_INSTRUCTIONS = [
   "11. Em 'actionWhy', diga por que a ação é necessária, ligando-a ao perigo e às fontes deste risco. Sem base no contexto, deixe vazio.",
 ].join("\n");
 
+function focusIntro(focus: ControlMeasureFillFocus): string {
+  const level = `${focus.controlLevel} (${controlLevelLabel(focus.controlLevel)})`;
+  const status = focus.status
+    ? `, coerente com o status "${measureStatusLabel(focus.status)}"`
+    : "";
+  return `Proponha exatamente UMA medida de controle, no nível ${level}${status}, para o risco ocupacional abaixo. Complete o que já foi digitado, sem contrariá-lo, e proponha também as formas de acompanhamento e de aferição do resultado. O nível foi escolhido pelo usuário: responda nesse nível mesmo que exista nível mais eficaz e, nesse caso, cite o mais eficaz em 'justification'. Escreva tudo em português do Brasil, sem termos em inglês. No campo 'controlLevel', devolva exatamente o código ${focus.controlLevel}; nos textos ('justification', 'actionWhy' e os outros), cite o nível pelo nome ("${controlLevelLabel(focus.controlLevel)}"), nunca pelo código.`;
+}
+
+function focusLines(focus: ControlMeasureFillFocus): (string | null)[] {
+  return [
+    line("Já digitado — o quê", focus.actionWhat),
+    line("Já digitado — por quê", focus.actionWhy),
+    line("Já digitado — como", focus.actionHow),
+    line("Já digitado — acompanhamento", focus.actionTracking),
+    line("Já digitado — aferição", focus.actionMeasurement),
+    line("Já digitado — monitoramento", focus.monitoring),
+  ];
+}
+
 /**
  * Monta a mensagem **exclusivamente** a partir do contexto não-PII do risco: o risco, o
  * ambiente do GES e a classificação vigente. Nunca dados de funcionários.
@@ -90,17 +117,23 @@ export const CONTROL_MEASURE_INSTRUCTIONS = [
  * com o que o sistema já exige naquele nível de risco.
  */
 export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
+  const focus = ctx.focus;
   const classificacao = ctx.classification
     ? `${riskClassificationLabel(ctx.classification)}${ctx.riskLevel != null ? ` (nível ${ctx.riskLevel})` : ""} — ${riskClassificationGuidance(ctx.classification)}`
     : null;
 
+  const levelsToList = focus
+    ? ctx.existingLevels.filter((l) => l !== focus.controlLevel)
+    : ctx.existingLevels;
   const jaCadastrados =
-    ctx.existingLevels.length > 0
-      ? ctx.existingLevels.map((l) => `${l} (${controlLevelLabel(l)})`).join("; ")
+    levelsToList.length > 0
+      ? levelsToList.map((l) => `${l} (${controlLevelLabel(l)})`).join("; ")
       : null;
 
   return [
-    "Proponha as medidas de controle para o risco ocupacional abaixo.",
+    focus
+      ? focusIntro(focus)
+      : "Proponha as medidas de controle para o risco ocupacional abaixo.",
     "",
     line("Grupo do agente", ctx.agentType),
     line("Descrição do risco", ctx.description),
@@ -112,7 +145,10 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     line("Ambiente", ctx.environment),
     ctx.roleTitles.length > 0 ? `- Funções expostas: ${ctx.roleTitles.join("; ")}` : null,
     line("Classificação vigente", classificacao),
-    line("Níveis JÁ cadastrados (não repita)", jaCadastrados),
+    focus
+      ? line("Outros níveis já cadastrados (não repita a mesma ação)", jaCadastrados)
+      : line("Níveis JÁ cadastrados (não repita)", jaCadastrados),
+    ...(focus ? focusLines(focus) : []),
   ]
     .filter((l): l is string => l !== null)
     .join("\n");

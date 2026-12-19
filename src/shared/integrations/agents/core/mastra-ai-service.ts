@@ -3,6 +3,7 @@ import "server-only";
 import { Agent } from "@mastra/core/agent";
 
 import { AiUnavailableError } from "@/shared/errors/ai-unavailable-error";
+import { errorSummary } from "@/shared/tenant/audit-log";
 
 import { requireOpenRouterApiKey, resolveModelChain } from "../config";
 import type { SstAgent } from "./sst-agent";
@@ -47,6 +48,7 @@ export class MastraAiService {
             jsonPromptInjection: "auto",
           },
           modelSettings: { maxOutputTokens: definition.maxOutputTokens },
+          providerOptions: { openrouter: { reasoning: { enabled: false } } },
           abortSignal: AbortSignal.timeout(definition.timeoutMs),
         },
       );
@@ -58,8 +60,9 @@ export class MastraAiService {
       return definition.parseOutput(result.object as TRaw);
     } catch (error) {
       if (error instanceof AiUnavailableError) throw error;
-      // O erro do provedor/framework fica no servidor; o cliente recebe só o genérico.
-      console.error(`[agents] ${definition.id} falhou:`, error);
+      // Só nome e código no log (revisão F9, P3): o erro do provedor pode trazer o prompt.
+      // O cliente recebe só o genérico.
+      console.error(`[agents] ${definition.id} falhou: ${errorSummary(error)}`);
       throw new AiUnavailableError();
     }
   }

@@ -325,7 +325,12 @@ async function deriveTx(
       recordedAt: assessments.recordedAt,
     })
     .from(assessments)
-    .where(and(eq(assessments.orgId, orgId), inArray(assessments.changeId, ids)));
+    .where(and(eq(assessments.orgId, orgId), inArray(assessments.changeId, ids)))
+    // Desempate (revisão F11R): o domínio compara `recordedAt` em milissegundos (ISO) com sort
+    // estável, então no mesmo milissegundo vale esta ordem — `recorded_at` (microssegundos) e
+    // `id`, a MESMA de `riskChangeRequirementOpen`. Sem ela, a última avaliação ficava na ordem
+    // física da tabela e podia divergir do SQL do sino e da lista.
+    .orderBy(asc(assessments.recordedAt), asc(assessments.id));
   const exams = await tx
     .select({
       id: healthExams.id,
@@ -601,30 +606,22 @@ export async function recordRiskChangeAssessment(
  * Mudança com exigência em aberto pelas avaliações (a mesma regra de `requirementOf`): a do médico
  * mais recente prevalece (dispensa = terminal; exigência = aberta); sem a do médico, a comparação
  * do sistema mais recente (`unchanged` e `company_change` = terminal; `changed`, `unknown` ou sem
- * comparação = aberta). Empate de horário conta como aberto (na dúvida, segue pendente). O exame
- * que cumpre a mudança é casado depois, em `deriveRiskChanges` (casamento guloso por trabalhador):
- * isto é a condição necessária, na consulta. Usado pela lista abaixo e pelo `exists` do sino.
+ * comparação = aberta). "Mais recente" = maior `(recorded_at, id)`, o mesmo desempate da carga de
+ * `deriveTx` (no mesmo milissegundo o domínio segue essa ordem). O exame que cumpre a mudança é
+ * casado depois, em `deriveRiskChanges` (casamento guloso por trabalhador): isto é a condição
+ * necessária, na consulta. Usado pela lista abaixo e pelo `exists` do sino.
  */
 export function riskChangeRequirementOpen(orgId: string, changeId: SQLWrapper): SQL {
-  const latest = (kinds: string) => sql`(
-    select max(x.recorded_at) from public.assignment_change_risk_assessments x
-    where x.org_id = ${orgId} and x.change_id = ${changeId} and x.kind in (${sql.raw(kinds)})
+  const latest = (open: SQL, kinds: SQL) => sql`(
+    select ${open} from public.assignment_change_risk_assessments a
+    where a.org_id = ${orgId} and a.change_id = ${changeId} and a.kind in (${kinds})
+    order by a.recorded_at desc, a.id desc limit 1
   )`;
-  const medical = `'medical_waiver','medical_required'`;
-  return sql`case
-    when ${latest(medical)} is not null then exists (
-      select 1 from public.assignment_change_risk_assessments a
-      where a.org_id = ${orgId} and a.change_id = ${changeId}
-        and a.kind = 'medical_required' and a.recorded_at = ${latest(medical)}
-    )
-    when ${latest(`'system_comparison'`)} is null then true
-    else exists (
-      select 1 from public.assignment_change_risk_assessments a
-      where a.org_id = ${orgId} and a.change_id = ${changeId}
-        and a.kind = 'system_comparison' and a.outcome not in ('unchanged', 'company_change')
-        and a.recorded_at = ${latest(`'system_comparison'`)}
-    )
-  end`;
+  return sql`coalesce(
+    ${latest(sql`a.kind = 'medical_required'`, sql`'medical_waiver', 'medical_required'`)},
+    ${latest(sql`a.outcome not in ('unchanged', 'company_change')`, sql`'system_comparison'`)},
+    true
+  )`;
 }
 
 /**

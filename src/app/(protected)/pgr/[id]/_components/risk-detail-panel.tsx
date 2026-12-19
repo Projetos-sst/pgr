@@ -1,3 +1,5 @@
+import Link from "next/link";
+
 import {
   controlLevelLabel,
   measureStateLabel,
@@ -10,6 +12,7 @@ import {
   formatCampaignPeriod,
   NO_ERGONOMIC_EVALUATION_LABEL,
   PSYCHOSOCIAL_AGGREGATE_LABEL,
+  isNr09EligibleAgent,
   planCoverageGuidance,
   type ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
@@ -22,7 +25,7 @@ import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 
 import { MeasureStatusBadge } from "../../../risks/[id]/control-measures/_components/measure-status-badge";
 import { PlanCoverageBadge, STATE_CLASS } from "./plan-coverage-badge";
-import { MeasureActions, RiskActionBar } from "./risk-actions";
+import { measurementLink, MeasureActions, RiskActionBar } from "./risk-actions";
 
 export function formatSeverity(sev: number | null | undefined): string {
   if (!sev) return "—";
@@ -62,7 +65,8 @@ function detailItems(risk: ConsolidatedRisk): [string, string | null][] {
     ["Método de avaliação (NR-09)", assessment?.evaluationMethod ?? null],
     [
       "Resultado medido (NR-09)",
-      formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit ?? null),
+      formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit ?? null) ??
+        (isNr09EligibleAgent(risk.agentType) ? "Sem medição registrada" : null),
     ],
     [
       "Limite de tolerância (NR-09)",
@@ -236,6 +240,7 @@ export function RiskDetailPanel({
 }) {
   const shown = detailItems(risk).filter(([, v]) => v && v !== "");
   const classification = riskClassificationSchema.safeParse(risk.result).data ?? null;
+  const measurement = measurementLink(risk, pgrId, readOnly);
 
   return (
     <div className="glass-panel my-2 flex flex-col gap-3 rounded-[14px] border border-black/5 bg-white/40 p-4">
@@ -290,6 +295,15 @@ export function RiskDetailPanel({
             </div>
           ))}
         </dl>
+      ) : null}
+
+      {measurement ? (
+        <Link
+          href={measurement.href}
+          className="text-primary self-start text-xs font-bold hover:underline"
+        >
+          {measurement.label} &rarr;
+        </Link>
       ) : null}
 
       <div className="border-t border-black/5 pt-2">

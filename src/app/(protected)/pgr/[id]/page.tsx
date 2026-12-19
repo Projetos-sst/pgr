@@ -4,8 +4,8 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getPgrAction } from "@/shared/server/actions/pgr/pgr";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getWorkUnitAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
 import { listPgrGesAction } from "@/shared/server/actions/pgr/pgr-ges";
+import { listGesAction } from "@/shared/server/actions/pgr/ges";
 import { listPgrRevisionsAction } from "@/shared/server/actions/pgr/pgr-revisions";
 import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consolidated";
 import { getPgrSignatureViewAction } from "@/shared/server/actions/pgr/pgr-signature";
@@ -19,7 +19,7 @@ import { derivePgrEpiRelation } from "@/shared/domains/pgr/epi-relation";
 import { todayInSaoPaulo } from "@/shared/dates";
 
 import { PgrEditorTabs } from "./_components/pgr-editor-tabs";
-import { parseFocusRiskId, parsePgrEditorTab } from "./_components/pgr-editor-tab";
+import { parsePgrEditorTab } from "./_components/pgr-editor-tab";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export default async function PgrDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string; risk?: string | string[] }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
   const ctx = await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -42,9 +42,9 @@ export default async function PgrDetailPage({
     companyResult,
     workUnitResult,
     gesLinks,
+    companyGes,
     revisions,
     consolidated,
-    gesOptions,
     signature,
     linkedDocuments,
     technicianDocuments,
@@ -55,9 +55,9 @@ export default async function PgrDetailPage({
     getCompanyAction(doc.companyId),
     doc.workUnitId ? getWorkUnitAction(doc.workUnitId) : Promise.resolve(null),
     listPgrGesAction(id),
+    listGesAction({ companyId: doc.companyId, pageSize: 1 }),
     listPgrRevisionsAction(id),
     getPgrConsolidatedAction(id),
-    listGesAction({ companyId: doc.companyId, pageSize: 100 }),
     getPgrSignatureViewAction({ pgrId: id }),
     listDocumentsAction({
       relatedEntityType: "pgr",
@@ -84,9 +84,6 @@ export default async function PgrDetailPage({
   const companyName = companyResult.ok ? companyResult.data.razaoSocial : doc.companyId;
   const workUnitName =
     workUnitResult && workUnitResult.ok ? workUnitResult.data.name : null;
-  const availableGes = gesOptions.ok
-    ? gesOptions.data.rows.map((g) => ({ id: g.id, name: g.name }))
-    : [];
 
   // NR-18 só faz sentido em canteiro de obra; nas demais unidades o painel some
   // inteiro em vez de exibir um checklist irrelevante.
@@ -135,8 +132,8 @@ export default async function PgrDetailPage({
         isPublished={!!doc.publishedAt}
         companyName={companyName}
         workUnitName={workUnitName}
-        availableGes={availableGes}
         gesLinks={gesLinks.ok ? gesLinks.data : []}
+        companyGesCount={companyGes.ok ? companyGes.data.total : undefined}
         revisions={revisions.ok ? revisions.data : []}
         consolidated={consolidated.ok ? consolidated.data : null}
         signature={signature.ok ? signature.data : undefined}
@@ -152,7 +149,6 @@ export default async function PgrDetailPage({
         finalIssues={finalIssues}
         readiness={readiness.ok ? readiness.data : null}
         initialTab={parsePgrEditorTab(sp.tab)}
-        focusRiskId={parseFocusRiskId(sp.risk)}
       />
     </div>
   );

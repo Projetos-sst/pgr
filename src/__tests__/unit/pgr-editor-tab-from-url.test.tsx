@@ -57,7 +57,7 @@ jest.mock("@/app/(protected)/pgr/[id]/_components/pgr-signature-panel", () => ({
 
 import { PgrEditorTabs } from "@/app/(protected)/pgr/[id]/_components/pgr-editor-tabs";
 import {
-  parseFocusRiskId,
+  parseOpenRiskId,
   parsePgrEditorTab,
 } from "@/app/(protected)/pgr/[id]/_components/pgr-editor-tab";
 
@@ -96,7 +96,6 @@ function editor(initialTab: ReturnType<typeof parsePgrEditorTab>, withGes: boole
       isPublished={false}
       companyName="Acme"
       workUnitName={null}
-      availableGes={[]}
       gesLinks={
         withGes
           ? [{ id: "l1", gesId: "g1", gesName: "GES Fictício", createdAt: new Date() }]
@@ -140,14 +139,14 @@ beforeEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
-describe("parseFocusRiskId", () => {
+describe("parseOpenRiskId", () => {
   it("aceita só um id de risco válido vindo da URL", () => {
-    expect(parseFocusRiskId("11111111-1111-1111-1111-1111111111d1")).toBe(
+    expect(parseOpenRiskId("11111111-1111-1111-1111-1111111111d1")).toBe(
       "11111111-1111-1111-1111-1111111111d1",
     );
-    expect(parseFocusRiskId("<script>")).toBeUndefined();
-    expect(parseFocusRiskId(["11111111-1111-1111-1111-1111111111d1"])).toBeUndefined();
-    expect(parseFocusRiskId(undefined)).toBeUndefined();
+    expect(parseOpenRiskId("<script>")).toBeUndefined();
+    expect(parseOpenRiskId(["11111111-1111-1111-1111-1111111111d1"])).toBeUndefined();
+    expect(parseOpenRiskId(undefined)).toBeUndefined();
   });
 });
 
@@ -249,7 +248,7 @@ describe("Inventário → nova medida", () => {
     );
     expect(fix?.href).toBe(
       `/risks/r1/control-measures/new?returnTo=${encodeURIComponent(
-        `/pgr/${PGR_ID}?tab=consolidated&risk=r1#risk-r1`,
+        `/pgr/${PGR_ID}?tab=consolidated&risk=r1`,
       )}`,
     );
   });

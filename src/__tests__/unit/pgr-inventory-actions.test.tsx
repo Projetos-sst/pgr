@@ -33,9 +33,7 @@ const PGR_ID = "p0000000-0000-4000-8000-000000000001";
 const RISK_ID = "r0000000-0000-4000-8000-000000000001";
 const GES_ID = "g0000000-0000-4000-8000-000000000001";
 const MEASURE_ID = "m0000000-0000-4000-8000-000000000001";
-const RETURN_TO = encodeURIComponent(
-  `/pgr/${PGR_ID}?tab=consolidated&risk=${RISK_ID}#risk-${RISK_ID}`,
-);
+const RETURN_TO = encodeURIComponent(`/pgr/${PGR_ID}?tab=consolidated&risk=${RISK_ID}`);
 
 const MEASURE: ConsolidatedMeasure = {
   id: MEASURE_ID,
@@ -172,7 +170,7 @@ describe("inventário — ações do risco", () => {
       <PgrConsolidatedTab
         consolidated={consolidatedWith(riskWith({}))}
         readOnly={false}
-        focusRiskId={RISK_ID}
+        openRiskId={RISK_ID}
       />,
     );
     expect(screen.getByRole("group", { name: "Ações do risco" })).toBeInTheDocument();
@@ -188,7 +186,7 @@ describe("inventário — ações do risco", () => {
       <PgrConsolidatedTab
         consolidated={consolidatedWith(riskWith({}))}
         readOnly={false}
-        focusRiskId={RISK_ID}
+        openRiskId={RISK_ID}
       />,
     );
     expect(scrolled).toEqual([container.querySelector(`#risk-${RISK_ID}`)]);

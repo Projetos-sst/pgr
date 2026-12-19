@@ -32,25 +32,35 @@ export const HOSTED_PLATFORM_MARKERS = [
 
 type HostedMarker = (typeof HOSTED_PLATFORM_MARKERS)[number];
 
-export type DevBypassEnv = {
+/** Ambiente de execução: as variáveis que decidem se é máquina local (sem a flag do bypass). */
+export type RuntimeEnv = {
   APP_ENV?: string;
-  DEV_API_AUTH_BYPASS?: string;
   NODE_ENV?: string;
 } & Partial<Record<HostedMarker, string>>;
 
-export function isDevAuthBypassEnabledFor(env: DevBypassEnv): boolean {
-  if (env.DEV_API_AUTH_BYPASS !== "true") return false;
+export type DevBypassEnv = RuntimeEnv & { DEV_API_AUTH_BYPASS?: string };
+
+/**
+ * Máquina local ou de teste, impossível em deploy: `APP_ENV` local (`local`/`development`/
+ * `test`), `NODE_ENV` diferente de `production` e nenhum marcador de plataforma hospedada.
+ * Regra única do bypass dev (NOB-162) e da simulação do eSocial (revisão F9).
+ */
+export function isLocalRuntimeFor(env: RuntimeEnv): boolean {
   const appEnv = env.APP_ENV?.trim().toLowerCase() ?? "";
   if (!LOCAL_APP_ENVS.has(appEnv)) return false;
   if (env.NODE_ENV?.trim().toLowerCase() === "production") return false;
   return !HOSTED_PLATFORM_MARKERS.some((key) => (env[key] ?? "").trim() !== "");
 }
 
-/** O mesmo predicado sobre o `process.env` atual. */
-export function isDevAuthBypassEnabled(): boolean {
-  return isDevAuthBypassEnabledFor({
+export function isDevAuthBypassEnabledFor(env: DevBypassEnv): boolean {
+  if (env.DEV_API_AUTH_BYPASS !== "true") return false;
+  return isLocalRuntimeFor(env);
+}
+
+/** As variáveis do ambiente atual, cada uma por nome explícito. */
+export function currentRuntimeEnv(): RuntimeEnv {
+  return {
     APP_ENV: process.env.APP_ENV,
-    DEV_API_AUTH_BYPASS: process.env.DEV_API_AUTH_BYPASS,
     NODE_ENV: process.env.NODE_ENV,
     VERCEL: process.env.VERCEL,
     VERCEL_ENV: process.env.VERCEL_ENV,
@@ -61,5 +71,13 @@ export function isDevAuthBypassEnabled(): boolean {
     RENDER: process.env.RENDER,
     FLY_APP_NAME: process.env.FLY_APP_NAME,
     RAILWAY_ENVIRONMENT: process.env.RAILWAY_ENVIRONMENT,
+  };
+}
+
+/** O mesmo predicado sobre o `process.env` atual. */
+export function isDevAuthBypassEnabled(): boolean {
+  return isDevAuthBypassEnabledFor({
+    ...currentRuntimeEnv(),
+    DEV_API_AUTH_BYPASS: process.env.DEV_API_AUTH_BYPASS,
   });
 }

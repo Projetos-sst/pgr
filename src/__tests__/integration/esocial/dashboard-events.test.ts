@@ -81,8 +81,17 @@ const BATCH_A = "cc000000-0000-4000-8000-0000000000b1";
       expect(r.data.pending).toBe(2); // pending + draft
       expect(r.data.transmitted).toBe(3); // sent + accepted*2
       expect(r.data.failed).toBe(2); // rejected + error
-      // conformidade = aceitos / (aceitos+rejeitados+erro) = 2/4 = 50%
-      expect(r.data.conformityPercent).toBe(50);
+      // Revisão F12R: sem transmissão contratada não há veredito do governo; os `accepted`/
+      // `rejected`/`error` acima são registros fictícios e não viram percentual (antes: 50%).
+      expect(r.data.conformityPercent).toBeNull();
+      // Nenhum recente afirma aceite: pós-envio sem `SIMULADO-` é registro anterior, tom neutro.
+      for (const e of r.data.recent.filter(
+        (x) => !["draft", "pending"].includes(x.status),
+      ))
+        expect([e.statusLabel, e.statusTone]).toEqual([
+          "Registro anterior: não houve transmissão",
+          "neutral",
+        ]);
 
       const byType = Object.fromEntries(r.data.byType.map((t) => [t.eventType, t.count]));
       expect(byType["S-2240"]).toBe(3);
@@ -106,6 +115,11 @@ const BATCH_A = "cc000000-0000-4000-8000-0000000000b1";
 
       const withBatch = r.data.rows.find((e) => e.eventType === "S-2220")!;
       expect(withBatch.protocolNumber).toBe("PROT-XYZ");
+      // Lote do fluxo falso antigo (sem `SIMULADO-`): nunca "Enviado" em verde.
+      expect([withBatch.statusLabel, withBatch.statusTone]).toEqual([
+        "Registro anterior: não houve transmissão",
+        "neutral",
+      ]);
       expect(withBatch.sentAt).not.toBeNull();
       expect(withBatch.employeeName).toBe("Func A");
       expect(withBatch.description).toBe("Monitoramento da Saúde do Trabalhador");

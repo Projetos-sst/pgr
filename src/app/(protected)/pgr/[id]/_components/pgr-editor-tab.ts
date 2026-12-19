@@ -19,6 +19,6 @@ export function parsePgrEditorTab(value: unknown): PgrEditorTab {
   return PGR_EDITOR_TABS.find((tab) => tab === value) ?? "basic";
 }
 
-export function parseFocusRiskId(value: unknown): string | undefined {
+export function parseOpenRiskId(value: unknown): string | undefined {
   return z.guid().safeParse(value).data;
 }

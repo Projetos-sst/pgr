@@ -5,7 +5,11 @@ import { getSignedAso } from "@/shared/db/repositories/aso";
 import * as repo from "@/shared/db/repositories/esocial-events";
 import type { EsocialEvent, EsocialEventType } from "@/shared/db/schema";
 import { buildEsocialXml } from "@/shared/domains/esocial/builders";
-import { eventTypeSchema, type ListFilters } from "@/shared/domains/esocial/events";
+import {
+  esocialEventStatusView,
+  eventTypeSchema,
+  type ListFilters,
+} from "@/shared/domains/esocial/events";
 import type { S2220Problem } from "@/shared/domains/esocial/s2220";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
@@ -26,6 +30,8 @@ export const S2220_GENERIC_GENERATION_MESSAGE =
   "O S-2220 só é gerado a partir do ASO assinado do exame (Saúde ocupacional › exame › ASO), com a conferência de elegibilidade e dos dados de entrada. O caminho genérico do eSocial não gera S-2220.";
 
 export type CheckedEsocialEvent = EsocialEvent & {
+  /** Protocolo do lote (`null` sem lote): decide o rótulo honesto do detalhe. */
+  protocolNumber: string | null;
   /** S-2220 em rascunho que não vale mais (mesma regra da tela do ASO); demais: `false`. */
   stale: boolean;
   staleReasons: S2220Problem[];
@@ -109,20 +115,22 @@ export async function generateEsocialXmlReport(
   const rows = await repo.listEventsWithPayload(ctx.tenantId, filters);
   const parts: string[] = [];
   for (const r of rows) {
+    // Rótulo honesto (revisão F12R): nunca `accepted`/`sent` cru num relatório que sai do sistema.
+    const head = `${r.eventType} · ${esocialEventStatusView(r).label}`;
     if (r.eventType !== "S-2220") {
-      parts.push(`<!-- ${r.eventType} · ${r.status} -->\n${r.payload}`);
+      parts.push(`<!-- ${head} -->\n${r.payload}`);
       continue;
     }
     const view = await s2220View(ctx, r);
     if (!view)
       parts.push(
-        `<!-- ${r.eventType} · ${r.status} · XML omitido: sem ASO assinado acessível (Medicina da empresa) -->`,
+        `<!-- ${head} · XML omitido: sem ASO assinado acessível (Medicina da empresa) -->`,
       );
     else if (view.stale)
       parts.push(
-        `<!-- ${r.eventType} · ${r.status} · XML omitido: rascunho desatualizado; gere novamente a partir do ASO -->`,
+        `<!-- ${head} · XML omitido: rascunho desatualizado; gere novamente a partir do ASO -->`,
       );
-    else parts.push(`<!-- ${r.eventType} · ${r.status} -->\n${r.payload}`);
+    else parts.push(`<!-- ${head} -->\n${r.payload}`);
   }
   return `<!-- Relatório eSocial · ${rows.length} evento(s) -->\n${parts.join("\n")}`;
 }

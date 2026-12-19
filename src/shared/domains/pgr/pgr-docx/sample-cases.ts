@@ -82,7 +82,12 @@ function largeRisk(ges: number, number: number): PgrDocxRisk {
     probability: "3 - Exposição moderada",
     severity: "2 - Lesão ou doenças sérias reversíveis",
     controlNeed: "Informação adicional necessária",
-    result: number % 2 === 0 ? `${70 + number} dB(A)` : "",
+    result:
+      number === 2
+        ? "90 dB(A) (Acima do limite de tolerância)"
+        : number % 2 === 0
+          ? `${70 + number} dB(A)`
+          : "",
     toleranceLimit: number % 2 === 0 ? "85 dB(A)" : "",
   };
 }

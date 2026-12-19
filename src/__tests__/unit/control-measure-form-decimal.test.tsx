@@ -5,6 +5,12 @@ import { ControlMeasureForm } from "@/app/(protected)/risks/[id]/control-measure
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
 }));
+jest.mock("@/shared/server/actions/pgr/employees", () => ({
+  searchEmployeeOptionsAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
+  fillControlMeasureAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
   createControlMeasureAction: jest.fn(),
   updateControlMeasureAction: jest.fn(),
@@ -18,7 +24,6 @@ describe("formulário de medida de controle — custo estimado", () => {
       <ControlMeasureForm
         riskId={RISK_ID}
         initial={{ applicable: true, actionCost: "1500.00" }}
-        employees={[]}
       />,
     );
     const field = screen.getByLabelText(/Custo estimado/);
@@ -31,7 +36,6 @@ describe("formulário de medida de controle — custo estimado", () => {
       <ControlMeasureForm
         riskId={RISK_ID}
         initial={{ applicable: true, actionCost: null }}
-        employees={[]}
       />,
     );
     expect(screen.getByLabelText(/Custo estimado/)).toHaveValue("");

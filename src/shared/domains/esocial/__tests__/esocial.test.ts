@@ -110,7 +110,13 @@ describe("regras de status e filtros", () => {
 describe("labels e projeção", () => {
   it("rótulos", () => {
     expect(eventTypeLabel("S-2240")).toContain("Agentes Nocivos");
-    expect(eventStatusLabel("accepted")).toBe("Aceito");
+    // Revisão F12R: não há transmissão ao eSocial, então nenhum rótulo de status afirma envio ou
+    // aceite do governo (a expectativa antiga, "Aceito", descrevia o fluxo simulado removido).
+    expect(eventStatusLabel("accepted")).toBe("Retorno registrado (não transmitido)");
+    for (const status of ["sent", "accepted", "rejected", "error"])
+      expect(eventStatusLabel(status)).toMatch(/não transmitido/);
+    for (const status of ["draft", "pending", "sent", "accepted", "rejected", "error"])
+      expect(eventStatusLabel(status)).not.toMatch(/^(Aceito|Enviado)$/);
   });
 
   it("projeta linha", () => {

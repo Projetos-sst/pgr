@@ -22,9 +22,26 @@ import {
   type SelectOptionsPage,
 } from "@/shared/domains/platform/select-options";
 import * as linkRepo from "@/shared/db/repositories/ges-job-roles";
+import * as gesRisksRepo from "@/shared/db/repositories/ges-risks";
+import type { GesRiskItem } from "@/shared/domains/pgr/ges-risks";
+import type { PageParams, Paginated } from "@/shared/pagination";
 import type { Ges } from "@/shared/db/schema/ges";
 
 const BASE_PATH = "/ges";
+
+function revalidateGesLinks(gesId: string): void {
+  revalidatePath(`${BASE_PATH}/${gesId}/edit`);
+  revalidatePath(BASE_PATH);
+}
+
+export async function listGesRisksAction(
+  gesId: string,
+  params: PageParams = {},
+): Promise<ActionResult<Paginated<GesRiskItem>>> {
+  return officeAction("pgr.ges.risks", ({ tenantId }) =>
+    gesRisksRepo.listGesRisks(tenantId, gesId, params),
+  );
+}
 
 export async function listGesAction(
   params: gesRepo.ListGesParams = {},
@@ -140,7 +157,7 @@ export async function addGesJobRoleAction(
     async ({ tenantId }) => {
       const data = gesJobRoleInputSchema.parse(input);
       await linkRepo.createGesJobRole(tenantId, data);
-      revalidatePath(`${BASE_PATH}/${data.gesId}`);
+      revalidateGesLinks(data.gesId);
       return { gesId: data.gesId };
     },
     { audit: true },
@@ -158,7 +175,7 @@ export async function updateGesJobRoleAction(
       const data = gesJobRoleUpdateSchema.parse(input);
       const row = await linkRepo.updateGesJobRole(tenantId, id, data);
       if (!row) throw new NotFoundError();
-      revalidatePath(`${BASE_PATH}/${gesId}`);
+      revalidateGesLinks(gesId);
       return { id };
     },
     { audit: true },
@@ -174,7 +191,7 @@ export async function removeGesJobRoleAction(
     async ({ tenantId }) => {
       const deleted = await linkRepo.deleteGesJobRole(tenantId, id);
       if (!deleted) throw new NotFoundError();
-      revalidatePath(`${BASE_PATH}/${gesId}`);
+      revalidateGesLinks(gesId);
       return { id };
     },
     { audit: true },
