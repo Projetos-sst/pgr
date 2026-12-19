@@ -88,10 +88,12 @@ describe("PgrGesTab", () => {
     expect(
       screen.getByRole("link", { name: "Copiar GES de outro lugar" }),
     ).toHaveAttribute("href", `/ges/copy?pgrId=${PGR_ID}`);
-    expect(screen.getByRole("link", { name: "Criar GES" })).toHaveAttribute(
+    const create = screen.getByRole("link", { name: "Criar GES" });
+    expect(create).toHaveAttribute(
       "href",
       `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
     );
+    expect(create).not.toHaveClass("btn-primary");
   });
 
   it("lista os vínculos com Desvincular quando editável", () => {

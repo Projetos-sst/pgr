@@ -174,19 +174,26 @@ export function SegmentedFilter({
 }
 
 /** Botão primário da toolbar (ex.: "Novo Veículo"). */
+const TOOLBAR_VARIANT_CLASS = {
+  primary: "btn-primary",
+  secondary: "glass-input text-text-muted hover:text-text",
+};
+
 export function ToolbarButton({
   href,
   icon,
+  variant = "primary",
   children,
 }: {
   href: string;
   icon?: ReactNode;
+  variant?: keyof typeof TOOLBAR_VARIANT_CLASS;
   children: ReactNode;
 }) {
   return (
     <Link
       href={href}
-      className="btn-primary flex h-11 items-center gap-2 rounded-xl px-[18px] text-[13px] font-bold transition-colors"
+      className={`${TOOLBAR_VARIANT_CLASS[variant]} flex h-11 items-center gap-2 rounded-xl px-[18px] text-[13px] font-bold transition-colors`}
     >
       {icon ?? <PlusIcon />}
       {children}

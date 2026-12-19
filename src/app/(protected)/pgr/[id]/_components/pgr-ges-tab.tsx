@@ -164,7 +164,9 @@ export function PgrGesTab({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </Button>
-          <ToolbarButton href={newGesHref}>Criar GES</ToolbarButton>
+          <ToolbarButton href={newGesHref} variant="secondary">
+            Criar GES
+          </ToolbarButton>
           <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
         </div>
       ) : null}
