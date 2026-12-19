@@ -9,6 +9,7 @@ import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-sug
 import { PageHeader } from "../../../_ui/list";
 import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
+import { GesCopiedNotice } from "../../_components/ges-copied-notice";
 import { GesEditDirtyProvider, GesFormWithDirty } from "../_components/ges-edit-dirty";
 import { ManageFunctions } from "../_components/manage-functions";
 import {
@@ -37,6 +38,8 @@ export default async function EditGesPage({
     onboarding?: string;
     page?: string;
     riskPage?: string | string[];
+    copied?: string;
+    skippedEpis?: string;
   }>;
 }) {
   await requireOfficeStaffPage();
@@ -73,6 +76,7 @@ export default async function EditGesPage({
         backHref="/ges"
         action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
       />
+      {sp.copied === "1" ? <GesCopiedNotice skippedEpis={sp.skippedEpis} /> : null}
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
       <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
       <OptionsLoadError results={[["as empresas", companiesResult]]} />
