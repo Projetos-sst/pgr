@@ -130,3 +130,50 @@ export function hasNr09Measurement(evaluation: {
     evaluation.nr09Conclusion,
   );
 }
+
+export type MeasurementAssessmentSource = {
+  probability: number;
+  severity: number;
+  uncertaintyDegree: number;
+  evaluationMethod: string | null;
+  measuredUnit: string | null;
+  toleranceLimit: string | null;
+  toleranceLimitValue: string | null;
+};
+
+export type MeasurementAssessmentInitial = {
+  criterion: "quantitative";
+  assessedAt: string;
+  probability?: number;
+  severity?: number;
+  uncertaintyDegree?: number;
+  evaluationMethod?: string | null;
+  measuredUnit?: string | null;
+  toleranceLimit?: string | null;
+  toleranceLimitValue?: string | null;
+};
+
+export function measurementAssessmentInitial(
+  current: MeasurementAssessmentSource | null,
+  today: string,
+  riskUnit: string | null = null,
+): MeasurementAssessmentInitial {
+  if (!current) {
+    return {
+      criterion: "quantitative",
+      assessedAt: today,
+      ...(riskUnit ? { measuredUnit: riskUnit } : {}),
+    };
+  }
+  return {
+    criterion: "quantitative",
+    assessedAt: today,
+    probability: current.probability,
+    severity: current.severity,
+    uncertaintyDegree: current.uncertaintyDegree,
+    evaluationMethod: current.evaluationMethod,
+    measuredUnit: current.measuredUnit ?? riskUnit,
+    toleranceLimit: current.toleranceLimit,
+    toleranceLimitValue: current.toleranceLimitValue,
+  };
+}
