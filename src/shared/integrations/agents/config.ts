@@ -2,7 +2,11 @@ import "server-only";
 
 import { AiUnavailableError } from "@/shared/errors/ai-unavailable-error";
 
-import { buildModelChain, parseModelList, type ModelCandidate } from "./core/model-chain";
+import {
+  buildModelChain,
+  resolveFallbackModels,
+  type ModelCandidate,
+} from "./core/model-chain";
 
 /**
  * Configuração do runtime de IA: quais modelos os agentes usam e em que ordem. Tudo é
@@ -10,22 +14,9 @@ import { buildModelChain, parseModelList, type ModelCandidate } from "./core/mod
  * de modelo não exija rebuild e para que a chave ausente falhe na chamada, não no import.
  */
 
-/**
- * Modelo primário default — gratuito no catálogo da OpenRouter. Escolhido medindo os free
- * com suporte a saída estruturada: foi o mais rápido (~5–12s) e o mais disponível.
- */
-export const DEFAULT_AI_MODEL = "minimax/minimax-m3:free";
+export const DEFAULT_AI_MODEL = "nvidia/nemotron-3.5-super-vl:free";
 
-/**
- * Cadeia de fallback default, na ordem de tentativa. O Mastra troca de modelo sozinho
- * quando o anterior esgota os retries (429, timeout, 5xx) — é o que mantém a feature de pé
- * no tier gratuito, onde indisponibilidade momentânea é a regra e não a exceção. Ambos
- * foram verificados produzindo 5W2H válido para o schema do domínio.
- */
-export const DEFAULT_FALLBACK_AI_MODELS = [
-  "cohere/north-mini-code:free",
-  "minimax/minimax-m2.7:free",
-];
+export const DEFAULT_FALLBACK_AI_MODELS = ["nvidia/nemotron-3.5-lightning:free"];
 
 /** Tentativas por modelo antes de cair para o próximo da cadeia. */
 export const DEFAULT_MAX_RETRIES_PER_MODEL = 2;
@@ -42,8 +33,11 @@ export type { ModelCandidate };
  */
 export function resolveModelChain(): ModelCandidate[] {
   const primary = process.env.AI_SUGGESTION_MODEL?.trim() || DEFAULT_AI_MODEL;
-  const fallbacks =
-    parseModelList(process.env.AI_FALLBACK_MODELS) ?? DEFAULT_FALLBACK_AI_MODELS;
+  const fallbacks = resolveFallbackModels(
+    process.env.AI_FALLBACK_MODELS,
+    process.env.AI_FALLBACK_MODEL,
+    DEFAULT_FALLBACK_AI_MODELS,
+  );
 
   const configured = Number(process.env.AI_MAX_RETRIES_PER_MODEL);
   const maxRetries =
