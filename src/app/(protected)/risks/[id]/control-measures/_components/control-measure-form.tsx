@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition, type FormEvent } from "react";
+import { useRef, useState, useTransition, type FormEvent } from "react";
 
 import {
   createControlMeasureAction,
@@ -87,6 +87,7 @@ export function ControlMeasureForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const submitting = useRef(false);
 
   const [controlLevel, setControlLevel] = useState(
     initial.controlLevel ?? CONTROL_LEVEL_OPTIONS[0].value,
@@ -98,17 +99,13 @@ export function ControlMeasureForm({
     applicable && isModeratePlusClassification(riskClassification);
 
   function applyError(error: ActionError) {
-    if (error.code === "DUPLICATE") {
-      setErrors({});
-      setFormError("Este nível NR-01 já possui uma medida para este risco.");
-      return;
-    }
     setErrors(error.fields ?? {});
     setFormError(error.fields ? null : error.message);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     const fd = new FormData(event.currentTarget);
     const str = (k: string) => String(fd.get(k) ?? "");
     const input: ControlMeasureInput = {
@@ -149,6 +146,7 @@ export function ControlMeasureForm({
       });
       return;
     }
+    submitting.current = true;
     startTransition(async () => {
       const result = measureId
         ? await updateControlMeasureAction(riskId, measureId, input)
@@ -158,6 +156,7 @@ export function ControlMeasureForm({
         router.refresh();
         return;
       }
+      submitting.current = false;
       applyError(result.error);
     });
   }

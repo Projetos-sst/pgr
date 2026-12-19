@@ -2,7 +2,6 @@ import {
   acceptSuggestedMeasuresInputSchema,
   acceptedMeasuresConflict,
   controlMeasureDraftErrors,
-  dropExistingLevels,
   normalizeControlLevel,
   parseModelMeasures,
   toControlMeasureDraft,
@@ -49,9 +48,23 @@ describe("parseModelMeasures", () => {
     expect(out.map((m) => m.controlLevel)).toEqual(["administrative"]);
   });
 
-  /** `uq_control_measures_org_risk_level` admite uma medida por nível por risco. */
-  it("mantém só a primeira medida de cada nível", () => {
-    const out = parseModelMeasures({ measures: [medida("ppe"), medida("ppe")] });
+  it("mantém duas medidas diferentes no mesmo nível", () => {
+    const out = parseModelMeasures({
+      measures: [
+        medida("ppe"),
+        { ...medida("ppe"), actionWhat: "Fornecer protetor auricular" },
+      ],
+    });
+    expect(out).toHaveLength(2);
+  });
+
+  it("descarta a repetição de nível e texto, ignorando caixa e espaços", () => {
+    const out = parseModelMeasures({
+      measures: [
+        medida("ppe"),
+        { ...medida("ppe"), actionWhat: "  INSTALAR   enclausuramento acústico " },
+      ],
+    });
     expect(out).toHaveLength(1);
   });
 
@@ -70,17 +83,6 @@ describe("parseModelMeasures", () => {
     expect(parseModelMeasures({ measures: [] })).toEqual([]);
     expect(parseModelMeasures({ nada: true })).toEqual([]);
     expect(parseModelMeasures(null)).toEqual([]);
-  });
-});
-
-describe("dropExistingLevels", () => {
-  it("remove o nível que o risco já tem — a UNIQUE recusaria no aceite", () => {
-    const measures = parseModelMeasures({
-      measures: [medida("elimination"), medida("ppe")],
-    });
-    expect(dropExistingLevels(measures, ["ppe"]).map((m) => m.controlLevel)).toEqual([
-      "elimination",
-    ]);
   });
 });
 
@@ -216,10 +218,10 @@ describe("controlMeasureDraftErrors", () => {
   });
 });
 
-describe("aceite — níveis repetidos e conflitos com o risco", () => {
+describe("aceite — vários níveis e conflitos com o risco", () => {
   const base = { actionWhat: "Fazer", actionHow: "Assim" };
 
-  it("recusa duas medidas no mesmo nível no mesmo lote", () => {
+  it("aceita duas medidas no mesmo nível no mesmo lote", () => {
     expect(
       acceptSuggestedMeasuresInputSchema.safeParse({
         suggestions: [
@@ -227,22 +229,21 @@ describe("aceite — níveis repetidos e conflitos com o risco", () => {
           { ...base, controlLevel: "ppe" },
         ],
       }).success,
-    ).toBe(false);
+    ).toBe(true);
   });
 
-  it("aponta nível já cadastrado no risco", () => {
-    const conflict = acceptedMeasuresConflict([{ ...base, controlLevel: "ppe" }], {
-      classification: null,
-      existingLevels: ["ppe"],
-    });
-    expect(conflict).toMatch(/já tem medida/);
+  it("não aponta conflito por nível quando o risco não exige plano", () => {
+    expect(
+      acceptedMeasuresConflict([{ ...base, controlLevel: "ppe" }], {
+        classification: null,
+      }),
+    ).toBeNull();
   });
 
   it("aponta falta de responsável e prazo em risco moderado+", () => {
     expect(
       acceptedMeasuresConflict([{ ...base, controlLevel: "ppe" }], {
         classification: "moderate",
-        existingLevels: [],
       }),
     ).toMatch(/responsável e prazo/);
     expect(
@@ -255,7 +256,7 @@ describe("aceite — níveis repetidos e conflitos com o risco", () => {
             actionDeadline: "2026-12-31",
           },
         ],
-        { classification: "moderate", existingLevels: [] },
+        { classification: "moderate" },
       ),
     ).toBeNull();
   });

@@ -77,7 +77,7 @@ const edited = {
     asOwner("org_a");
   });
 
-  it("suggest: devolve medidas com o porquê, sem o nível já cadastrado, e registra 1 uso", async () => {
+  it("suggest: devolve medidas com o porquê, mantém o nível já cadastrado com outro texto, e registra 1 uso", async () => {
     mockedModel.mockResolvedValue([
       { controlLevel: "elimination", actionWhat: "Eliminar", actionHow: "Trocar" },
       { ...edited, controlLevel: "collective_protection" },
@@ -85,11 +85,11 @@ const edited = {
     const res = await suggestControlMeasures(PGR_IDS.riskA);
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.data.existingLevels).toEqual(["elimination"]);
       expect(res.data.suggestions.map((s) => s.controlLevel)).toEqual([
+        "elimination",
         "collective_protection",
       ]);
-      expect(res.data.suggestions[0]?.actionWhy).toBe("Reduzir o ruído na fonte");
+      expect(res.data.suggestions[1]?.actionWhy).toBe("Reduzir o ruído na fonte");
     }
     expect(await countUsage(admin)).toBe(1);
   });
@@ -139,13 +139,13 @@ const edited = {
     expect(row.c).toBe(1);
   });
 
-  it("accept: nível já cadastrado → VALIDATION sem gravar parte do lote", async () => {
+  it("accept: nível já cadastrado aceita mais uma medida no mesmo nível", async () => {
     const res = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
       suggestions: [edited, { ...edited, controlLevel: "elimination" }],
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("VALIDATION");
-    expect(await measuresOfRiskA(admin)).toHaveLength(1);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.created).toBe(2);
+    expect(await measuresOfRiskA(admin)).toHaveLength(3);
   });
 
   it("accept: risco moderado sem responsável e prazo → VALIDATION; com eles grava", async () => {

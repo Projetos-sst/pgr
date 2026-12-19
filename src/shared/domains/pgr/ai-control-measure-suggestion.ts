@@ -22,11 +22,11 @@ import {
 /** `kind` gravado em `ai_usage_events` para o rate limiting por organização. */
 export const AI_CONTROL_MEASURE_KIND = "control_measure_suggestion";
 
-/**
- * Teto de sugestões. Não é escolha estética: `uq_control_measures_org_risk_level` admite
- * **uma** medida por nível de controle por risco, e os níveis são quatro.
- */
-export const MAX_MEASURE_SUGGESTIONS = 4;
+export const MAX_MEASURE_SUGGESTIONS = 8;
+
+export function measureKey(controlLevel: ControlLevel, text: string): string {
+  return `${controlLevel}|${text.trim().toLowerCase().replace(/\s+/g, " ")}`;
+}
 
 /** `null`/`""`/espaços → `undefined`; senão string não-vazia. Robusto à saída do LLM. */
 const optionalText = z.preprocess(
@@ -94,14 +94,7 @@ export type AcceptedControlMeasure = z.infer<typeof acceptedControlMeasureSchema
 
 /** Entrada da ação de aceite: as medidas selecionadas/revisadas pelo usuário. */
 export const acceptSuggestedMeasuresInputSchema = z.object({
-  suggestions: z
-    .array(acceptedControlMeasureSchema)
-    .min(1)
-    .max(MAX_MEASURE_SUGGESTIONS)
-    .refine(
-      (measures) => new Set(measures.map((m) => m.controlLevel)).size === measures.length,
-      { message: "Cada nível de controle pode aparecer em uma única medida." },
-    ),
+  suggestions: z.array(acceptedControlMeasureSchema).min(1).max(MAX_MEASURE_SUGGESTIONS),
 });
 
 export type AcceptSuggestedMeasuresInput = z.input<
@@ -124,15 +117,14 @@ export type RiskControlContext = {
   roleTitles: string[];
   classification: RiskClassification | null;
   riskLevel: number | null;
-  /** Níveis que já têm medida cadastrada — a UNIQUE impede propor de novo. */
-  existingLevels: ControlLevel[];
+  existingMeasures: { controlLevel: ControlLevel; text: string }[];
 };
 
 /**
  * Valida a saída crua do modelo **item a item**: descarta os inválidos (Zod rejeita o
- * item, não o lote) e remove nível repetido. Lista vazia é resultado válido. Aceita
- * `unknown[]` ou `{ measures: [...] }`. O descarte dos níveis já cadastrados é do core
- * (`dropExistingLevels`) — depende do banco, não da resposta do modelo.
+ * item, não o lote) e as repetidas (mesmo nível e mesmo texto do "o quê"). Lista vazia é
+ * resultado válido. Aceita `unknown[]` ou `{ measures: [...] }`. O descarte do que já está
+ * cadastrado é do core — depende do banco, não da resposta do modelo.
  */
 export function parseModelMeasures(raw: unknown): SuggestedControlMeasure[] {
   const arr = Array.isArray(raw)
@@ -148,8 +140,10 @@ export function parseModelMeasures(raw: unknown): SuggestedControlMeasure[] {
   const out: SuggestedControlMeasure[] = [];
   for (const item of arr) {
     const parsed = suggestedControlMeasureSchema.safeParse(item);
-    if (!parsed.success || taken.has(parsed.data.controlLevel)) continue;
-    taken.add(parsed.data.controlLevel);
+    if (!parsed.success) continue;
+    const key = measureKey(parsed.data.controlLevel, parsed.data.actionWhat);
+    if (taken.has(key)) continue;
+    taken.add(key);
     out.push(parsed.data);
     if (out.length >= MAX_MEASURE_SUGGESTIONS) break;
   }
@@ -196,18 +190,6 @@ export function toControlMeasureValuesFromSuggestion(
 /** Rótulos pt-BR usados na montagem do prompt (reexport para o agente, que é puro). */
 export { controlLevelLabel, riskClassificationLabel };
 
-/**
- * Remove as medidas cujo nível o risco já tem. A UNIQUE `(org, risk, level)` recusaria no
- * insert, e é melhor não oferecer do que quebrar no aceite depois que o usuário escolheu.
- */
-export function dropExistingLevels(
-  measures: readonly SuggestedControlMeasure[],
-  existingLevels: readonly ControlLevel[],
-): SuggestedControlMeasure[] {
-  const taken = new Set<string>(existingLevels);
-  return measures.filter((m) => !taken.has(m.controlLevel));
-}
-
 export type ControlMeasureDraft = {
   controlLevel: string;
   actionWhat: string;
@@ -253,16 +235,8 @@ export function controlMeasureDraftErrors(
 
 export function acceptedMeasuresConflict(
   measures: readonly AcceptedControlMeasure[],
-  risk: {
-    classification: RiskClassification | null;
-    existingLevels: readonly ControlLevel[];
-  },
+  risk: { classification: RiskClassification | null },
 ): string | null {
-  const taken = new Set<string>(risk.existingLevels);
-  const repeated = measures.find((m) => taken.has(m.controlLevel));
-  if (repeated) {
-    return `O risco já tem medida no nível ${controlLevelLabel(repeated.controlLevel)}.`;
-  }
   const requiresPlan = isModeratePlusClassification(risk.classification);
   const missingPlan = measures.some((m) => !m.actionResponsible || !m.actionDeadline);
   return requiresPlan && missingPlan

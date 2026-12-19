@@ -344,7 +344,11 @@ const CASES: Case[] = [
   },
   {
     name: "Medidas de controle do risco",
-    render: () => ControlMeasuresPage({ params: Promise.resolve({ id: "risk-1" }) }),
+    render: () =>
+      ControlMeasuresPage({
+        params: Promise.resolve({ id: "risk-1" }),
+        searchParams: Promise.resolve({}),
+      }),
     target: ["@/shared/server/actions/pgr/control-measures", "listControlMeasuresAction"],
     empty: PAGED_EMPTY,
     ok: [

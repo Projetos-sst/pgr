@@ -17,7 +17,7 @@ const CTX: RiskControlContext = {
   roleTitles: ["Soldador"],
   classification: "substantial",
   riskLevel: 15,
-  existingLevels: ["ppe"],
+  existingMeasures: [{ controlLevel: "ppe", text: "Fornecer protetor auricular" }],
 };
 
 describe("buildControlMeasurePrompt", () => {
@@ -39,8 +39,10 @@ describe("buildControlMeasurePrompt", () => {
     expect(p).toMatch(/Plano de ação prioritário/);
   });
 
-  it("avisa quais níveis já existem, para não repetir", () => {
-    expect(buildControlMeasurePrompt(CTX)).toMatch(/Níveis JÁ cadastrados[\s\S]*ppe/);
+  it("lista as medidas já cadastradas, para complementar sem repetir", () => {
+    expect(buildControlMeasurePrompt(CTX)).toMatch(
+      /JÁ cadastradas[\s\S]*ppe[\s\S]*Fornecer protetor auricular/,
+    );
   });
 
   it("omite linha de campo ausente em vez de mandar rótulo vazio", () => {
@@ -49,12 +51,12 @@ describe("buildControlMeasurePrompt", () => {
       hazard: null,
       environment: null,
       classification: null,
-      existingLevels: [],
+      existingMeasures: [],
     });
     expect(p).not.toContain("Perigo:");
     expect(p).not.toContain("Ambiente:");
     expect(p).not.toContain("Classificação vigente:");
-    expect(p).not.toContain("Níveis JÁ cadastrados");
+    expect(p).not.toContain("JÁ cadastradas");
   });
 });
 

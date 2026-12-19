@@ -12,7 +12,7 @@ import {
   AI_CONTROL_MEASURE_KIND,
   acceptSuggestedMeasuresInputSchema,
   acceptedMeasuresConflict,
-  dropExistingLevels,
+  measureKey,
   toControlMeasureValuesFromSuggestion,
   type AcceptSuggestedMeasuresInput,
   type SuggestedControlMeasure,
@@ -22,13 +22,12 @@ import * as aiRepo from "@/shared/db/repositories/ai-risk-suggestion";
 import { fetchRiskControlContext } from "@/shared/db/repositories/ai-control-measures";
 import { createControlMeasure } from "@/shared/db/repositories/control-measures";
 import { isModeratePlusClassification } from "@/shared/domains/pgr/control-measure";
-import type { ControlLevel } from "@/shared/domains/pgr/risks";
 
 /**
  * Núcleo de orquestração da **sugestão de medidas de controle por IA**, compartilhado
  * entre a Server Action (`officeAction`) e o mirror REST (`restHandler`) — a regra vive
- * aqui uma única vez. Ordem: isolamento (risco no tenant) → cota → provedor → descarte dos
- * níveis já cadastrados. Nada é persistido até o usuário aceitar.
+ * aqui uma única vez. Ordem: isolamento (risco no tenant) → cota → provedor → descarte do que
+ * repete medida já cadastrada. Nada é persistido até o usuário aceitar.
  */
 
 export type SuggestControlMeasuresResult = {
@@ -39,7 +38,6 @@ export type SuggestControlMeasuresResult = {
    * em vez de deixar o usuário perder o lote num `VALIDATION` do servidor.
    */
   requiresResponsibleAndDeadline: boolean;
-  existingLevels: ControlLevel[];
 };
 export type AcceptSuggestedMeasuresResult = { created: number };
 
@@ -63,8 +61,12 @@ export async function runSuggestControlMeasures(
   }
 
   const proposed = await requestControlMeasureSuggestions(context);
-  // A UNIQUE (org, risco, nível) recusaria o aceite; melhor não oferecer o que já existe.
-  const suggestions = dropExistingLevels(proposed, context.existingLevels);
+  const existingKeys = new Set(
+    context.existingMeasures.map((m) => measureKey(m.controlLevel, m.text)),
+  );
+  const suggestions = proposed.filter(
+    (m) => !existingKeys.has(measureKey(m.controlLevel, m.actionWhat)),
+  );
 
   // Lista vazia não entrega valor — não consome cota (mesmo critério da sugestão de riscos).
   if (suggestions.length > 0) {
@@ -73,7 +75,6 @@ export async function runSuggestControlMeasures(
   return {
     suggestions,
     requiresResponsibleAndDeadline: isModeratePlusClassification(context.classification),
-    existingLevels: context.existingLevels,
   };
 }
 

@@ -53,7 +53,7 @@ export const controlMeasureOutputSchema = z.object({
       }),
     )
     .describe(
-      `Medidas de controle, no máximo ${MAX_MEASURE_SUGGESTIONS} — no MÁXIMO UMA por nível. Lista vazia é resposta válida quando o contexto não sustenta nenhuma medida.`,
+      `Medidas de controle, no máximo ${MAX_MEASURE_SUGGESTIONS}; pode haver mais de uma por nível quando forem medidas diferentes e úteis. Lista vazia é resposta válida quando o contexto não sustenta nenhuma medida.`,
     ),
 });
 
@@ -70,8 +70,8 @@ export const CONTROL_MEASURE_INSTRUCTIONS = [
   "Regras:",
   `1. Respeite a hierarquia de controle da NR-01, nesta ordem de preferência: ${LEVELS.map((l) => `${l} (${controlLevelLabel(l)})`).join(" > ")}.`,
   "2. Comece SEMPRE pelo nível mais eficaz que for tecnicamente viável para este risco. EPI é o último recurso, nunca a primeira proposta.",
-  "3. No MÁXIMO uma medida por nível, e só proponha o nível que fizer sentido: três medidas boas valem mais que cinco para preencher a lista.",
-  "4. Não repita nível que já esteja cadastrado no risco — ele será rejeitado.",
+  `3. Pode propor mais de uma medida no mesmo nível, desde que sejam medidas diferentes e úteis. No máximo ${MAX_MEASURE_SUGGESTIONS} medidas no total; poucas medidas boas valem mais que muitas para preencher a lista.`,
+  "4. Complemente as medidas já cadastradas no risco (listadas na mensagem), nunca as repita.",
   "5. 'Como' deve ser acionável: passos concretos e verificáveis, não intenção genérica.",
   "6. Em 'monitoramento', diga como verificar que a medida continua eficaz (inspeção, medição, checklist, periodicidade).",
   "7. Não defina responsável nem prazo: são compromisso de pessoa, e quem preenche é o usuário.",
@@ -95,8 +95,12 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     : null;
 
   const jaCadastrados =
-    ctx.existingLevels.length > 0
-      ? ctx.existingLevels.map((l) => `${l} (${controlLevelLabel(l)})`).join("; ")
+    ctx.existingMeasures.length > 0
+      ? ctx.existingMeasures
+          .map(
+            (m) => `${m.controlLevel} (${controlLevelLabel(m.controlLevel)}): ${m.text}`,
+          )
+          .join("; ")
       : null;
 
   return [
@@ -112,7 +116,7 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     line("Ambiente", ctx.environment),
     ctx.roleTitles.length > 0 ? `- Funções expostas: ${ctx.roleTitles.join("; ")}` : null,
     line("Classificação vigente", classificacao),
-    line("Níveis JÁ cadastrados (não repita)", jaCadastrados),
+    line("Medidas JÁ cadastradas (complemente, não repita)", jaCadastrados),
   ]
     .filter((l): l is string => l !== null)
     .join("\n");

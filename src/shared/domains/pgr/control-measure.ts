@@ -12,9 +12,8 @@ import type { RiskClassification } from "./methodology";
  * leitura — não tem coluna própria. Já o **status** (`maintain`/`introduced`/`improved`,
  * `ControlMeasureStatus`, coluna `status` da migration `0031`) É persistido — preenchido pela
  * regra de negócio do nível do risco pai (issue #42, ver `defaultMeasureStatusForClassification`
- * e o repositório). `control_level` é imutável no update (identidade da medida no risco); a
- * UNIQUE `(org_id, risk_id, control_level)` faz a duplicidade de nível virar `DUPLICATE`/409 na
- * camada de erro.
+ * e o repositório). `control_level` é imutável no update; um risco aceita várias medidas no
+ * mesmo nível.
  */
 
 export type { ControlMeasure, Risk, RiskAssessment } from "@/shared/db/schema/risks";
