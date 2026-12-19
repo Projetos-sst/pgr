@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
+import { CancelLink } from "@/app/(protected)/_ui/form";
 import { SecondaryLink } from "@/app/(protected)/_ui/list";
 import { AI_CONTROL_MEASURE_KIND } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 import type { Risk, RiskAssessment } from "@/shared/domains/pgr/control-measure";
@@ -61,9 +62,13 @@ function SkipOrExit({ gesId, nextId }: { gesId: string; nextId: string | null })
       <SecondaryLink href={analyzeHref(gesId, nextId)}>Pular este risco</SecondaryLink>
     );
   }
-  return (
-    <SecondaryLink href={`/ges/${gesId}/edit`}>Sair e continuar depois</SecondaryLink>
-  );
+  return <SecondaryLink href={`/ges/${gesId}/edit`}>Continuar depois</SecondaryLink>;
+}
+
+function SkipOrExitFormLink({ gesId, nextId }: { gesId: string; nextId: string | null }) {
+  if (nextId)
+    return <CancelLink href={analyzeHref(gesId, nextId)} label="Pular este risco" />;
+  return <CancelLink href={`/ges/${gesId}/edit`} label="Continuar depois" />;
 }
 
 function AnalysisStep({
@@ -94,8 +99,8 @@ function AnalysisStep({
         initial={{ assessedAt: today }}
         nr09Eligible={isNr09EligibleAgent(risk.agentType)}
         onSaved={handleSaved}
-        submitLabel="Salvar análise e seguir"
-        secondaryAction={<SkipOrExit gesId={gesId} nextId={nextId} />}
+        submitLabel="Salvar e seguir"
+        secondaryAction={<SkipOrExitFormLink gesId={gesId} nextId={nextId} />}
       />
     </div>
   );

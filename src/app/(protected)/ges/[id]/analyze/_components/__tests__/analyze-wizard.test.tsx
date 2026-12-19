@@ -193,9 +193,7 @@ describe("AnalyzeWizard — etapa de análise", () => {
   it("mostra o formulário de avaliação com o rótulo e a saída do assistente", () => {
     renderAnalysis();
 
-    expect(
-      screen.getByRole("button", { name: "Salvar análise e seguir" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Salvar e seguir" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Criar avaliação" }),
     ).not.toBeInTheDocument();
@@ -224,10 +222,10 @@ describe("AnalyzeWizard — etapa de análise", () => {
     );
   });
 
-  it("sem próximo risco a saída é Sair e continuar depois", () => {
+  it("sem próximo risco a saída é Continuar depois", () => {
     renderAnalysis({ nextId: null });
 
-    expect(screen.getByRole("link", { name: "Sair e continuar depois" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Continuar depois" })).toHaveAttribute(
       "href",
       `/ges/${GES_ID}/edit`,
     );
@@ -241,7 +239,7 @@ describe("AnalyzeWizard — etapa de análise", () => {
     const user = userEvent.setup();
     renderAnalysis();
 
-    await user.click(screen.getByRole("button", { name: "Salvar análise e seguir" }));
+    await user.click(screen.getByRole("button", { name: "Salvar e seguir" }));
 
     await waitFor(() =>
       expect(mockPush).toHaveBeenCalledWith(afterAnalysisHref(GES_ID, RISK_A)),
@@ -318,13 +316,13 @@ describe("AnalyzeWizard — etapa de medidas", () => {
     expect(mockedAccept).not.toHaveBeenCalled();
   });
 
-  it("sem próximo risco troca o pular por Sair e continuar depois", () => {
+  it("sem próximo risco troca o pular por Continuar depois", () => {
     renderWizard({ nextId: null });
 
     expect(
       screen.queryByRole("link", { name: "Pular este risco" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Sair e continuar depois" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Continuar depois" })).toHaveAttribute(
       "href",
       `/ges/${GES_ID}/edit`,
     );
