@@ -35,7 +35,7 @@ export type SuggestRisksResult = {
   missing: SelectedRisk[];
   hasPsychosocial: boolean;
 };
-export type AcceptSuggestedRisksResult = { created: number; riskIds: string[] };
+export type AcceptSuggestedRisksResult = { created: number };
 
 export type FillRiskResult = { risk: SuggestedRisk | null };
 
@@ -125,5 +125,5 @@ export async function runAcceptSuggestedRisks(
   const data = acceptSuggestedRisksInputSchema.parse(input);
   const values = data.suggestions.map((s) => toRiskValuesFromSuggestion(gesId, s));
   const created = await createRisks(ctx.tenantId, values);
-  return { created: created.length, riskIds: created.map((risk) => risk.id) };
+  return { created: created.length };
 }

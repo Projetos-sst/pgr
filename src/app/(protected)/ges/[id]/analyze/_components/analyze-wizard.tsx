@@ -20,8 +20,8 @@ import { SuggestMeasuresSection } from "../../../../risks/[id]/control-measures/
 import {
   afterAnalysisHref,
   afterMeasuresHref,
-  analyzeHref,
   manualMeasureHref,
+  skipTarget,
   withoutAutoHref,
 } from "./queue-navigation";
 import { RiskAnalysisContext, RiskIdentityStrip } from "./risk-identity";
@@ -57,18 +57,13 @@ function SavedNotice({ message }: { message: string | null }) {
 }
 
 function SkipOrExit({ gesId, nextId }: { gesId: string; nextId: string | null }) {
-  if (nextId) {
-    return (
-      <SecondaryLink href={analyzeHref(gesId, nextId)}>Pular este risco</SecondaryLink>
-    );
-  }
-  return <SecondaryLink href={`/ges/${gesId}/edit`}>Continuar depois</SecondaryLink>;
+  const target = skipTarget(gesId, nextId);
+  return <SecondaryLink href={target.href}>{target.label}</SecondaryLink>;
 }
 
 function SkipOrExitFormLink({ gesId, nextId }: { gesId: string; nextId: string | null }) {
-  if (nextId)
-    return <CancelLink href={analyzeHref(gesId, nextId)} label="Pular este risco" />;
-  return <CancelLink href={`/ges/${gesId}/edit`} label="Continuar depois" />;
+  const target = skipTarget(gesId, nextId);
+  return <CancelLink href={target.href} label={target.label} />;
 }
 
 function AnalysisStep({

@@ -2,7 +2,7 @@ import {
   buildAnalysisQueue,
   estimateAiQuotaUse,
   riskAnalysisStep,
-  type AiQuotaKindStatus,
+  type AiQuotaStatuses,
   type RiskAnalysisQueueItem,
 } from "@/shared/domains/pgr/risk-analysis-queue";
 import type { GesRiskItem } from "@/shared/domains/pgr/ges-risks";
@@ -35,7 +35,7 @@ function statuses(
   measuresLimit: number | null,
   fillUsed = 0,
   measuresUsed = 0,
-): AiQuotaKindStatus[] {
+): AiQuotaStatuses {
   return [
     { kind: FILL, used: fillUsed, limit: fillLimit },
     { kind: MEASURES, used: measuresUsed, limit: measuresLimit },

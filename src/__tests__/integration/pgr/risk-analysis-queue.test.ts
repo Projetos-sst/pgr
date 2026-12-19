@@ -15,6 +15,8 @@ import { ForbiddenError } from "@/shared/auth/errors";
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import { AI_CONTROL_MEASURE_KIND } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 import { AI_RISK_ASSESSMENT_FILL_KIND } from "@/shared/domains/pgr/ai-risk-assessment-fill";
+import { toRiskValuesFromSuggestion } from "@/shared/domains/pgr/ai-risk-suggestion";
+import { createRisks } from "@/shared/db/repositories/risks";
 import { getGesAnalysisQueueAction } from "@/shared/server/actions/pgr/risk-analysis-queue";
 import { FREE_AI_SUGGESTION_MONTHLY_QUOTA } from "@/shared/tenant/plan";
 
@@ -96,6 +98,28 @@ async function seedCoverageRisks(admin: ReturnType<typeof postgres>): Promise<vo
       [I.riskA, "analysis"],
       [RISK_NO_MEASURE, "measures"],
     ]);
+  });
+
+  it("riscos gravados no mesmo lote entram na fila na ordem em que foram aceitos", async () => {
+    await admin.unsafe(`delete from public.risks where ges_id = '${I.gesA}'`);
+    const hazards = ["Ruído", "Calor", "Vibração", "Poeira", "Umidade"];
+    const created = await createRisks(
+      "org_a",
+      hazards.map((hazard) =>
+        toRiskValuesFromSuggestion(I.gesA, {
+          agentType: "physical",
+          hazard,
+          description: `Lote ${hazard}`,
+        }),
+      ),
+    );
+
+    const res = await getGesAnalysisQueueAction(I.gesA);
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.queue.map((item) => item.id)).toEqual(created.map((risk) => risk.id));
+    expect(res.data.queue.map((item) => item.hazard)).toEqual(hazards);
   });
 
   it("estima a cota: análise 1 por risco sem avaliação, medidas 1 por item da fila", async () => {

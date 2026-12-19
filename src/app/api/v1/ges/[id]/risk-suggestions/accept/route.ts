@@ -10,7 +10,7 @@ type Ctx = { params: Promise<{ id: string }> };
 
 /**
  * POST /api/v1/ges/{id}/risk-suggestions/accept — persiste as sugestões
- * selecionadas como rascunhos em `risks`. 201 com `{ created, riskIds }`.
+ * selecionadas como rascunhos em `risks`. 201 com `{ created }`.
  */
 export function POST(req: NextRequest, { params }: Ctx) {
   return restHandler(

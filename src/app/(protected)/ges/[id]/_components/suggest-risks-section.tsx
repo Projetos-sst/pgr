@@ -93,7 +93,7 @@ export function SuggestRisksSection({
   gesId,
   knownRisks,
   context,
-  pendingAnalysis,
+  pendingAnalysis = 0,
 }: {
   gesId: string;
   knownRisks: readonly KnownRisk[];
@@ -445,7 +445,7 @@ export function SuggestRisksSection({
         </p>
       ) : null}
       {notice ? <SavedRisksNotice gesId={gesId} notice={notice} /> : null}
-      {!notice && pendingAnalysis ? (
+      {!notice && pendingAnalysis > 0 ? (
         <PendingAnalysisLine gesId={gesId} count={pendingAnalysis} />
       ) : null}
 

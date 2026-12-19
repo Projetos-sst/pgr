@@ -10,18 +10,17 @@ import { defaultRiskMethodology } from "@/shared/domains/pgr/methodology-presets
 import type {
   AiQuotaEstimate,
   RiskAnalysisQueueItem,
+  RiskAnalysisStep,
 } from "@/shared/domains/pgr/risk-analysis-queue";
 
 import { PageHeader } from "../../../_ui/list";
 import { AnalyzeWizard } from "./_components/analyze-wizard";
 import {
   analysisSavedMessage,
-  currentQueueIndex,
   measuresSavedMessage,
-  nextQueueId,
-  parseSavedStep,
+  resolveWizardState,
   riskTitle,
-  type SavedStep,
+  type WizardSearch,
 } from "./_components/queue-navigation";
 import { QueueEmptyState } from "./_components/queue-empty-state";
 import { QuotaNotice } from "./_components/quota-notice";
@@ -33,26 +32,21 @@ export default async function AnalyzeGesRisksPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ risk?: string; saved?: string; prev?: string; auto?: string }>;
+  searchParams: Promise<WizardSearch>;
 }) {
   await requireOfficeStaffPage();
   const [{ id: gesId }, sp] = await Promise.all([params, searchParams]);
 
-  const queueResult = await getGesAnalysisQueueAction(gesId);
-  if (!queueResult.ok) notFound();
-  const gesResult = await getGesAction(gesId);
-  if (!gesResult.ok) notFound();
+  const [queueResult, gesResult] = await Promise.all([
+    getGesAnalysisQueueAction(gesId),
+    getGesAction(gesId),
+  ]);
+  if (!queueResult.ok || !gesResult.ok) notFound();
 
   const { queue, quota } = queueResult.data;
   const gesName = gesResult.data.ges.name;
-  const index = currentQueueIndex(queue, sp.risk);
-  const item = queue[index];
-  const nextId = item ? nextQueueId(queue, index) : null;
-  const savedStep = parseSavedStep(sp.saved);
-  const notice =
-    savedStep && sp.prev ? await savedNotice(savedStep, sp.prev, item) : null;
-  const autoMeasures =
-    sp.auto === "1" && item?.step === "measures" && sp.prev === item.id;
+  const { item, nextId, saved, autoMeasures } = resolveWizardState(queue, sp);
+  const notice = saved ? await savedNotice(saved.step, saved.prevId, item) : null;
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
@@ -100,15 +94,16 @@ async function CurrentRisk({
   autoMeasures: boolean;
   quota: AiQuotaEstimate;
 }) {
-  const riskResult = await getRiskAction(item.id);
+  const [riskResult, methodologyResult, assessmentResult] = await Promise.all([
+    getRiskAction(item.id),
+    getRiskMethodologyAction(),
+    item.step === "measures" ? getCurrentRiskAssessmentAction(item.id) : null,
+  ]);
   if (!riskResult.ok) notFound();
 
-  const methodologyResult = await getRiskMethodologyAction();
   const methodology = methodologyResult.ok
     ? methodologyResult.data
     : { ...defaultRiskMethodology(), configured: false };
-  const assessmentResult =
-    item.step === "measures" ? await getCurrentRiskAssessmentAction(item.id) : null;
   const assessment = assessmentResult?.ok ? assessmentResult.data : null;
 
   return (
@@ -133,7 +128,7 @@ function remainingLabel(count: number): string {
 }
 
 async function savedNotice(
-  step: SavedStep,
+  step: RiskAnalysisStep,
   prevId: string,
   current: RiskAnalysisQueueItem | undefined,
 ): Promise<string | null> {

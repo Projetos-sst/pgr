@@ -7,16 +7,18 @@ export function QueueEmptyState({
   gesId: string;
   finished: boolean;
 }) {
+  const gesHref = `/ges/${gesId}/edit`;
+  const risksHref = `${gesHref}#riscos`;
   if (!finished) {
     return (
       <EmptyState
         title="Nada a analisar"
         message="Os riscos deste GES já têm análise e medidas."
         action={
-          <QueueLinks
-            primary={{ href: `/ges/${gesId}/edit`, label: "Voltar ao GES" }}
-            secondary={{ href: `/ges/${gesId}/edit#riscos`, label: "Ver riscos do GES" }}
-          />
+          <div className="flex flex-wrap justify-center gap-3">
+            <PrimaryLink href={gesHref}>Voltar ao GES</PrimaryLink>
+            <SecondaryLink href={risksHref}>Ver riscos do GES</SecondaryLink>
+          </div>
         }
       />
     );
@@ -26,28 +28,11 @@ export function QueueEmptyState({
       title="Riscos do GES analisados"
       message="O que você confirmou já está no inventário do GES."
       action={
-        <QueueLinks
-          primary={{ href: `/ges/${gesId}/edit#riscos`, label: "Ver riscos do GES" }}
-          secondary={{ href: `/ges/${gesId}/edit`, label: "Voltar ao GES" }}
-        />
+        <div className="flex flex-wrap justify-center gap-3">
+          <PrimaryLink href={risksHref}>Ver riscos do GES</PrimaryLink>
+          <SecondaryLink href={gesHref}>Voltar ao GES</SecondaryLink>
+        </div>
       }
     />
-  );
-}
-
-type LinkTarget = { href: string; label: string };
-
-function QueueLinks({
-  primary,
-  secondary,
-}: {
-  primary: LinkTarget;
-  secondary: LinkTarget;
-}) {
-  return (
-    <div className="flex flex-wrap justify-center gap-3">
-      <PrimaryLink href={primary.href}>{primary.label}</PrimaryLink>
-      <SecondaryLink href={secondary.href}>{secondary.label}</SecondaryLink>
-    </div>
   );
 }

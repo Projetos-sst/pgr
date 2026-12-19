@@ -484,7 +484,7 @@ describe("SuggestRisksSection — continuar análise", () => {
   });
 
   it("com o aviso de riscos salvos na tela só mostra o Analisar agora", async () => {
-    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1, riskIds: ["r1"] } });
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
     const user = userEvent.setup();
     render(
       <SuggestRisksSection
@@ -515,7 +515,7 @@ describe("SuggestRisksSection — salvar", () => {
   it("salva o cartão manual e o da IA juntos, só depois da confirmação", async () => {
     mockedAccept.mockResolvedValue({
       ok: true,
-      data: { created: 2, riskIds: ["r1", "r2"] },
+      data: { created: 2 },
     });
     const user = userEvent.setup();
     renderSection();
@@ -547,7 +547,7 @@ describe("SuggestRisksSection — salvar", () => {
   });
 
   it("salva direto, sem confirmação, quando todos os cartões são manuais", async () => {
-    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1, riskIds: ["r1"] } });
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
     const user = userEvent.setup();
     renderSection();
     const dialog = await openBlank(user);
@@ -594,7 +594,7 @@ describe("SuggestRisksSection — salvar", () => {
   });
 
   it("depois de salvar avisa com os nomes, mantém pendentes marcados e permite outro risco", async () => {
-    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1, riskIds: ["r1"] } });
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
     const user = userEvent.setup();
     renderSection();
     await user.click(screen.getByRole("checkbox", { name: "Ruído" }));

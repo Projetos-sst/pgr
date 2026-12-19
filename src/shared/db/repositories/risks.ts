@@ -173,7 +173,13 @@ export async function createRisks(orgId: string, inputs: RiskValues[]): Promise<
       }
       return tx
         .insert(risks)
-        .values(inputs.map((input) => ({ orgId, ...toRiskColumns(input) })))
+        .values(
+          inputs.map((input) => ({
+            orgId,
+            ...toRiskColumns(input),
+            createdAt: sql`clock_timestamp()`,
+          })),
+        )
         .returning();
     }),
   );

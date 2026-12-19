@@ -96,6 +96,20 @@ describe("QuotaNotice", () => {
     ).toBeInTheDocument();
   });
 
+  it("análises zeradas sem nenhum risco por analisar não avisa que acabou", () => {
+    render(
+      <QuotaNotice
+        quota={quota({ needed: 0, remaining: 0, enough: true }, { needed: 2 })}
+      />,
+    );
+
+    expect(
+      screen.queryByText(
+        "As análises da IA pgr-e deste mês acabaram; você preenche à mão.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
   it("pro (remaining null) mostra só a primeira frase", () => {
     render(
       <QuotaNotice

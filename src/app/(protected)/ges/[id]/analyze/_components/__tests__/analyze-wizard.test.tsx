@@ -48,6 +48,7 @@ import {
   measuresSavedMessage,
   parseSavedStep,
   nextQueueId,
+  resolveWizardState,
   riskTitle,
   withoutAutoHref,
 } from "../queue-navigation";
@@ -415,6 +416,42 @@ describe("navegação da fila", () => {
       "Medidas de Ruído salvas. Próximo: Calor.",
     );
     expect(measuresSavedMessage("Ruído", null)).toBe("Medidas de Ruído salvas.");
+  });
+
+  it("resolve o risco atual, o próximo, o aviso e a geração pedida pela URL", () => {
+    expect(resolveWizardState(queue, {})).toEqual({
+      item: queue[0],
+      nextId: RISK_B,
+      saved: null,
+      autoMeasures: false,
+    });
+    expect(
+      resolveWizardState(queue, {
+        risk: RISK_B,
+        saved: "analysis",
+        prev: RISK_B,
+        auto: "1",
+      }),
+    ).toEqual({
+      item: queue[1],
+      nextId: RISK_A,
+      saved: { step: "analysis", prevId: RISK_B },
+      autoMeasures: true,
+    });
+    expect(
+      resolveWizardState(queue, { risk: RISK_A, auto: "1", prev: RISK_A }).autoMeasures,
+    ).toBe(false);
+    expect(
+      resolveWizardState(queue, { risk: RISK_B, auto: "1", prev: RISK_A }).autoMeasures,
+    ).toBe(false);
+    expect(resolveWizardState(queue, { saved: "outra", prev: RISK_A }).saved).toBeNull();
+    expect(resolveWizardState(queue, { saved: "measures" }).saved).toBeNull();
+    expect(resolveWizardState([], { saved: "measures", prev: RISK_A })).toEqual({
+      item: undefined,
+      nextId: null,
+      saved: { step: "measures", prevId: RISK_A },
+      autoMeasures: false,
+    });
   });
 
   it("lê só as etapas conhecidas da URL", () => {

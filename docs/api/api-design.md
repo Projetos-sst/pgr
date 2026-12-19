@@ -300,12 +300,12 @@ entre local/homolog/prod. (Mantemos só **um** arquivo Postman de propósito.)
     (sem cota consumida). GES de outra org → `422 FK_NOT_FOUND`; falha ou timeout do LLM →
     `502 AI_UNAVAILABLE` (nunca bloqueia o cadastro).
     `POST /accept` recebe os riscos selecionados/revisados e os grava como **rascunho** em `risks` numa transação só
-    (até 12; se um falhar, nenhum fica), `201` com `{ created, riskIds }` (`riskIds` na ordem gravada).
+    (até 12; se um falhar, nenhum fica), `201` com `{ created }`.
     A IA preenche também `propagation`, `possibleInjuries` e `exposureTime` (enum; sinônimo em pt-BR é
     aceito, valor irreconhecível vira vazio). Concentração, unidade de medida e código eSocial **nunca** vêm
     da IA. O `/accept` recebe os riscos já revisados e editados pelo usuário, com os mesmos campos.
 - **`/ges/{id}/analysis-queue`** (fila de análise de riscos do GES): `GET` devolve `200
-  { queue, quota }`. `queue` traz, do risco **mais antigo para o mais novo**, só os riscos que ainda
+{ queue, quota }`. `queue` traz, do risco **mais antigo para o mais novo**, só os riscos que ainda
   precisam de IA, cada um com os campos de `GesRiskItem` mais `step` (`analysis` = sem avaliação;
   `measures` = avaliado e sem medida); riscos `incomplete`/`covered` ficam fora. `quota` é
   `[{ kind, needed, remaining, enough }]` para `risk_assessment_fill` (1 por item em `analysis`) e

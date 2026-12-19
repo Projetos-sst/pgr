@@ -2,7 +2,10 @@ import {
   riskClassificationLabel,
   riskClassificationSchema,
 } from "@/shared/domains/pgr/methodology";
-import type { RiskAnalysisQueueItem } from "@/shared/domains/pgr/risk-analysis-queue";
+import type {
+  RiskAnalysisQueueItem,
+  RiskAnalysisStep,
+} from "@/shared/domains/pgr/risk-analysis-queue";
 
 export function currentQueueIndex(
   queue: RiskAnalysisQueueItem[],
@@ -41,9 +44,7 @@ export function analyzeHref(gesId: string, riskId: string): string {
   return `/ges/${gesId}/analyze?risk=${riskId}`;
 }
 
-export type SavedStep = "analysis" | "measures";
-
-export function parseSavedStep(value: string | undefined): SavedStep | null {
+export function parseSavedStep(value: string | undefined): RiskAnalysisStep | null {
   if (value === "analysis" || value === "measures") return value;
   return null;
 }
@@ -65,7 +66,45 @@ export function afterMeasuresHref(
   return `/ges/${gesId}/analyze?saved=measures&prev=${riskId}`;
 }
 
+export function skipTarget(
+  gesId: string,
+  nextId: string | null,
+): { href: string; label: string } {
+  if (nextId) return { href: analyzeHref(gesId, nextId), label: "Pular este risco" };
+  return { href: `/ges/${gesId}/edit`, label: "Continuar depois" };
+}
+
 export function manualMeasureHref(gesId: string, riskId: string): string {
   const returnTo = encodeURIComponent(analyzeHref(gesId, riskId));
   return `/risks/${riskId}/control-measures/new?returnTo=${returnTo}`;
+}
+
+export type WizardSearch = {
+  risk?: string;
+  saved?: string;
+  prev?: string;
+  auto?: string;
+};
+
+export type WizardState = {
+  item: RiskAnalysisQueueItem | undefined;
+  nextId: string | null;
+  saved: { step: RiskAnalysisStep; prevId: string } | null;
+  autoMeasures: boolean;
+};
+
+export function resolveWizardState(
+  queue: RiskAnalysisQueueItem[],
+  search: WizardSearch,
+): WizardState {
+  const index = currentQueueIndex(queue, search.risk);
+  const item = queue[index];
+  const step = parseSavedStep(search.saved);
+  return {
+    item,
+    nextId: item ? nextQueueId(queue, index) : null,
+    saved: step && search.prev ? { step, prevId: search.prev } : null,
+    autoMeasures:
+      search.auto === "1" && item?.step === "measures" && search.prev === item.id,
+  };
 }

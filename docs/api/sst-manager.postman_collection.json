@@ -12996,7 +12996,6 @@
         {
           "name": "POST /ges/{id}/risk-suggestions/accept (grava rascunhos)",
           "request": {
-            "description": "201 com { created, riskIds }; riskIds na ordem em que os riscos foram gravados.",
             "method": "POST",
             "header": [
               {
