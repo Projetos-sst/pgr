@@ -23,13 +23,6 @@ import { fetchRiskControlContext } from "@/shared/db/repositories/ai-control-mea
 import { createControlMeasure } from "@/shared/db/repositories/control-measures";
 import { isModeratePlusClassification } from "@/shared/domains/pgr/control-measure";
 
-/**
- * Núcleo de orquestração da **sugestão de medidas de controle por IA**, compartilhado
- * entre a Server Action (`officeAction`) e o mirror REST (`restHandler`) — a regra vive
- * aqui uma única vez. Ordem: isolamento (risco no tenant) → cota → provedor → descarte do que
- * repete medida já cadastrada. Nada é persistido até o usuário aceitar.
- */
-
 export type SuggestControlMeasuresResult = {
   suggestions: SuggestedControlMeasure[];
   /**
@@ -49,7 +42,6 @@ export async function runSuggestControlMeasures(
   const context = await fetchRiskControlContext(ctx.tenantId, riskId);
   if (!context) throw new ReferenceNotFoundError("Risco não encontrado.");
 
-  // Cota por organização (mês corrente) — checada ANTES da chamada externa.
   const used = await aiRepo.countAiUsageInCurrentMonth(
     ctx.tenantId,
     AI_CONTROL_MEASURE_KIND,

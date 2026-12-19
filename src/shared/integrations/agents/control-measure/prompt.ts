@@ -95,7 +95,9 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     : null;
 
   const listMeasures = (applicable: boolean) => {
-    const measures = ctx.existingMeasures.filter((m) => m.applicable === applicable);
+    const measures = ctx.existingMeasures.filter(
+      (m) => m.applicable === applicable && m.text !== "",
+    );
     return measures.length > 0
       ? measures
           .map(

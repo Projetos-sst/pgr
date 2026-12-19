@@ -20,7 +20,6 @@ import {
   PrimaryLink,
   Table,
 } from "../../../_ui/list";
-import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { DeleteControlMeasure } from "./_components/delete-control-measure";
 import { MeasureStateBadge } from "./_components/measure-state-badge";
@@ -42,11 +41,10 @@ export default async function ControlMeasuresPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string; returnTo?: string }>;
+  searchParams: Promise<{ page?: string }>;
 }) {
   await requireOfficeStaffPage();
   const [{ id: riskId }, sp] = await Promise.all([params, searchParams]);
-  const returnTo = safeReturnTo(sp.returnTo);
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
   });
@@ -144,7 +142,7 @@ export default async function ControlMeasuresPage({
         page={page}
         pageSize={pageSize}
         total={total}
-        params={{ returnTo: returnTo ?? undefined }}
+        params={{}}
       />
     </div>
   );

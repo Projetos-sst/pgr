@@ -3,7 +3,6 @@ import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 
 import type { RiskControlContext } from "@/shared/domains/pgr/ai-control-measure-suggestion";
-import type { ControlLevel } from "@/shared/domains/pgr/risks";
 import type { RiskClassification } from "@/shared/domains/pgr/methodology";
 
 import { withOrg } from "../with-org";
@@ -13,13 +12,6 @@ import { jobRoles } from "../schema/job-roles";
 import { controlMeasures, riskAssessments, risks } from "../schema/risks";
 import { CONTROL_MEASURE_ORDER } from "./control-measure-order";
 
-/**
- * Contexto **não-PII** de um risco para alimentar o prompt de medidas de controle: o
- * risco, o ambiente do GES, os **títulos** das funções expostas, a classificação vigente e
- * as medidas de controle já cadastradas. Escopado por `withOrg`; risco de outra org é
- * invisível pela RLS → retorna `null` (barreira de isolamento antes de qualquer chamada ao
- * LLM). Nunca lê `employees`.
- */
 export async function fetchRiskControlContext(
   orgId: string,
   riskId: string,
@@ -103,7 +95,7 @@ export async function fetchRiskControlContext(
       classification: (assessment?.result as RiskClassification | undefined) ?? null,
       riskLevel: assessment?.riskLevel ?? null,
       existingMeasures: measureRows.map((r) => ({
-        controlLevel: r.controlLevel as ControlLevel,
+        controlLevel: r.controlLevel,
         text: r.actionWhat ?? r.justification ?? "",
         applicable: r.applicable,
       })),

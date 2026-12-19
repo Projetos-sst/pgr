@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import { AgentProgress } from "@/app/(protected)/_ui/agent-progress";
 import {
@@ -77,6 +77,7 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [generating, startGenerate] = useTransition();
   const [pending, startAccept] = useTransition();
+  const submitting = useRef(false);
 
   function generate() {
     setError(null);
@@ -127,10 +128,13 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
   }
 
   function save() {
+    if (submitting.current) return;
+    submitting.current = true;
     startAccept(async () => {
       const result = await acceptSuggestedControlMeasures(riskId, {
         suggestions: cards.map((card) => card.values),
       });
+      submitting.current = false;
       setConfirming(false);
       if (!result.ok) {
         setError(result.error.message);

@@ -127,12 +127,6 @@ export type RiskControlContext = {
   existingMeasures: { controlLevel: ControlLevel; text: string; applicable: boolean }[];
 };
 
-/**
- * Valida a saída crua do modelo **item a item**: descarta os inválidos (Zod rejeita o
- * item, não o lote) e as repetidas (mesmo nível e mesmo texto do "o quê"). Lista vazia é
- * resultado válido. Aceita `unknown[]` ou `{ measures: [...] }`. O descarte do que já está
- * cadastrado é do core — depende do banco, não da resposta do modelo.
- */
 export function parseModelMeasures(raw: unknown): SuggestedControlMeasure[] {
   const arr = Array.isArray(raw)
     ? raw

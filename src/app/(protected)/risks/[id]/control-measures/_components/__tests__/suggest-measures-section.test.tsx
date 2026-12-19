@@ -6,7 +6,7 @@ jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
   acceptSuggestedControlMeasures: jest.fn(),
 }));
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -127,6 +127,23 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
     await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
     expect(mockedAccept.mock.calls[0]?.[1].suggestions).toHaveLength(2);
+  });
+
+  it("dois cliques em Confirmar e salvar gravam o lote uma vez só (regressão #223)", async () => {
+    okSuggestions();
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 2 } });
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} />);
+
+    await generate(user);
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    const confirm = screen.getByRole("button", { name: "Confirmar e salvar" });
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+
+    await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
   });
 
   it("só salva depois da confirmação e envia os valores editados sem os removidos", async () => {

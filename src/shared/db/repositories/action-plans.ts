@@ -147,6 +147,7 @@ export async function loadOriginSnapshots(
       .select({
         id: controlMeasures.id,
         controlLevel: controlMeasures.controlLevel,
+        actionWhat: controlMeasures.actionWhat,
         riskDescription: risks.description,
         company: companies.razaoSocial,
       })
@@ -164,7 +165,7 @@ export async function loadOriginSnapshots(
       result.set(key("control_measure", r.id), {
         type: "control_measure",
         id: r.id,
-        title: `Medida de controle (${controlLevelLabel(r.controlLevel)}) — ${r.riskDescription}`,
+        title: `Medida de controle (${[controlLevelLabel(r.controlLevel), r.actionWhat].filter(Boolean).join(": ")}) — ${r.riskDescription}`,
         company: r.company,
         removed: false,
       });
