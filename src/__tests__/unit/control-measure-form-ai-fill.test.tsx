@@ -70,8 +70,9 @@ function renderForm(props: Partial<Parameters<typeof ControlMeasureForm>[0]> = {
 }
 
 async function clickFill() {
+  const button = await screen.findByRole("button", { name: AI_FILL_LABEL });
   await act(async () => {
-    fireEvent.click(screen.getByRole("button", { name: AI_FILL_LABEL }));
+    fireEvent.click(button);
   });
 }
 
@@ -135,7 +136,9 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
 
     expect(field(/Prazo para execução/)).toHaveValue("2026-03-20");
     expect(
-      screen.getByText(/Prazo sugerido pela classificação do risco \(moderado\)/),
+      screen.getByText(
+        /Prazo sugerido pela classificação do risco \(moderado: 90 dias a partir de hoje\)/,
+      ),
     ).toBeInTheDocument();
 
     fireEvent.change(field(/Prazo para execução/), { target: { value: "2026-04-01" } });
@@ -178,13 +181,171 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
     expect(screen.queryByText(AI_FILLED_LABEL)).not.toBeInTheDocument();
   });
 
+  it("descarta a resposta e avisa quando o status muda durante a espera", async () => {
+    const pendingCall = deferred();
+    mockedFill.mockReturnValue(pendingCall.promise);
+    renderForm();
+    await clickFill();
+
+    fireEvent.change(field(/Status da medida/), { target: { value: "maintain" } });
+    await act(async () => {
+      pendingCall.resolve(ok({ measure, suggestedDeadline: "2026-03-20" }));
+    });
+
+    expect(field(/Ação a implementar/)).toHaveValue("");
+    expect(
+      screen.getByText(/O nível ou o status mudou durante o preenchimento/),
+    ).toBeInTheDocument();
+  });
+
+  it("risco trivial: não preenche o prazo e explica por quê", async () => {
+    mockedFill.mockResolvedValue(ok({ measure, suggestedDeadline: null }));
+    renderForm({ riskClassification: "trivial" });
+    await clickFill();
+
+    expect(field(/Prazo para execução/)).toHaveValue("");
+    expect(screen.getByText(/risco trivial só pede manter/)).toBeInTheDocument();
+  });
+
+  it("não pede confirmação quando só o prazo veio da regra de classificação", async () => {
+    mockedFill.mockResolvedValue(ok({ measure, suggestedDeadline: "2026-03-20" }));
+    mockedCreate.mockResolvedValue({
+      ok: false,
+      error: { code: "VALIDATION", message: "Teste" },
+    });
+    const { container } = renderForm({
+      riskClassification: "tolerable",
+      initial: {
+        controlLevel: "collective_protection",
+        actionWhat: "a",
+        actionWhy: "b",
+        actionHow: "c",
+        actionTracking: "d",
+        actionMeasurement: "e",
+        monitoring: "f",
+      },
+    });
+    await clickFill();
+    expect(field(/Prazo para execução/)).toHaveValue("2026-03-20");
+
+    await act(async () => {
+      fireEvent.submit(container.querySelector("form") ?? container);
+    });
+    expect(screen.queryByText(AI_SAVE_TITLE)).not.toBeInTheDocument();
+    expect(mockedCreate).toHaveBeenCalled();
+  });
+
+  it("sem campo para preencher, não chama a IA e explica", async () => {
+    renderForm({
+      initial: {
+        controlLevel: "collective_protection",
+        actionWhat: "a",
+        actionWhy: "b",
+        actionHow: "c",
+        actionTracking: "d",
+        actionMeasurement: "e",
+        monitoring: "f",
+        actionDeadline: "2026-06-01",
+      },
+    });
+    await clickFill();
+    expect(mockedFill).not.toHaveBeenCalled();
+    expect(screen.getByText(/já têm texto seu/)).toBeInTheDocument();
+  });
+
+  it("risco sem prazo e plano todo escrito não gasta cota com a IA", async () => {
+    renderForm({
+      riskClassification: "trivial",
+      initial: {
+        controlLevel: "collective_protection",
+        actionWhat: "a",
+        actionWhy: "b",
+        actionHow: "c",
+        actionTracking: "d",
+        actionMeasurement: "e",
+        monitoring: "f",
+      },
+    });
+    await clickFill();
+    expect(mockedFill).not.toHaveBeenCalled();
+    expect(screen.getByText(/já têm texto seu/)).toBeInTheDocument();
+  });
+
+  it("trocar o nível tira o resumo e a observação do preenchimento anterior", async () => {
+    mockedFill.mockResolvedValue(
+      ok({
+        measure: { ...measure, justification: "Observação do nível III." },
+        suggestedDeadline: "2026-03-20",
+      }),
+    );
+    renderForm();
+    await clickFill();
+    expect(await screen.findByText("Observação do nível III.")).toBeInTheDocument();
+    fireEvent.change(field(/Nível NR-01/), { target: { value: "administrative" } });
+    expect(screen.queryByText("Observação do nível III.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/campo\(s\) preenchido\(s\)/)).not.toBeInTheDocument();
+  });
+
+  it("resume o que mudou junto do botão", async () => {
+    mockedFill.mockResolvedValue(ok({ measure, suggestedDeadline: "2026-03-20" }));
+    renderForm();
+    await clickFill();
+    expect(
+      await screen.findByText(
+        /^6 campo\(s\) preenchido\(s\), prazo sugerido para 20\/03\/2026, medida marcada como aplicável\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("mostra a observação da IA sobre nível mais eficaz", async () => {
+    mockedFill.mockResolvedValue(
+      ok({
+        measure: { ...measure, justification: "Há nível mais eficaz: enclausurar." },
+        suggestedDeadline: null,
+      }),
+    );
+    renderForm();
+    await clickFill();
+    expect(screen.getByText("Há nível mais eficaz: enclausurar.")).toBeInTheDocument();
+  });
+
+  it("trocar o nível depois do preenchimento avisa e o novo preenchimento refaz só o que tem selo", async () => {
+    mockedFill.mockResolvedValueOnce(ok({ measure, suggestedDeadline: "2026-03-20" }));
+    renderForm();
+    await clickFill();
+    fireEvent.change(field(/Formas de acompanhamento/), {
+      target: { value: "Meu acompanhamento" },
+    });
+    fireEvent.change(field(/Nível NR-01/), { target: { value: "administrative" } });
+    expect(screen.getByText(/O plano foi sugerido para o nível/)).toBeInTheDocument();
+
+    mockedFill.mockResolvedValueOnce(
+      ok({
+        measure: {
+          ...measure,
+          controlLevel: "administrative",
+          actionWhat: "Rodízio de tarefas",
+          actionTracking: "Outro acompanhamento",
+        },
+        suggestedDeadline: "2026-04-01",
+      }),
+    );
+    await clickFill();
+    expect(field(/Ação a implementar/)).toHaveValue("Rodízio de tarefas");
+    expect(field(/Formas de acompanhamento/)).toHaveValue("Meu acompanhamento");
+    expect(field(/Prazo para execução/)).toHaveValue("2026-04-01");
+    expect(
+      screen.queryByText(/O plano foi sugerido para o nível/),
+    ).not.toBeInTheDocument();
+  });
+
   it("sem medida devolvida: mostra a mensagem e não muda nada", async () => {
     mockedFill.mockResolvedValue(ok({ measure: null, suggestedDeadline: null }));
     renderForm();
     await clickFill();
 
     expect(
-      screen.getByText(
+      await screen.findByText(
         "A IA não encontrou uma medida para este nível. Preencha manualmente ou tente outro nível.",
       ),
     ).toBeInTheDocument();
@@ -193,7 +354,10 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
 
   it("pede confirmação antes de salvar com selo de IA", async () => {
     mockedFill.mockResolvedValue(ok({ measure, suggestedDeadline: null }));
-    mockedCreate.mockReturnValue(new Promise(() => {}));
+    mockedCreate.mockResolvedValue({
+      ok: false,
+      error: { code: "VALIDATION", message: "Teste" },
+    });
     const { container } = renderForm({ riskClassification: null });
     await clickFill();
 

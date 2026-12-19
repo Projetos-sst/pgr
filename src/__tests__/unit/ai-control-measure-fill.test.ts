@@ -1,9 +1,9 @@
 import {
   applyControlMeasureFill,
   controlMeasureFillFocusSchema,
-  pickMeasureForLevel,
   type ControlMeasureFillField,
   type SuggestedControlMeasure,
+  withLevelNames,
 } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 
 const EMPTY: Record<ControlMeasureFillField, string> = {
@@ -50,6 +50,22 @@ describe("applyControlMeasureFill", () => {
     expect(filledFields).not.toContain("actionWhat");
   });
 
+  it("limpa o campo com selo quando o novo preenchimento não traz texto para ele (ficava o texto do nível antigo)", () => {
+    const current = {
+      ...EMPTY,
+      actionWhat: "Rodízio",
+      actionTracking: "Texto do nível antigo",
+    };
+    const { values, filledFields } = applyControlMeasureFill(
+      current,
+      { ...SUGGESTED, actionTracking: undefined },
+      new Set<ControlMeasureFillField>(["actionTracking"]),
+    );
+    expect(values.actionTracking).toBe("");
+    expect(filledFields).not.toContain("actionTracking");
+    expect(values.actionWhat).toBe("Rodízio");
+  });
+
   it("trata só espaços como vazio", () => {
     const { values, filledFields } = applyControlMeasureFill(
       { ...EMPTY, actionHow: "   " },
@@ -57,20 +73,6 @@ describe("applyControlMeasureFill", () => {
     );
     expect(values.actionHow).toBe("Contratar projeto acústico");
     expect(filledFields).toContain("actionHow");
-  });
-});
-
-describe("pickMeasureForLevel", () => {
-  it("devolve a primeira medida do nível pedido", () => {
-    const other: SuggestedControlMeasure = { ...SUGGESTED, controlLevel: "ppe" };
-    expect(pickMeasureForLevel([other, SUGGESTED], "collective_protection")).toBe(
-      SUGGESTED,
-    );
-  });
-
-  it("devolve null sem medida no nível", () => {
-    expect(pickMeasureForLevel([SUGGESTED], "ppe")).toBeNull();
-    expect(pickMeasureForLevel([], "ppe")).toBeNull();
   });
 });
 
@@ -108,5 +110,27 @@ describe("controlMeasureFillFocusSchema", () => {
     expect(result.error?.issues[0]?.message).toBe(
       "A ação (como) deve ter no máximo 2000 caracteres.",
     );
+  });
+});
+
+describe("withLevelNames", () => {
+  it("troca o código do nível pelo nome que a tela mostra (a IA escrevia 'O nível administrative (IV — …)')", () => {
+    const named = withLevelNames({
+      ...SUGGESTED,
+      actionWhy: "Complementa o collective_protection já instalado",
+      justification:
+        "O nível administrative (IV — Medidas Administrativas/Organização) cabe aqui; ppe só no fim.",
+    });
+    expect(named.justification).toBe(
+      "O nível IV — Medidas Administrativas/Organização cabe aqui; V — EPI só no fim.",
+    );
+    expect(named.actionWhy).toBe(
+      "Complementa o III — Controles de Engenharia (Proteção Coletiva) já instalado",
+    );
+    expect(named.controlLevel).toBe("collective_protection");
+    expect(
+      withLevelNames({ ...SUGGESTED, justification: "PPE só no fim." }).justification,
+    ).toBe("V — EPI só no fim.");
+    expect(named.monitoring).toBeUndefined();
   });
 });

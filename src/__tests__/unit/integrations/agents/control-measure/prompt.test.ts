@@ -101,6 +101,17 @@ describe("buildControlMeasurePrompt com foco", () => {
     expect(p).toMatch(/aferição/);
   });
 
+  it("pede o nome do nível, não o código em inglês, na justificativa (a IA escrevia 'collective_protection')", () => {
+    const first =
+      buildControlMeasurePrompt({ ...CTX, focus: FOCUS }).split("\n")[0] ?? "";
+    expect(first).toContain(
+      "No campo 'controlLevel', devolva exatamente o código collective_protection",
+    );
+    expect(first).toContain(
+      'cite o nível pelo nome ("III — Controles de Engenharia (Proteção Coletiva)"), nunca pelo código',
+    );
+  });
+
   it("com foco lista as medidas já cadastradas, inclusive do mesmo nível, para não repetir", () => {
     const p = buildControlMeasurePrompt({
       ...CTX,
