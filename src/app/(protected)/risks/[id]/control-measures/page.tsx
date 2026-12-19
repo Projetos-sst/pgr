@@ -13,7 +13,9 @@ import {
 
 import { ListErrorState } from "../../../_ui/list-error-state";
 import { EmptyState, PageHeader, PrimaryLink, Table } from "../../../_ui/list";
+import { returnLabel, withReturnTo } from "../../../_ui/return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { DeleteControlMeasure } from "./_components/delete-control-measure";
 import { MeasureStateBadge } from "./_components/measure-state-badge";
 import { MeasureStatusBadge } from "./_components/measure-status-badge";
@@ -31,11 +33,16 @@ function todaySaoPaulo(): string {
 
 export default async function ControlMeasuresPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
   const { id: riskId } = await params;
+  const returnTo = safeReturnTo((await searchParams).returnTo);
+  const listHref = withReturnTo(`/risks/${riskId}/control-measures`, returnTo);
+  const nestedReturnTo = returnTo ? listHref : null;
   const { page } = resolvePageParams({});
 
   const riskResult = await getRiskAction(riskId);
@@ -54,14 +61,16 @@ export default async function ControlMeasuresPage({
         title="Medidas de controle"
         description={riskResult.data.description}
         action={
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Link
-              href={`/risks/${riskId}`}
-              className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold transition-colors"
+              href={returnTo ?? `/risks/${riskId}`}
+              className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors"
             >
-              Voltar ao risco
+              {returnLabel(returnTo, "Voltar ao risco")}
             </Link>
-            <PrimaryLink href={`/risks/${riskId}/control-measures/new`}>
+            <PrimaryLink
+              href={withReturnTo(`/risks/${riskId}/control-measures/new`, nestedReturnTo)}
+            >
               Nova medida
             </PrimaryLink>
           </div>
@@ -77,7 +86,7 @@ export default async function ControlMeasuresPage({
           title="Não foi possível carregar as medidas de controle"
           description="A leitura falhou; isso não quer dizer que não haja medidas registradas."
           code={listResult.error.code}
-          retryHref={`/risks/${riskId}/control-measures`}
+          retryHref={listHref}
         />
       ) : rows.length === 0 ? (
         <EmptyState message="Nenhuma medida de controle registrada. Crie a primeira medida por nível NR-01." />
@@ -99,7 +108,10 @@ export default async function ControlMeasuresPage({
               <td className="px-4 py-2">
                 <RowActions>
                   <EditRowAction
-                    href={`/risks/${riskId}/control-measures/${row.id}/edit`}
+                    href={withReturnTo(
+                      `/risks/${riskId}/control-measures/${row.id}/edit`,
+                      nestedReturnTo,
+                    )}
                   />
                   <DeleteControlMeasure riskId={riskId} id={row.id} />
                 </RowActions>

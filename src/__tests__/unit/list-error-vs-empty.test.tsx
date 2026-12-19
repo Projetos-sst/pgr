@@ -97,6 +97,8 @@ jest.mock("@/shared/server/actions/pgr/control-measures", () => mockActionModule
 jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/ergonomic-evaluations", () => mockActionModule());
 jest.mock("@/shared/server/actions/pgr/pgr", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => mockActionModule());
+jest.mock("@/shared/server/actions/pgr/pgr-risks", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/risk-audits", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/action-plans", () => mockActionModule());
 jest.mock("@/shared/server/actions/safety/accidents", () => mockActionModule());
@@ -344,7 +346,11 @@ const CASES: Case[] = [
   },
   {
     name: "Medidas de controle do risco",
-    render: () => ControlMeasuresPage({ params: Promise.resolve({ id: "risk-1" }) }),
+    render: () =>
+      ControlMeasuresPage({
+        params: Promise.resolve({ id: "risk-1" }),
+        searchParams: Promise.resolve({}),
+      }),
     target: ["@/shared/server/actions/pgr/control-measures", "listControlMeasuresAction"],
     empty: PAGED_EMPTY,
     ok: [

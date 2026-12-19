@@ -1,89 +1,20 @@
 "use client";
 
-import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
-  controlLevelLabel,
-  measureStateLabel,
   riskAgentTypeLabel,
-  exposureTimeLabel,
-  measurementUnitLabel,
-  formatMeasurement,
-  nr09ConclusionLabel,
-  epiNeutralizationLabel,
-  ergonomicAdequacyText,
-  formatCampaignPeriod,
-  NO_ERGONOMIC_EVALUATION_LABEL,
-  PSYCHOSOCIAL_AGGREGATE_LABEL,
-  planCoverageGuidance,
   planCoverageLabel,
   summarizePlanCoverage,
   RISK_PLAN_COVERAGES,
   type ConsolidatedGes,
   type ConsolidatedRisk,
-  type MeasureState,
   type PgrConsolidated,
-  type RiskPlanCoverage,
 } from "@/shared/domains/pgr/pgr-consolidated";
-import {
-  riskClassificationLabel,
-  riskClassificationGuidance,
-  type RiskClassification,
-} from "@/shared/domains/pgr/methodology";
-import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 
-import { MeasureStatusBadge } from "../../../risks/[id]/control-measures/_components/measure-status-badge";
-
-const STATE_CLASS: Record<MeasureState, string> = {
-  without_plan: "bg-black/5 text-text-muted",
-  planned: "bg-emerald-500/15 text-emerald-700",
-  overdue: "bg-red-500/15 text-red-700",
-};
-
-/** Cobertura do plano do PGR (#42): pendências em âmbar/vermelho, coberto em verde. */
-const COVERAGE_CLASS: Record<RiskPlanCoverage, string> = {
-  not_assessed: "bg-black/5 text-text-muted",
-  no_measure: "bg-red-500/12 text-red-700",
-  incomplete: "bg-amber-500/15 text-amber-800",
-  covered: "bg-emerald-500/15 text-emerald-700",
-};
-
-function PlanCoverageBadge({ coverage }: { coverage: RiskPlanCoverage }) {
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[coverage]}`}
-    >
-      {planCoverageLabel(coverage)}
-    </span>
-  );
-}
-
-/**
- * Onde o usuário corrige a pendência; `null` quando o risco já está coberto. A medida nova
- * volta para o Inventário deste PGR depois de salva (G-17, `returnTo` validado na página
- * da medida; a aba vem de `?tab=consolidated`).
- */
-export function coverageFixLink(
-  risk: ConsolidatedRisk,
-  pgrId: string,
-): { href: string; label: string } | null {
-  switch (risk.planCoverage) {
-    case "not_assessed":
-      return { href: `/risks/${risk.id}/assessments/new`, label: "Avaliar risco" };
-    case "no_measure":
-      return {
-        href:
-          `/risks/${risk.id}/control-measures/new` +
-          `?returnTo=${encodeURIComponent(`/pgr/${pgrId}?tab=consolidated`)}`,
-        label: "Cadastrar medida",
-      };
-    case "incomplete":
-      return { href: `/risks/${risk.id}/control-measures`, label: "Revisar medidas" };
-    case "covered":
-      return null;
-  }
-}
+import { COVERAGE_CLASS, PlanCoverageBadge } from "./plan-coverage-badge";
+import { RemoveGesButton } from "./remove-ges-button";
+import { formatProbability, formatSeverity, RiskDetailPanel } from "./risk-detail-panel";
 
 const AGENT_TYPE_COLOR: Record<string, string> = {
   physical: "text-[#7c3aed]",
@@ -94,22 +25,6 @@ const AGENT_TYPE_COLOR: Record<string, string> = {
   mechanical: "text-[#dc2626]",
   psychosocial: "text-[#7c3aed]",
 };
-
-function formatSeverity(sev: number | null | undefined): string {
-  if (!sev) return "—";
-  if (sev >= 4) return "Alta";
-  if (sev === 3) return "Média";
-  return "Baixa";
-}
-
-function formatProbability(prob: number | null | undefined): string {
-  if (!prob) return "—";
-  if (prob >= 5) return "Frequente";
-  if (prob === 4) return "Provável";
-  if (prob === 3) return "Ocasional";
-  if (prob === 2) return "Pouco provável";
-  return "Rara";
-}
 
 function getRiskBadge(riskLevel: number | null, result: string | null) {
   if (
@@ -147,253 +62,6 @@ function getRiskBadge(riskLevel: number | null, result: string | null) {
   return <span className="text-text-subtle text-xs">—</span>;
 }
 
-/** Detalhe expandido do risco */
-function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: string }) {
-  const items: [string, string | null][] = [
-    ["Perigo", risk.hazard],
-    ["Severidade", risk.assessment ? formatSeverity(risk.assessment.severity) : null],
-    [
-      "Probabilidade",
-      risk.assessment ? formatProbability(risk.assessment.probability) : null,
-    ],
-    ["Fontes geradoras", risk.sources],
-    ["Propagação", risk.propagation],
-    [
-      "Tempo de exposição",
-      risk.exposureTime ? exposureTimeLabel(risk.exposureTime) : null,
-    ],
-    ["Possíveis lesões", risk.possibleInjuries],
-    ["Cód. agente nocivo (eSocial)", risk.noxiousAgentCode],
-    [
-      "Unidade de medida",
-      risk.measurementUnit ? measurementUnitLabel(risk.measurementUnit) : null,
-    ],
-    ["Concentração/intensidade", formatDecimalInput(risk.concentrationIntensity)],
-    // Avaliação quantitativa NR-09 (#39) — vem da avaliação vigente, não do risco.
-    ["Método de avaliação (NR-09)", risk.assessment?.evaluationMethod ?? null],
-    [
-      "Resultado medido (NR-09)",
-      formatMeasurement(
-        risk.assessment?.measuredValue,
-        risk.assessment?.measuredUnit ?? null,
-      ),
-    ],
-    [
-      "Limite de tolerância (NR-09)",
-      formatMeasurement(
-        risk.assessment?.toleranceLimitValue,
-        risk.assessment?.measuredUnit ?? null,
-      ),
-    ],
-    [
-      "Conclusão (NR-09)",
-      risk.assessment?.nr09Conclusion
-        ? nr09ConclusionLabel(risk.assessment.nr09Conclusion)
-        : null,
-    ],
-  ];
-  const shown = items.filter(([, v]) => v && v !== "");
-  const fix = coverageFixLink(risk, pgrId);
-
-  return (
-    <div className="glass-panel my-2 flex flex-col gap-3 rounded-[14px] border border-black/5 bg-white/40 p-4">
-      {/* Cobertura do plano do PGR (#42) */}
-      <div className="flex flex-col gap-2 border-b border-black/5 pb-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-col gap-1">
-          <div className="flex items-center gap-2">
-            <span className="text-text-subtle text-xs font-medium">Plano de ação</span>
-            <PlanCoverageBadge coverage={risk.planCoverage} />
-          </div>
-          <p className="text-text-subtle text-xs">
-            {planCoverageGuidance(risk.planCoverage)}
-          </p>
-        </div>
-        {fix ? (
-          <Link
-            href={fix.href}
-            className="text-primary self-start text-xs font-bold hover:underline sm:self-auto"
-          >
-            {fix.label} &rarr;
-          </Link>
-        ) : null}
-      </div>
-
-      {/* Classificação e Orientação do Risco */}
-      {risk.result ? (
-        <div className="flex flex-col gap-1 border-b border-black/5 pb-3">
-          <div className="flex flex-col">
-            <span className="text-text-subtle text-xs font-medium">Classificação</span>
-            <span className="text-text font-semibold">
-              {riskClassificationLabel(risk.result as RiskClassification)}
-            </span>
-          </div>
-          <p className="text-text-subtle text-xs">
-            {riskClassificationGuidance(risk.result as RiskClassification)}
-          </p>
-        </div>
-      ) : null}
-
-      {shown.length > 0 ? (
-        <dl className="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2 lg:grid-cols-3">
-          {shown.map(([label, value]) => (
-            <div key={label} className="flex flex-col">
-              <dt className="text-text-subtle font-mono text-[10px] font-bold uppercase">
-                {label}
-              </dt>
-              <dd className="text-text font-medium">{value}</dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-
-      {/* Avaliação ergonômica (NR-17) — vigente; ausência é declarada, não omitida */}
-      <div className="border-t border-black/5 pt-2">
-        <p className="text-text-muted text-xs font-bold">Avaliação ergonômica (NR-17)</p>
-        {risk.ergonomic ? (
-          <div className="mt-2 flex flex-col gap-2">
-            <div className="text-text-subtle flex flex-wrap gap-x-4 gap-y-1 text-xs">
-              <span>
-                Data: <strong className="text-text">{risk.ergonomic.assessedAt}</strong>
-              </span>
-              <span>
-                Responsável:{" "}
-                <strong className="text-text">{risk.ergonomic.responsible ?? "—"}</strong>
-              </span>
-              <span>
-                Método:{" "}
-                <strong className="text-text">{risk.ergonomic.method ?? "—"}</strong>
-              </span>
-            </div>
-            <dl className="grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
-              {risk.ergonomic.dimensions.map((d) => (
-                <div key={d.dimension} className="flex gap-1.5">
-                  <dt className="text-text-subtle font-medium">{d.label}:</dt>
-                  <dd className="text-text font-semibold">
-                    {ergonomicAdequacyText(d.adequacy)}
-                    {d.notes ? (
-                      <span className="text-text-subtle font-normal"> — {d.notes}</span>
-                    ) : null}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-            {risk.ergonomic.notes ? (
-              <p className="text-text-subtle text-xs">{risk.ergonomic.notes}</p>
-            ) : null}
-            {risk.ergonomic.psychosocial ? (
-              <div className="rounded-card border border-black/5 bg-white/60 p-3">
-                <p className="text-text-muted text-xs font-bold">
-                  {PSYCHOSOCIAL_AGGREGATE_LABEL}
-                </p>
-                <p className="text-text-subtle mt-1 text-xs">
-                  {risk.ergonomic.psychosocial.name}
-                  {formatCampaignPeriod(
-                    risk.ergonomic.psychosocial.startsAt,
-                    risk.ergonomic.psychosocial.endsAt,
-                  )
-                    ? ` · ${formatCampaignPeriod(
-                        risk.ergonomic.psychosocial.startsAt,
-                        risk.ergonomic.psychosocial.endsAt,
-                      )}`
-                    : ""}{" "}
-                  · {risk.ergonomic.psychosocial.responseCount} resposta(s)
-                </p>
-                {risk.ergonomic.psychosocial.factors.length > 0 ? (
-                  <ul className="mt-1.5 flex flex-wrap gap-2">
-                    {risk.ergonomic.psychosocial.factors.map((f) => (
-                      <li
-                        key={f.factor}
-                        className="rounded-card text-text border border-black/5 bg-white/80 px-2.5 py-1 text-xs"
-                      >
-                        {f.factor} · nível {f.level}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        ) : (
-          <p className="text-text-subtle mt-1 text-xs">{NO_ERGONOMIC_EVALUATION_LABEL}</p>
-        )}
-      </div>
-
-      {/* Medidas de Controle 5W2H */}
-      <div className="border-t border-black/5 pt-2">
-        <p className="text-text-muted text-xs font-bold">Medidas de controle (5W2H)</p>
-        {risk.measures.length === 0 ? (
-          <p className="text-text-subtle mt-1 text-xs">
-            Sem medidas de controle cadastradas
-          </p>
-        ) : (
-          <div className="mt-2 flex flex-col gap-2">
-            {risk.measures.map((m) => {
-              const plan: [string, string | null][] = [
-                ["O quê", m.actionWhat],
-                ["Como", m.actionHow],
-                ["Acompanhamento", m.actionTracking],
-                ["Medição", m.actionMeasurement],
-                ["Responsável", m.actionResponsible],
-                ["Prazo", m.actionDeadline],
-              ];
-              const plan5w2h = plan.filter(([, v]) => v && v !== "");
-              return (
-                <div
-                  key={m.id}
-                  className="rounded-card border border-black/5 bg-white/60 p-3"
-                >
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="text-text font-bold">
-                      {controlLevelLabel(m.controlLevel)}
-                    </span>
-                    <MeasureStatusBadge status={m.status} />
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${STATE_CLASS[m.state]}`}
-                    >
-                      {measureStateLabel(m.state)}
-                    </span>
-                  </div>
-                  {plan5w2h.length > 0 ? (
-                    <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs sm:grid-cols-2">
-                      {plan5w2h.map(([label, value]) => (
-                        <div key={label} className="flex gap-1.5">
-                          <dt className="text-text-subtle font-medium">{label}:</dt>
-                          <dd className="text-text font-semibold">{value}</dd>
-                        </div>
-                      ))}
-                    </dl>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* EPIs Indicados */}
-      {risk.epis.length > 0 ? (
-        <div className="border-t border-black/5 pt-2">
-          <p className="text-text-muted text-xs font-bold">EPIs indicados</p>
-          <div className="mt-1.5 flex flex-wrap gap-2">
-            {risk.epis.map((e) => (
-              <span
-                key={e.id}
-                className="rounded-card text-text inline-flex items-center gap-1.5 border border-black/5 bg-white/80 px-2.5 py-1 text-xs font-medium"
-              >
-                <span>{e.name}</span>
-                {e.ca ? <span className="text-text-subtle">· CA {e.ca}</span> : null}
-                <span className="text-text-subtle">
-                  · {epiNeutralizationLabel(e.neutralization)}
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 export const RISK_GRID_COLUMNS =
   "@4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.7fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.2fr)_5.5rem]";
 
@@ -421,13 +89,17 @@ function RiskRow({
   pgrId,
   isEven,
   expanded,
+  readOnly,
   onToggle,
+  onNotice,
 }: {
   risk: ConsolidatedRisk;
   pgrId: string;
   isEven: boolean;
   expanded: boolean;
+  readOnly: boolean;
   onToggle: () => void;
+  onNotice: (message: string) => void;
 }) {
   const agentColor = AGENT_TYPE_COLOR[risk.agentType] ?? "text-primary";
   const sevText = risk.assessment ? formatSeverity(risk.assessment.severity) : "—";
@@ -435,7 +107,10 @@ function RiskRow({
   const sourceText = risk.sources ?? "—";
 
   return (
-    <div className="border-t border-black/5 transition-colors">
+    <div
+      id={`risk-${risk.id}`}
+      className="scroll-mt-24 border-t border-black/5 transition-colors"
+    >
       <div
         onClick={onToggle}
         className={`grid cursor-pointer grid-cols-2 gap-x-3 gap-y-3 px-6 py-3.5 hover:bg-white/40 @4xl:items-center ${RISK_GRID_COLUMNS} ${
@@ -503,10 +178,14 @@ function RiskRow({
         </div>
       </div>
 
-      {/* Painel expansível de detalhes */}
       {expanded ? (
         <div className="px-6 pb-4">
-          <RiskDetailPanel risk={risk} pgrId={pgrId} />
+          <RiskDetailPanel
+            risk={risk}
+            pgrId={pgrId}
+            readOnly={readOnly}
+            onNotice={onNotice}
+          />
         </div>
       ) : null}
     </div>
@@ -516,25 +195,43 @@ function RiskRow({
 function GesBlock({
   ges,
   pgrId,
+  readOnly,
   expandedMap,
   toggleExpand,
+  onNotice,
 }: {
   ges: ConsolidatedGes;
   pgrId: string;
+  readOnly: boolean;
   expandedMap: Record<string, boolean>;
   toggleExpand: (id: string) => void;
+  onNotice: (message: string) => void;
 }) {
   return (
     <section className="glass-card @container flex flex-col overflow-hidden rounded-[20px]">
-      <div className="flex items-center gap-3 border-b border-black/5 bg-white/20 px-6 py-4">
+      <div className="flex flex-wrap items-center gap-3 border-b border-black/5 bg-white/20 px-6 py-4">
         <span className="text-primary bg-primary/10 rounded-[8px] px-2.5 py-1 font-mono text-xs font-bold">
           GES
         </span>
         <h3 className="text-text text-sm font-bold">{ges.name}</h3>
         <span className="text-text-subtle text-xs">
-          · {ges.risks.length}{" "}
+          <span aria-hidden="true" className="hidden sm:inline">
+            ·{" "}
+          </span>
+          {ges.risks.length}{" "}
           {ges.risks.length === 1 ? "risco mapeado" : "riscos mapeados"}
         </span>
+        {readOnly ? null : (
+          <div className="ml-auto">
+            <RemoveGesButton
+              pgrId={pgrId}
+              gesId={ges.id}
+              gesName={ges.name}
+              riskCount={ges.risks.length}
+              onRemoved={() => onNotice(`${ges.name} foi retirado deste PGR.`)}
+            />
+          </div>
+        )}
       </div>
 
       {ges.risks.length === 0 ? (
@@ -563,7 +260,9 @@ function GesBlock({
                 pgrId={pgrId}
                 isEven={idx % 2 === 1}
                 expanded={Boolean(expandedMap[r.id])}
+                readOnly={readOnly}
                 onToggle={() => toggleExpand(r.id)}
+                onNotice={onNotice}
               />
             ))}
           </div>
@@ -573,16 +272,29 @@ function GesBlock({
   );
 }
 
-/**
- * Aba Consolidada (read-only): O melhor dos 2 mundos.
- * Tabela limpa e scannável por padrão + detalhes 5W2H expansíveis por linha.
- */
 export function PgrConsolidatedTab({
   consolidated,
+  readOnly,
+  focusRiskId,
 }: {
   consolidated: PgrConsolidated | null;
+  readOnly: boolean;
+  focusRiskId?: string;
 }) {
-  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() =>
+    focusRiskId ? { [focusRiskId]: true } : {},
+  );
+  const [notice, setNotice] = useState("");
+  const headingRef = useRef<HTMLHeadingElement>(null);
+
+  useEffect(() => {
+    if (focusRiskId) document.getElementById(`risk-${focusRiskId}`)?.scrollIntoView();
+  }, [focusRiskId]);
+
+  function announce(message: string) {
+    setNotice(message);
+    headingRef.current?.focus();
+  }
 
   if (!consolidated) {
     return (
@@ -616,14 +328,24 @@ export function PgrConsolidatedTab({
 
   return (
     <div className="flex flex-col gap-6">
-      {/* Top Card de título e controle */}
       <div className="glass-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h2 className="text-text text-base font-bold sm:text-lg">
+          <h2
+            ref={headingRef}
+            tabIndex={-1}
+            className="text-text text-base font-bold outline-none sm:text-lg"
+          >
             Inventário de Riscos
           </h2>
           <p className="text-text-subtle mt-0.5 text-xs">
             Identificação e avaliação por Grupo de Exposição Similar (GES)
+          </p>
+          <p
+            role="status"
+            aria-live="polite"
+            className="mt-2 text-xs font-semibold text-emerald-700 empty:hidden"
+          >
+            {notice}
           </p>
           {totalRisksCount > 0 ? (
             <div
@@ -678,8 +400,10 @@ export function PgrConsolidatedTab({
             key={g.id}
             ges={g}
             pgrId={consolidated.pgr.id}
+            readOnly={readOnly}
             expandedMap={expandedMap}
             toggleExpand={toggleExpand}
+            onNotice={announce}
           />
         ))
       )}

@@ -9,20 +9,26 @@ export function DeleteControlMeasure({
   id,
   redirectTo,
   hasLabel,
+  entityName = "Medida de controle",
+  onDeleted,
 }: {
   riskId: string;
   id: string;
   redirectTo?: string;
   hasLabel?: boolean;
+  entityName?: string;
+  onDeleted?: () => void;
 }) {
   return (
     <ConfirmDeleteButton
       id={id}
-      entityName="Medida de controle"
+      entityName={entityName}
       deleteAction={(measureId) => deleteControlMeasureAction(riskId, measureId)}
-      description="Esta ação é permanente e remove apenas esta medida de controle do risco, liberando o nível NR-01 para novo cadastro."
+      description="Esta ação é permanente e remove esta medida de controle do risco. O plano de ação ativo ligado a ela, se houver, é cancelado."
       redirectTo={redirectTo}
       hasLabel={hasLabel}
+      confirmLabel="Excluir medida"
+      onDeleted={() => onDeleted?.()}
     />
   );
 }

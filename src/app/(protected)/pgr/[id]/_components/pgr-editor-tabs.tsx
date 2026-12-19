@@ -80,6 +80,7 @@ export function PgrEditorTabs({
   finalIssues = [],
   readiness,
   initialTab = "basic",
+  focusRiskId,
 }: {
   pgrId: string;
   pgr: Pgr;
@@ -107,6 +108,7 @@ export function PgrEditorTabs({
   readiness: PgrReadinessReport | null;
   /** Aba pedida pela URL (`?tab=`, já validada); bloqueada cai na Identificação. */
   initialTab?: TabKey;
+  focusRiskId?: string;
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -671,7 +673,11 @@ export function PgrEditorTabs({
             />
           ) : null}
           {active === "consolidated" ? (
-            <PgrConsolidatedTab consolidated={consolidated} />
+            <PgrConsolidatedTab
+              consolidated={consolidated}
+              readOnly={isLocked}
+              focusRiskId={focusRiskId}
+            />
           ) : null}
           {active === "revisions" ? (
             <PgrRevisionsTab pgrId={pgrId} revisions={revisions} readOnly={isLocked} />

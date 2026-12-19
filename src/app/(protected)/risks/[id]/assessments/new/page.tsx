@@ -7,17 +7,22 @@ import { defaultRiskMethodology } from "@/shared/domains/pgr/methodology-presets
 import { isNr09EligibleAgent } from "@/shared/domains/pgr/nr09";
 
 import { PageHeader } from "../../../../_ui/list";
+import { returnLabel } from "../../../../_ui/return-to";
+import { safeReturnTo } from "../../../../_ui/safe-return-to";
 import { AssessmentForm } from "../_components/assessment-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function NewRiskAssessmentPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
   const { id: riskId } = await params;
+  const returnTo = safeReturnTo((await searchParams).returnTo);
 
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();
@@ -31,7 +36,8 @@ export default async function NewRiskAssessmentPage({
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref={`/risks/${riskId}`}
+        backHref={returnTo ?? `/risks/${riskId}`}
+        backLabel={returnLabel(returnTo, "Voltar")}
         title="Nova avaliação"
         description={riskResult.data.description}
       />
@@ -41,6 +47,7 @@ export default async function NewRiskAssessmentPage({
         configured={methodology.configured}
         initial={{ assessedAt: today }}
         nr09Eligible={isNr09EligibleAgent(riskResult.data.agentType)}
+        returnTo={returnTo}
       />
     </div>
   );

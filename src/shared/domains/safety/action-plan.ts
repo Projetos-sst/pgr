@@ -49,6 +49,8 @@ const STATUS_TRANSITIONS: Record<ActionPlanStatus, ReadonlySet<ActionPlanStatus>
   cancelled: new Set(),
 };
 
+export const ACTIVE_ACTION_PLAN_STATUSES: ActionPlanStatus[] = ["planned", "in_progress"];
+
 export function isActionPlanTerminal(status: string): boolean {
   return status === "completed" || status === "cancelled";
 }

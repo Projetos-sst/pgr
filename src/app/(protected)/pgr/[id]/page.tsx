@@ -19,7 +19,7 @@ import { derivePgrEpiRelation } from "@/shared/domains/pgr/epi-relation";
 import { todayInSaoPaulo } from "@/shared/dates";
 
 import { PgrEditorTabs } from "./_components/pgr-editor-tabs";
-import { parsePgrEditorTab } from "./_components/pgr-editor-tab";
+import { parseFocusRiskId, parsePgrEditorTab } from "./_components/pgr-editor-tab";
 
 export const dynamic = "force-dynamic";
 
@@ -28,7 +28,7 @@ export default async function PgrDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ tab?: string }>;
+  searchParams: Promise<{ tab?: string; risk?: string | string[] }>;
 }) {
   const ctx = await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -152,6 +152,7 @@ export default async function PgrDetailPage({
         finalIssues={finalIssues}
         readiness={readiness.ok ? readiness.data : null}
         initialTab={parsePgrEditorTab(sp.tab)}
+        focusRiskId={parseFocusRiskId(sp.risk)}
       />
     </div>
   );

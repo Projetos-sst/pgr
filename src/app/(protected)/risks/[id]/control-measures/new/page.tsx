@@ -7,6 +7,7 @@ import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk
 import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
 
 import { PageHeader } from "../../../../_ui/list";
+import { returnLabel } from "../../../../_ui/return-to";
 import { safeReturnTo } from "../../../../_ui/safe-return-to";
 import { ControlMeasureForm } from "../_components/control-measure-form";
 import { RiskContext } from "../_components/risk-context";
@@ -43,6 +44,7 @@ export default async function NewControlMeasurePage({
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
         backHref={returnTo ?? `/risks/${riskId}`}
+        backLabel={returnLabel(returnTo, "Voltar")}
         title="Nova medida de controle"
         description={riskResult.data.description}
       />

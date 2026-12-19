@@ -46,6 +46,7 @@ import {
 import { riskClassificationGuidance } from "@/shared/domains/pgr/methodology";
 import type { ActionError } from "@/shared/server/result";
 
+import { assessmentAfterSave } from "../../../../_ui/after-save";
 import {
   CancelLink,
   FieldError,
@@ -106,7 +107,9 @@ export function AssessmentForm({
   configured,
   initial,
   nr09Eligible = false,
+  returnTo = null,
 }: {
+  returnTo?: string | null;
   riskId: string;
   assessmentId?: string;
   bands: ClassificationBand[];
@@ -247,7 +250,7 @@ export function AssessmentForm({
         ? await updateRiskAssessmentAction(riskId, assessmentId, input)
         : await createRiskAssessmentAction(riskId, input);
       if (result.ok) {
-        router.push(`/risks/${riskId}/assessments`);
+        router.push(assessmentAfterSave({ riskId, returnTo }));
         router.refresh();
         return;
       }
@@ -454,7 +457,7 @@ export function AssessmentForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href={`/risks/${riskId}/assessments`} />
+        <CancelLink href={assessmentAfterSave({ riskId, returnTo })} />
         <SubmitButton
           pending={pending}
           label={assessmentId ? "Salvar alterações" : "Criar avaliação"}

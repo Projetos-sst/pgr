@@ -333,5 +333,27 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
       `;
       expect(plans).toHaveLength(0);
     });
+
+    it("e. o porquê do plano vem do Por quê da medida, antes da justificativa", async () => {
+      const created = await createControlMeasureAction(
+        PGR_IDS.riskA,
+        createInput({
+          controlLevel: "administrative",
+          applicable: true,
+          actionWhat: "Treinar equipe",
+          actionHow: "Curso NR-01",
+          actionWhy: "Reduzir a exposição ao ruído",
+          justification: "Justificativa técnica",
+        }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+
+      const [plan] = await admin<{ why: string }[]>`
+        select why from public.action_plans
+        where org_id = 'org_a' and origin_type = 'control_measure' and origin_id = ${created.data.id}
+      `;
+      expect(plan.why).toBe("Reduzir a exposição ao ruído");
+    });
   });
 });

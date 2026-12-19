@@ -13,6 +13,20 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
 }));
 
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  removeGesFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/pgr-risks", () => ({
+  deleteRiskFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/risks", () => ({
+  deleteRiskAction: jest.fn(),
+  getRiskDependentsAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
+  deleteControlMeasureAction: jest.fn(),
+}));
+
 const LONG_SOURCE =
   "Betoneira estacionária com motor elétrico antigo e correia sem enclausuramento no galpão de pré-moldados";
 
@@ -51,7 +65,7 @@ const CONSOLIDATED: PgrConsolidated = {
 };
 
 function renderTab() {
-  return render(<PgrConsolidatedTab consolidated={CONSOLIDATED} />);
+  return render(<PgrConsolidatedTab consolidated={CONSOLIDATED} readOnly={false} />);
 }
 
 describe("tabela do inventário (consolidado)", () => {
@@ -66,7 +80,7 @@ describe("tabela do inventário (consolidado)", () => {
   it("cabeçalho e linha usam a mesma classe de colunas", () => {
     const { container } = renderTab();
     const header = container.querySelector(".uppercase.\\@4xl\\:grid");
-    const row = container.querySelector(".cursor-pointer");
+    const row = container.querySelector(".grid.cursor-pointer");
     expect(header).not.toBeNull();
     expect(row).not.toBeNull();
     expect(header?.classList.contains(RISK_GRID_COLUMNS)).toBe(true);
@@ -114,6 +128,16 @@ describe("tabela do inventário (consolidado)", () => {
       screen.getByRole("button", { name: "Ver detalhes do risco: Ruído de betoneira" }),
     );
     expect(screen.getByText("0,5")).toBeInTheDocument();
+  });
+
+  it("palavra longa sem espaço no detalhe quebra dentro do painel em vez de vazar em 390px", () => {
+    renderTab();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Ver detalhes do risco: Ruído de betoneira" }),
+    );
+    const value = screen.getByText("RUÍDO", { selector: "dd" });
+    expect(value).toHaveClass("wrap-anywhere");
+    expect(value.parentElement).toHaveClass("min-w-0");
   });
 
   it("o botão geral diz Recolher quando todas as linhas foram abertas uma a uma", () => {

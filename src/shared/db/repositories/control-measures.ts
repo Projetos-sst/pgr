@@ -21,6 +21,7 @@ import {
   type ControlMeasure,
 } from "../schema/risks";
 import { auditedTenantWrite } from "./audited-write";
+import { cancelActivePlansTx, planOriginIs } from "./action-plans";
 import { bridgeControlMeasureToActionPlanTx } from "./control-measure-bridge";
 
 export type ListControlMeasuresParams = PageParams;
@@ -228,6 +229,7 @@ export async function updateControlMeasure(
 export async function deleteControlMeasure(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "control_measures.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      await cancelActivePlansTx(tx, orgId, planOriginIs("control_measure", id));
       const rows = await tx
         .delete(controlMeasures)
         .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.id, id)))
