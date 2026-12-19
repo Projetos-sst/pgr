@@ -5,6 +5,7 @@ import { resolvePageParams } from "@/shared/pagination";
 import { getGesAction, listGesJobRolesAction } from "@/shared/server/actions/pgr/ges";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-suggestion";
+import { getGesAnalysisQueueAction } from "@/shared/server/actions/pgr/risk-analysis-queue";
 
 import { PageHeader } from "../../../_ui/list";
 import { returnLabel } from "../../../_ui/return-to";
@@ -48,16 +49,19 @@ export default async function EditGesPage({
   await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const returnTo = safeReturnTo(sp.returnTo);
-  const [gesResult, companiesResult, knownRisksResult, rolesResult] = await Promise.all([
-    getGesAction(id),
-    listCompanyOptionsAction(),
-    listGesKnownRisksAction(id),
-    listGesJobRolesAction(id),
-  ]);
+  const [gesResult, companiesResult, knownRisksResult, rolesResult, queueResult] =
+    await Promise.all([
+      getGesAction(id),
+      listCompanyOptionsAction(),
+      listGesKnownRisksAction(id),
+      listGesJobRolesAction(id),
+      getGesAnalysisQueueAction(id),
+    ]);
   if (!gesResult.ok) notFound();
   const { ges: gesRow, exposedWorkers } = gesResult.data;
   const companies = companiesResult.ok ? companiesResult.data : [];
   const knownRisks = knownRisksResult.ok ? knownRisksResult.data : [];
+  const pendingAnalysis = queueResult.ok ? queueResult.data.queue.length : 0;
   const context: GesContextSummary = {
     hasProcessDescription: (gesRow.processDescription ?? "").trim() !== "",
     environmentFilled: [
@@ -99,6 +103,7 @@ export default async function EditGesPage({
           gesId={gesRow.id}
           knownRisks={knownRisks}
           context={context}
+          pendingAnalysis={pendingAnalysis}
         />
       </GesEditDirtyProvider>
       <GesRisksSection

@@ -350,14 +350,19 @@ describe("GesCopyForm", () => {
     await user.type(screen.getByLabelText("Nº de trabalhadores de Ajudante"), "1");
     await user.click(screen.getByRole("button", { name: "Criar cópia" }));
 
-    expect(screen.getByLabelText(/Nome do GES/)).toHaveAttribute("aria-invalid", "true");
+    await waitFor(() =>
+      expect(screen.getByLabelText(/Nome do GES/)).toHaveAttribute(
+        "aria-invalid",
+        "true",
+      ),
+    );
     expect(mockRouter.push).not.toHaveBeenCalled();
 
     jest.mocked(copyGesAction).mockResolvedValueOnce({
       ok: false,
       error: { code: "FORBIDDEN", message: "Serviço PGR desligado." },
     });
-    await user.click(screen.getByRole("button", { name: "Criar cópia" }));
+    await user.click(await screen.findByRole("button", { name: "Criar cópia" }));
 
     expect(await screen.findByText("Serviço PGR desligado.")).toBeInTheDocument();
     expect(mockRouter.push).not.toHaveBeenCalled();

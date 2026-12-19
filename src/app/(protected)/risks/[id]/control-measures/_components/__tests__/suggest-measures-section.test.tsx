@@ -1,5 +1,6 @@
+const mockRefresh = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), refresh: mockRefresh }),
 }));
 jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
   suggestControlMeasures: jest.fn(),
@@ -232,6 +233,46 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
         name: "III — Controles de Engenharia (Proteção Coletiva)",
       }),
     ).toBeInTheDocument();
+  });
+
+  it("com onSaved chama o callback depois de gravar e não atualiza a página", async () => {
+    okSuggestions();
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 2 } });
+    mockRefresh.mockClear();
+    const onSaved = jest.fn();
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} onSaved={onSaved} />);
+
+    await generate(user);
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it("sem onSaved atualiza a página depois de gravar", async () => {
+    okSuggestions();
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 2 } });
+    mockRefresh.mockClear();
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} />);
+
+    await generate(user);
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
+  });
+
+  it("com autoOpen gera uma única vez ao montar", async () => {
+    okSuggestions();
+    const { rerender } = render(<SuggestMeasuresSection riskId={RISK_ID} autoOpen />);
+
+    expect(await screen.findAllByRole("group", { name: /^V — EPI/ })).not.toHaveLength(0);
+    rerender(<SuggestMeasuresSection riskId={RISK_ID} autoOpen />);
+
+    expect(mockedSuggest).toHaveBeenCalledTimes(1);
   });
 
   it("explica quando a cota acabou", async () => {

@@ -20,6 +20,10 @@ export function isSignatureAvailable(plan: Plan, currentMonthCount: number): boo
 /** Quota mensal de sugestões de risco por IA no plano free (pro é ilimitado). */
 export const FREE_AI_SUGGESTION_MONTHLY_QUOTA = 20;
 
+export function aiSuggestionMonthlyLimit(plan: Plan): number | null {
+  return plan === "pro" ? null : FREE_AI_SUGGESTION_MONTHLY_QUOTA;
+}
+
 /**
  * Disponibilidade de sugestão de riscos por IA para o plano do tenant ativo,
  * espelhando `isSignatureAvailable` (proteção contra uso abusivo por organização).

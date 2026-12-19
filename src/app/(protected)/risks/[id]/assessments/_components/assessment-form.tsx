@@ -8,6 +8,7 @@ import {
   useState,
   useTransition,
   type FormEvent,
+  type ReactNode,
 } from "react";
 
 import {
@@ -51,6 +52,7 @@ import {
   type ClassificationBand,
 } from "@/shared/domains/pgr/risk-assessment";
 import { riskClassificationGuidance } from "@/shared/domains/pgr/methodology";
+import type { RiskAssessment } from "@/shared/domains/pgr/control-measure";
 import type { ActionError } from "@/shared/server/result";
 
 import { assessmentAfterSave } from "../../../../_ui/after-save";
@@ -117,6 +119,9 @@ export function AssessmentForm({
   nr09Eligible = false,
   returnTo = null,
   startOnMeasurement = false,
+  onSaved,
+  secondaryAction,
+  submitLabel,
 }: {
   riskId: string;
   assessmentId?: string;
@@ -127,6 +132,9 @@ export function AssessmentForm({
   nr09Eligible?: boolean;
   returnTo?: string | null;
   startOnMeasurement?: boolean;
+  onSaved?: (assessment: RiskAssessment) => void;
+  secondaryAction?: ReactNode;
+  submitLabel?: string;
 }) {
   const router = useRouter();
   const measuredValueRef = useRef<HTMLDivElement>(null);
@@ -288,6 +296,10 @@ export function AssessmentForm({
       const result = assessmentId
         ? await updateRiskAssessmentAction(riskId, assessmentId, input)
         : await createRiskAssessmentAction(riskId, input);
+      if (result.ok && onSaved) {
+        onSaved(result.data);
+        return;
+      }
       if (result.ok) {
         router.push(assessmentAfterSave({ riskId, returnTo }));
         router.refresh();
@@ -522,15 +534,18 @@ export function AssessmentForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href={assessmentAfterSave({ riskId, returnTo })} />
+        {secondaryAction ?? (
+          <CancelLink href={assessmentAfterSave({ riskId, returnTo })} />
+        )}
         <SubmitButton
           pending={pending}
           label={
-            assessmentId
+            submitLabel ??
+            (assessmentId
               ? "Salvar alterações"
               : startOnMeasurement
                 ? "Salvar medição"
-                : "Criar avaliação"
+                : "Criar avaliação")
           }
         />
       </FormActions>
