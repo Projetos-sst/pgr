@@ -8,11 +8,18 @@ import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 import {
   controlLevelLabel,
+  controlMeasureSummary,
   deriveMeasureState,
 } from "@/shared/domains/pgr/control-measure";
 
 import { ListErrorState } from "../../../_ui/list-error-state";
-import { EmptyState, PageHeader, PrimaryLink, Table } from "../../../_ui/list";
+import {
+  EmptyState,
+  PageHeader,
+  Pagination,
+  PrimaryLink,
+  Table,
+} from "../../../_ui/list";
 import { returnLabel, withReturnTo } from "../../../_ui/return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { safeReturnTo } from "../../../_ui/safe-return-to";
@@ -36,14 +43,16 @@ export default async function ControlMeasuresPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ returnTo?: string }>;
+  searchParams: Promise<{ page?: string; returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id: riskId } = await params;
-  const returnTo = safeReturnTo((await searchParams).returnTo);
+  const [{ id: riskId }, sp] = await Promise.all([params, searchParams]);
+  const returnTo = safeReturnTo(sp.returnTo);
   const listHref = withReturnTo(`/risks/${riskId}/control-measures`, returnTo);
   const nestedReturnTo = returnTo ? listHref : null;
-  const { page } = resolvePageParams({});
+  const { page, pageSize } = resolvePageParams({
+    page: sp.page ? Number(sp.page) : undefined,
+  });
 
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();
@@ -52,7 +61,7 @@ export default async function ControlMeasuresPage({
   const currentAssessment = assessmentResult.ok ? assessmentResult.data : null;
 
   const listResult = await listControlMeasuresAction(riskId, { page });
-  const rows = listResult.ok ? listResult.data.rows : [];
+  const { rows, total } = listResult.ok ? listResult.data : { rows: [], total: 0 };
   const today = todaySaoPaulo();
 
   return (
@@ -89,23 +98,36 @@ export default async function ControlMeasuresPage({
           retryHref={listHref}
         />
       ) : rows.length === 0 ? (
-        <EmptyState message="Nenhuma medida de controle registrada. Crie a primeira medida por nível NR-01." />
+        <EmptyState message="Nenhuma medida de controle registrada. Crie a primeira medida de controle." />
       ) : (
-        <Table headers={["Nível NR-01", "Estado", "Status", "Responsável", "Prazo", ""]}>
+        <Table
+          headers={[
+            "Nível NR-01",
+            "Ação (o quê)",
+            "Estado",
+            "Status",
+            "Responsável",
+            "Prazo",
+            "",
+          ]}
+        >
           {rows.map((row) => (
             <tr key={row.id} className="border-t border-white/50">
-              <td className="px-4 py-2 font-medium">
+              <td className="px-4 py-2 font-medium lg:px-6">
                 {controlLevelLabel(row.controlLevel)}
               </td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 lg:px-6">{controlMeasureSummary(row)}</td>
+              <td className="px-4 py-2 lg:px-6">
                 <MeasureStateBadge state={deriveMeasureState(row, today)} />
               </td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 lg:px-6">
                 <MeasureStatusBadge status={row.status} />
               </td>
-              <td className="px-4 py-2">{row.actionResponsible ?? "—"}</td>
-              <td className="px-4 py-2">{row.actionDeadline ?? "—"}</td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 lg:px-6">{row.actionResponsible ?? "—"}</td>
+              <td className="px-4 py-2 whitespace-nowrap tabular-nums lg:px-6">
+                {row.actionDeadline ?? "—"}
+              </td>
+              <td className="px-4 py-2 lg:px-6">
                 <RowActions>
                   <EditRowAction
                     href={withReturnTo(
@@ -113,13 +135,25 @@ export default async function ControlMeasuresPage({
                       nestedReturnTo,
                     )}
                   />
-                  <DeleteControlMeasure riskId={riskId} id={row.id} />
+                  <DeleteControlMeasure
+                    riskId={riskId}
+                    id={row.id}
+                    summary={`${controlLevelLabel(row.controlLevel)}: ${controlMeasureSummary(row)}`}
+                  />
                 </RowActions>
               </td>
             </tr>
           ))}
         </Table>
       )}
+
+      <Pagination
+        basePath={`/risks/${riskId}/control-measures`}
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        params={{ returnTo: returnTo ?? undefined }}
+      />
     </div>
   );
 }

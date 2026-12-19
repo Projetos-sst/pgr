@@ -1092,3 +1092,37 @@ describe("countRisksByClass", () => {
     });
   });
 });
+
+describe("buildPgrDocxData com várias medidas no mesmo nível", () => {
+  const withCollective = (
+    collective: PgrDocxContent["ges"][number]["measures"][number]["collective"],
+  ) => {
+    const [ges, ...rest] = content.ges;
+    const [first, ...others] = ges.measures;
+    return buildPgrDocxData({
+      ...content,
+      ges: [{ ...ges, measures: [{ ...first, collective }, ...others] }, ...rest],
+    }).ges[0].measures[0].collective;
+  };
+
+  it("preserva as quebras de linha e a numeração", () => {
+    const collective = withCollective({
+      applies: "Sim",
+      measures: "1. Enclausurar a fonte\n2. Não aplicável: Sem espaço\n3. Cabine",
+      monitoring: "1. Dosimetria\n2. —\n3. Inspeção",
+    });
+    expect(collective.measures).toBe(
+      "1. Enclausurar a fonte\n2. Não aplicável: Sem espaço\n3. Cabine",
+    );
+    expect(collective.monitoring).toBe("1. Dosimetria\n2. —\n3. Inspeção");
+  });
+
+  it("sem monitoramento em nenhuma medida mantém 'Não informado'", () => {
+    const collective = withCollective({
+      applies: "Sim",
+      measures: "1. A\n2. B",
+      monitoring: "",
+    });
+    expect(collective.monitoring).toBe("Não informado");
+  });
+});

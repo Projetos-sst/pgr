@@ -6,6 +6,7 @@ import {
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
+import { controlMeasureSummary } from "@/shared/domains/pgr/control-measure";
 
 import { DeleteRisk } from "../../../risks/_components/delete-risk";
 import { DeleteControlMeasure } from "../../../risks/[id]/control-measures/_components/delete-control-measure";
@@ -130,7 +131,7 @@ export function MeasureActions({
   pgrId: string;
   onDeleted?: () => void;
 }) {
-  const level = controlLevelLabel(measure.controlLevel);
+  const summary = `${controlLevelLabel(measure.controlLevel)}: ${controlMeasureSummary(measure)}`;
   return (
     <RowActions>
       <EditRowAction
@@ -138,12 +139,13 @@ export function MeasureActions({
           `/risks/${risk.id}/control-measures/${measure.id}/edit`,
           inventoryReturnTo(pgrId, risk.id),
         )}
-        label={`Editar medida de controle ${level}`}
+        label={`Editar medida de controle ${summary}`}
       />
       <DeleteControlMeasure
         riskId={risk.id}
         id={measure.id}
-        entityName={`medida de controle ${level}`}
+        entityName={`medida de controle ${summary}`}
+        summary={summary}
         onDeleted={onDeleted}
       />
     </RowActions>

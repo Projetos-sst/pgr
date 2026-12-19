@@ -10,6 +10,19 @@ import type {
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  removeGesFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/pgr-risks", () => ({
+  deleteRiskFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/risks", () => ({
+  deleteRiskAction: jest.fn(),
+  getRiskDependentsAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
+  deleteControlMeasureAction: jest.fn(),
+}));
 
 const PGR_ID = "p1";
 const OPEN_NAME = "Ver detalhes do risco: Ruído de betoneira";

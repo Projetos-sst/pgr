@@ -5,18 +5,6 @@ import { optionalString, optionalIsoDate } from "./form-fields";
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import type { RiskClassification } from "./methodology";
 
-/**
- * Domínio puro das medidas de controle — plano de ação 5W2H por nível NR-01 (issue #26).
- * Espelha as colunas de `control_measures` (schema `db/schema/risks.ts`, migration `0012`)
- * em Zod. O **estado** (`Sem plano`/`Planejada`/`Vencida`, `MeasureState`) é **derivado** na
- * leitura — não tem coluna própria. Já o **status** (`maintain`/`introduced`/`improved`,
- * `ControlMeasureStatus`, coluna `status` da migration `0031`) É persistido — preenchido pela
- * regra de negócio do nível do risco pai (issue #42, ver `defaultMeasureStatusForClassification`
- * e o repositório). `control_level` é imutável no update (identidade da medida no risco); a
- * UNIQUE `(org_id, risk_id, control_level)` faz a duplicidade de nível virar `DUPLICATE`/409 na
- * camada de erro.
- */
-
 export type { ControlMeasure, Risk, RiskAssessment } from "@/shared/db/schema/risks";
 export { controlLevelSchema, controlLevelLabel };
 export type { ControlLevel };
@@ -217,3 +205,12 @@ export type ControlMeasureListItem = {
   actionCost: string | null;
   createdAt: Date;
 };
+
+export function controlMeasureSummary(measure: {
+  applicable: boolean;
+  actionWhat: string | null;
+  justification: string | null;
+}): string {
+  if (measure.applicable) return measure.actionWhat ?? "—";
+  return `Não aplicável: ${measure.justification ?? measure.actionWhat ?? "sem justificativa"}`;
+}

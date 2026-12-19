@@ -3,7 +3,6 @@ import "server-only";
 import { and, desc, eq } from "drizzle-orm";
 
 import type { RiskControlContext } from "@/shared/domains/pgr/ai-control-measure-suggestion";
-import type { ControlLevel } from "@/shared/domains/pgr/risks";
 import type { RiskClassification } from "@/shared/domains/pgr/methodology";
 
 import { withOrg } from "../with-org";
@@ -11,14 +10,8 @@ import { ges } from "../schema/ges";
 import { gesJobRoles } from "../schema/ges-job-roles";
 import { jobRoles } from "../schema/job-roles";
 import { controlMeasures, riskAssessments, risks } from "../schema/risks";
+import { CONTROL_MEASURE_ORDER } from "./control-measure-order";
 
-/**
- * Contexto **não-PII** de um risco para alimentar o prompt de medidas de controle: o
- * risco, o ambiente do GES, os **títulos** das funções expostas, a classificação vigente e
- * os níveis de controle já cadastrados. Escopado por `withOrg`; risco de outra org é
- * invisível pela RLS → retorna `null` (barreira de isolamento antes de qualquer chamada ao
- * LLM). Nunca lê `employees`.
- */
 export async function fetchRiskControlContext(
   orgId: string,
   riskId: string,
@@ -68,10 +61,16 @@ export async function fetchRiskControlContext(
       .orderBy(desc(riskAssessments.assessedAt), desc(riskAssessments.createdAt))
       .limit(1);
 
-    const levelRows = await tx
-      .select({ controlLevel: controlMeasures.controlLevel })
+    const measureRows = await tx
+      .select({
+        controlLevel: controlMeasures.controlLevel,
+        applicable: controlMeasures.applicable,
+        actionWhat: controlMeasures.actionWhat,
+        justification: controlMeasures.justification,
+      })
       .from(controlMeasures)
-      .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.riskId, riskId)));
+      .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.riskId, riskId)))
+      .orderBy(...CONTROL_MEASURE_ORDER);
 
     // O ambiente do GES vira uma linha só: o prompt não ganha nada com seis campos soltos.
     const environment = [
@@ -95,7 +94,11 @@ export async function fetchRiskControlContext(
       roleTitles: roleRows.map((r) => r.title),
       classification: (assessment?.result as RiskClassification | undefined) ?? null,
       riskLevel: assessment?.riskLevel ?? null,
-      existingLevels: levelRows.map((r) => r.controlLevel as ControlLevel),
+      existingMeasures: measureRows.map((r) => ({
+        controlLevel: r.controlLevel,
+        text: r.actionWhat ?? r.justification ?? "",
+        applicable: r.applicable,
+      })),
     };
   });
 }

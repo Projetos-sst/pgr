@@ -36,6 +36,7 @@ import { companies } from "../schema/companies";
 import { workUnits } from "../schema/work-units";
 import { ges } from "../schema/ges";
 import { risks, controlMeasures } from "../schema/risks";
+import { CONTROL_MEASURE_ORDER } from "./control-measure-order";
 import { epiRisk, epiCatalog } from "../schema/epis";
 import { documents } from "../schema/documents";
 
@@ -291,7 +292,8 @@ export async function getPgrConsolidated(
         .from(controlMeasures)
         .where(
           and(eq(controlMeasures.orgId, orgId), inArray(controlMeasures.riskId, riskIds)),
-        );
+        )
+        .orderBy(...CONTROL_MEASURE_ORDER);
       for (const m of measureRows) {
         const list = measuresByRisk.get(m.riskId) ?? [];
         list.push({

@@ -192,6 +192,28 @@ describe("inventário — ações do risco", () => {
     expect(scrolled).toEqual([container.querySelector(`#risk-${RISK_ID}`)]);
   });
 
+  it("duas medidas do mesmo nível têm nomes de botão diferentes, pelo o quê de cada uma", () => {
+    const second: ConsolidatedMeasure = {
+      ...MEASURE,
+      id: "m0000000-0000-4000-8000-000000000002",
+      actionWhat: "Rodízio de tarefas",
+    };
+    renderExpanded(
+      riskWith({ measures: [{ ...MEASURE, actionWhat: "Pausas programadas" }, second] }),
+      false,
+    );
+    expect(
+      screen.getByRole("link", {
+        name: "Editar medida de controle IV — Medidas Administrativas/Organização: Pausas programadas",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Excluir medida de controle IV — Medidas Administrativas/Organização: Rodízio de tarefas",
+      }),
+    ).toBeInTheDocument();
+  });
+
   it("cada medida tem Editar e Excluir com o nome da medida", () => {
     renderExpanded(riskWith({ measures: [MEASURE] }), false);
     const edit = screen.getByRole("link", { name: /Editar medida de controle/ });
