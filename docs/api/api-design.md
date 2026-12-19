@@ -280,15 +280,28 @@ entre local/homolog/prod. (Mantemos só **um** arquivo Postman de propósito.)
   corpo completo `RiskMethodologyInput` (gradações 1–5 + faixas que particionam 1–25). Sem `list`,
   `{id}` nem `dependents`.
 - **`/ges/{id}/risk-suggestions`** (sugestão de riscos por IA): `POST` monta o contexto **não-PII** do
-  GES (processo, ambiente, títulos de função) e consulta o LLM via OpenRouter (chave só no servidor),
-  devolvendo uma lista de riscos sugeridos (`{ suggestions: [{ agentType, hazard?, description, sources? }] }`)
-  — **nada é persistido**. GES de outra org → `422 FK_NOT_FOUND`; cota mensal do plano free estourada →
-  `402 QUOTA_EXCEEDED`; falha/timeout do LLM → `502 AI_UNAVAILABLE` (nunca bloqueia o cadastro). `POST
-/accept` recebe os riscos selecionados/revisados e os grava como **rascunho** em `risks` (reusa a regra
-  de `createRisk`), `201` com `{ created }`.
-  A IA preenche também `propagation`, `possibleInjuries` e `exposureTime` (enum; sinônimo em pt-BR é
-  aceito, valor irreconhecível vira vazio). Concentração, unidade de medida e código eSocial **nunca** vêm
-  da IA. O `/accept` recebe os riscos já revisados e editados pelo usuário, com os mesmos campos.
+  GES (processo, ambiente, títulos de função) e consulta o LLM via OpenRouter (chave só no servidor)
+  — **nada é persistido**. Corpo **opcional**
+  `{ selected: [{ agentType, hazard }], drafts: [{ agentType?, hazard?, description? }] }` (sem corpo ou
+  `{}` a IA sugere riscos novos). `selected` são os riscos marcados na tela (máximo 12; repetidos por
+  `agentType`+`hazard` são descartados); `drafts` são os rascunhos da revisão já em edição, usados só para não repetir
+  riscos (rascunho vazio não conta no teto). Resposta `200`:
+  `{ suggestions: [{ agentType, hazard?, description, sources?, ... }], missing: [{ agentType, hazard }], hasPsychosocial }`.
+  Com `selected`, cada marcado volta em `suggestions` (na ordem enviada); o que a IA não devolveu vai para
+  `missing`. `hasPsychosocial` indica se o GES já tem risco psicossocial salvo.
+  - **Teto**: mais de 12 marcados, ou marcados + rascunhos preenchidos acima de 12 → `422 VALIDATION`;
+    revisão cheia (12 rascunhos preenchidos, sem marcados) → `422 VALIDATION` com a mensagem
+    "Você já tem 12 riscos nesta revisão. Salve antes de pedir mais.". Esses casos não chamam a IA.
+  - **Cota**: consome 1 da cota mensal `risk_suggestion` por geração que devolve ao menos um risco
+    aproveitado; geração sem resultado não consome. Cota estourada no plano free → `402 QUOTA_EXCEEDED`.
+  - **Permissão**: serviço PGR desligado na empresa do GES → `403 FORBIDDEN`, checado **antes** da IA
+    (sem cota consumida). GES de outra org → `422 FK_NOT_FOUND`; falha ou timeout do LLM →
+    `502 AI_UNAVAILABLE` (nunca bloqueia o cadastro).
+    `POST /accept` recebe os riscos selecionados/revisados e os grava como **rascunho** em `risks` numa transação só
+    (até 12; se um falhar, nenhum fica), `201` com `{ created }`.
+    A IA preenche também `propagation`, `possibleInjuries` e `exposureTime` (enum; sinônimo em pt-BR é
+    aceito, valor irreconhecível vira vazio). Concentração, unidade de medida e código eSocial **nunca** vêm
+    da IA. O `/accept` recebe os riscos já revisados e editados pelo usuário, com os mesmos campos.
 - **`/ges/{id}/risk-fill`** (preenchimento de 1 risco por IA no formulário de risco): `POST` com corpo
   `{ agentType?, hazard?, description? }` (o que o usuário já digitou, usado como foco; `{}` vale) devolve
   `200 { risk: { agentType, description, hazard?, sources?, propagation?, possibleInjuries?, exposureTime? } }`

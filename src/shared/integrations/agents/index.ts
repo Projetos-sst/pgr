@@ -1,9 +1,11 @@
 import "server-only";
 
-import type {
-  GesRiskContext,
-  RiskFillFocus,
-  SuggestedRisk,
+import {
+  withoutItemNumber,
+  type GesRiskContext,
+  type ModelRiskItem,
+  type RiskFillFocus,
+  type SuggestedRisk,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import type {
   RiskControlContext,
@@ -35,6 +37,7 @@ import { mastraAiService } from "./core/mastra-ai-service";
 import { requiredTrainingAgent } from "./required-training/agent";
 import { riskAssessmentAgent } from "./risk-assessment/agent";
 import { riskSuggestionAgent } from "./risk-suggestion/agent";
+import type { RiskSuggestionPromptOptions } from "./risk-suggestion/prompt";
 import { serviceOrderInstructionAgent } from "./service-order-instructions/agent";
 import { workPermitPrecautionsAgent } from "./work-permit-precautions/agent";
 
@@ -63,15 +66,17 @@ export {
 /** Riscos ocupacionais candidatos para um GES, a partir do contexto não-PII. */
 export async function requestRiskSuggestions(
   ctx: GesRiskContext,
-): Promise<SuggestedRisk[]> {
-  return mastraAiService.run(riskSuggestionAgent, ctx);
+  options: RiskSuggestionPromptOptions = {},
+): Promise<ModelRiskItem[]> {
+  return mastraAiService.run(riskSuggestionAgent, { ...ctx, ...options });
 }
 
 export async function requestRiskFill(
   ctx: GesRiskContext,
   focus: RiskFillFocus,
 ): Promise<SuggestedRisk[]> {
-  return mastraAiService.run(riskSuggestionAgent, { ...ctx, focus });
+  const items = await mastraAiService.run(riskSuggestionAgent, { ...ctx, focus });
+  return withoutItemNumber(items);
 }
 
 /** Plano 5W2H para um risco já sanitizado (incidente nunca vai à IA). Validado no core. */
