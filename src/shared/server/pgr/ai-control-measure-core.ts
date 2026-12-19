@@ -42,15 +42,7 @@ export async function runSuggestControlMeasures(
   const context = await fetchRiskControlContext(ctx.tenantId, riskId);
   if (!context) throw new ReferenceNotFoundError("Risco não encontrado.");
 
-  const used = await aiRepo.countAiUsageInCurrentMonth(
-    ctx.tenantId,
-    AI_CONTROL_MEASURE_KIND,
-  );
-  if (!isAiSuggestionAvailable(ctx.plan, used)) {
-    throw new QuotaExceededError(
-      `Limite de ${FREE_AI_SUGGESTION_MONTHLY_QUOTA} sugestões de IA/mês do plano free atingido.`,
-    );
-  }
+  await assertControlMeasureQuota(ctx);
 
   const proposed = await requestControlMeasureSuggestions(context);
   const existingKeys = new Set(
@@ -68,6 +60,20 @@ export async function runSuggestControlMeasures(
     suggestions,
     requiresResponsibleAndDeadline: isModeratePlusClassification(context.classification),
   };
+}
+
+export async function assertControlMeasureQuota(
+  ctx: Pick<TenantContext, "tenantId" | "plan">,
+): Promise<void> {
+  const used = await aiRepo.countAiUsageInCurrentMonth(
+    ctx.tenantId,
+    AI_CONTROL_MEASURE_KIND,
+  );
+  if (!isAiSuggestionAvailable(ctx.plan, used)) {
+    throw new QuotaExceededError(
+      `Limite de ${FREE_AI_SUGGESTION_MONTHLY_QUOTA} sugestões de IA/mês do plano free atingido.`,
+    );
+  }
 }
 
 /**

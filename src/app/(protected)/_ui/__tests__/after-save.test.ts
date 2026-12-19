@@ -1,4 +1,5 @@
 import {
+  assessmentAfterSave,
   companyAfterSave,
   controlMeasureAfterSave,
   employeeAfterSave,
@@ -144,6 +145,17 @@ describe("returnTo inseguro cai no destino padrão", () => {
     expect(workUnitAfterSave({ mode: "create", companyId: COMPANY, returnTo })).toBe(
       "/work-units",
     );
+  });
+});
+
+describe("assessmentAfterSave", () => {
+  it("usa o returnTo seguro e cai nas avaliações do risco", () => {
+    const back = `/pgr/${ID}?tab=consolidated`;
+    expect(assessmentAfterSave({ riskId: ID, returnTo: back })).toBe(back);
+    expect(assessmentAfterSave({ riskId: ID, returnTo: "//evil" })).toBe(
+      `/risks/${ID}/assessments`,
+    );
+    expect(assessmentAfterSave({ riskId: ID })).toBe(`/risks/${ID}/assessments`);
   });
 });
 

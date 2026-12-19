@@ -3,7 +3,10 @@ import {
   buildControlMeasurePrompt,
   controlMeasureOutputSchema,
 } from "@/shared/integrations/agents/control-measure/prompt";
-import type { RiskControlContext } from "@/shared/domains/pgr/ai-control-measure-suggestion";
+import type {
+  ControlMeasureFillFocus,
+  RiskControlContext,
+} from "@/shared/domains/pgr/ai-control-measure-suggestion";
 
 const CTX: RiskControlContext = {
   agentType: "physical",
@@ -72,6 +75,90 @@ describe("buildControlMeasurePrompt", () => {
     expect(p).not.toContain("Ambiente:");
     expect(p).not.toContain("Classificação vigente:");
     expect(p).not.toContain("JÁ cadastradas");
+  });
+});
+
+describe("buildControlMeasurePrompt com foco", () => {
+  const FOCUS: ControlMeasureFillFocus = {
+    controlLevel: "collective_protection",
+    status: "introduced",
+    actionWhat: "Instalar enclausuramento acústico",
+  };
+
+  it("sem foco a mensagem é a de sempre", () => {
+    expect(buildControlMeasurePrompt(CTX)).toBe(
+      [
+        "Proponha as medidas de controle para o risco ocupacional abaixo.",
+        "",
+        "- Grupo do agente: physical",
+        "- Descrição do risco: Exposição a ruído contínuo acima de 85 dB(A)",
+        "- Perigo: Ruído",
+        "- Fontes geradoras: Esmerilhadeira",
+        "- Possíveis lesões (genérico): Perda auditiva",
+        "- GES: Setor de Solda",
+        "- Descrição do processo: Soldagem MIG/MAG",
+        "- Ambiente: Galpão industrial",
+        "- Funções expostas: Soldador",
+        "- Classificação vigente: Substancial (nível 15) — Plano de ação prioritário, com prazo curto e responsável definidos.",
+        "- Medidas JÁ cadastradas (complemente, não repita): ppe (V — EPI): Fornecer protetor auricular",
+        "- Medidas avaliadas como inviáveis (não proponha de novo): collective_protection (III — Controles de Engenharia (Proteção Coletiva)): Cabine fechada não cabe no galpão",
+      ].join("\n"),
+    );
+  });
+
+  it("pede exatamente uma medida no nível, com status e texto digitado", () => {
+    const p = buildControlMeasurePrompt({ ...CTX, focus: FOCUS });
+    const first = p.split("\n")[0] ?? "";
+    expect(first).toContain("exatamente UMA medida");
+    expect(first).toContain("collective_protection");
+    expect(first).toContain("Introduzida");
+    expect(p).toContain("- Já digitado — o quê: Instalar enclausuramento acústico");
+    expect(p).toMatch(/acompanhamento/);
+    expect(p).toMatch(/aferição/);
+  });
+
+  it("pede o nome do nível, não o código em inglês, na justificativa (a IA escrevia 'collective_protection')", () => {
+    const first =
+      buildControlMeasurePrompt({ ...CTX, focus: FOCUS }).split("\n")[0] ?? "";
+    expect(first).toContain(
+      "No campo 'controlLevel', devolva exatamente o código collective_protection",
+    );
+    expect(first).toContain(
+      'cite o nível pelo nome ("III — Controles de Engenharia (Proteção Coletiva)"), nunca pelo código',
+    );
+  });
+
+  it("com foco, lista as outras medidas do mesmo nível para não repetir", () => {
+    const p = buildControlMeasurePrompt({
+      ...CTX,
+      existingMeasures: [
+        {
+          controlLevel: "collective_protection",
+          text: "Barreira acústica",
+          applicable: true,
+        },
+        { controlLevel: "ppe", text: "Fornecer protetor auricular", applicable: true },
+      ],
+      focus: FOCUS,
+    });
+    expect(p).toMatch(/Medidas JÁ cadastradas[^\n]*Barreira acústica/);
+    expect(p).toMatch(/Medidas JÁ cadastradas[^\n]*Fornecer protetor auricular/);
+  });
+
+  it("com foco, não lista a própria medida em edição entre as já cadastradas", () => {
+    const p = buildControlMeasurePrompt({
+      ...CTX,
+      existingMeasures: [
+        {
+          controlLevel: "collective_protection",
+          text: "Instalar enclausuramento acústico",
+          applicable: true,
+        },
+      ],
+      focus: FOCUS,
+    });
+    expect(p).not.toContain("Medidas JÁ cadastradas");
+    expect(p).toContain("Já digitado — o quê: Instalar enclausuramento acústico");
   });
 });
 

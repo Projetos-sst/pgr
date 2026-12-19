@@ -8,6 +8,9 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/shared/server/actions/pgr/employees", () => ({
   searchEmployeeOptionsAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
+  fillControlMeasureAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
   createControlMeasureAction: jest.fn(),
   updateControlMeasureAction: jest.fn(),

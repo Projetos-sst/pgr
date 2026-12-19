@@ -6,6 +6,7 @@ import {
   exposureTimeLabel,
   formatMeasurement,
   measureStateLabel,
+  nr09ConclusionLabel,
   type ConsolidatedAddress,
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
@@ -218,6 +219,12 @@ function mapRisk(
     }
   }
 
+  const measured = formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit);
+  const measuredResult =
+    measured && assessment?.nr09Conclusion
+      ? `${measured} (${nr09ConclusionLabel(assessment.nr09Conclusion)})`
+      : measured;
+
   return {
     number,
     agentType: agent.label,
@@ -242,7 +249,7 @@ function mapRisk(
     severity,
     controlNeed,
     result:
-      formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit) ??
+      measuredResult ??
       formatMeasurement(risk.concentrationIntensity, risk.measurementUnit) ??
       "",
     toleranceLimit:

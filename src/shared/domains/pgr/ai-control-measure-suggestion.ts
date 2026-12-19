@@ -6,6 +6,7 @@ import { riskClassificationLabel, type RiskClassification } from "./methodology"
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import { optionalIsoDate } from "./form-fields";
 import {
+  controlMeasureStatusSchema,
   isModeratePlusClassification,
   type ControlMeasureValues,
 } from "./control-measure";
@@ -80,6 +81,8 @@ export const suggestedControlMeasureSchema = z.object({
   actionWhat: z.string().trim().min(1, "Ação (o quê) é obrigatória"),
   actionWhy: optionalText,
   actionHow: z.string().trim().min(1, "Ação (como) é obrigatória"),
+  actionTracking: optionalText,
+  actionMeasurement: optionalText,
   monitoring: optionalText,
   justification: optionalText,
 });
@@ -125,7 +128,96 @@ export type RiskControlContext = {
   classification: RiskClassification | null;
   riskLevel: number | null;
   existingMeasures: { controlLevel: ControlLevel; text: string; applicable: boolean }[];
+  focus?: ControlMeasureFillFocus;
 };
+
+const MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH = 2000;
+
+const blankToUndefined = (v: unknown) =>
+  typeof v === "string" && v.trim() === "" ? undefined : v;
+
+const focusText = (label: string) =>
+  z.preprocess(
+    blankToUndefined,
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(
+        MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH,
+        `${label} deve ter no máximo ${MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH} caracteres.`,
+      )
+      .optional(),
+  );
+
+export const controlMeasureFillFocusSchema = z.object({
+  controlLevel: controlLevelSchema,
+  status: z.preprocess(blankToUndefined, controlMeasureStatusSchema.optional()),
+  actionWhat: focusText("A ação (o quê)"),
+  actionWhy: focusText("O motivo (por quê)"),
+  actionHow: focusText("A ação (como)"),
+  actionTracking: focusText("O acompanhamento"),
+  actionMeasurement: focusText("A aferição"),
+  monitoring: focusText("O monitoramento"),
+});
+
+export type ControlMeasureFillFocus = z.output<typeof controlMeasureFillFocusSchema>;
+
+export const CONTROL_MEASURE_FILL_FIELDS = [
+  "actionWhat",
+  "actionWhy",
+  "actionHow",
+  "actionTracking",
+  "actionMeasurement",
+  "monitoring",
+] as const;
+
+export type ControlMeasureFillField = (typeof CONTROL_MEASURE_FILL_FIELDS)[number];
+
+export function applyControlMeasureFill(
+  current: Record<ControlMeasureFillField, string>,
+  filled: SuggestedControlMeasure,
+  replaceable: ReadonlySet<ControlMeasureFillField> = new Set(),
+): {
+  values: Record<ControlMeasureFillField, string>;
+  filledFields: ControlMeasureFillField[];
+} {
+  const values = { ...current };
+  const filledFields: ControlMeasureFillField[] = [];
+  for (const field of CONTROL_MEASURE_FILL_FIELDS) {
+    const suggested = filled[field] ?? "";
+    const keep = current[field].trim() !== "" && !replaceable.has(field);
+    if (keep || (suggested === "" && !replaceable.has(field))) continue;
+    values[field] = suggested;
+    if (suggested !== "") filledFields.push(field);
+  }
+  return { values, filledFields };
+}
+
+const NAMED_TEXT_FIELDS = [...CONTROL_MEASURE_FILL_FIELDS, "justification"] as const;
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function levelNamesIn(text: string): string {
+  return controlLevelSchema.options.reduce((out, level) => {
+    const label = controlLevelLabel(level);
+    const code = new RegExp(`\\b${level}\\b(\\s*\\(${escapeRegExp(label)}\\))?`, "gi");
+    return out.replace(code, label);
+  }, text);
+}
+
+export function withLevelNames(
+  measure: SuggestedControlMeasure,
+): SuggestedControlMeasure {
+  const named = { ...measure };
+  for (const field of NAMED_TEXT_FIELDS) {
+    const text = measure[field];
+    if (text) named[field] = levelNamesIn(text);
+  }
+  return named;
+}
 
 export function parseModelMeasures(raw: unknown): SuggestedControlMeasure[] {
   const arr = Array.isArray(raw)
