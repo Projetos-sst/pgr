@@ -83,9 +83,24 @@ export function workUnitAfterSave({
 }
 
 /** GES novo → a gestão de funções dele (G-10); edição continua indo para a lista. */
-export function gesAfterSave({ mode, id, onboarding = false }: Created): string {
-  if (mode === "update") return "/ges";
+export function gesAfterSave({
+  mode,
+  id,
+  onboarding = false,
+  returnTo,
+}: Created & { returnTo?: unknown }): string {
+  if (mode === "update") return safeReturnTo(returnTo) ?? "/ges";
   return `${withOnboarding(`/ges/${id}/edit`, onboarding)}#funcoes`;
+}
+
+export function gesCreatedForPgrDestination({
+  id,
+  pgrId,
+}: {
+  id: string;
+  pgrId: string;
+}): string {
+  return `/ges/${id}/edit?returnTo=${encodeURIComponent(`/pgr/${pgrId}?tab=ges`)}`;
 }
 
 /** Função → de volta às funções do GES que pediu (`returnTo`); senão, a lista. */

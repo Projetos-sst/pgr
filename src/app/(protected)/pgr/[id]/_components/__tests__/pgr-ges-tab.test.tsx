@@ -61,7 +61,7 @@ describe("PgrGesTab", () => {
     expect(screen.getByText("Esta empresa ainda não tem GES.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Criar GES" })).toHaveAttribute(
       "href",
-      `/ges/new?companyId=${COMPANY_ID}`,
+      `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
     );
     expect(
       screen.getByRole("link", { name: "Copiar GES de outro lugar" }),

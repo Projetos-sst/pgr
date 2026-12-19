@@ -7,6 +7,9 @@ jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/work-units", () => ({
   searchWorkUnitOptionsAction: jest.fn(),
 }));
@@ -15,13 +18,15 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Ges } from "@/shared/domains/pgr/ges";
-import { updateGesAction } from "@/shared/server/actions/pgr/ges";
+import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
+import { addGesToPgrAction } from "@/shared/server/actions/pgr/pgr-ges";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 
 import { GesForm } from "../ges-form";
 
 const COMPANY_ID = "11111111-1111-4111-8111-111111111111";
 const WORK_UNIT_ID = "22222222-2222-4222-8222-222222222222";
+const PGR_ID = "55555555-5555-4555-8555-555555555555";
 
 const GES: Ges = {
   id: "33333333-3333-4333-8333-333333333333",
@@ -142,6 +147,137 @@ describe("GesForm — alteração não salva", () => {
     await waitFor(() => expect(updateGesAction).toHaveBeenCalled());
     expect(onDirtyChange).toHaveBeenCalledTimes(1);
     expect(onDirtyChange).toHaveBeenCalledWith(true);
+  });
+});
+
+describe("GesForm — criação a partir de um PGR", () => {
+  const NEW_ID = "44444444-4444-4444-8444-444444444444";
+
+  async function submitNew(pgrId?: string) {
+    jest.mocked(createGesAction).mockResolvedValue({
+      ok: true,
+      data: { ...GES, id: NEW_ID },
+    });
+    await act(async () => {
+      render(
+        <GesForm companies={COMPANIES} initialCompanyId={COMPANY_ID} pgrId={pgrId} />,
+      );
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Criar GES" }));
+  }
+
+  beforeEach(() => {
+    mockRouter.push.mockClear();
+    jest.mocked(addGesToPgrAction).mockReset();
+    jest.mocked(createGesAction).mockReset();
+  });
+
+  it("vincula o GES novo ao PGR e abre a edição com returnTo", async () => {
+    jest.mocked(addGesToPgrAction).mockResolvedValue({
+      ok: true,
+      data: { pgrId: PGR_ID, gesId: NEW_ID },
+    });
+    await submitNew(PGR_ID);
+
+    await waitFor(() =>
+      expect(mockRouter.push).toHaveBeenCalledWith(
+        `/ges/${NEW_ID}/edit?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=ges`)}`,
+      ),
+    );
+    expect(addGesToPgrAction).toHaveBeenCalledWith(PGR_ID, { gesId: NEW_ID });
+  });
+
+  it("falha no vínculo mostra o aviso e não navega", async () => {
+    jest.mocked(addGesToPgrAction).mockResolvedValue({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "Sem permissão" },
+    });
+    await submitNew(PGR_ID);
+
+    expect(await screen.findByText(/O GES foi criado/)).toBeInTheDocument();
+    expect(mockRouter.push).not.toHaveBeenCalled();
+  });
+
+  it("sem pgrId não vincula e segue para as funções", async () => {
+    await submitNew();
+
+    await waitFor(() =>
+      expect(mockRouter.push).toHaveBeenCalledWith(`/ges/${NEW_ID}/edit#funcoes`),
+    );
+    expect(addGesToPgrAction).not.toHaveBeenCalled();
+  });
+});
+
+describe("GesForm — edição volta ao returnTo", () => {
+  beforeEach(() => {
+    mockRouter.push.mockClear();
+    jest.mocked(updateGesAction).mockReset();
+  });
+
+  it("salvar com returnTo volta a ele", async () => {
+    const user = userEvent.setup();
+    const back = `/pgr/${PGR_ID}?tab=ges`;
+    jest.mocked(updateGesAction).mockResolvedValue({ ok: true, data: GES });
+    await act(async () => {
+      render(<GesForm companies={COMPANIES} ges={GES} returnTo={back} />);
+    });
+
+    await user.type(screen.getByLabelText(/^Nome do GES/), "x");
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith(back));
+  });
+
+  it("salvar sem returnTo volta à lista de GES", async () => {
+    const user = userEvent.setup();
+    jest.mocked(updateGesAction).mockResolvedValue({ ok: true, data: GES });
+    await act(async () => {
+      render(<GesForm companies={COMPANIES} ges={GES} />);
+    });
+
+    await user.type(screen.getByLabelText(/^Nome do GES/), "x");
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    await waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith("/ges"));
+  });
+});
+
+describe("GesForm — nova unidade de obra sem perder o PGR ou o retorno", () => {
+  function returnToOf(href: string | null) {
+    return new URL(href ?? "", "http://x.invalid").searchParams.get("returnTo");
+  }
+
+  it("criando a partir de um PGR, a unidade volta ao GES novo com o pgrId", async () => {
+    jest.mocked(searchWorkUnitOptionsAction).mockResolvedValue({
+      ok: true,
+      data: { items: [], hasMore: false },
+    });
+    await act(async () => {
+      render(
+        <GesForm companies={COMPANIES} initialCompanyId={COMPANY_ID} pgrId={PGR_ID} />,
+      );
+    });
+
+    const link = await screen.findByRole("link", { name: "Cadastrar unidade de obra" });
+    expect(returnToOf(link.getAttribute("href"))).toBe(
+      `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
+    );
+  });
+
+  it("editando com returnTo, a unidade volta ao GES com o mesmo returnTo", async () => {
+    jest.mocked(searchWorkUnitOptionsAction).mockResolvedValue({
+      ok: true,
+      data: { items: [], hasMore: false },
+    });
+    const back = `/pgr/${PGR_ID}?tab=ges`;
+    await act(async () => {
+      render(<GesForm companies={COMPANIES} ges={GES} returnTo={back} />);
+    });
+
+    const link = await screen.findByRole("link", { name: "Cadastrar unidade de obra" });
+    expect(returnToOf(link.getAttribute("href"))).toBe(
+      `/ges/${GES.id}/edit?returnTo=${encodeURIComponent(back)}`,
+    );
   });
 });
 

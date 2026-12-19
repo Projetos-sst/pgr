@@ -8,6 +8,9 @@ jest.mock("@/shared/server/actions/pgr/ai-risk-suggestion", () => ({
   acceptSuggestedRisks: jest.fn(),
   fillRisk: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),

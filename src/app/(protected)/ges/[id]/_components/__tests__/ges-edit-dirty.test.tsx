@@ -3,6 +3,9 @@ const mockRouter = { refresh: jest.fn(), push: jest.fn() };
 jest.mock("next/navigation", () => ({
   useRouter: () => mockRouter,
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),

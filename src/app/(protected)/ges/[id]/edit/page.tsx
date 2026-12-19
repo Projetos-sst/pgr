@@ -7,6 +7,8 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-suggestion";
 
 import { PageHeader } from "../../../_ui/list";
+import { returnLabel } from "../../../_ui/return-to";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
 import { GesCopiedNotice } from "../../_components/ges-copied-notice";
@@ -40,10 +42,12 @@ export default async function EditGesPage({
     riskPage?: string | string[];
     copied?: string;
     skippedEpis?: string;
+    returnTo?: string;
   }>;
 }) {
   await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const returnTo = safeReturnTo(sp.returnTo);
   const [gesResult, companiesResult, knownRisksResult, rolesResult] = await Promise.all([
     getGesAction(id),
     listCompanyOptionsAction(),
@@ -73,7 +77,8 @@ export default async function EditGesPage({
       <PageHeader
         title={gesRow.name}
         description="Detalhe, edição e gestão das funções vinculadas."
-        backHref="/ges"
+        backHref={returnTo ?? "/ges"}
+        backLabel={returnLabel(returnTo, "Voltar")}
         action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
       />
       {sp.copied === "1" ? <GesCopiedNotice skippedEpis={sp.skippedEpis} /> : null}
@@ -86,6 +91,7 @@ export default async function EditGesPage({
             companies={companies}
             ges={gesRow}
             exposedWorkers={exposedWorkers}
+            returnTo={returnTo ?? undefined}
           />
         </div>
         <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />

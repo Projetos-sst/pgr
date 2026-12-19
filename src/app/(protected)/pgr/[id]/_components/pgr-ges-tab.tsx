@@ -117,7 +117,9 @@ export function PgrGesTab({
             Esta empresa ainda não tem GES.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <ToolbarButton href={`/ges/new?companyId=${encodeURIComponent(companyId)}`}>
+            <ToolbarButton
+              href={`/ges/new?companyId=${encodeURIComponent(companyId)}&pgrId=${encodeURIComponent(pgrId)}`}
+            >
               Criar GES
             </ToolbarButton>
             <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />

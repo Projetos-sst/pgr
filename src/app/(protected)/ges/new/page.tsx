@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 
@@ -8,7 +10,11 @@ import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ companyId?: string; onboarding?: string }>;
+type SearchParams = Promise<{
+  companyId?: string;
+  onboarding?: string;
+  pgrId?: string;
+}>;
 
 export default async function NewGesPage({
   searchParams,
@@ -24,12 +30,14 @@ export default async function NewGesPage({
     ? sp.companyId
     : undefined;
   const onboarding = sp.onboarding === "1";
+  const pgrId = z.guid().safeParse(sp.pgrId).data;
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
         title="Novo GES"
         description="Empresa → unidade de obra (cascata)."
-        backHref="/ges"
+        backHref={pgrId ? `/pgr/${pgrId}?tab=ges` : "/ges"}
+        backLabel={pgrId ? "Voltar ao PGR" : undefined}
       />
       <OnboardingTip stepKey="ges" show={onboarding} />
       <OptionsLoadError results={[["as empresas", result]]} />
@@ -37,6 +45,7 @@ export default async function NewGesPage({
         companies={companies}
         initialCompanyId={initialCompanyId}
         onboarding={onboarding}
+        pgrId={pgrId}
       />
     </div>
   );

@@ -6,6 +6,9 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/shared/server/actions/pgr/companies", () => ({
   searchCompanyOptionsAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   searchGesOptionsAction: jest.fn(),
 }));
