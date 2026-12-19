@@ -1,0 +1,28 @@
+import {
+  planCoverageLabel,
+  type MeasureState,
+  type RiskPlanCoverage,
+} from "@/shared/domains/pgr/pgr-consolidated";
+
+export const STATE_CLASS: Record<MeasureState, string> = {
+  without_plan: "bg-black/5 text-text-muted",
+  planned: "bg-emerald-500/15 text-emerald-700",
+  overdue: "bg-red-500/15 text-red-700",
+};
+
+export const COVERAGE_CLASS: Record<RiskPlanCoverage, string> = {
+  not_assessed: "bg-black/5 text-text-muted",
+  no_measure: "bg-red-500/12 text-red-700",
+  incomplete: "bg-amber-500/15 text-amber-800",
+  covered: "bg-emerald-500/15 text-emerald-700",
+};
+
+export function PlanCoverageBadge({ coverage }: { coverage: RiskPlanCoverage }) {
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[coverage]}`}
+    >
+      {planCoverageLabel(coverage)}
+    </span>
+  );
+}

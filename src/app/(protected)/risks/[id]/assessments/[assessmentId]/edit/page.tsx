@@ -8,17 +8,22 @@ import { isNr09EligibleAgent } from "@/shared/domains/pgr/nr09";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 
 import { PageHeader } from "../../../../../_ui/list";
+import { returnLabel } from "../../../../../_ui/return-to";
+import { safeReturnTo } from "../../../../../_ui/safe-return-to";
 import { AssessmentForm } from "../../_components/assessment-form";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditRiskAssessmentPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; assessmentId: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
   const { id: riskId, assessmentId } = await params;
+  const returnTo = safeReturnTo((await searchParams).returnTo);
 
   const result = await getRiskAssessmentAction(assessmentId);
   if (!result.ok) notFound();
@@ -35,7 +40,11 @@ export default async function EditRiskAssessmentPage({
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
-      <PageHeader backHref={`/risks/${riskId}`} title="Editar avaliação" />
+      <PageHeader
+        backHref={returnTo ?? `/risks/${riskId}`}
+        backLabel={returnLabel(returnTo, "Voltar")}
+        title="Editar avaliação"
+      />
       <AssessmentForm
         riskId={riskId}
         assessmentId={assessment.id}
@@ -55,6 +64,7 @@ export default async function EditRiskAssessmentPage({
           nr09Conclusion: assessment.nr09Conclusion,
         }}
         nr09Eligible={nr09Eligible}
+        returnTo={returnTo}
       />
     </div>
   );

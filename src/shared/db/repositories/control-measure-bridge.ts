@@ -7,6 +7,7 @@ import { controlLevelLabel } from "@/shared/domains/pgr/risks";
 
 import { actionPlans, ges, risks, type ControlMeasure } from "../schema";
 import { type TenantTransaction } from "../with-org";
+import { cancelActivePlansTx, planOriginIs } from "./action-plans";
 
 /**
  * Ponte automática control_measures → action_plans (issue #51). Uma `control_measure` marcada
@@ -25,6 +26,7 @@ export type ControlMeasureBridgeInput = Pick<
   | "controlLevel"
   | "applicable"
   | "justification"
+  | "actionWhy"
   | "actionWhat"
   | "actionHow"
   | "actionResponsible"
@@ -57,14 +59,7 @@ export async function bridgeControlMeasureToActionPlanTx(
   const existing = await findBridgedPlan(tx, orgId, measure.id);
 
   if (!measure.applicable) {
-    // Medida deixou de ser aplicável: cancela o plano ativo correspondente (se houver).
-    // Plano já terminal (concluído/cancelado) não é reaberto/tocado.
-    if (existing && !isActionPlanTerminal(existing.status)) {
-      await tx
-        .update(actionPlans)
-        .set({ status: "cancelled", cancelledAt: new Date(), updatedAt: new Date() })
-        .where(and(eq(actionPlans.orgId, orgId), eq(actionPlans.id, existing.id)));
-    }
+    await cancelActivePlansTx(tx, orgId, planOriginIs(ORIGIN_TYPE, measure.id));
     return;
   }
 
@@ -91,6 +86,7 @@ export async function bridgeControlMeasureToActionPlanTx(
     who: measure.actionResponsible || "Responsável não definido",
     when: measure.actionDeadline ?? null,
     why:
+      measure.actionWhy ||
       measure.justification ||
       `Medida de controle nível ${controlLevelLabel(measure.controlLevel)}`,
     where: gesName,

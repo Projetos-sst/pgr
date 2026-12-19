@@ -1,9 +1,13 @@
 import "server-only";
 
-import { and, asc, desc, eq, ilike, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+
+import { z } from "zod";
 
 import type { RiskValues, RiskListItem } from "@/shared/domains/pgr/risk";
 import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
+import { splitOtherPgrs } from "@/shared/domains/pgr/risk-dependents";
+import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 import {
@@ -16,10 +20,16 @@ import {
 } from "@/shared/domains/platform/select-options";
 
 import { withOrg, type TenantTransaction } from "../with-org";
-import { risks, type Risk } from "../schema/risks";
+import { controlMeasures, riskAssessments, risks, type Risk } from "../schema/risks";
+import { actionPlans } from "../schema/action-plans";
+import { signatureRequests } from "../schema/signatures";
+import { companies } from "../schema/companies";
 import { ges } from "../schema/ges";
+import { pgr, pgrGes } from "../schema/pgr";
+import { workUnits } from "../schema/work-units";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
+import { activePlansWhere, cancelActivePlansTx, planOriginIs } from "./action-plans";
 
 export type ListRisksParams = PageParams & {
   companyId?: string;
@@ -197,14 +207,129 @@ export async function updateRisk(
   );
 }
 
-export async function deleteRisk(orgId: string, id: string): Promise<boolean> {
+function riskPlanOrigins(tx: TenantTransaction, orgId: string, riskId: string) {
+  const measureIds = tx
+    .select({ id: controlMeasures.id })
+    .from(controlMeasures)
+    .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.riskId, riskId)));
+  return or(planOriginIs("risk", riskId), planOriginIs("control_measure", measureIds));
+}
+
+export async function deleteRisk(
+  orgId: string,
+  id: string,
+): Promise<{ cancelledPlans: number } | null> {
   return auditedTenantWrite(orgId, "risks.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      const cancelledPlans = await cancelActivePlansTx(
+        tx,
+        orgId,
+        riskPlanOrigins(tx, orgId, id),
+      );
       const rows = await tx
         .delete(risks)
         .where(and(eq(risks.orgId, orgId), eq(risks.id, id)))
         .returning({ id: risks.id });
-      return rows.length > 0;
+      return rows.length > 0 ? { cancelledPlans } : null;
     }),
   );
+}
+
+export async function isRiskLinkedToPgr(
+  orgId: string,
+  pgrId: string,
+  riskId: string,
+): Promise<boolean> {
+  return withOrg(orgId, async (tx) => {
+    const [row] = await tx
+      .select({ id: risks.id })
+      .from(risks)
+      .innerJoin(
+        pgrGes,
+        and(
+          eq(pgrGes.gesId, risks.gesId),
+          eq(pgrGes.orgId, orgId),
+          eq(pgrGes.pgrId, pgrId),
+        ),
+      )
+      .where(and(eq(risks.orgId, orgId), eq(risks.id, riskId)))
+      .limit(1);
+    return Boolean(row);
+  });
+}
+
+export type RiskDependents = {
+  assessments: number;
+  controlMeasures: number;
+  activeActionPlans: number;
+  pgrs: string[];
+  lockedPgrs: string[];
+};
+
+export async function getRiskDependents(
+  orgId: string,
+  riskId: string,
+  excludePgrId?: string,
+): Promise<RiskDependents> {
+  if (!z.guid().safeParse(riskId).success) throw new NotFoundError();
+  return withOrg(orgId, async (tx) => {
+    const [risk] = await tx
+      .select({ id: risks.id, gesId: risks.gesId })
+      .from(risks)
+      .where(and(eq(risks.orgId, orgId), eq(risks.id, riskId)))
+      .limit(1);
+    if (!risk) throw new NotFoundError();
+
+    const [assessmentCount] = await tx
+      .select({ total: count() })
+      .from(riskAssessments)
+      .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.riskId, riskId)));
+    const [measureCount] = await tx
+      .select({ total: count() })
+      .from(controlMeasures)
+      .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.riskId, riskId)));
+    const [planCount] = await tx
+      .select({ total: count() })
+      .from(actionPlans)
+      .where(activePlansWhere(orgId, riskPlanOrigins(tx, orgId, riskId)));
+
+    const others = await tx
+      .select({
+        company: companies.razaoSocial,
+        workUnit: workUnits.name,
+        issuedAt: pgr.issuedAt,
+        locked: sql<boolean>`(${pgr.publishedAt} is not null or coalesce((
+          select ${signatureRequests.status} = 'signed' from ${signatureRequests}
+          where ${signatureRequests.orgId} = ${orgId}
+            and ${signatureRequests.targetType} = 'pgr'
+            and ${signatureRequests.targetId} = ${pgr.id}
+          order by ${signatureRequests.createdAt} desc limit 1
+        ), false))`,
+      })
+      .from(pgrGes)
+      .innerJoin(pgr, and(eq(pgr.id, pgrGes.pgrId), eq(pgr.orgId, orgId)))
+      .innerJoin(
+        companies,
+        and(eq(companies.id, pgr.companyId), eq(companies.orgId, orgId)),
+      )
+      .leftJoin(
+        workUnits,
+        and(eq(workUnits.id, pgr.workUnitId), eq(workUnits.orgId, orgId)),
+      )
+      .where(
+        and(
+          eq(pgrGes.orgId, orgId),
+          eq(pgrGes.gesId, risk.gesId),
+          excludePgrId ? ne(pgrGes.pgrId, excludePgrId) : undefined,
+        ),
+      )
+      .orderBy(asc(companies.razaoSocial), asc(workUnits.name), asc(pgr.issuedAt));
+
+    return {
+      assessments: assessmentCount.total,
+      controlMeasures: measureCount.total,
+      activeActionPlans: planCount.total,
+      ...splitOtherPgrs(others),
+    };
+  });
 }

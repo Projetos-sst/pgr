@@ -2137,6 +2137,27 @@
                   "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}"]
                 }
               }
+            },
+            {
+              "name": "DELETE /pgr/:id/risks/:riskId (exclui o risco pelo documento; PGR editável)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  {
+                    "key": "x-dev-tenant",
+                    "value": "{{devTenant}}"
+                  },
+                  {
+                    "key": "x-dev-role",
+                    "value": "{{devRole}}"
+                  }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/risks/{{riskId}}",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "risks", "{{riskId}}"]
+                }
+              }
             }
           ]
         },
@@ -2715,6 +2736,33 @@
               "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}",
               "host": ["{{baseUrl}}"],
               "path": ["api", "v1", "risks", "{{riskId}}"]
+            }
+          }
+        },
+        {
+          "name": "GET /risks/:id/dependents (com excludePgrId)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/dependents?excludePgrId={{pgrId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "dependents"],
+              "query": [
+                {
+                  "key": "excludePgrId",
+                  "value": "{{pgrId}}"
+                }
+              ]
             }
           }
         }

@@ -12,6 +12,7 @@ import {
 } from "@/shared/domains/pgr/nr09";
 
 import { PageHeader } from "../../../../_ui/list";
+import { returnLabel } from "../../../../_ui/return-to";
 import { safeReturnTo } from "../../../../_ui/safe-return-to";
 import { AssessmentForm } from "../_components/assessment-form";
 
@@ -54,6 +55,7 @@ export default async function NewRiskAssessmentPage({
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
         backHref={returnTo ?? `/risks/${riskId}`}
+        backLabel={returnLabel(returnTo, "Voltar")}
         title={measurementMode ? "Lançar medição" : "Nova avaliação"}
         description={riskResult.data.description}
       />
