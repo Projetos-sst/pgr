@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState, useTransition } from "react";
 
 import {
@@ -12,14 +13,34 @@ import {
 import type { GesJobRoleItem, JobRoleOption } from "@/shared/domains/pgr/ges";
 import { GES_FIELD_HINTS } from "@/shared/domains/pgr/field-hints";
 
+import { Button } from "../../../_ui/button";
 import { FieldHint } from "../../../_ui/field-hint";
+import { FormError, SelectField, TextField } from "../../../_ui/form";
+import { CreateJobRoleDialog } from "./create-job-role-dialog";
 
-export function ManageFunctions({ gesId }: { gesId: string }) {
-  const [linked, setLinked] = useState<GesJobRoleItem[]>([]);
-  const [available, setAvailable] = useState<JobRoleOption[]>([]);
+type ListState<T> =
+  | { status: "loading" }
+  | { status: "error" }
+  | { status: "ok"; rows: T[] };
+
+export function ManageFunctions({
+  gesId,
+  companyId,
+}: {
+  gesId: string;
+  companyId: string;
+}) {
+  const router = useRouter();
+  const [linkedState, setLinkedState] = useState<ListState<GesJobRoleItem>>({
+    status: "loading",
+  });
+  const [availableState, setAvailableState] = useState<ListState<JobRoleOption>>({
+    status: "loading",
+  });
   const [error, setError] = useState<string | null>(null);
   const [newJobRoleId, setNewJobRoleId] = useState("");
   const [newWorkerCount, setNewWorkerCount] = useState("1");
+  const [creating, setCreating] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const reload = useCallback(() => {
@@ -28,8 +49,14 @@ export function ManageFunctions({ gesId }: { gesId: string }) {
         listGesJobRolesAction(gesId),
         listAvailableJobRolesAction(gesId),
       ]);
-      if (linkedResult.ok) setLinked(linkedResult.data);
-      if (availableResult.ok) setAvailable(availableResult.data);
+      setLinkedState(
+        linkedResult.ok ? { status: "ok", rows: linkedResult.data } : { status: "error" },
+      );
+      setAvailableState(
+        availableResult.ok
+          ? { status: "ok", rows: availableResult.data }
+          : { status: "error" },
+      );
     });
   }, [gesId]);
 
@@ -37,7 +64,18 @@ export function ManageFunctions({ gesId }: { gesId: string }) {
     reload();
   }, [reload]);
 
+  const linked = linkedState.status === "ok" ? linkedState.rows : [];
+  const available = availableState.status === "ok" ? availableState.rows : [];
   const exposedWorkers = linked.reduce((sum, item) => sum + item.workerCount, 0);
+  const loadFailed = linkedState.status === "error" || availableState.status === "error";
+  const loading = linkedState.status === "loading" || availableState.status === "loading";
+  const noneAvailable =
+    !loadFailed && availableState.status === "ok" && available.length === 0;
+
+  function afterMutation() {
+    reload();
+    router.refresh();
+  }
 
   function addLink() {
     if (!newJobRoleId) return;
@@ -54,7 +92,7 @@ export function ManageFunctions({ gesId }: { gesId: string }) {
       }
       setNewJobRoleId("");
       setNewWorkerCount("1");
-      reload();
+      afterMutation();
     });
   }
 
@@ -66,7 +104,7 @@ export function ManageFunctions({ gesId }: { gesId: string }) {
         setError(result.error.message);
         return;
       }
-      reload();
+      afterMutation();
     });
   }
 
@@ -78,28 +116,42 @@ export function ManageFunctions({ gesId }: { gesId: string }) {
         setError(result.error.message);
         return;
       }
-      reload();
+      afterMutation();
     });
   }
 
   return (
-    <section className="glass-card flex flex-col gap-4 p-4">
-      <header className="flex items-center justify-between">
+    <section id="funcoes" className="glass-card flex scroll-mt-24 flex-col gap-4 p-4">
+      <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-text text-lg font-semibold">Funções vinculadas</h2>
-        <span className="text-text-muted text-sm">
-          Expostos (soma): <strong>{exposedWorkers}</strong>
-        </span>
+        {linkedState.status === "ok" ? (
+          <span className="text-text-muted text-sm">
+            Trabalhadores expostos: <strong>{exposedWorkers}</strong>
+          </span>
+        ) : null}
       </header>
 
       <FieldHint>{GES_FIELD_HINTS.functions}</FieldHint>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      <FormError message={error} />
 
-      {linked.length === 0 ? (
+      {loadFailed ? (
+        <div
+          role="alert"
+          className="rounded-card flex flex-wrap items-center gap-3 border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+        >
+          <span>Não foi possível carregar as funções deste GES.</span>
+          <Button label="Tentar novamente" variant="secondary" onClick={reload} />
+        </div>
+      ) : null}
+
+      {linkedState.status === "loading" ? (
+        <p className="text-text-subtle text-sm">Carregando funções…</p>
+      ) : linkedState.status === "ok" && linked.length === 0 ? (
         <p className="text-text-subtle text-sm">
-          Nenhuma função vinculada (expostos = 0).
+          Nenhuma função vinculada. O GES fica com 0 trabalhadores expostos.
         </p>
-      ) : (
+      ) : linked.length > 0 ? (
         <ul className="flex flex-col gap-2">
           {linked.map((item) => (
             <LinkedRow
@@ -111,43 +163,62 @@ export function ManageFunctions({ gesId }: { gesId: string }) {
             />
           ))}
         </ul>
-      )}
+      ) : null}
+
+      {noneAvailable ? (
+        <p className="text-text-muted text-sm">
+          {linked.length === 0
+            ? "A empresa deste GES ainda não tem funções cadastradas."
+            : "Todas as funções da empresa já estão vinculadas a este GES."}
+        </p>
+      ) : null}
 
       <div className="flex flex-wrap items-end gap-3 border-t border-white/50 pt-4">
-        <label className="flex flex-col gap-1">
-          <span className="text-text-muted text-sm font-medium">Adicionar função</span>
-          <select
+        <div className="min-w-48 flex-1">
+          <SelectField
+            label="Adicionar função"
+            name="newJobRoleId"
             value={newJobRoleId}
-            onChange={(e) => setNewJobRoleId(e.target.value)}
-            className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
-          >
-            <option value="">— selecione —</option>
-            {available.map((opt) => (
-              <option key={opt.jobRoleId} value={opt.jobRoleId}>
-                {opt.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="flex flex-col gap-1">
-          <span className="text-text-muted text-sm font-medium">Nº de trabalhadores</span>
-          <input
-            type="number"
-            min={1}
-            value={newWorkerCount}
-            onChange={(e) => setNewWorkerCount(e.target.value)}
-            className="glass-input text-text rounded-card w-32 px-3 py-2 text-sm outline-none"
+            onChange={setNewJobRoleId}
+            disabled={available.length === 0}
+            options={available.map((opt) => ({
+              value: opt.jobRoleId,
+              label: opt.title,
+            }))}
           />
-        </label>
-        <button
-          type="button"
-          onClick={addLink}
-          disabled={pending || !newJobRoleId}
-          className="btn-primary rounded-pill px-5 py-2 text-sm font-semibold disabled:opacity-50"
-        >
-          Adicionar
-        </button>
+        </div>
+        <div className="w-32">
+          <TextField
+            label="Nº de trabalhadores"
+            name="newWorkerCount"
+            type="number"
+            value={newWorkerCount}
+            onChange={setNewWorkerCount}
+          />
+        </div>
+        <div className="flex flex-wrap gap-3">
+          <Button
+            label="Adicionar"
+            onClick={addLink}
+            disabled={pending || !newJobRoleId}
+          />
+          {!loading && !loadFailed ? (
+            <Button
+              label="Criar função"
+              variant="secondary"
+              onClick={() => setCreating(true)}
+            />
+          ) : null}
+        </div>
       </div>
+
+      <CreateJobRoleDialog
+        open={creating}
+        gesId={gesId}
+        companyId={companyId}
+        onClose={() => setCreating(false)}
+        onCreated={afterMutation}
+      />
     </section>
   );
 }
@@ -164,32 +235,36 @@ function LinkedRow({
   onRemove: (id: string) => void;
 }) {
   const [count, setCount] = useState(String(item.workerCount));
+  const changed = count !== String(item.workerCount);
   return (
-    <li className="glass-panel rounded-card flex flex-wrap items-center gap-3 px-3 py-2">
-      <span className="text-text flex-1 font-medium">{item.title}</span>
-      <input
-        type="number"
-        min={1}
-        value={count}
-        onChange={(e) => setCount(e.target.value)}
-        className="glass-input text-text rounded-card w-24 px-2 py-1 text-sm outline-none"
-      />
-      <button
-        type="button"
-        onClick={() => onSave(item.id, count)}
-        disabled={pending}
-        className="glass-panel text-text-muted rounded-card hover:text-text px-3 py-1 text-sm font-semibold transition-colors disabled:opacity-50"
-      >
-        Salvar
-      </button>
-      <button
-        type="button"
-        onClick={() => onRemove(item.id)}
-        disabled={pending}
-        className="rounded-card border border-red-300 px-3 py-1 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 disabled:opacity-50"
-      >
-        Remover
-      </button>
+    <li className="glass-panel rounded-card flex flex-wrap items-end gap-3 px-3 py-2">
+      <span className="text-text basis-full self-center font-medium sm:min-w-32 sm:flex-1 sm:basis-auto">
+        {item.title}
+      </span>
+      <div className="w-full sm:w-40">
+        <TextField
+          label="Nº de trabalhadores"
+          accessibleLabel={`Nº de trabalhadores de ${item.title}`}
+          name={`workerCount-${item.id}`}
+          type="number"
+          value={count}
+          onChange={setCount}
+        />
+      </div>
+      <div className="flex flex-wrap gap-3">
+        <Button
+          label="Salvar"
+          variant="secondary"
+          onClick={() => onSave(item.id, count)}
+          disabled={pending || !changed}
+        />
+        <Button
+          label="Remover"
+          variant="secondary"
+          onClick={() => onRemove(item.id)}
+          disabled={pending}
+        />
+      </div>
     </li>
   );
 }

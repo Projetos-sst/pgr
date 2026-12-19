@@ -11,6 +11,10 @@ import {
   type DeliveryListFilters,
   type DeliveryRow,
 } from "@/shared/domains/pgr/epi-deliveries";
+import {
+  epiDeliveryLifecycle,
+  toLifecycleState,
+} from "@/shared/domains/documents/lifecycle";
 import { ForbiddenError } from "@/shared/auth/errors";
 import { AlreadyReturnedError } from "@/shared/errors/already-returned-error";
 import { AlreadySignedError } from "@/shared/errors/already-signed-error";
@@ -151,6 +155,7 @@ export async function listDeliveries(
       rows: rows.map((row) => ({
         ...row,
         signatureLabel: signatureStatusLabel(row.signatureStatus),
+        lifecycleState: toLifecycleState(epiDeliveryLifecycle(row.signatureStatus)),
       })),
       total,
     };
@@ -203,6 +208,7 @@ async function loadDeliveryDetail(
   return {
     ...delivery,
     signatureLabel: signatureStatusLabel(row.signatureStatus),
+    lifecycleState: toLifecycleState(epiDeliveryLifecycle(row.signatureStatus)),
     signedAt: row.signatureStatus === "pending" ? null : updatedAt,
     items,
   };

@@ -2,7 +2,20 @@ import "server-only";
 
 import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
 
+import { dateInSaoPaulo } from "@/shared/dates";
+
 import {
+  SELECT_OPTIONS_LIMIT,
+  containsPattern,
+  joinDescription,
+  toOptionsPage,
+  type IncidentOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
+
+import {
+  accidentTypeLabel,
+  formatIncidentNumber,
   nextAccidentNumber,
   toAccidentListItem,
   type AccidentCreateValues,
@@ -17,18 +30,12 @@ import {
   validateIncidentTransition,
   type IncidentStatus,
 } from "@/shared/domains/safety/incident-lifecycle";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { resolvePageParams, type Paginated } from "@/shared/pagination";
 
-import {
-  accidents,
-  actionPlans,
-  companies,
-  employees,
-  orgs,
-  type Accident,
-} from "../schema";
+import { accidents, actionPlans, companies, employees, type Accident } from "../schema";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 
@@ -126,7 +133,8 @@ export async function listAccidents(
   if (q) {
     // Busca apenas em campos NÃO sensíveis (nº do incidente/local/área/nº CAT) — nunca em
     // funcionário/saúde/investigação (privacidade P3). Nº aceita dígitos ou o formato "INC-0001".
-    const term = `%${q}%`;
+    // `%`/`_` digitados são texto literal (mesmo escape do seletor, P11).
+    const term = containsPattern(q);
     const digits = q.replace(/\D/g, "");
     const numeric = digits.length > 0 ? Number(digits) : null;
     const textMatch = or(
@@ -165,6 +173,61 @@ export async function listAccidents(
   });
 }
 
+/** O nº como a tela mostra (`INC-0007`, sem truncar acima de 9999): busca pelo rótulo visível. */
+const incidentNumberLabel = sql<string>`'INC-' || lpad(${accidents.number}::text, greatest(4, length(${accidents.number}::text)), '0')`;
+
+/**
+ * Seletor de incidente com busca (§18, padrão F8 · P11): origem do plano de ação e da auditoria
+ * de risco. Incidente é dado de saúde (P0): busca e rótulo só com campos **não sensíveis** — nº
+ * (`INC-0007`), local, área responsável e nº da CAT; rótulo = nº · tipo — data; linha de apoio =
+ * empresa · local. Nunca funcionário, descrição, lesão ou investigação. Mais recentes primeiro;
+ * `companyId` só restringe; o escopo do colaborador vem da RLS (`accidents_actor_scope`).
+ */
+export async function searchIncidentOptions(
+  orgId: string,
+  query: IncidentOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(accidents.orgId, orgId)];
+  if (query.companyId) filters.push(eq(accidents.companyId, query.companyId));
+  if (query.id) filters.push(eq(accidents.id, query.id));
+  if (query.q) {
+    const term = containsPattern(query.q);
+    filters.push(
+      or(
+        ilike(incidentNumberLabel, term),
+        ilike(accidents.location, term),
+        ilike(accidents.responsibleArea, term),
+        ilike(accidents.catNumber, term),
+      )!,
+    );
+  }
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: accidents.id,
+        number: accidents.number,
+        type: accidents.type,
+        occurredAt: accidents.occurredAt,
+        location: accidents.location,
+        companyName: companies.razaoSocial,
+      })
+      .from(accidents)
+      .leftJoin(
+        companies,
+        and(eq(companies.id, accidents.companyId), eq(companies.orgId, orgId)),
+      )
+      .where(and(...filters))
+      .orderBy(desc(accidents.number), desc(accidents.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    // Data no fuso do negócio: às 22h em SP o UTC já está no dia seguinte.
+    label: `${formatIncidentNumber(row.number)} · ${accidentTypeLabel(row.type)} — ${dateInSaoPaulo(row.occurredAt) ?? "—"}`,
+    description: joinDescription(row.companyName, row.location),
+  }));
+}
+
 export async function getAccidentById(
   orgId: string,
   id: string,
@@ -188,13 +251,17 @@ export async function createAccident(
       await assertCompanyInTenant(tx, orgId, values.companyId);
       await assertEmployeeInTenant(tx, orgId, values.employeeId);
 
-      // Lock da linha do tenant em `orgs`: serializa a numeração POR tenant (max+1) sem lock
-      // global; tenants distintos não bloqueiam entre si. `UNIQUE(org_id, number)` é o backstop.
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
-      const [{ max }] = await tx
-        .select({ max: sql<number | null>`max(${accidents.number})` })
-        .from(accidents)
-        .where(eq(accidents.orgId, orgId));
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`accidents-number:${orgId}`}, 0))`,
+      );
+      // Maior número do ESCRITÓRIO, não só dos acidentes visíveis ao ator (0127): sob o escopo
+      // por empresa (`accidents_actor_scope`), max(number) colidiria com o de um acidente oculto.
+      const [{ max }] = (await tx.execute(
+        sql`select public.accidents_max_number(${orgId}) as max`,
+      )) as unknown as { max: number | null }[];
       const number = nextAccidentNumber(max);
 
       const [row] = await tx
@@ -237,15 +304,36 @@ export async function updateAccident(
 }
 
 export async function deleteAccident(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, WRITE_EVENT, () =>
-    withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(accidents)
-        .where(and(eq(accidents.orgId, orgId), eq(accidents.id, id)))
-        .returning({ id: accidents.id });
-      return rows.length > 0;
-    }),
-  );
+  return auditedTenantWrite(orgId, WRITE_EVENT, async () => {
+    try {
+      return await withOrg(orgId, async (tx) => {
+        const rows = await tx
+          .delete(accidents)
+          .where(and(eq(accidents.orgId, orgId), eq(accidents.id, id)))
+          .returning({ id: accidents.id });
+        return rows.length > 0;
+      });
+    } catch (error) {
+      // NOB-110 (F6b, 0118): acidente ligado à indicação de CAT do médico fica (FK RESTRICT).
+      if (isFkViolation(error, "fk_medical_cat_notice_events_accident"))
+        throw new EntityInUseError(
+          "Acidente ligado a uma indicação de CAT do médico: não pode ser excluído.",
+        );
+      throw error;
+    }
+  });
+}
+
+function isFkViolation(error: unknown, constraint: string): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    if (typeof current === "object" && current !== null && "code" in current) {
+      const pg = current as { code: unknown; constraint_name?: unknown };
+      if (pg.code === "23503" && pg.constraint_name === constraint) return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 /**

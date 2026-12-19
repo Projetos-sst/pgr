@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { AgentProgress } from "@/app/(protected)/_ui/agent-progress";
 import {
@@ -21,7 +21,6 @@ import {
 import {
   controlLevelLabel,
   controlLevelSchema,
-  type ControlLevel,
 } from "@/shared/domains/pgr/control-measure";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 import {
@@ -40,46 +39,54 @@ const MEASURE_AGENT_STAGES = [
 type MeasureCard = { id: number; values: ControlMeasureDraft };
 type CardErrors = Partial<Record<ControlMeasureDraftField, string>>;
 
-function duplicateLevelErrors(cards: MeasureCard[]): Map<number, CardErrors> {
-  const seen = new Set<string>();
-  const errors = new Map<number, CardErrors>();
-  for (const card of cards) {
-    if (seen.has(card.values.controlLevel)) {
-      errors.set(card.id, { controlLevel: "Já existe outra medida neste nível." });
-    }
-    seen.add(card.values.controlLevel);
-  }
-  return errors;
+const LEVEL_OPTIONS = controlLevelSchema.options.map((level) => ({
+  value: level,
+  label: controlLevelLabel(level),
+}));
+
+function cardTitle(cards: MeasureCard[], card: MeasureCard): string {
+  const sameLevel = cards.filter(
+    (c) => c.values.controlLevel === card.values.controlLevel,
+  );
+  const parsed = controlLevelSchema.safeParse(card.values.controlLevel);
+  const label = parsed.success ? controlLevelLabel(parsed.data) : "Medida";
+  if (sameLevel.length < 2) return label;
+  return `${label} · ${sameLevel.indexOf(card) + 1} de ${sameLevel.length}`;
 }
 
 function validateCards(
   cards: MeasureCard[],
   requiresPlan: boolean,
 ): Map<number, CardErrors> {
-  const duplicates = duplicateLevelErrors(cards);
   const errors = new Map<number, CardErrors>();
   for (const card of cards) {
-    const cardErrors = {
-      ...controlMeasureDraftErrors(card.values, requiresPlan),
-      ...duplicates.get(card.id),
-    };
+    const cardErrors = controlMeasureDraftErrors(card.values, requiresPlan);
     if (Object.keys(cardErrors).length > 0) errors.set(card.id, cardErrors);
   }
   return errors;
 }
 
-export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
+export function SuggestMeasuresSection({
+  riskId,
+  onSaved,
+  autoOpen = false,
+}: {
+  riskId: string;
+  onSaved?: () => void;
+  autoOpen?: boolean;
+}) {
   const router = useRouter();
+  const autoOpened = useRef(false);
   const [open, setOpen] = useState(false);
   const [cards, setCards] = useState<MeasureCard[]>([]);
   const [requiresPlan, setRequiresPlan] = useState(false);
-  const [existingLevels, setExistingLevels] = useState<ControlLevel[]>([]);
   const [cardErrors, setCardErrors] = useState<Map<number, CardErrors>>(new Map());
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [generating, startGenerate] = useTransition();
   const [pending, startAccept] = useTransition();
+  const submitting = useRef(false);
 
   function generate() {
     setError(null);
@@ -95,7 +102,6 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
         return;
       }
       setRequiresPlan(result.data.requiresResponsibleAndDeadline);
-      setExistingLevels(result.data.existingLevels);
       setCards(
         result.data.suggestions.map((s, id) => ({
           id,
@@ -106,6 +112,12 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
   }
 
   const warning = useAiGenerateWarning(generate);
+
+  useEffect(() => {
+    if (!autoOpen || autoOpened.current) return;
+    autoOpened.current = true;
+    warning.request();
+  }, [autoOpen, warning]);
 
   function editCard(id: number, field: ControlMeasureDraftField, value: string) {
     setCards((prev) =>
@@ -131,10 +143,13 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
   }
 
   function save() {
+    if (submitting.current) return;
+    submitting.current = true;
     startAccept(async () => {
       const result = await acceptSuggestedControlMeasures(riskId, {
         suggestions: cards.map((card) => card.values),
       });
+      submitting.current = false;
       setConfirming(false);
       if (!result.ok) {
         setError(result.error.message);
@@ -143,6 +158,10 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
       setOpen(false);
       setCards([]);
       setNotice(`${result.data.created} medida(s) salva(s) no risco.`);
+      if (onSaved) {
+        onSaved();
+        return;
+      }
       router.refresh();
     });
   }
@@ -170,7 +189,6 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
         <ReviewModal
           cards={cards}
           requiresPlan={requiresPlan}
-          existingLevels={existingLevels}
           cardErrors={cardErrors}
           generating={generating}
           pending={pending}
@@ -196,7 +214,6 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
 function ReviewModal({
   cards,
   requiresPlan,
-  existingLevels,
   cardErrors,
   generating,
   pending,
@@ -208,7 +225,6 @@ function ReviewModal({
 }: {
   cards: MeasureCard[];
   requiresPlan: boolean;
-  existingLevels: ControlLevel[];
   cardErrors: Map<number, CardErrors>;
   generating: boolean;
   pending: boolean;
@@ -218,9 +234,6 @@ function ReviewModal({
   onSave: () => void;
   onClose: () => void;
 }) {
-  const levelOptions = controlLevelSchema.options
-    .filter((level) => !existingLevels.includes(level))
-    .map((level) => ({ value: level, label: controlLevelLabel(level) }));
   return (
     <div
       role="dialog"
@@ -247,8 +260,8 @@ function ReviewModal({
         {generating ? <GeneratingState /> : null}
         {!generating && cards.length === 0 ? (
           <p className="text-text-subtle text-sm">
-            A IA pgr-e não preencheu medidas — ou este risco já tem medida em todos os
-            níveis, ou falta contexto (descrição, perigo e fontes geradoras).
+            A IA pgr-e não preencheu medidas — ou as medidas úteis já estão cadastradas
+            neste risco, ou falta contexto (descrição, perigo e fontes geradoras).
           </p>
         ) : null}
         {!generating && cards.length > 0 ? (
@@ -259,12 +272,12 @@ function ReviewModal({
                 medida (NR-01). A IA não preenche esses dois — são compromisso de pessoa.
               </p>
             ) : null}
-            {cards.map((card, index) => (
+            {cards.map((card) => (
               <MeasureCardFields
                 key={card.id}
-                title={`Medida ${index + 1}`}
+                title={cardTitle(cards, card)}
                 card={card}
-                levelOptions={levelOptions}
+                levelOptions={LEVEL_OPTIONS}
                 requiresPlan={requiresPlan}
                 errors={cardErrors.get(card.id) ?? {}}
                 onEdit={onEdit}

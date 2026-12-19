@@ -6,6 +6,7 @@ import {
   exposureTimeLabel,
   formatMeasurement,
   measureStateLabel,
+  nr09ConclusionLabel,
   type ConsolidatedAddress,
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
@@ -160,13 +161,6 @@ export function riskLevelText(
 
 const withoutFinalPeriod = (value: string) => value.replace(/\.\s*$/, "");
 
-const decimalComma = (value: string) => value.replace(/(\d)\.(\d)/g, "$1,$2");
-
-const measurement = (...args: Parameters<typeof formatMeasurement>) => {
-  const formatted = formatMeasurement(...args);
-  return formatted === null ? null : decimalComma(formatted);
-};
-
 const gesTitle = (name: string, index: number) => {
   let upper = name.trim().toLocaleUpperCase("pt-BR");
   const duplicated = /^GES\s*(\d+)\s*-?\s*GES(?![A-ZÀ-Ý])\s*(\d*)\s*-?\s*(.*)$/;
@@ -225,6 +219,12 @@ function mapRisk(
     }
   }
 
+  const measured = formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit);
+  const measuredResult =
+    measured && assessment?.nr09Conclusion
+      ? `${measured} (${nr09ConclusionLabel(assessment.nr09Conclusion)})`
+      : measured;
+
   return {
     number,
     agentType: agent.label,
@@ -249,29 +249,46 @@ function mapRisk(
     severity,
     controlNeed,
     result:
-      measurement(assessment?.measuredValue, assessment?.measuredUnit) ??
-      measurement(risk.concentrationIntensity, risk.measurementUnit) ??
+      measuredResult ??
+      formatMeasurement(risk.concentrationIntensity, risk.measurementUnit) ??
       "",
     toleranceLimit:
-      measurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
+      formatMeasurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
       text(assessment?.toleranceLimit),
   };
 }
 
-const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
+function numberedMeasureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {
+  const lines = measures.map((measure, index) => {
+    const label = `${index + 1}.`;
+    if (measure.applicable) {
+      return `${label} ${text(measure.actionWhat) || text(measure.justification) || NOT_INFORMED}`;
+    }
+    const reason =
+      text(measure.justification) || text(measure.actionWhat) || NOT_INFORMED;
+    return `${label} Não aplicável: ${reason}`;
+  });
+  const monitoringValues = measures.map((measure) => text(measure.monitoring));
+  const monitoring = monitoringValues.some(Boolean)
+    ? monitoringValues.map((value, index) => `${index + 1}. ${value || "—"}`).join("\n")
+    : "";
+  return {
+    applies: measures.some((measure) => measure.applicable) ? "Sim" : "Não",
+    measures: lines.join("\n"),
+    monitoring,
+  };
+}
 
 function measureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {
   if (measures.length === 0) {
     return { applies: "—", measures: NOT_INFORMED, monitoring: "" };
   }
-  const applicable = measures.filter((measure) => measure.applicable);
-  const described = (applicable.length > 0 ? applicable : measures).map(
-    (measure) => text(measure.actionWhat) || text(measure.justification),
-  );
+  const [measure] = measures;
+  if (measures.length > 1 || !measure) return numberedMeasureLevel(measures);
   return {
-    applies: applicable.length > 0 ? "Sim" : "Não",
-    measures: unique(described).join("; ") || NOT_INFORMED,
-    monitoring: unique(measures.map((measure) => text(measure.monitoring))).join("; "),
+    applies: measure.applicable ? "Sim" : "Não",
+    measures: text(measure.actionWhat) || text(measure.justification) || NOT_INFORMED,
+    monitoring: text(measure.monitoring),
   };
 }
 

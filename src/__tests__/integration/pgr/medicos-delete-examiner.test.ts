@@ -70,6 +70,7 @@ const asOwner = (tenantId: string) =>
       performedAt: "2026-01-14",
       validUntil: "2027-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     if (!created.ok) throw new Error("exame de teste não criado");
     return created.data.id;

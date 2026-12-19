@@ -7,6 +7,7 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 import { getPgrSignatureViewAction } from "@/shared/server/actions/pgr/pgr-signature";
 
 import { PgrForm } from "../../_components/pgr-form";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +86,7 @@ export default async function EditPgrPage({
       </div>
 
       <div className="glass-card rounded-[20px] p-6 sm:p-8">
+        <OptionsLoadError results={[["as empresas", companyOptions]]} />
         <PgrForm companies={companies} pgr={pgr} />
       </div>
     </div>

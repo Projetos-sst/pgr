@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { normalizeMeasurementDecimal } from "./decimal";
 import {
   measurementUnitLabel,
   riskAgentTypeLabel,
@@ -73,7 +74,10 @@ export type Nr09Measurement = {
 
 function toNumber(value: string | number | null | undefined): number | null {
   if (value === null || value === undefined || value === "") return null;
-  const parsed = typeof value === "number" ? value : Number(value);
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  const normalized = normalizeMeasurementDecimal(value.trim());
+  if (normalized === undefined) return null;
+  const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }
 
@@ -103,7 +107,7 @@ export function formatMeasurement(
 ): string | null {
   const parsed = toNumber(value);
   if (parsed === null) return null;
-  const text = String(value).trim();
+  const text = String(value).trim().replace(".", ",");
   return unit && unit !== "qualitative_na"
     ? `${text} ${measurementUnitLabel(unit)}`
     : text;
@@ -125,4 +129,51 @@ export function hasNr09Measurement(evaluation: {
     toNumber(evaluation.toleranceLimitValue) !== null ||
     evaluation.nr09Conclusion,
   );
+}
+
+export type MeasurementAssessmentSource = {
+  probability: number;
+  severity: number;
+  uncertaintyDegree: number;
+  evaluationMethod: string | null;
+  measuredUnit: string | null;
+  toleranceLimit: string | null;
+  toleranceLimitValue: string | null;
+};
+
+export type MeasurementAssessmentInitial = {
+  criterion: "quantitative";
+  assessedAt: string;
+  probability?: number;
+  severity?: number;
+  uncertaintyDegree?: number;
+  evaluationMethod?: string | null;
+  measuredUnit?: string | null;
+  toleranceLimit?: string | null;
+  toleranceLimitValue?: string | null;
+};
+
+export function measurementAssessmentInitial(
+  current: MeasurementAssessmentSource | null,
+  today: string,
+  riskUnit: string | null = null,
+): MeasurementAssessmentInitial {
+  if (!current) {
+    return {
+      criterion: "quantitative",
+      assessedAt: today,
+      ...(riskUnit ? { measuredUnit: riskUnit } : {}),
+    };
+  }
+  return {
+    criterion: "quantitative",
+    assessedAt: today,
+    probability: current.probability,
+    severity: current.severity,
+    uncertaintyDegree: current.uncertaintyDegree,
+    evaluationMethod: current.evaluationMethod,
+    measuredUnit: current.measuredUnit ?? riskUnit,
+    toleranceLimit: current.toleranceLimit,
+    toleranceLimitValue: current.toleranceLimitValue,
+  };
 }

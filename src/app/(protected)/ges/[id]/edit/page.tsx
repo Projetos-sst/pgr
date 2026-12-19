@@ -1,46 +1,124 @@
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import { getGesAction } from "@/shared/server/actions/pgr/ges";
+import { resolvePageParams } from "@/shared/pagination";
+import { getGesAction, listGesJobRolesAction } from "@/shared/server/actions/pgr/ges";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
+import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-suggestion";
+import { getGesAnalysisQueueAction } from "@/shared/server/actions/pgr/risk-analysis-queue";
 
 import { PageHeader } from "../../../_ui/list";
-import { GesForm } from "../../_components/ges-form";
+import { returnLabel, withReturnTo } from "../../../_ui/return-to";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
+import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
+import { GesCopiedNotice } from "../../_components/ges-copied-notice";
+import { GesEditDirtyProvider, GesFormWithDirty } from "../_components/ges-edit-dirty";
 import { ManageFunctions } from "../_components/manage-functions";
-import { SuggestRisksSection } from "../_components/suggest-risks-section";
+import {
+  SuggestRisksSection,
+  type GesContextSummary,
+} from "../_components/suggest-risks-section";
+import { GesRisksSection } from "../_components/ges-risks-section";
 import { ExposedEmployeesSection } from "../_components/exposed-employees-section";
 import { GesDocumentsSection } from "../_components/ges-documents-section";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
+/** Página dos funcionários expostos (`?page=`); inválida → 1. */
+function pageFrom(value: string | undefined): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n >= 1 ? n : 1;
+}
+
 export default async function EditGesPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{
+    onboarding?: string;
+    page?: string;
+    riskPage?: string | string[];
+    copied?: string;
+    skippedEpis?: string;
+    returnTo?: string;
+  }>;
 }) {
   await requireOfficeStaffPage();
-  const { id } = await params;
-  const [gesResult, companiesResult] = await Promise.all([
-    getGesAction(id),
-    listCompanyOptionsAction(),
-  ]);
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const returnTo = safeReturnTo(sp.returnTo);
+  const [gesResult, companiesResult, knownRisksResult, rolesResult, queueResult] =
+    await Promise.all([
+      getGesAction(id),
+      listCompanyOptionsAction(),
+      listGesKnownRisksAction(id),
+      listGesJobRolesAction(id),
+      getGesAnalysisQueueAction(id),
+    ]);
   if (!gesResult.ok) notFound();
   const { ges: gesRow, exposedWorkers } = gesResult.data;
   const companies = companiesResult.ok ? companiesResult.data : [];
+  const knownRisks = knownRisksResult.ok ? knownRisksResult.data : [];
+  const pendingAnalysis = queueResult.ok ? queueResult.data.queue.length : 0;
+  const context: GesContextSummary = {
+    hasProcessDescription: (gesRow.processDescription ?? "").trim() !== "",
+    environmentFilled: [
+      gesRow.constructionType,
+      gesRow.ceilingHeight,
+      gesRow.floor,
+      gesRow.roof,
+      gesRow.lighting,
+      gesRow.ventilation,
+      gesRow.otherCharacteristics,
+    ].filter((value) => (value ?? "").trim() !== "").length,
+    roleCount: rolesResult.ok ? rolesResult.data.length : undefined,
+  };
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
         title={gesRow.name}
         description="Detalhe, edição e gestão das funções vinculadas."
-        backHref="/ges"
-        action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
+        backHref={returnTo ?? "/ges"}
+        backLabel={returnLabel(returnTo, "Voltar")}
+        action={<DeleteGes id={gesRow.id} redirectTo={returnTo ?? "/ges"} hasLabel />}
       />
-      <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
-      <ManageFunctions gesId={gesRow.id} />
-      <SuggestRisksSection gesId={gesRow.id} />
-      <ExposedEmployeesSection gesId={gesRow.id} />
+      {sp.copied === "1" ? <GesCopiedNotice skippedEpis={sp.skippedEpis} /> : null}
+      {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
+      <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
+      <GesEditDirtyProvider>
+        <div id="ges-form" className="scroll-mt-24">
+          <GesFormWithDirty
+            companies={companies}
+            ges={gesRow}
+            exposedWorkers={exposedWorkers}
+            returnTo={returnTo ?? undefined}
+          />
+        </div>
+        <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
+        <SuggestRisksSection
+          gesId={gesRow.id}
+          knownRisks={knownRisks}
+          context={context}
+          pendingAnalysis={pendingAnalysis}
+          returnTo={returnTo ?? undefined}
+        />
+      </GesEditDirtyProvider>
+      <GesRisksSection
+        gesId={gesRow.id}
+        page={resolvePageParams({ page: Number(sp.riskPage) }).page}
+        onboarding={sp.onboarding === "1"}
+        returnTo={returnTo}
+      />
+      <ExposedEmployeesSection
+        gesId={gesRow.id}
+        retryHref={withReturnTo(`/ges/${gesRow.id}/edit`, returnTo)}
+        page={pageFrom(sp.page)}
+        params={{ onboarding: sp.onboarding }}
+      />
       <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />
     </div>
   );

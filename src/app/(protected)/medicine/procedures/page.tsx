@@ -15,6 +15,7 @@ import {
   ToolbarSearch,
 } from "../../_ui/data-list";
 import { ListErrorState, hrefWithParams } from "../../_ui/list-error-state";
+import { ReferenceCatalogTabs } from "../_components/reference-catalog-tabs";
 
 export const dynamic = "force-dynamic";
 
@@ -46,6 +47,7 @@ export default async function ProceduresPage({
         backHref="/medicine"
         description="Tabela 27 do eSocial, importada do anexo oficial. Somente consulta: os códigos não podem ser criados nem alterados aqui."
       />
+      <ReferenceCatalogTabs current="/medicine/procedures" />
 
       <ListCard>
         <ListToolbar>

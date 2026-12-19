@@ -1,47 +1,46 @@
 import "server-only";
 
-import { and, eq, gt, gte, isNull, lt, lte, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import type { PgTransaction } from "drizzle-orm/pg-core";
-
-import { todayInSaoPaulo } from "@/shared/dates";
 
 import {
   accidents,
   companies,
+  companyModules,
   controlMeasures,
   employees,
   epiCatalog,
-  epiDeliveries,
-  epiDeliveryItems,
-  epiStock,
   ges,
+  memberAccessScopes,
+  orgMemberships,
+  pcmsoSignedDocuments,
   pgr,
   risks,
   serviceOrders,
   workUnits,
 } from "../schema";
 import { withOrg } from "../with-org";
-import { getTrainingDueSummary } from "./training-compliance";
+import { readFactGroup, type FactRead } from "./fact-group";
+import { countPendingReturnsTx } from "./epi-returns";
+import { pendingReaderTx, type PendingReader } from "./pending-items";
 import {
+  dashboardPendingFrom,
+  dashboardPendingKeys,
+  dashboardPendingUnverified,
   fillActionPlansByLevel,
   fillRisksByAgentType,
   type DashboardKpis,
   type DashboardSummary,
 } from "@/shared/domains/platform/dashboard";
-import type { OnboardingCounts } from "@/shared/domains/platform/onboarding";
-import { EPI_CA_DUE_WINDOW_DAYS } from "@/shared/domains/pgr/epi-relation";
+import type { PendingPlan } from "@/shared/domains/platform/pending-providers";
+import type { AccessArea } from "@/shared/domains/platform/access-scopes";
+import type {
+  OnboardingFactGroup,
+  OnboardingFacts,
+} from "@/shared/domains/platform/onboarding";
 
 const countExpr = sql<number>`count(*)::int`;
-
-// Janela de "a vencer" do CA de EPI. A constante passou a viver no domínio
-// (`domains/pgr/epi-relation.ts`, #48) para que o KPI do dashboard e a relação de
-// EPIs do PGR não usem prazos diferentes para a mesma pergunta.
-
-/** "Hoje + N dias" (`YYYY-MM-DD`) — mesmo cálculo do `addDays` privado de `domains/pgr/trainings.ts`. */
-function addDaysIso(isoDate: string, days: number): string {
-  const [year, month, day] = isoDate.split("-").map(Number);
-  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
-}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Tx = PgTransaction<any, any, any>;
@@ -67,40 +66,177 @@ async function computeCoreKpis(tx: Tx, orgId: string): Promise<DashboardKpis> {
   };
 }
 
+/** PGR publicado: documento disponível (rascunho e só assinado não contam — D-1). */
+const publishedPgrWhere = (orgId: string) =>
+  and(eq(pgr.orgId, orgId), isNotNull(pgr.publishedAt));
+
+/** PCMSO assinado vigente: nenhum outro assinado o substituiu. */
+function currentSignedPcmsoWhere(tx: Tx, orgId: string) {
+  const replacement = alias(pcmsoSignedDocuments, "replacement");
+  return and(
+    eq(pcmsoSignedDocuments.orgId, orgId),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(replacement)
+        .where(
+          and(
+            eq(replacement.orgId, pcmsoSignedDocuments.orgId),
+            eq(replacement.replacesId, pcmsoSignedDocuments.id),
+          ),
+        ),
+    ),
+  );
+}
+
 /**
- * Contagens usadas pela Trilha de Sucesso (`/getting-started` + badge de
- * onboarding no header): os 6 KPIs núcleo + os 2 módulos "bônus" — só
- * `count(*)` simples, sem as agregações pesadas do dashboard completo, para
- * não pagar esse custo em toda navegação autenticada.
+ * Badge do header da Trilha (F8 · P4, revisão P2-5): o escritório já tem um documento
+ * disponível — PGR publicado ou PCMSO assinado vigente? Roda em TODA navegação autenticada
+ * (layout protegido), então é só isto: uma consulta (`exists … or exists …`) num savepoint da
+ * transação `withOrg` (tenant + ator: as policies `*_actor_scope` valem). Mesmo critério do
+ * grupo `documents` de `getOnboardingFacts`. Falha → `ok:false`, nunca `false`/`true`.
  */
-export async function getOnboardingCounts(orgId: string): Promise<OnboardingCounts> {
+export async function readOfficeDocumentAvailable(
+  orgId: string,
+): Promise<FactRead<boolean>> {
   return withOrg(orgId, async (tx) => {
     const t = tx as Tx;
-    const [core, [epiCatalogRow], [serviceOrderRow]] = await Promise.all([
-      computeCoreKpis(t, orgId),
-      t.select({ n: countExpr }).from(epiCatalog).where(eq(epiCatalog.orgId, orgId)),
-      t
-        .select({ n: countExpr })
-        .from(serviceOrders)
-        .where(eq(serviceOrders.orgId, orgId)),
-    ]);
-
-    return {
-      ...core,
-      epiCatalogItems: epiCatalogRow?.n ?? 0,
-      serviceOrders: serviceOrderRow?.n ?? 0,
-    };
+    return readFactGroup(t, "documents", async (sp) => {
+      const published = sp
+        .select({ one: sql`1` })
+        .from(pgr)
+        .where(publishedPgrWhere(orgId));
+      const pcmso = sp
+        .select({ one: sql`1` })
+        .from(pcmsoSignedDocuments)
+        .where(currentSignedPcmsoWhere(sp, orgId));
+      const rows = (await sp.execute(
+        sql`select (exists (${published}) or exists (${pcmso})) as "available"`,
+      )) as unknown as { available: boolean }[];
+      return rows[0]?.available === true;
+    });
   });
 }
 
 /**
- * Read-model do dashboard: agregações escopadas ao tenant (todas as queries
- * filtram `org_id` explicitamente, além do backstop RLS via `withOrg`).
+ * Fatos da Trilha de Sucesso — recorte Escritório (`/getting-started`, `/welcome` e o
+ * badge do header). Só `count(*)` simples, sem as agregações do dashboard, porque roda em
+ * toda navegação autenticada. Uma única transação `withOrg` (tenant da sessão + ator, que
+ * aciona as policies `*_actor_scope`); cada grupo de fatos num savepoint próprio.
+ *
+ * F8 · P4: grupos `documents` (PGR publicado; PCMSO assinado vigente, isto é, não
+ * substituído) e `team` (membros do escritório) alimentam o recorte Escritório e o badge.
+ *
+ * `memberUserId`: quando informado (colaborador), lê também as áreas de escopo do próprio
+ * membro (grupo `access`); o administrador nunca é restrito e não precisa dessa leitura.
  */
-export async function getDashboardSummary(orgId: string): Promise<DashboardSummary> {
-  const today = todayInSaoPaulo();
+export async function getOnboardingFacts(
+  orgId: string,
+  memberUserId?: string,
+): Promise<OnboardingFacts & { scopeAreas: AccessArea[] | null }> {
+  return withOrg(orgId, async (tx) => {
+    const t = tx as Tx;
+    const failed: OnboardingFactGroup[] = [];
+    const count = (rows: { n: number }[]) => rows[0]?.n ?? 0;
 
-  const summary = await withOrg(orgId, async (tx) => {
+    const registry = await readFactGroup(t, "registry", (sp) =>
+      computeCoreKpis(sp, orgId),
+    );
+    const services = await readFactGroup(t, "services", async (sp) => {
+      const [row] = await sp
+        .select({
+          enabled: countExpr,
+          pgr: sql<number>`(count(*) filter (where ${companyModules.module} = 'pgr'))::int`,
+        })
+        .from(companyModules)
+        .where(and(eq(companyModules.orgId, orgId), eq(companyModules.enabled, true)));
+      return { enabledServices: row?.enabled ?? 0, pgrEnabledCompanies: row?.pgr ?? 0 };
+    });
+    const modules = await readFactGroup(t, "modules", async (sp) => {
+      const [catalog, orders] = await Promise.all([
+        sp.select({ n: countExpr }).from(epiCatalog).where(eq(epiCatalog.orgId, orgId)),
+        sp
+          .select({ n: countExpr })
+          .from(serviceOrders)
+          .where(eq(serviceOrders.orgId, orgId)),
+      ]);
+      return { epiCatalogItems: count(catalog), serviceOrders: count(orders) };
+    });
+    const documents = await readFactGroup(t, "documents", async (sp) => {
+      const [published, pcmso] = await Promise.all([
+        sp.select({ n: countExpr }).from(pgr).where(publishedPgrWhere(orgId)),
+        sp
+          .select({ n: countExpr })
+          .from(pcmsoSignedDocuments)
+          .where(currentSignedPcmsoWhere(sp, orgId)),
+      ]);
+      return { publishedPgrs: count(published), currentSignedPcmsos: count(pcmso) };
+    });
+    const team = await readFactGroup(t, "team", async (sp) => {
+      const rows = await sp
+        .select({ n: countExpr })
+        .from(orgMemberships)
+        .where(eq(orgMemberships.orgId, orgId));
+      return { members: count(rows) };
+    });
+    const access = memberUserId
+      ? await readFactGroup(t, "access", async (sp) =>
+          sp
+            .selectDistinct({ area: memberAccessScopes.area })
+            .from(memberAccessScopes)
+            .where(
+              and(
+                eq(memberAccessScopes.orgId, orgId),
+                eq(memberAccessScopes.userId, memberUserId),
+              ),
+            ),
+        )
+      : null;
+
+    if (!registry.ok) failed.push("registry");
+    if (!services.ok) failed.push("services");
+    if (!modules.ok) failed.push("modules");
+    if (!documents.ok) failed.push("documents");
+    if (!team.ok) failed.push("team");
+    if (access && !access.ok) failed.push("access");
+
+    return {
+      counts: {
+        ...(registry.ok ? registry.value : {}),
+        ...(services.ok ? services.value : {}),
+        ...(modules.ok ? modules.value : {}),
+        ...(documents.ok ? documents.value : {}),
+        ...(team.ok ? team.value : {}),
+      },
+      failed,
+      scopeAreas: access?.ok ? access.value.map((row) => row.area) : null,
+    };
+  });
+}
+
+/** Quem pede o dashboard e como planejar as Pendências (o plano vem do núcleo, por papel/área). */
+export type DashboardViewer = {
+  /** Usuário da sessão (as Pendências "minhas" e o escopo do colaborador). */
+  userId: string;
+  /** O MESMO plano da tela Pendências (`planPendingFor`), lido nesta transação. */
+  planPending: (reader: PendingReader) => Promise<PendingPlan>;
+};
+
+/**
+ * Read-model do dashboard: agregações escopadas ao tenant (todas as queries filtram `org_id`
+ * explicitamente, além do backstop RLS via `withOrg`, que também leva o ator: as policies
+ * `*_actor_scope` valem e o colaborador só conta o que vê).
+ *
+ * §17 — as pendências NÃO têm regra própria: vêm dos provedores da tela Pendências, com o mesmo
+ * plano (papel e área) e as mesmas consultas, num único comando (`countMany`) dentro desta mesma
+ * transação. Assim o card e a tela mostram o mesmo número para a mesma sessão. Os KPIs núcleo são
+ * os mesmos fatos `registry` da Trilha (`computeCoreKpis`).
+ */
+export async function getDashboardSummary(
+  orgId: string,
+  viewer: DashboardViewer,
+): Promise<DashboardSummary> {
+  return withOrg(orgId, async (tx) => {
     const kpis = await computeCoreKpis(tx as Tx, orgId);
 
     const employeeStatusRows = await tx
@@ -149,78 +285,19 @@ export async function getDashboardSummary(orgId: string): Promise<DashboardSumma
     const archivedAcc = accMap.get("cancelled") ?? 0;
     const totalAcc = openAcc + analysisAcc + resolvedAcc + archivedAcc;
 
-    const [{ n: pgrsExpired }] = await tx
-      .select({ n: countExpr })
-      .from(pgr)
-      .where(and(eq(pgr.orgId, orgId), lt(pgr.validUntil, today)));
+    // §17: o mesmo leitor e o mesmo plano das Pendências, nesta transação.
+    const reader = pendingReaderTx(tx as Tx, orgId, viewer.userId);
+    const plan = await viewer.planPending(reader);
+    const keys = dashboardPendingKeys(plan);
+    const counts = await reader.countMany(keys);
 
-    const [{ n: controlsOverdue }] = await tx
-      .select({ n: countExpr })
-      .from(controlMeasures)
-      .where(
-        and(
-          eq(controlMeasures.orgId, orgId),
-          eq(controlMeasures.applicable, true),
-          lt(controlMeasures.actionDeadline, today),
-        ),
-      );
-
-    const [{ n: episLowStock }] = await tx
-      .select({ n: countExpr })
-      .from(epiStock)
-      .where(and(eq(epiStock.orgId, orgId), lt(epiStock.balance, epiStock.minQuantity)));
-
-    const [{ n: episPendingReturn }] = await tx
-      .select({ n: countExpr })
-      .from(epiDeliveryItems)
-      .innerJoin(
-        epiDeliveries,
-        and(
-          eq(epiDeliveries.id, epiDeliveryItems.deliveryId),
-          eq(epiDeliveries.orgId, orgId),
-        ),
-      )
-      .where(
-        and(
-          eq(epiDeliveryItems.orgId, orgId),
-          isNull(epiDeliveryItems.returnedAt),
-          ne(epiDeliveries.signatureStatus, "pending"),
-        ),
-      );
-
-    // CA de EPI vencido/a vencer (#34, espelha getTrainingDueSummary): só itens
-    // com saldo em uso (`balance > 0`, mesma lógica de `episLowStock`); sem
-    // validade cadastrada (`caValidUntil` nulo) não entra em nenhuma contagem.
-    const [{ n: episCaExpired }] = await tx
-      .select({ n: countExpr })
-      .from(epiStock)
-      .innerJoin(
-        epiCatalog,
-        and(eq(epiCatalog.id, epiStock.catalogId), eq(epiCatalog.orgId, orgId)),
-      )
-      .where(
-        and(
-          eq(epiStock.orgId, orgId),
-          gt(epiStock.balance, 0),
-          lt(epiCatalog.caValidUntil, today),
-        ),
-      );
-
-    const [{ n: episCaDueSoon }] = await tx
-      .select({ n: countExpr })
-      .from(epiStock)
-      .innerJoin(
-        epiCatalog,
-        and(eq(epiCatalog.id, epiStock.catalogId), eq(epiCatalog.orgId, orgId)),
-      )
-      .where(
-        and(
-          eq(epiStock.orgId, orgId),
-          gt(epiStock.balance, 0),
-          gte(epiCatalog.caValidUntil, today),
-          lte(epiCatalog.caValidUntil, addDaysIso(today, EPI_CA_DUE_WINDOW_DAYS)),
-        ),
-      );
+    // EPI a devolver NÃO é provedor das Pendências de propósito (revisão P9 · P2-1: EPI
+    // entregue e não devolvido é EPI em uso, sem prazo). A fonte é a da tela de destino do card,
+    // `/epi-returns` (`countPendingReturnsTx`, com join em `employees` → RLS de ator), contada
+    // só para quem vê a Segurança (mesmo gate de `epi_low_stock`).
+    const episPendingReturn = keys.includes("epi_low_stock")
+      ? await countPendingReturnsTx(tx as Tx, orgId)
+      : null;
 
     return {
       kpis,
@@ -230,14 +307,8 @@ export async function getDashboardSummary(orgId: string): Promise<DashboardSumma
       },
       risksByAgentType: fillRisksByAgentType(risksByAgent),
       actionPlansByLevel: fillActionPlansByLevel(plansByLevel),
-      pending: {
-        pgrsExpired,
-        controlsOverdue,
-        episLowStock,
-        episPendingReturn,
-        episCaExpired,
-        episCaDueSoon,
-      },
+      pending: dashboardPendingFrom(counts, episPendingReturn),
+      pendingUnverified: dashboardPendingUnverified(plan),
       serviceOrdersSummary: {
         signed: signedSO,
         pending: pendingSO,
@@ -253,16 +324,4 @@ export async function getDashboardSummary(orgId: string): Promise<DashboardSumma
       },
     };
   });
-
-  // Vencimentos de treinamento reutilizam a lógica de janela já existente.
-  const training = await getTrainingDueSummary(orgId);
-
-  return {
-    ...summary,
-    pending: {
-      ...summary.pending,
-      trainingsExpired: training.expired,
-      trainingsDueSoon: training.dueSoon,
-    },
-  };
 }

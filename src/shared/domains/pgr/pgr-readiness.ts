@@ -5,7 +5,7 @@ import { isValidCnpj } from "./cnpj";
 import { isNr09EligibleAgent } from "./nr09";
 import { unitCatalogNotice } from "./risk-agent-catalog";
 
-function unitNotices(data: PgrConsolidated) {
+function unitNotices(data: PgrConsolidated, docsBack: string) {
   return data.ges.flatMap((group) =>
     group.risks.flatMap((risk) =>
       [...new Set([risk.measurementUnit, risk.assessment?.measuredUnit ?? null])]
@@ -16,7 +16,7 @@ function unitNotices(data: PgrConsolidated) {
         .map((notice) => ({
           notice,
           context: `${group.name} — ${risk.description}`,
-          href: `/risks/${risk.id}/edit`,
+          href: `/risks/${risk.id}/edit?returnTo=${docsBack}`,
         })),
     ),
   );
@@ -33,6 +33,8 @@ export function checkPgrReadiness(
   data: PgrConsolidated,
   extras: PgrDocxExtras,
   bands: ClassificationBand[],
+  /** Empresa do PGR, para levar as pendências de cadastro da empresa ao cadastro dela. */
+  links: { companyId?: string | null } = {},
 ) {
   const issues: PgrReadinessIssue[] = [];
   const add = (
@@ -42,11 +44,21 @@ export function checkPgrReadiness(
     href: string,
     severity: "blocking" | "warning" = "blocking",
   ) => issues.push({ code, message, context, href, severity });
-  const main = `/pgr/${data.pgr.id}`;
+  // Cada pendência leva à aba do editor (`?tab=`) ou ao cadastro onde o dado é corrigido
+  // (revisão P2-2/P2-3). Os dados da empresa (razão social, CNPJ) ficam na etapa 1
+  // (Identificação, "Empresa & obra"), mas só se corrigem no cadastro da empresa: o link abre a
+  // edição dela e volta à Identificação deste PGR (`returnTo`, validado por `safeReturnTo`).
+  const main = `/pgr/${data.pgr.id}?tab=basic`;
+  const gesTab = `/pgr/${data.pgr.id}?tab=ges`;
+  const companyEdit = links.companyId
+    ? `/companies/${links.companyId}/edit?returnTo=${encodeURIComponent(main)}`
+    : main;
+  const machinesHref = links.companyId ? `/companies/${links.companyId}/machines` : main;
+  const docsBack = encodeURIComponent(`/pgr/${data.pgr.id}?tab=documents`);
   if (!data.pgr.companyName.trim())
-    add("company_name", "Informe a razão social.", "Empresa", main);
+    add("company_name", "Informe a razão social.", "Empresa", companyEdit);
   if (!data.pgr.company?.cnpj || !isValidCnpj(data.pgr.company.cnpj))
-    add("company_cnpj", "Confira o CNPJ da empresa.", "Empresa", main);
+    add("company_cnpj", "Confira o CNPJ da empresa.", "Empresa", companyEdit);
   if (!data.pgr.responsible?.trim())
     add("responsible", "Informe o responsável pelo documento.", "Identificação", main);
   if (
@@ -69,10 +81,10 @@ export function checkPgrReadiness(
   else if (data.pgr.validUntil < data.pgr.issuedAt)
     add("validity_order", "A vigência termina antes de começar.", "Identificação", main);
   if (!data.ges.length)
-    add("no_ges", "Vincule os ambientes/GES ao documento.", "Inventário", main);
+    add("no_ges", "Vincule os ambientes/GES ao documento.", "Inventário", gesTab);
   for (const group of data.ges) {
     const extra = extras.ges[group.id];
-    const href = `/ges/${group.id}/edit`;
+    const href = `/ges/${group.id}/edit?returnTo=${docsBack}`;
     if (!extra?.processDescription?.trim())
       add(
         "process_description",
@@ -91,7 +103,7 @@ export function checkPgrReadiness(
         "warning",
       );
     for (const risk of group.risks) {
-      const rHref = `/risks/${risk.id}/edit`;
+      const rHref = `/risks/${risk.id}/edit?returnTo=${docsBack}`;
       const context = `${group.name} — ${risk.description}`;
       if (!risk.hazard?.trim() || !risk.sources?.trim() || !risk.possibleInjuries?.trim())
         add(
@@ -155,10 +167,10 @@ export function checkPgrReadiness(
         "machine_safety_missing",
         "Informações de segurança ainda não foram registradas.",
         machine.catalogName,
-        main,
+        machinesHref,
         "warning",
       );
-  for (const { notice, context, href } of unitNotices(data))
+  for (const { notice, context, href } of unitNotices(data, docsBack))
     add("unit_outside_catalog", notice, context, href, "warning");
   return {
     ready: !issues.some((i) => i.severity === "blocking"),
@@ -169,3 +181,8 @@ export function checkPgrReadiness(
       "Conferência de preenchimento e consistência. Não substitui parecer técnico, assinatura ou verificação de conformidade.",
   };
 }
+
+/** Resultado da conferência como a Server Action e a REST devolvem (com a versão conferida). */
+export type PgrReadinessReport = ReturnType<typeof checkPgrReadiness> & {
+  sourceSha256: string;
+};

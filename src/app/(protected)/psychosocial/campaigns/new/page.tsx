@@ -5,6 +5,7 @@ import { listCampaignOptionsAction } from "@/shared/server/actions/psychosocial/
 
 import { PageHeader } from "../../../_ui/list";
 import { CampaignForm } from "../_components/campaign-form";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function NovaCampanhaPage() {
         title="Nova campanha psicossocial"
         description="Aba Informações — depois monte o questionário na aba Perguntas."
       />
+      <OptionsLoadError results={[["as empresas", optionsResult]]} />
       <CampaignForm companies={companies} initialWorkUnits={[]} />
       <Link
         href="/psychosocial/campaigns"

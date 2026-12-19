@@ -5,11 +5,21 @@ import { restHandler, pageParamsFrom } from "@/shared/api/rest";
 import { employeeInputSchema } from "@/shared/domains/pgr/employees";
 import * as repo from "@/shared/db/repositories/employees";
 import { companyModuleSchema } from "@/shared/domains/platform/company-modules";
+import { employeeOptionsQuerySchema } from "@/shared/domains/platform/select-options";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export function GET(req: NextRequest) {
+  // F8 · P11: com `?q=` (mesmo vazio) a listagem responde no modo seletor, com o
+  // repositório e o schema da Action `searchEmployeeOptionsAction` (até 20 opções + `hasMore`).
+  if (req.nextUrl.searchParams.has("q"))
+    return restHandler(req, ({ tenantId }) =>
+      repo.searchEmployeeOptions(
+        tenantId,
+        employeeOptionsQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams)),
+      ),
+    );
   return restHandler(req, ({ tenantId }) => {
     const sp = req.nextUrl.searchParams;
     return repo.listEmployees(tenantId, {

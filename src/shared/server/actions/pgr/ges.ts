@@ -16,10 +16,32 @@ import {
   type JobRoleOption,
 } from "@/shared/domains/pgr/ges";
 import * as gesRepo from "@/shared/db/repositories/ges";
+import {
+  gesOptionsQuerySchema,
+  type GesOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import * as linkRepo from "@/shared/db/repositories/ges-job-roles";
+import * as gesRisksRepo from "@/shared/db/repositories/ges-risks";
+import type { GesRiskItem } from "@/shared/domains/pgr/ges-risks";
+import type { PageParams, Paginated } from "@/shared/pagination";
 import type { Ges } from "@/shared/db/schema/ges";
 
 const BASE_PATH = "/ges";
+
+function revalidateGesLinks(gesId: string): void {
+  revalidatePath(`${BASE_PATH}/${gesId}/edit`);
+  revalidatePath(BASE_PATH);
+}
+
+export async function listGesRisksAction(
+  gesId: string,
+  params: PageParams = {},
+): Promise<ActionResult<Paginated<GesRiskItem>>> {
+  return officeAction("pgr.ges.risks", ({ tenantId }) =>
+    gesRisksRepo.listGesRisks(tenantId, gesId, params),
+  );
+}
 
 export async function listGesAction(
   params: gesRepo.ListGesParams = {},
@@ -33,6 +55,18 @@ export async function listGesAction(
 export async function listGesOptionsAction(): Promise<ActionResult<gesRepo.GesOption[]>> {
   return officeAction("pgr.ges.options", ({ tenantId }) =>
     gesRepo.listGesOptions(tenantId),
+  );
+}
+
+/**
+ * Seletor com busca (F8 · P11): GES pelo nome, opcionalmente só da empresa/unidade. Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchGesOptionsAction(
+  input: GesOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("pgr.ges.search_options", ({ tenantId }) =>
+    gesRepo.searchGesOptions(tenantId, gesOptionsQuerySchema.parse(input)),
   );
 }
 
@@ -93,7 +127,7 @@ export async function deleteGesAction(id: string): Promise<ActionResult<{ id: st
 
 export async function getGesDependentsAction(
   id: string,
-): Promise<ActionResult<{ jobRoleLinks: number; employees: number }>> {
+): Promise<ActionResult<Awaited<ReturnType<typeof gesRepo.countGesDependents>>>> {
   return officeAction("pgr.ges.dependents", ({ tenantId }) =>
     gesRepo.countGesDependents(tenantId, id),
   );
@@ -123,7 +157,7 @@ export async function addGesJobRoleAction(
     async ({ tenantId }) => {
       const data = gesJobRoleInputSchema.parse(input);
       await linkRepo.createGesJobRole(tenantId, data);
-      revalidatePath(`${BASE_PATH}/${data.gesId}`);
+      revalidateGesLinks(data.gesId);
       return { gesId: data.gesId };
     },
     { audit: true },
@@ -141,7 +175,7 @@ export async function updateGesJobRoleAction(
       const data = gesJobRoleUpdateSchema.parse(input);
       const row = await linkRepo.updateGesJobRole(tenantId, id, data);
       if (!row) throw new NotFoundError();
-      revalidatePath(`${BASE_PATH}/${gesId}`);
+      revalidateGesLinks(gesId);
       return { id };
     },
     { audit: true },
@@ -157,7 +191,7 @@ export async function removeGesJobRoleAction(
     async ({ tenantId }) => {
       const deleted = await linkRepo.deleteGesJobRole(tenantId, id);
       if (!deleted) throw new NotFoundError();
-      revalidatePath(`${BASE_PATH}/${gesId}`);
+      revalidateGesLinks(gesId);
       return { id };
     },
     { audit: true },

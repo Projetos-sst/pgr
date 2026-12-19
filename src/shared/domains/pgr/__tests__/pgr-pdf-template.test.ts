@@ -506,7 +506,7 @@ describe("PDF do PGR — estrutura de seções (#47)", () => {
       baseOptions,
     );
     expect(html).toContain("NHO-08");
-    expect(html).toContain("3.2 mg/m³");
+    expect(html).toContain("3,2 mg/m³");
     expect(html).toContain("Acima do limite de tolerância");
     expect(html).toContain("1 risco(s) deste GES não são objeto da NR-09");
   });
@@ -625,7 +625,7 @@ describe("PDF do PGR — estrutura de seções (#47)", () => {
       baseOptions,
     );
     expect(html).toContain("eSocial 02.01.014");
-    expect(html).toContain("1.5 mg/m³");
+    expect(html).toContain("1,5 mg/m³");
     expect(html).toContain("Respirador PFF2 (CA 12345)");
     expect(html).toContain("Coberto");
   });

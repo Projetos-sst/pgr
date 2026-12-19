@@ -21,6 +21,7 @@ import {
   updateControlMeasureAction,
   deleteControlMeasureAction,
 } from "@/shared/server/actions/pgr/control-measures";
+import { getActionPlanById } from "@/shared/db/repositories/action-plans";
 import { createControlMeasure } from "@/shared/db/repositories/control-measures";
 import type {
   ControlLevel,
@@ -125,13 +126,57 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
     }
   });
 
-  it("create de nível já existente no risco → DUPLICATE (UNIQUE)", async () => {
+  it("create de nível já existente no risco cria a segunda medida (regressão #223)", async () => {
     // controlMeasureA já é elimination@riskA.
     const result = await createControlMeasureAction(
       PGR_IDS.riskA,
       createInput({ controlLevel: "elimination" }),
     );
-    expect(!result.ok && result.error.code).toBe("DUPLICATE");
+    expect(result.ok).toBe(true);
+    const list = await listControlMeasuresAction(PGR_IDS.riskA, {});
+    expect(list.ok && list.data.total).toBe(2);
+    expect(
+      list.ok && list.data.rows.filter((row) => row.controlLevel === "elimination"),
+    ).toHaveLength(2);
+  });
+
+  it("lista repete a mesma ordem (nível, criação, id) com várias medidas no nível", async () => {
+    for (let index = 0; index < 3; index += 1) {
+      const created = await createControlMeasureAction(
+        PGR_IDS.riskA,
+        createInput({ controlLevel: "ppe" }),
+      );
+      expect(created.ok).toBe(true);
+    }
+    const first = await listControlMeasuresAction(PGR_IDS.riskA, {});
+    const second = await listControlMeasuresAction(PGR_IDS.riskA, {});
+    expect(first.ok && second.ok).toBe(true);
+    if (!first.ok || !second.ok) return;
+    expect(first.data.rows.map((row) => row.controlLevel)).toEqual([
+      "elimination",
+      "ppe",
+      "ppe",
+      "ppe",
+    ]);
+    expect(second.data.rows.map((row) => row.id)).toEqual(
+      first.data.rows.map((row) => row.id),
+    );
+  });
+
+  it("migration: sem a unique por nível e com o índice por risk_id", async () => {
+    const constraints = await admin<{ conname: string }[]>`
+      select conname from pg_constraint where conname = 'uq_control_measures_org_risk_level'
+    `;
+    expect(constraints).toHaveLength(0);
+    const indexes = await admin<{ indexname: string }[]>`
+      select indexname from pg_indexes
+      where schemaname = 'public' and indexname = 'idx_control_measures_risk_id'
+    `;
+    expect(indexes).toHaveLength(1);
+    const seeded = await admin<{ id: string }[]>`
+      select id from public.control_measures where id = ${PGR_IDS.controlMeasureA}
+    `;
+    expect(seeded).toHaveLength(1);
   });
 
   it("update de corpo completo (não altera control_level; imutável)", async () => {
@@ -255,6 +300,52 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
       expect(plans[0].when).toBe("2026-10-01");
     });
 
+    it("a2. duas medidas aplicáveis no mesmo nível geram um plano cada; a não aplicável nenhum", async () => {
+      const ids: string[] = [];
+      for (const [actionWhat, applicable] of [
+        ["Barreira acústica", true],
+        ["Enclausuramento", true],
+        ["Cabine fechada", false],
+      ] as const) {
+        const created = await createControlMeasureAction(
+          PGR_IDS.riskA,
+          createInput({
+            controlLevel: "collective_protection",
+            applicable,
+            ...(applicable ? { actionWhat, actionHow: "Execução" } : {}),
+          }),
+        );
+        if (!created.ok) throw new Error("setup falhou");
+        ids.push(created.data.id);
+      }
+
+      const plans = await admin<{ id: string; origin_id: string; what: string }[]>`
+        select id, origin_id, what from public.action_plans
+        where org_id = 'org_a' and origin_type = 'control_measure' and origin_id in ${admin(ids)}
+        order by what
+      `;
+      expect(plans.map((plan) => plan.what)).toEqual([
+        "Barreira acústica",
+        "Enclausuramento",
+      ]);
+      expect(new Set(plans.map((plan) => plan.origin_id)).size).toBe(2);
+      expect(plans.some((plan) => plan.origin_id === ids[2])).toBe(false);
+
+      const titles = await Promise.all(
+        plans.map(
+          async (plan) => (await getActionPlanById("org_a", plan.id))?.origin.title,
+        ),
+      );
+      expect(titles).toEqual([
+        expect.stringContaining(
+          "Controles de Engenharia (Proteção Coletiva): Barreira acústica)",
+        ),
+        expect.stringContaining(
+          "Controles de Engenharia (Proteção Coletiva): Enclausuramento)",
+        ),
+      ]);
+    });
+
     it("b. atualizar a mesma medida atualiza o MESMO plano (não duplica)", async () => {
       const created = await createControlMeasureAction(
         PGR_IDS.riskA,
@@ -332,6 +423,28 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
         where org_id = 'org_a' and origin_type = 'control_measure' and origin_id = ${row.id}
       `;
       expect(plans).toHaveLength(0);
+    });
+
+    it("e. o porquê do plano vem do Por quê da medida, antes da justificativa", async () => {
+      const created = await createControlMeasureAction(
+        PGR_IDS.riskA,
+        createInput({
+          controlLevel: "administrative",
+          applicable: true,
+          actionWhat: "Treinar equipe",
+          actionHow: "Curso NR-01",
+          actionWhy: "Reduzir a exposição ao ruído",
+          justification: "Justificativa técnica",
+        }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+
+      const [plan] = await admin<{ why: string }[]>`
+        select why from public.action_plans
+        where org_id = 'org_a' and origin_type = 'control_measure' and origin_id = ${created.data.id}
+      `;
+      expect(plan.why).toBe("Reduzir a exposição ao ruído");
     });
   });
 });

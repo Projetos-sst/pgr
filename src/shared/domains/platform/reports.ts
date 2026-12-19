@@ -1,4 +1,7 @@
-import type { EventListItem } from "@/shared/domains/esocial/events";
+import {
+  esocialEventStatusView,
+  type EventListItem,
+} from "@/shared/domains/esocial/events";
 
 import type { DashboardSummary } from "./dashboard";
 import { ONBOARDING_STEPS } from "./onboarding";
@@ -55,9 +58,11 @@ export function buildOrgSummaryHtml(
 ): string {
   const k = summary.kpis;
   const p = summary.pending;
-  const rows = (items: { label: string; count: number }[]) =>
+  // §17: pendência fora do acesso da sessão (ou não verificada) é `null` → "—", nunca 0. Se
+  // não foi verificada (`pendingUnverified`), o relatório diz por quê.
+  const rows = (items: { label: string; count: number | null }[]) =>
     items
-      .map((i) => `<tr><td>${escapeHtml(i.label)}</td><td>${i.count}</td></tr>`)
+      .map((i) => `<tr><td>${escapeHtml(i.label)}</td><td>${i.count ?? "—"}</td></tr>`)
       .join("");
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
@@ -79,7 +84,12 @@ td{border-bottom:1px solid #ddd;padding:6px 4px}
     { label: "Riscos", count: k.risks },
     { label: "PGRs", count: k.pgrs },
   ])}</table>
-<h2>Pendências</h2>
+<h2>Pendências</h2>${
+    summary.pendingUnverified
+      ? `
+<p class="meta">Algumas pendências não puderam ser verificadas na geração deste relatório (as áreas de acesso não foram lidas); por isso aparecem como "—". Isso não significa que não há pendências.</p>`
+      : ""
+  }
 <table>${rows([
     { label: "PGRs vencidos", count: p.pgrsExpired },
     { label: "Controles em atraso", count: p.controlsOverdue },
@@ -116,7 +126,10 @@ export function buildEsocialEventsHtml(
   events: EventListItem[],
   generatedAt: string,
 ): string {
-  const summary = countBy(events.map((e) => e.statusLabel));
+  // Rótulo honesto (revisão F12R): o PDF vai ao cliente; nunca "Aceito"/"Enviado" sem
+  // transmissão. Derivado de status + protocolo, sem confiar no `statusLabel` recebido.
+  const labelOf = (e: EventListItem) => esocialEventStatusView(e).label;
+  const summary = countBy(events.map(labelOf));
   const summaryRows = summary
     .map((s) => `<tr><td>${escapeHtml(s.label)}</td><td>${s.count}</td></tr>`)
     .join("");
@@ -124,7 +137,7 @@ export function buildEsocialEventsHtml(
     .map(
       (e) => `<tr>
         <td>${escapeHtml(e.eventTypeLabel)}</td>
-        <td>${escapeHtml(e.statusLabel)}</td>
+        <td>${escapeHtml(labelOf(e))}</td>
         <td>${e.referenceId ? escapeHtml(e.referenceId) : "—"}</td>
         <td>${e.batchId ? escapeHtml(e.batchId) : "—"}</td>
         <td>${escapeHtml(e.createdAt.slice(0, 10))}</td>

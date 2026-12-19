@@ -20,7 +20,8 @@ import {
   ToolbarButton,
   ToolbarSearch,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { CategoryIcon } from "./_components/category-icon";
 import { DeleteCategory } from "./_components/delete-category";
 
@@ -96,7 +97,17 @@ export default async function CategoriesPage({
           <ToolbarButton href="/categories/new">Nova Categoria</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as categorias"
+              description="A leitura falhou; isso não quer dizer que não haja categorias cadastradas."
+              code={result.error.code}
+              retryHref={hrefWithParams("/categories", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               isFlat
@@ -104,6 +115,9 @@ export default async function CategoriesPage({
                 sp.search || type
                   ? "Nenhuma categoria encontrada para a busca."
                   : "Nenhuma categoria cadastrada."
+              }
+              action={
+                <EmptyStateLink href="/categories/new">Nova Categoria</EmptyStateLink>
               }
             />
           </div>

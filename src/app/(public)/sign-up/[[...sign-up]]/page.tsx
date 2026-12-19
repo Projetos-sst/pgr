@@ -26,8 +26,11 @@ export default async function SignUpPage({
       `/sign-out?redirect_url=/sign-up?__clerk_ticket=${encodeURIComponent(ticket)}`,
     );
   }
+  // Mesmo destino do fim do cadastro (`forceRedirectUrl` abaixo): `/welcome`, que serve a
+  // todos os papéis e traz a Trilha para quem pode abri-la (F8 · G-04). `/dashboard` é
+  // só para staff e daria 403 ao papel `client`.
   if (session?.isAuthenticated && !ticket) {
-    redirect("/dashboard");
+    redirect("/welcome");
   }
 
   // Cadastro aberto (Modelo B / spec 005): qualquer visitante pode criar conta —

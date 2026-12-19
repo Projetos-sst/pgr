@@ -16,8 +16,16 @@ import { stableStringify } from "./pcmso-composition";
  * - período anual contado a partir do último relatório (7.6.2), não do ano civil;
  * - simplificação do 7.6.6 só para quem se enquadra; a dispensa do 7.7.4 nunca é presumida;
  * - a discussão das variações (alínea f) é texto do médico coordenador, nunca gerado.
+ *
+ * Versões do conteúdo: v1 (NOB-154) alínea c sempre "insufficient"; v2 (NOB-154 fix): alínea c
+ * "partial", por procedimento, a partir da interpretação registrada pelo médico
+ * (`health_exam_procedures.result_interpretation`); v3 (NOB-110, revisão integrada A4): supressão
+ * complementar na alínea c (célula "*"), para nenhuma célula suprimida ser deduzida por subtração;
+ * v4 (NOB-110, auditoria C-06): a supressão complementar não depende mais dos valores (em vez de
+ * escolher a menor célula publicada, que revelava a ordem entre elas, suprime sempre o mesmo
+ * conjunto: alterados e normais juntos). Relatórios v1, v2 e v3 arquivados não mudam.
  */
-export const ANALYTICAL_REPORT_SCHEMA_VERSION = 1;
+export const ANALYTICAL_REPORT_SCHEMA_VERSION = 4;
 export const ANALYTICAL_REPORT_NOTICE =
   "PRÉVIA — relatório sem assinatura do médico responsável pelo PCMSO e sem validade legal (MED-12).";
 
@@ -154,7 +162,21 @@ export function countClinicalExams(rows: ClinicalExamRow[]) {
   };
 }
 
-export type ProcedureRow = { procedureCode: string; otherDescription: string | null };
+export type ProcedureRow = {
+  procedureCode: string;
+  otherDescription: string | null;
+  /** v2: situação e interpretação do resultado (ausentes = sem interpretação registrada). */
+  resultStatus?: "available" | "pending" | null;
+  resultInterpretation?: "normal" | "altered" | null;
+};
+
+const procedureKey = (row: ProcedureRow) => {
+  const description = procedureLabel(row.procedureCode, row.otherDescription);
+  return {
+    key: `${row.procedureCode}\u0000${description.toLocaleLowerCase("pt-BR")}`,
+    description,
+  };
+};
 
 export function countProcedures(rows: ProcedureRow[]) {
   const byKey = new Map<
@@ -162,8 +184,7 @@ export function countProcedures(rows: ProcedureRow[]) {
     { procedureCode: string; description: string; count: number }
   >();
   for (const row of rows) {
-    const description = procedureLabel(row.procedureCode, row.otherDescription);
-    const key = `${row.procedureCode}\u0000${description.toLocaleLowerCase("pt-BR")}`;
+    const { key, description } = procedureKey(row);
     const entry = byKey.get(key) ?? {
       procedureCode: row.procedureCode,
       description,
@@ -180,6 +201,150 @@ export function countProcedures(rows: ProcedureRow[]) {
         a.description.localeCompare(b.description, "pt-BR"),
     ),
   };
+}
+
+/**
+ * Alínea c (NR-7 7.6.2 c), por procedimento: resultados alterados e normais pela interpretação que
+ * o médico registrou; resultado disponível sem interpretação e resultado pendente ficam à parte,
+ * nunca contados como normais nem como alterados. Só agregado por procedimento (sem trabalhador).
+ */
+export function countProcedureResults(rows: ProcedureRow[]) {
+  const byKey = new Map<
+    string,
+    {
+      procedureCode: string;
+      description: string;
+      performed: number;
+      altered: number;
+      normal: number;
+      withoutInterpretation: number;
+      resultPending: number;
+    }
+  >();
+  for (const row of rows) {
+    const { key, description } = procedureKey(row);
+    const entry = byKey.get(key) ?? {
+      procedureCode: row.procedureCode,
+      description,
+      performed: 0,
+      altered: 0,
+      normal: 0,
+      withoutInterpretation: 0,
+      resultPending: 0,
+    };
+    entry.performed += 1;
+    if (row.resultStatus === "pending") entry.resultPending += 1;
+    else if (row.resultInterpretation === "altered") entry.altered += 1;
+    else if (row.resultInterpretation === "normal") entry.normal += 1;
+    else entry.withoutInterpretation += 1;
+    byKey.set(key, entry);
+  }
+  const byProcedure = [...byKey.values()].sort(
+    (a, b) =>
+      a.procedureCode.localeCompare(b.procedureCode) ||
+      a.description.localeCompare(b.description, "pt-BR"),
+  );
+  const sum = (k: ResultKey) => byProcedure.reduce((total, p) => total + p[k], 0);
+  const totals = {
+    performed: byProcedure.reduce((total, p) => total + p.performed, 0),
+    altered: sum("altered"),
+    normal: sum("normal"),
+    withoutInterpretation: sum("withoutInterpretation"),
+    resultPending: sum("resultPending"),
+  };
+  const [totalRow, ...procedureCells] = protectResultTable([totals, ...byProcedure]);
+  return {
+    ...totalRow,
+    byProcedure: byProcedure.map((p, i) => ({ ...p, ...procedureCells[i] })),
+  };
+}
+
+const RESULT_KEYS = [
+  "altered",
+  "normal",
+  "withoutInterpretation",
+  "resultPending",
+] as const;
+type ResultKey = (typeof RESULT_KEYS)[number];
+type ResultCounts = { performed: number } & Record<ResultKey, number>;
+export type ResultCell = number | typeof SMALL_CELL | typeof SUPPRESSED_CELL;
+
+/**
+ * Supressão da alínea c (NOB-110, revisão integrada A4; auditoria C-06). A linha 0 é a dos totais e
+ * as demais, uma por procedimento; os realizados de cada linha são públicos (alínea b) e as quatro
+ * células somam os realizados.
+ * - Procedimento com menos de 3 realizados: as quatro células "<3" (0 a 2).
+ * - Procedimento com 3 ou mais realizados e alterado OU normal de 1 a 2: alterados e normais saem
+ *   os dois "*" (qualquer valor), sempre esse mesmo conjunto. A escolha não depende dos valores: a
+ *   regra antiga (a menor célula publicada vira "*") revelava, pela posição do "*", a ordem entre
+ *   as células e, com ela, o valor suprimido (C-06: 10 realizados, 2 alterados, 4 normais, 4 sem
+ *   interpretação → "<3", "*", 4, 0 só sai com alterados = 2). Com os dois "*", quem conhece a
+ *   regra sabe só que a soma deles é a dos realizados menos as publicadas e que um deles fica entre
+ *   1 e 2: sempre há mais de uma combinação.
+ * - Totais: coluna com alguma célula suprimida nos procedimentos sai "*" (ou "<3" com menos de 3
+ *   realizados no total), para a soma da coluna não reabrir as linhas.
+ * Nenhuma célula suprimida é deduzida por quem conhece o algoritmo (verificado por força bruta nos
+ * testes, agrupando as entradas possíveis pela saída publicada).
+ */
+export function protectResultTable(
+  rows: readonly ResultCounts[],
+): Record<ResultKey, ResultCell>[] {
+  type Mark = "none" | "small" | "secondary";
+  const protectRow = (row: ResultCounts): Mark[] => {
+    if (row.performed === 0) return RESULT_KEYS.map(() => "none");
+    if (row.performed < 3) return RESULT_KEYS.map(() => "small");
+    const small = (k: ResultKey) =>
+      suppressSmallCell(row[k], row.performed) === SMALL_CELL;
+    if (small("altered") || small("normal"))
+      return RESULT_KEYS.map((k) =>
+        k === "altered" || k === "normal" ? "secondary" : "none",
+      );
+    return RESULT_KEYS.map(() => "none");
+  };
+  const cell = (row: ResultCounts, marks: Mark[]) =>
+    Object.fromEntries(
+      RESULT_KEYS.map((k, c) => [
+        k,
+        marks[c] === "none"
+          ? row[k]
+          : marks[c] === "small"
+            ? SMALL_CELL
+            : SUPPRESSED_CELL,
+      ]),
+    ) as Record<ResultKey, ResultCell>;
+  const [total, ...procedures] = rows;
+  const procedureMarks = procedures.map(protectRow);
+  const totalMarks: Mark[] = RESULT_KEYS.map((_, c) =>
+    procedureMarks.some((m) => m[c] !== "none")
+      ? total.performed < 3
+        ? "small"
+        : "secondary"
+      : "none",
+  );
+  return [
+    cell(total, totalMarks),
+    ...procedures.map((row, i) => cell(row, procedureMarks[i])),
+  ];
+}
+
+/**
+ * Supressão de célula pequena na alínea c (decisão de produto, não exigência da NR-7: LGPD e
+ * ANAMT-RQ-18): resultado alterado ou normal de 1 a 2 sai como "<3", para não identificar o
+ * trabalhador em grupo pequeno; zero fica 0. Procedimento com menos de 3 realizados no período tem
+ * alterados e normais sempre "<3" (inclusive zero), porque o total já identificaria a pessoa.
+ */
+export const SMALL_CELL = "<3" as const;
+/** Supressão complementar (A4): a célula sai "*" para a suprimida não ser deduzida por subtração. */
+export const SUPPRESSED_CELL = "*" as const;
+export const SMALL_CELL_NOTE =
+  'Procedimentos com menos de 3 realizados no período aparecem com as contagens "<3"; quando alterados ou normais de um procedimento ficam entre 1 e 2, as duas contagens (alterados e normais) aparecem como "*" (qualquer valor), para não identificar trabalhadores (decisão de produto pela LGPD e pela recomendação ANAMT-RQ-18; não é exigência da NR-7). Nos totais, colunas com célula suprimida também aparecem como "*", para que nenhuma contagem suprimida possa ser deduzida subtraindo as demais do total de realizados ou dos totais.';
+export function suppressSmallCell(
+  count: number,
+  total: number,
+): number | typeof SMALL_CELL {
+  if (total === 0) return 0;
+  if (total < 3) return SMALL_CELL;
+  return count >= 1 && count <= 2 ? SMALL_CELL : count;
 }
 
 export const CAT_TYPE_LABELS = {
@@ -211,6 +376,8 @@ export type AnalyticalReportInput = {
   simplified: boolean;
   clinical: ReturnType<typeof countClinicalExams> & { unverifiedOrigin: number };
   complementary: ReturnType<typeof countProcedures>;
+  /** v2: alínea c por procedimento (interpretação registrada pelo médico). */
+  complementaryResults: ReturnType<typeof countProcedureResults>;
   cats: ReturnType<typeof countCats>;
   previous: PreviousReportRef | null;
   variationDiscussion: string | null;
@@ -328,8 +495,12 @@ export function composeAnalyticalReport(input: AnalyticalReportInput) {
     c: simplified
       ? NOT_REQUIRED("c")
       : {
-          status: "insufficient" as const,
-          note: "Resultados de exames complementares não são registrados no sistema: não há como apurar a estatística de resultados anormais. Ausência de dado não significa ausência de resultados anormais.",
+          status: "partial" as const,
+          ...input.complementaryResults,
+          criteria:
+            "Exames complementares do período (mesmo critério da alínea b), por procedimento, pela interpretação do resultado registrada pelo médico examinador ou pelo coordenador: alterado ou normal. Sem dado individual do trabalhador.",
+          note: "Resultados sem interpretação registrada (e resultados ainda pendentes) não são contados como normais nem como alterados; aparecem à parte. Ausência de interpretação não significa resultado normal.",
+          suppression: SMALL_CELL_NOTE,
           reference: "NR-7 7.6.2 c; 7.6.4",
         },
     d: simplified
@@ -390,6 +561,7 @@ export function composeAnalyticalReport(input: AnalyticalReportInput) {
 }
 export type AnalyticalReportContent = ReturnType<typeof composeAnalyticalReport>;
 
-export function analyticalReportHash(content: AnalyticalReportContent): string {
+/** SHA-256 do conteúdo (qualquer versão do esquema: v1 a v5), em JSON de chaves ordenadas. */
+export function analyticalReportHash(content: unknown): string {
   return createHash("sha256").update(stableStringify(content)).digest("hex");
 }

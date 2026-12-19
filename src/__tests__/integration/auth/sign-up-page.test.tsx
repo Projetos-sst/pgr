@@ -68,15 +68,15 @@ describe("SignUpPage (cadastro aberto — spec 005)", () => {
     expect(node).toHaveAttribute("data-path", "/sign-up");
   });
 
-  it("logado + sem ticket: redireciona para /dashboard (não fica na página)", async () => {
+  it("logado + sem ticket: redireciona para /welcome, o mesmo destino do fim do cadastro (F8 · G-04)", async () => {
     mockedAuth.mockResolvedValue({
       isAuthenticated: true,
       userId: "u1",
     } as unknown as Awaited<ReturnType<typeof auth>>);
     await expect(SignUpPage({ searchParams: Promise.resolve({}) })).rejects.toThrow(
-      "__redirect:/dashboard",
+      "__redirect:/welcome",
     );
-    expect(mockedRedirect).toHaveBeenCalledWith("/dashboard");
+    expect(mockedRedirect).toHaveBeenCalledWith("/welcome");
   });
 
   it("logado + COM ticket: força sign-out antes (evita account takeover via ticket de terceiro)", async () => {
@@ -94,14 +94,14 @@ describe("SignUpPage (cadastro aberto — spec 005)", () => {
     );
   });
 
-  it("ticket inválido (array) + logado: tratado como ausente — redireciona para /dashboard", async () => {
+  it("ticket inválido (array) + logado: tratado como ausente — redireciona para /welcome", async () => {
     mockedAuth.mockResolvedValue({
       isAuthenticated: true,
       userId: "u1",
     } as unknown as Awaited<ReturnType<typeof auth>>);
     await expect(
       SignUpPage({ searchParams: Promise.resolve({ __clerk_ticket: ["a", "b"] }) }),
-    ).rejects.toThrow("__redirect:/dashboard");
+    ).rejects.toThrow("__redirect:/welcome");
   });
 
   it("ticket inválido (string vazia): tratado como ausente — <SignUp/> aberto normalmente", async () => {

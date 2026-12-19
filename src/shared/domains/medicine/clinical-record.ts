@@ -56,10 +56,37 @@ export const workRestrictionInputSchema = z.discriminatedUnion(
           }),
       })
       .strict(),
+    // NOB-110 (F6a, D6.5): retorno gradativo (NR-7 7.5.9.1) como comunicação ao RH, só texto
+    // funcional (sem diagnóstico nem CID), escrito pelo examinador ou coordenador.
+    z
+      .object({
+        kind: z.literal("gradual_return"),
+        restriction: z
+          .string({ error: "Descreva como será o retorno gradativo." })
+          .trim()
+          .min(1, "Descreva como será o retorno gradativo.")
+          .max(
+            WORK_RESTRICTION_MAX,
+            `Retorno gradativo: máximo de ${WORK_RESTRICTION_MAX.toLocaleString("pt-BR")} caracteres.`,
+          )
+          .refine((value) => !containsDiagnosisCode(value), {
+            message: DIAGNOSIS_IN_RESTRICTION_MESSAGE,
+          }),
+      })
+      .strict(),
     z.object({ kind: z.literal("withdrawal") }).strict(),
   ],
-  { error: "Informe se registra uma restrição ou a retirada das restrições." },
+  {
+    error:
+      "Informe se registra uma restrição, um retorno gradativo ou a retirada das restrições.",
+  },
 );
+
+export const WORK_RESTRICTION_KIND_LABELS = {
+  restriction: "Restrição ao trabalho",
+  gradual_return: "Retorno gradativo (NR-7 7.5.9.1)",
+  withdrawal: "Restrições retiradas",
+} as const;
 
 export type WorkRestrictionValues = z.output<typeof workRestrictionInputSchema>;
 
@@ -81,6 +108,14 @@ export const CLINICAL_ACCESS_ACTION_LABELS = {
   restriction_recorded: "Comunicação de restrição registrada",
 } as const;
 
+/**
+ * Ações da trilha que o owner vê. As das condições crônicas (`chronic_read`, `chronic_recorded`,
+ * NOB-143) ficam fora (RLS e servidor): revelariam que o trabalhador tem doença crônica.
+ */
+export const OWNER_VISIBLE_CLINICAL_ACCESS_ACTIONS = Object.keys(
+  CLINICAL_ACCESS_ACTION_LABELS,
+) as (keyof typeof CLINICAL_ACCESS_ACTION_LABELS)[];
+
 export type ClinicalNoteView = {
   id: string;
   origin: keyof typeof CLINICAL_NOTE_ORIGIN_LABELS;
@@ -93,12 +128,17 @@ export type ClinicalNoteView = {
 export type ClinicalRecordView = {
   basis: ClinicalAccessBasis;
   notes: ClinicalNoteView[];
+  /**
+   * NOB-110 (F2b): primeira nota do médico examinador ATUAL do exame (ISO), ou `null`. Sem ela, a
+   * tela pede ao examinador o registro do atendimento (o ASO do fluxo A depende dele).
+   */
+  examinerRecordAt?: string | null;
 };
 
 /** Comunicação ao RH: só a restrição funcional, a autoria e a data. */
 export type WorkRestrictionView = {
   id: string;
-  kind: "restriction" | "withdrawal";
+  kind: "restriction" | "gradual_return" | "withdrawal";
   restriction: string | null;
   authorName: string | null;
   recordedAt: string;

@@ -97,6 +97,17 @@ export const documents = pgTable(
       using: sql`(${table.relatedEntityType} is distinct from 'machine_installation' or exists (select 1 from public.machine_installations m where m.id = ${table.relatedEntityId} and m.org_id = ${table.orgId}))`,
       withCheck: sql`(${table.relatedEntityType} is distinct from 'machine_installation' or exists (select 1 from public.machine_installations m where m.id = ${table.relatedEntityId} and m.org_id = ${table.orgId}))`,
     }),
+    // NOB-129: arquivo vinculado a um registro de empresa só existe para quem vê o registro. A
+    // subconsulta roda sob a RLS do próprio registro (escritório, escopo do membro e serviço da
+    // empresa); `responsible_technician` guarda o id do PGR (ART). Sem vínculo, segue do
+    // escritório inteiro. Máquina tem a policy acima.
+    pgPolicy("documents_linked_entity_scope", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: linkedEntityVisible(table),
+      withCheck: linkedEntityVisible(table),
+    }),
     pgPolicy("documents_isolation", {
       for: "all",
       to: appRuntimeRole,
@@ -105,6 +116,25 @@ export const documents = pgTable(
     }),
   ],
 ).enableRLS();
+
+function linkedEntityVisible(t: {
+  orgId: AnyPgColumn;
+  relatedEntityType: AnyPgColumn;
+  relatedEntityId: AnyPgColumn;
+}) {
+  const pgrVisible = sql`exists (select 1 from public.pgr p where p.id = ${t.relatedEntityId} and p.org_id = ${t.orgId})`;
+  // Cada tipo de vínculo é tratado de propósito: um tipo novo fica invisível (else false) até
+  // ganhar a sua regra. Sem vínculo, o arquivo é do escritório inteiro. Máquina já tem a policy
+  // `documents_machine_attachment_scope` (0089), por isso aqui é true.
+  return sql`(case
+    when ${t.relatedEntityType} is null then true
+    when ${t.relatedEntityType} = 'pgr' then ${pgrVisible}
+    when ${t.relatedEntityType} = 'responsible_technician' then ${pgrVisible}
+    when ${t.relatedEntityType} = 'ges' then exists (select 1 from public.ges g where g.id = ${t.relatedEntityId} and g.org_id = ${t.orgId})
+    when ${t.relatedEntityType} = 'risk' then exists (select 1 from public.risks r where r.id = ${t.relatedEntityId} and r.org_id = ${t.orgId})
+    when ${t.relatedEntityType} = 'machine_installation' then true
+    else false end)`;
+}
 
 export type Folder = InferSelectModel<typeof folders>;
 export type NewFolder = InferInsertModel<typeof folders>;

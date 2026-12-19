@@ -66,7 +66,12 @@ export function RegisterEntry({ stockId }: { stockId: string }) {
               validade do CA informada não entra no estoque.
             </p>
             <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
-              <FormError message={formError} />
+              <FormError
+                message={formError}
+                fields={errors}
+                focusOnError
+                pending={pending}
+              />
               <TextField
                 label="Data do movimento"
                 name="movementDate"

@@ -117,16 +117,18 @@ describe("buildRiskSuggestionPrompt com foco (preenchimento de 1 risco)", () => 
   });
 
   it("com foco vazio pede exatamente 1 risco, sem bloco de detalhe", () => {
-    const prompt = buildRiskSuggestionPrompt(CTX, {});
+    const prompt = buildRiskSuggestionPrompt(CTX, { focus: {} });
     expect(prompt).toMatch(/exatamente 1 risco/);
     expect(prompt).not.toMatch(/Detalhe somente este risco/);
   });
 
   it("com foco inclui o que o usuário digitou", () => {
     const prompt = buildRiskSuggestionPrompt(CTX, {
-      agentType: "physical",
-      hazard: "Ruído contínuo",
-      description: "Ruído da serra circular",
+      focus: {
+        agentType: "physical",
+        hazard: "Ruído contínuo",
+        description: "Ruído da serra circular",
+      },
     });
     expect(prompt).toMatch(/Detalhe somente este risco/);
     expect(prompt).toContain("Físico");
@@ -136,9 +138,72 @@ describe("buildRiskSuggestionPrompt com foco (preenchimento de 1 risco)", () => 
   });
 
   it("com foco continua sem dados de funcionários", () => {
-    expect(buildRiskSuggestionPrompt(CTX, { description: "Ruído" })).not.toMatch(
-      /CPF|funcion[aá]rio/i,
+    expect(
+      buildRiskSuggestionPrompt(CTX, { focus: { description: "Ruído" } }),
+    ).not.toMatch(/CPF|funcion[aá]rio/i);
+  });
+});
+
+describe("buildRiskSuggestionPrompt com marcados, conhecidos e limite", () => {
+  it("lista os riscos marcados numerados e não envia os conhecidos", () => {
+    const prompt = buildRiskSuggestionPrompt(CTX, {
+      selected: [
+        { agentType: "physical", hazard: "Ruído" },
+        { agentType: "ergonomic", hazard: "Postura\ninadequada" },
+      ],
+      known: [{ agentType: "physical", hazard: "Calor" }],
+      limit: 3,
+    });
+    expect(prompt).toContain("Riscos marcados");
+    expect(prompt).toMatch(/1\. Grupo: Físico .*Perigo: Ruído/);
+    expect(prompt).toMatch(/2\. Grupo: Ergonômico .*Perigo: Postura inadequada/);
+    expect(prompt).not.toContain("Riscos que o GES já tem");
+    expect(prompt).not.toContain("Devolva no máximo");
+  });
+
+  it("inclui os riscos existentes no bloco de não repetir", () => {
+    const prompt = buildRiskSuggestionPrompt(CTX, {
+      known: [{ agentType: "physical", hazard: "Calor" }],
+    });
+    expect(prompt).toContain("Riscos que o GES já tem (não repita)");
+    expect(prompt).toContain("Calor");
+    expect(prompt).not.toContain("Riscos marcados");
+  });
+
+  it("usa a descrição quando o risco conhecido não tem perigo", () => {
+    const prompt = buildRiskSuggestionPrompt(CTX, {
+      known: [{ agentType: "chemical", hazard: null, description: "Poeira de madeira" }],
+    });
+    expect(prompt).toContain("Poeira de madeira");
+  });
+
+  it("pede no máximo N riscos novos quando o limite é menor que o teto", () => {
+    expect(buildRiskSuggestionPrompt(CTX, { limit: 5 })).toContain(
+      "Devolva no máximo 5 riscos novos.",
     );
+    expect(buildRiskSuggestionPrompt(CTX, { limit: 12 })).not.toContain(
+      "Devolva no máximo",
+    );
+  });
+
+  it("não traz dados pessoais", () => {
+    expect(
+      buildRiskSuggestionPrompt(CTX, {
+        selected: [{ agentType: "psychosocial", hazard: "Assédio" }],
+      }),
+    ).not.toMatch(/CPF|funcion[aá]rio/i);
+  });
+});
+
+describe("RISK_SUGGESTION_INSTRUCTIONS — psicossociais e marcados", () => {
+  it("manda avaliar sempre o grupo psicossocial", () => {
+    expect(RISK_SUGGESTION_INSTRUCTIONS).toMatch(/fatores psicossociais/);
+    expect(RISK_SUGGESTION_INSTRUCTIONS).toMatch(/pouco contexto não dispensa/);
+  });
+
+  it("trata riscos marcados e já existentes", () => {
+    expect(RISK_SUGGESTION_INSTRUCTIONS).toContain("'Riscos marcados'");
+    expect(RISK_SUGGESTION_INSTRUCTIONS).toContain("'Riscos que o GES já tem'");
   });
 });
 

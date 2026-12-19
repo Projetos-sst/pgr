@@ -399,11 +399,23 @@ export function PsicossocialBanner() {
   );
 }
 
+/**
+ * §17: os números são os mesmos da tela Pendências (mesmos provedores, mesmo plano da sessão).
+ * `count: null` = fora do acesso da sessão (o item não aparece); `unverified` = alguma contagem não
+ * pôde ser verificada — o painel avisa e nunca diz "Tudo em dia".
+ */
 export function PendingPanel({
-  items,
+  items: all,
+  unverified = false,
 }: {
-  items: { label: string; count: number; href: string }[];
+  items: { label: string; count: number | null; href: string }[];
+  unverified?: boolean;
 }) {
+  const items = all.filter(
+    (i): i is { label: string; count: number; href: string } => i.count !== null,
+  );
+  // Nada do acesso da sessão (ex.: colaborador só da Medicina): o painel não finge "Tudo em dia".
+  if (items.length === 0 && !unverified) return null;
   const totalPending = items.reduce((sum, i) => sum + i.count, 0);
   return (
     <section className="glass-card hover-lift animate-fade-slide-up flex flex-col gap-4 p-5 sm:p-6">
@@ -434,7 +446,14 @@ export function PendingPanel({
         ) : null}
       </div>
 
-      {totalPending === 0 ? (
+      {unverified ? (
+        <p role="status" className="text-xs text-amber-700">
+          Algumas pendências não puderam ser verificadas agora. Isso não significa que não
+          há pendências.
+        </p>
+      ) : null}
+
+      {items.length === 0 ? null : totalPending === 0 && !unverified ? (
         <div className="glass-panel flex flex-col items-center justify-center rounded-[12px] p-8 text-center">
           <svg
             width="32"

@@ -3,8 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import * as repo from "@/shared/db/repositories/accidents";
-import { listCompanies } from "@/shared/db/repositories/companies";
-import { listEmployees } from "@/shared/db/repositories/employees";
 import {
   accidentCreateSchema,
   accidentFiltersSchema,
@@ -21,25 +19,25 @@ import { NotFoundError } from "@/shared/errors/not-found-error";
 import { officeAction } from "@/shared/server/office-action";
 import type { ActionResult } from "@/shared/server/result";
 import type { Paginated } from "@/shared/pagination";
+import {
+  incidentOptionsQuerySchema,
+  type IncidentOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 const BASE = "/incidents";
 
-export type SelectOption = { value: string; label: string };
-
-/** Empresas do tenant (origem obrigatória do incidente). */
-export async function listCompanyOptionsAction(): Promise<ActionResult<SelectOption[]>> {
-  return officeAction("safety.accidents.company_options", async ({ tenantId }) => {
-    const { rows } = await listCompanies(tenantId, { pageSize: 100 });
-    return rows.map((c) => ({ value: c.id, label: c.razaoSocial }));
-  });
-}
-
-/** Funcionários do tenant (vínculo opcional do incidente). */
-export async function listEmployeeOptionsAction(): Promise<ActionResult<SelectOption[]>> {
-  return officeAction("safety.accidents.employee_options", async ({ tenantId }) => {
-    const { rows } = await listEmployees(tenantId, { pageSize: 100 });
-    return rows.map((e) => ({ value: e.id, label: e.fullName }));
-  });
+/**
+ * Seletor de incidente com busca (§18, padrão F8 · P11): origem do plano de ação e da auditoria
+ * de risco. Só leitura, pelo gate de escritório (`client` → `FORBIDDEN`); tenant e escopo do
+ * colaborador como na listagem; no máximo 20 opções + `hasMore`, rótulo sem dado de saúde.
+ */
+export async function searchIncidentOptionsAction(
+  input: IncidentOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("safety.accidents.search_options", ({ tenantId }) =>
+    repo.searchIncidentOptions(tenantId, incidentOptionsQuerySchema.parse(input)),
+  );
 }
 
 export async function listAccidentsAction(

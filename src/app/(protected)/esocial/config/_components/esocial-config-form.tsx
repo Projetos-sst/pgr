@@ -153,7 +153,7 @@ export function EsocialConfigForm({
         </button>
       </div>
 
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <div className="grid gap-5 lg:grid-cols-[1.5fr_1fr] lg:items-start">
         {/* LEFT — forms */}
@@ -181,6 +181,20 @@ export function EsocialConfigForm({
                     </button>
                   ))}
                 </div>
+                {/* Revisão F9: nenhum ambiente transmite (sem certificado nem webservice). */}
+                {environment === "production" ? (
+                  <p
+                    role="alert"
+                    className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900"
+                  >
+                    Produção selecionada, mas não há transmissão ao eSocial contratada:
+                    nenhum evento é enviado ao governo. A escolha só fica registrada.
+                  </p>
+                ) : null}
+                <p role="note" className="text-text-subtle mt-2 text-xs">
+                  Não há transmissão ao eSocial contratada: o ambiente escolhido só fica
+                  registrado, e os eventos saem apenas como XML de rascunho.
+                </p>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2">
@@ -291,8 +305,9 @@ export function EsocialConfigForm({
               </select>
             </label>
             <p className="mt-3 text-[11px] leading-relaxed text-white/70">
-              O envio automático registra sua preferência. A transmissão dos eventos é
-              executada pela integração do eSocial — esta tela não dispara envios.
+              O envio automático só registra sua preferência. Não há transmissão ao
+              eSocial contratada: nenhum evento é enviado ao governo, nem por esta tela
+              nem automaticamente.
             </p>
           </section>
 
@@ -300,7 +315,7 @@ export function EsocialConfigForm({
             <div className="grid grid-cols-3 gap-3 text-center">
               {[
                 { n: counts.pending, l: "Pendentes" },
-                { n: counts.sent, l: "Enviados" },
+                { n: counts.sent, l: "Em lote" },
                 { n: counts.total, l: "Total" },
               ].map((s) => (
                 <div

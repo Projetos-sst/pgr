@@ -62,6 +62,7 @@ export default async function EditErgonomicEvaluationPage({
           physicalEnvironmentNotes: evaluation.physicalEnvironmentNotes,
         }}
         campaigns={campaignsResult.ok ? campaignsResult.data : []}
+        campaignsFailed={!campaignsResult.ok}
         returnLabel={riskShortLabel(riskResult.data.description)}
       />
     </div>

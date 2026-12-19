@@ -38,8 +38,9 @@ jest.mock("@/shared/auth/require-tenant-context", () => ({
 jest.mock("@/shared/server/actions/platform/onboarding", () => ({
   getOnboardingProgressAction: jest.fn(async () => ({
     ok: true,
-    data: { allDone: true },
+    data: { allDone: true, tracks: [] },
   })),
+  getOfficeTrailBadgeAction: jest.fn(async () => ({ ok: true, data: { show: false } })),
 }));
 
 jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
@@ -47,6 +48,7 @@ jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
     ok: true,
     data: ["safety", "health"],
   })),
+  listAccessScopesAction: jest.fn(async () => ({ ok: true, data: [] })),
 }));
 
 import { requireTenantContext } from "@/shared/auth/require-tenant-context";

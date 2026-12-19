@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 
 import { isDevAuthBypassEnabled } from "@/shared/api/dev-bypass";
+import { readJsonBody } from "@/shared/api/read-json-body";
 import {
   requireOfficeStaff,
   OFFICE_STAFF_ROLES,
@@ -36,6 +37,10 @@ const HTTP_BY_CODE: Record<string, number> = {
   DISCARD_BLOCKED: 409,
   EMISSION_BLOCKED: 402,
   PAYMENT_REQUIRED: 402,
+  // Transmissão ao eSocial não contratada (revisão F9): estado da conta, não falha transitória.
+  ESOCIAL_NOT_CONTRACTED: 409,
+  // Origem do plano sem sugestão por IA (revisão F12R): incidente/acidente nunca vai à IA.
+  AI_SUGGESTION_NOT_ALLOWED: 422,
 };
 
 const BLOCKED_CODES = new Set(["FORBIDDEN", "NO_TENANT_CONTEXT", "UNAUTHORIZED"]);
@@ -51,9 +56,10 @@ export function restStatusForCode(code: string): number {
 }
 
 /**
- * Dev-only auth bypass para testar /api/v1 sem token Clerk (local/homolog).
- * IMPOSSÍVEL em produção e sem `APP_ENV`: exige `APP_ENV` definido e diferente de
- * `production` E `DEV_API_AUTH_BYPASS === "true"` (predicado em `./dev-bypass`).
+ * Dev-only auth bypass para testar /api/v1 sem token Clerk, SÓ em máquina local.
+ * Impossível em qualquer deploy (homologação ou produção): exige `APP_ENV` local
+ * (`local`/`development`/`test`), `NODE_ENV` diferente de `production`, nenhum marcador
+ * de plataforma hospedada e `DEV_API_AUTH_BYPASS === "true"` (predicado em `./dev-bypass`).
  * O tenant/papel vêm dos headers `x-dev-tenant`/`x-dev-role`/`x-dev-user` (ou das envs
  * `DEV_TENANT_ID`/`DEV_ROLE`/`DEV_USER_ID`).
  */
@@ -102,6 +108,20 @@ function auditWrite(
 }
 
 /**
+ * O corpo da requisição é sempre lido pelo `readJsonBody`: JSON malformado é erro do cliente
+ * (`422 VALIDATION`, "Corpo JSON inválido."), nunca `500`. §16 F7 (Q-07 generalizado): 93 rotas
+ * liam `req.json()` cru; trocar a leitura aqui vale para todas sem mexer em cada uma. Só a
+ * instância desta requisição muda; `text()`/`formData()` seguem iguais.
+ */
+function withSafeJsonBody(req: NextRequest): void {
+  const json = req.json.bind(req);
+  Object.defineProperty(req, "json", {
+    value: () => readJsonBody({ json }),
+    configurable: true,
+  });
+}
+
+/**
  * Envolve um Route Handler REST: resolve o contexto (auth real ou bypass dev),
  * executa `fn`, serializa o resultado e mapeia erros conhecidos para o status HTTP.
  * Escritas (POST/PUT/PATCH/DELETE) emitem auditoria de fronteira sem PII (FR-064);
@@ -114,6 +134,7 @@ export async function restHandler<T>(
 ): Promise<NextResponse> {
   let ctx: TenantContext | null = null;
   try {
+    withSafeJsonBody(req);
     const resolved = opts.tenantAccess
       ? await resolveTenantContext(req)
       : await resolveContext(req);

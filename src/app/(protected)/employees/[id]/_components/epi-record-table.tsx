@@ -9,7 +9,9 @@ import {
   type EpiRecordStatus,
 } from "@/shared/domains/pgr/epi-record";
 import type { Paginated } from "@/shared/pagination";
+import { DocumentStatusBadge } from "@/app/(protected)/_ui/document-status-badge";
 import { EmptyState, Table } from "@/app/(protected)/_ui/list";
+import { epiDeliveryLifecycle } from "@/shared/domains/documents/lifecycle";
 
 const PAGE_SIZE = 20;
 
@@ -169,7 +171,12 @@ export function EpiRecordTable({
                   ? new Date(row.returnedAt).toLocaleDateString("pt-BR")
                   : "—"}
               </td>
-              <td className="px-4 py-2">{row.signatureLabel}</td>
+              <td className="px-4 py-2">
+                <DocumentStatusBadge
+                  {...epiDeliveryLifecycle(row.signatureStatus)}
+                  subject="registro de entrega"
+                />
+              </td>
             </tr>
           ))}
         </Table>

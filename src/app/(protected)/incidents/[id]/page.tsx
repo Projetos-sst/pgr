@@ -16,17 +16,16 @@ import {
   actionPlanStatusLabel,
   isActionPlanActive,
 } from "@/shared/domains/safety/action-plan";
-import {
-  getAccidentAction,
-  listCompanyOptionsAction,
-  listEmployeeOptionsAction,
-} from "@/shared/server/actions/safety/accidents";
+import { searchCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
+import { getAccidentAction } from "@/shared/server/actions/safety/accidents";
 import { listActionPlansAction } from "@/shared/server/actions/safety/action-plans";
 
 import { PageHeader } from "../../_ui/list";
 import { DeleteIncident } from "../_components/delete-incident";
 import { IncidentDetailTabs } from "../_components/incident-detail-tabs";
 import { IncidentStatusActions } from "../_components/incident-status-actions";
+import { SectionLoadError } from "../../_ui/section-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -46,24 +45,28 @@ export default async function IncidentDetailPage({
 }) {
   await requireOfficeStaffPage();
   const { id } = await params;
-  const [result, companiesResult, employeesResult, plansResult] = await Promise.all([
+  const [result, plansResult] = await Promise.all([
     getAccidentAction(id),
-    listCompanyOptionsAction(),
-    listEmployeeOptionsAction(),
     listActionPlansAction({ originType: "incident", originId: id, pageSize: 100 }),
   ]);
   if (!result.ok) notFound();
   const a = result.data;
+  // §18: nomes lidos por id, pelo mesmo caminho isolado do seletor (tenant + escopo). Antes
+  // vinham das 100 primeiras empresas/funcionários: além disso, a ficha mostrava "—".
+  const [companyResult, employeeResult] = await Promise.all([
+    searchCompanyOptionsAction({ id: a.companyId }),
+    a.employeeId ? searchEmployeeOptionsAction({ id: a.employeeId }) : null,
+  ]);
 
   const plans = plansResult.ok ? plansResult.data.rows : [];
   const activePlanCount = plans.filter((p) => isActionPlanActive(p.status)).length;
 
-  const companyName = companiesResult.ok
-    ? (companiesResult.data.find((c) => c.value === a.companyId)?.label ?? "—")
+  const companyName = companyResult?.ok
+    ? (companyResult.data.items.find((c) => c.value === a.companyId)?.label ?? "—")
     : "—";
   const employeeName =
-    a.employeeId && employeesResult.ok
-      ? (employeesResult.data.find((e) => e.value === a.employeeId)?.label ?? "—")
+    a.employeeId && employeeResult?.ok
+      ? (employeeResult.data.items.find((e) => e.value === a.employeeId)?.label ?? "—")
       : "—";
 
   const occurred = new Date(a.occurredAt).toLocaleString("pt-BR");
@@ -137,7 +140,7 @@ export default async function IncidentDetailPage({
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between">
           <h2 className="text-text text-sm font-semibold">
-            Planos de ação vinculados ({plans.length})
+            Planos de ação vinculados{plansResult.ok ? ` (${plans.length})` : ""}
           </h2>
           <div className="flex gap-2">
             <Link
@@ -154,7 +157,12 @@ export default async function IncidentDetailPage({
             </Link>
           </div>
         </div>
-        {plans.length === 0 ? (
+        {!plansResult.ok ? (
+          <SectionLoadError
+            what="os planos de ação vinculados"
+            retryHref={`/incidents/${id}`}
+          />
+        ) : plans.length === 0 ? (
           <p className="text-text-subtle text-sm">Nenhum plano vinculado.</p>
         ) : (
           <ul className="flex flex-col gap-2">

@@ -11,6 +11,7 @@ import {
   type RiskClassification,
 } from "@/shared/domains/pgr/risk-assessment";
 
+import { hrefWithParams, ListErrorState } from "../../../_ui/list-error-state";
 import {
   EmptyState,
   PageHeader,
@@ -18,12 +19,14 @@ import {
   PrimaryLink,
   Table,
 } from "../../../_ui/list";
+import { returnLabel, withReturnTo } from "../../../_ui/return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { DeleteAssessment } from "./_components/delete-assessment";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ page?: string }>;
+type SearchParams = Promise<{ page?: string; returnTo?: string }>;
 
 function classificationText(result: string | null): string {
   return result ? riskClassificationLabel(result as RiskClassification) : "—";
@@ -39,6 +42,9 @@ export default async function RiskAssessmentsPage({
   await requireOfficeStaffPage();
   const { id: riskId } = await params;
   const sp = await searchParams;
+  const returnTo = safeReturnTo(sp.returnTo);
+  const listHref = withReturnTo(`/risks/${riskId}/assessments`, returnTo);
+  const nestedReturnTo = returnTo ? listHref : null;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
   });
@@ -56,21 +62,33 @@ export default async function RiskAssessmentsPage({
         title="Avaliações de risco"
         description={riskResult.data.description}
         action={
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Link
-              href={`/risks/${riskId}`}
-              className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold transition-colors"
+              href={returnTo ?? `/risks/${riskId}`}
+              className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold whitespace-nowrap transition-colors"
             >
-              Voltar ao risco
+              {returnLabel(returnTo, "Voltar ao risco")}
             </Link>
-            <PrimaryLink href={`/risks/${riskId}/assessments/new`}>
+            <PrimaryLink
+              href={withReturnTo(`/risks/${riskId}/assessments/new`, nestedReturnTo)}
+            >
               Nova avaliação
             </PrimaryLink>
           </div>
         }
       />
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as avaliações"
+          description="A leitura falhou; isso não quer dizer que não haja avaliações registradas."
+          code={result.error.code}
+          retryHref={hrefWithParams(`/risks/${riskId}/assessments`, {
+            ...sp,
+            returnTo: returnTo ?? undefined,
+          })}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState message="Nenhuma avaliação registrada. Crie a primeira avaliação deste risco." />
       ) : (
         <Table
@@ -103,7 +121,12 @@ export default async function RiskAssessmentsPage({
               <td className="px-4 py-2">{row.uncertaintyDegree}</td>
               <td className="px-4 py-2">
                 <RowActions>
-                  <EditRowAction href={`/risks/${riskId}/assessments/${row.id}/edit`} />
+                  <EditRowAction
+                    href={withReturnTo(
+                      `/risks/${riskId}/assessments/${row.id}/edit`,
+                      nestedReturnTo,
+                    )}
+                  />
                   <DeleteAssessment riskId={riskId} id={row.id} />
                 </RowActions>
               </td>
@@ -117,7 +140,7 @@ export default async function RiskAssessmentsPage({
         page={page}
         pageSize={pageSize}
         total={total}
-        params={{}}
+        params={{ returnTo: returnTo ?? undefined }}
       />
     </div>
   );

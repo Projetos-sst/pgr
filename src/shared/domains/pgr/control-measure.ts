@@ -1,20 +1,9 @@
 import { z } from "zod";
 
+import { normalizeMoneyDecimal, optionalDecimalField } from "./decimal";
 import { optionalString, optionalIsoDate } from "./form-fields";
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import type { RiskClassification } from "./methodology";
-
-/**
- * Domínio puro das medidas de controle — plano de ação 5W2H por nível NR-01 (issue #26).
- * Espelha as colunas de `control_measures` (schema `db/schema/risks.ts`, migration `0012`)
- * em Zod. O **estado** (`Sem plano`/`Planejada`/`Vencida`, `MeasureState`) é **derivado** na
- * leitura — não tem coluna própria. Já o **status** (`maintain`/`introduced`/`improved`,
- * `ControlMeasureStatus`, coluna `status` da migration `0031`) É persistido — preenchido pela
- * regra de negócio do nível do risco pai (issue #42, ver `defaultMeasureStatusForClassification`
- * e o repositório). `control_level` é imutável no update (identidade da medida no risco); a
- * UNIQUE `(org_id, risk_id, control_level)` faz a duplicidade de nível virar `DUPLICATE`/409 na
- * camada de erro.
- */
 
 export type { ControlMeasure, Risk, RiskAssessment } from "@/shared/db/schema/risks";
 export { controlLevelSchema, controlLevelLabel };
@@ -25,16 +14,6 @@ export type { ControlLevel };
 // `z.coerce.boolean("false") === true` (qualquer string não vazia é truthy) — bug. Por isso
 // usamos um preprocess explícito. Ausente/desconhecido → false.
 // ---------------------------------------------------------------------------
-/** Decimal opcional em string (`""` → `undefined`); a coluna é `numeric`. */
-const optionalDecimal = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? undefined : v))
-  .optional()
-  .refine((v) => v === undefined || /^\d+(\.\d{1,2})?$/.test(v), {
-    message: "Custo estimado deve ser um valor em reais (ex.: 1500 ou 1500.00)",
-  });
-
 const TRUTHY = new Set(["true", "on", "1", "yes"]);
 const applicableField = z.preprocess((value) => {
   if (typeof value === "boolean") return value;
@@ -137,7 +116,10 @@ export const controlMeasureInputSchema = z
     actionDeadline: optionalIsoDate,
     // "Quanto" do 5W2H (#47): custo estimado em BRL, decimal opcional em string
     // (coluna `numeric`, mesmo padrão de `concentrationIntensity`).
-    actionCost: optionalDecimal,
+    actionCost: optionalDecimalField(
+      normalizeMoneyDecimal,
+      "Digite um valor em reais, como 150,00",
+    ),
   })
   .superRefine((values, ctx) => {
     // Campos mínimos do plano: obrigatórios apenas quando a medida é aplicável (FR-004).
@@ -223,3 +205,12 @@ export type ControlMeasureListItem = {
   actionCost: string | null;
   createdAt: Date;
 };
+
+export function controlMeasureSummary(measure: {
+  applicable: boolean;
+  actionWhat: string | null;
+  justification: string | null;
+}): string {
+  if (measure.applicable) return measure.actionWhat ?? "—";
+  return `Não aplicável: ${measure.justification ?? measure.actionWhat ?? "sem justificativa"}`;
+}

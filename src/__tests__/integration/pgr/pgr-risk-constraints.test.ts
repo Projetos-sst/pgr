@@ -59,12 +59,12 @@ const shouldRun = !!ADMIN_URL;
       ).rejects.toThrow();
     });
 
-    it("UNIQUE(org_id, risk_id, control_level): nível duplicado por risco é rejeitado", async () => {
+    it("várias medidas no mesmo nível do risco são aceitas", async () => {
       // seed já tem (riskA, elimination)
       await expect(
         admin`insert into public.control_measures (org_id, risk_id, control_level)
           values ('org_a', ${I.riskA}, 'elimination')`,
-      ).rejects.toThrow();
+      ).resolves.toBeDefined();
     });
 
     it("UNIQUE(org_id, pgr_id, ges_id): vínculo PGR↔GES duplicado é rejeitado", async () => {

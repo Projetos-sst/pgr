@@ -406,6 +406,42 @@ describe("buildPgrDocxContent", () => {
     expect(ges.risks[0]).not.toHaveProperty("assessmentDetails");
   });
 
+  it("resultado traz a conclusão da NR-09 quando há valor medido e conclusão", () => {
+    const withConclusion: ConsolidatedRisk = {
+      ...noise,
+      id: "r8",
+      assessment: noise.assessment
+        ? {
+            ...noise.assessment,
+            measuredValue: "90",
+            nr09Conclusion: "above_limit",
+          }
+        : null,
+    };
+    const withoutValue: ConsolidatedRisk = {
+      ...noise,
+      id: "r9",
+      assessment: noise.assessment
+        ? {
+            ...noise.assessment,
+            measuredValue: null,
+            nr09Conclusion: "above_limit",
+          }
+        : null,
+    };
+    const [ges] = buildPgrDocxContent(
+      {
+        ...data,
+        ges: [{ id: "g1", name: "X", risks: [withConclusion, noise, withoutValue] }],
+      },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].result).toBe("90 dB(A) (Acima do limite de tolerância)");
+    expect(ges.risks[1].result).toBe("83,4 dB(A)");
+    expect(ges.risks[2].result).toBe("");
+  });
+
   it("unidade do eSocial com código e grupo ergonômico sem a unidade de medida", () => {
     const vibration: ConsolidatedRisk = {
       ...noise,
@@ -553,5 +589,126 @@ describe("buildPgrDocxContent", () => {
         status: "Planejada",
       },
     ]);
+  });
+});
+
+function levelOf(measures: ConsolidatedMeasure[]) {
+  const risk: ConsolidatedRisk = { ...noise, measures };
+  const [ges] = buildPgrDocxContent(
+    { ...data, ges: [{ id: "g1", name: "X", risks: [risk] }] },
+    extras,
+    { emittedAt: "x" },
+  ).ges;
+  return { collective: ges.measures[0].collective, actions: ges.actions };
+}
+
+describe("várias medidas no mesmo nível NR-01", () => {
+  const first = measure({
+    id: "a",
+    actionWhat: "Enclausurar a fonte",
+    monitoring: "Dosimetria anual",
+    actionResponsible: "SESMT",
+  });
+  const second = measure({ id: "b", actionWhat: "Barreira acústica", monitoring: null });
+  const third = measure({
+    id: "c",
+    actionWhat: "Cabine fechada",
+    monitoring: "Inspeção mensal",
+  });
+
+  it("três medidas: texto e monitoramento casados pelo número, sem deduplicar", () => {
+    const { collective } = levelOf([first, second, third]);
+    expect(collective).toEqual({
+      applies: "Sim",
+      measures: "1. Enclausurar a fonte\n2. Barreira acústica\n3. Cabine fechada",
+      monitoring: "1. Dosimetria anual\n2. —\n3. Inspeção mensal",
+    });
+  });
+
+  it("textos repetidos continuam listados, um por linha", () => {
+    const { collective } = levelOf([first, { ...first, id: "d" }]);
+    expect(collective.measures).toBe("1. Enclausurar a fonte\n2. Enclausurar a fonte");
+    expect(collective.monitoring).toBe("1. Dosimetria anual\n2. Dosimetria anual");
+  });
+
+  it("não aplicável misturada aparece com o próprio número e a justificativa", () => {
+    const off = measure({
+      id: "e",
+      applicable: false,
+      justification: "Sem espaço físico",
+      monitoring: "Revisar no próximo ciclo",
+    });
+    const { collective } = levelOf([first, off, third]);
+    expect(collective.applies).toBe("Sim");
+    expect(collective.measures).toBe(
+      "1. Enclausurar a fonte\n2. Não aplicável: Sem espaço físico\n3. Cabine fechada",
+    );
+    expect(collective.monitoring).toBe(
+      "1. Dosimetria anual\n2. Revisar no próximo ciclo\n3. Inspeção mensal",
+    );
+  });
+
+  it("não aplicável sem justificativa usa o texto da ação", () => {
+    const off = measure({ id: "f", applicable: false, actionWhat: "Isolar a área" });
+    const { collective } = levelOf([first, off]);
+    expect(collective.measures).toBe(
+      "1. Enclausurar a fonte\n2. Não aplicável: Isolar a área",
+    );
+  });
+
+  it("todas não aplicáveis: applies Não", () => {
+    const a = measure({ id: "g", applicable: false, justification: "Inviável" });
+    const b = measure({ id: "h", applicable: false, justification: "Custo" });
+    const { collective } = levelOf([a, b]);
+    expect(collective).toEqual({
+      applies: "Não",
+      measures: "1. Não aplicável: Inviável\n2. Não aplicável: Custo",
+      monitoring: "",
+    });
+  });
+
+  it("nenhuma com monitoramento: coluna vazia", () => {
+    const { collective } = levelOf([
+      measure({ id: "i", actionWhat: "A" }),
+      measure({ id: "j", actionWhat: "B" }),
+    ]);
+    expect(collective.monitoring).toBe("");
+    expect(collective.measures).toBe("1. A\n2. B");
+  });
+
+  it("uma medida mantém o formato anterior", () => {
+    expect(levelOf([first]).collective).toEqual({
+      applies: "Sim",
+      measures: "Enclausurar a fonte",
+      monitoring: "Dosimetria anual",
+    });
+    expect(
+      levelOf([measure({ id: "m", applicable: false, justification: "Inviável" })])
+        .collective,
+    ).toEqual({ applies: "Não", measures: "Inviável", monitoring: "" });
+  });
+
+  it("nenhuma medida mantém o formato anterior", () => {
+    expect(levelOf([]).collective).toEqual({
+      applies: "—",
+      measures: "Não informado",
+      monitoring: "",
+    });
+  });
+
+  it("plano de ação: uma linha por medida aplicável com ação", () => {
+    const off = measure({
+      id: "n",
+      applicable: false,
+      actionWhat: "Não entra",
+      justification: "Inviável",
+    });
+    const { actions } = levelOf([first, off, second, third]);
+    expect(actions.map((action) => action.action)).toEqual([
+      "Enclausurar a fonte",
+      "Barreira acústica",
+      "Cabine fechada",
+    ]);
+    expect(actions[0].responsible).toBe("SESMT");
   });
 });

@@ -13,7 +13,7 @@ const STATE_CLASS: Record<MeasureState, string> = {
 export function MeasureStateBadge({ state }: { state: MeasureState }) {
   return (
     <span
-      className={`rounded-pill px-2 py-0.5 text-xs font-medium ${STATE_CLASS[state]}`}
+      className={`rounded-pill px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATE_CLASS[state]}`}
     >
       {measureStateLabel(state)}
     </span>

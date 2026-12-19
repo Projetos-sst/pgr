@@ -1,1 +1,4 @@
 * text=auto eol=lf
+
+# XSD oficiais do eSocial: bytes idênticos ao pacote do gov.br (CRLF original preservado).
+src/shared/domains/esocial/xsd/**/*.xsd -text

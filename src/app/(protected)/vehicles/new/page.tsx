@@ -8,6 +8,7 @@ import {
 import { PageHeader } from "../../_ui/list";
 import { VehicleForm } from "../_components/vehicle-form";
 import { VehicleIcon } from "../_components/vehicle-icon";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,13 @@ export default async function NewVehiclePage() {
         icon={<VehicleIcon />}
         title="Novo veículo"
         description="Frota para inspeções veiculares e ordens de serviço"
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesRes],
+          ["as unidades", workUnitsRes],
+          ["os planos de inspeção", plansRes],
+        ]}
       />
       <VehicleForm
         companies={companiesRes.ok ? companiesRes.data : []}

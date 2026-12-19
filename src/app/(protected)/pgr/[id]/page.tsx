@@ -4,28 +4,34 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getPgrAction } from "@/shared/server/actions/pgr/pgr";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getWorkUnitAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
 import { listPgrGesAction } from "@/shared/server/actions/pgr/pgr-ges";
+import { listGesAction } from "@/shared/server/actions/pgr/ges";
 import { listPgrRevisionsAction } from "@/shared/server/actions/pgr/pgr-revisions";
 import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consolidated";
 import { getPgrSignatureViewAction } from "@/shared/server/actions/pgr/pgr-signature";
 import { listDocumentsAction } from "@/shared/server/actions/documents/documents";
 import { getPgrNr18ChecklistAction } from "@/shared/server/actions/pgr/pgr-nr18";
+import { getDocumentApprovalAction } from "@/shared/server/actions/pgr/document-approval";
+import { getPgrReadinessAction } from "@/shared/server/actions/pgr/pgr-readiness";
+import { hasCurrentIssueForVersion } from "@/shared/domains/pgr/pgr-emission";
 import { isNr18ApplicableUnitType } from "@/shared/domains/documents/nr18";
 import { derivePgrEpiRelation } from "@/shared/domains/pgr/epi-relation";
 import { todayInSaoPaulo } from "@/shared/dates";
 
 import { PgrEditorTabs } from "./_components/pgr-editor-tabs";
+import { parsePgrEditorTab } from "./_components/pgr-editor-tab";
 
 export const dynamic = "force-dynamic";
 
 export default async function PgrDetailPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ tab?: string }>;
 }) {
-  await requireOfficeStaffPage();
-  const { id } = await params;
+  const ctx = await requireOfficeStaffPage();
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
 
   const pgrResult = await getPgrAction(id);
   if (!pgrResult.ok) notFound();
@@ -36,20 +42,22 @@ export default async function PgrDetailPage({
     companyResult,
     workUnitResult,
     gesLinks,
+    companyGes,
     revisions,
     consolidated,
-    gesOptions,
     signature,
     linkedDocuments,
     technicianDocuments,
     nr18Checklist,
+    approval,
+    readiness,
   ] = await Promise.all([
     getCompanyAction(doc.companyId),
     doc.workUnitId ? getWorkUnitAction(doc.workUnitId) : Promise.resolve(null),
     listPgrGesAction(id),
+    listGesAction({ companyId: doc.companyId, pageSize: 1 }),
     listPgrRevisionsAction(id),
     getPgrConsolidatedAction(id),
-    listGesAction({ companyId: doc.companyId, pageSize: 100 }),
     getPgrSignatureViewAction({ pgrId: id }),
     listDocumentsAction({
       relatedEntityType: "pgr",
@@ -66,14 +74,16 @@ export default async function PgrDetailPage({
     // Checklist NR-18 (#48) — leitura derivada do GED; o painel só aparece quando a
     // unidade do PGR é Obra/Canteiro (filtro logo abaixo).
     getPgrNr18ChecklistAction(id),
+    // Emissão sem ambiguidade (F8 · P7): o estado e o único CTA primário dependem da aprovação
+    // (mesmo critério do gate da assinatura) e da conferência de preenchimento (a mesma do
+    // painel). Leituras já existentes; falha → `null`, que o editor mostra como não verificado.
+    getDocumentApprovalAction(id),
+    getPgrReadinessAction(id),
   ]);
 
   const companyName = companyResult.ok ? companyResult.data.razaoSocial : doc.companyId;
   const workUnitName =
     workUnitResult && workUnitResult.ok ? workUnitResult.data.name : null;
-  const availableGes = gesOptions.ok
-    ? gesOptions.data.rows.map((g) => ({ id: g.id, name: g.name }))
-    : [];
 
   // NR-18 só faz sentido em canteiro de obra; nas demais unidades o painel some
   // inteiro em vez de exibir um checklist irrelevante.
@@ -90,6 +100,30 @@ export default async function PgrDetailPage({
     ? derivePgrEpiRelation(consolidated.data, { today: todayInSaoPaulo() })
     : [];
 
+  const emissionApproval = approval.ok
+    ? {
+        status: approval.data.status,
+        canAssign: approval.data.permissions.canAssign,
+        canDecide: approval.data.permissions.canDecide,
+        hasAuthor: approval.data.authorUserId !== null,
+        isAuthor:
+          approval.data.authorUserId !== null &&
+          approval.data.authorUserId === ctx.userId,
+        currentIssueUpToDate: hasCurrentIssueForVersion(
+          approval.data.issues,
+          approval.data.version,
+        ),
+      }
+    : null;
+  // Só o que a linha do tempo das emissões mostra (nada da identidade do revisor no cliente).
+  const finalIssues = approval.ok
+    ? approval.data.issues.map(({ id: issueId, status, issuedAt }) => ({
+        id: issueId,
+        status,
+        issuedAt,
+      }))
+    : [];
+
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 p-4 sm:p-8">
       <PgrEditorTabs
@@ -98,8 +132,8 @@ export default async function PgrDetailPage({
         isPublished={!!doc.publishedAt}
         companyName={companyName}
         workUnitName={workUnitName}
-        availableGes={availableGes}
         gesLinks={gesLinks.ok ? gesLinks.data : []}
+        companyGesCount={companyGes.ok ? companyGes.data.total : undefined}
         revisions={revisions.ok ? revisions.data : []}
         consolidated={consolidated.ok ? consolidated.data : null}
         signature={signature.ok ? signature.data : undefined}
@@ -111,6 +145,10 @@ export default async function PgrDetailPage({
         }
         nr18Checklist={nr18}
         epiRelation={epiRelation}
+        approval={emissionApproval}
+        finalIssues={finalIssues}
+        readiness={readiness.ok ? readiness.data : null}
+        initialTab={parsePgrEditorTab(sp.tab)}
       />
     </div>
   );

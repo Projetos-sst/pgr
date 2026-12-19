@@ -9,6 +9,7 @@ import {
 import { resolvePageParams } from "@/shared/pagination";
 import { listIncidentsManagementAction } from "@/shared/server/actions/safety/accidents";
 
+import { hrefWithParams, ListErrorState } from "../../_ui/list-error-state";
 import { EmptyState, PageHeader, Pagination, Table } from "../../_ui/list";
 import { IncidentStatusActions } from "../_components/incident-status-actions";
 
@@ -82,7 +83,14 @@ export default async function IncidentsManagementPage({
         </Link>
       </div>
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar os incidentes"
+          description="A leitura falhou; isso não quer dizer que não haja incidentes neste estágio."
+          code={result.error.code}
+          retryHref={hrefWithParams("/incidents/management", sp)}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState message="Nenhum incidente neste estágio." />
       ) : (
         <Table

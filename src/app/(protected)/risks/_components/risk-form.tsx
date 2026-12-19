@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 
 import { createRiskAction, updateRiskAction } from "@/shared/server/actions/pgr/risks";
 import { fillRisk } from "@/shared/server/actions/pgr/ai-risk-suggestion";
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import {
   riskAgentTypeSchema,
   exposureTimeSchema,
@@ -18,6 +18,7 @@ import {
   unitOptionsFor,
 } from "@/shared/domains/pgr/risk-agent-catalog";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 import type { ActionError } from "@/shared/server/result";
 import {
@@ -26,12 +27,15 @@ import {
   type RiskDraftField,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
+import { riskInputSchema } from "@/shared/domains/pgr/risk";
 
 import {
+  CancelLink,
   FieldError,
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -42,6 +46,8 @@ import {
   AiSaveConfirm,
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
+import { riskAfterSave } from "../../_ui/after-save";
+import { Combobox } from "../../_ui/combobox";
 
 const AGENT_TYPE_OPTIONS = riskAgentTypeSchema.options.map((v) => ({
   value: v,
@@ -51,8 +57,6 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
   value: v,
   label: exposureTimeLabel(v),
 }));
-
-type Option = { id: string; name: string };
 
 export type RiskFormInitial = {
   companyId?: string;
@@ -70,14 +74,19 @@ export type RiskFormInitial = {
   concentrationIntensity?: string | null;
 };
 
-export function RiskForm({
+function RiskFormFields({
   companies,
   riskId,
   initial,
+  onboarding = false,
+  returnTo = null,
 }: {
   companies: CompanyOption[];
   riskId?: string;
   initial?: RiskFormInitial;
+  returnTo?: string | null;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -105,51 +114,16 @@ export function RiskForm({
   const [pendingInput, setPendingInput] = useState<RiskInput | null>(null);
   const [filling, startFill] = useTransition();
   const agentType = draft.agentType;
-  const [workUnitOptions, setWorkUnitOptions] = useState<Option[]>([]);
-  const [gesOptions, setGesOptions] = useState<Option[]>([]);
-
-  useEffect(() => {
-    if (!companyId) return;
-    let active = true;
-    (async () => {
-      const result = await listWorkUnitsAction({ companyId, pageSize: 100 });
-      if (!active) return;
-      setWorkUnitOptions(
-        result.ok ? result.data.rows.map((w) => ({ id: w.id, name: w.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [companyId]);
-
-  useEffect(() => {
-    if (!workUnitId) return;
-    let active = true;
-    (async () => {
-      const result = await listGesAction({ workUnitId, pageSize: 100 });
-      if (!active) return;
-      setGesOptions(
-        result.ok ? result.data.rows.map((g) => ({ id: g.id, name: g.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [workUnitId]);
 
   function selectCompany(value: string) {
     setCompanyId(value);
     setWorkUnitId("");
     setGesId("");
-    setWorkUnitOptions([]);
-    setGesOptions([]);
   }
 
   function selectWorkUnit(value: string) {
     setWorkUnitId(value);
     setGesId("");
-    setGesOptions([]);
   }
 
   function editField(field: RiskDraftField, value: string) {
@@ -225,7 +199,14 @@ export function RiskForm({
         ? await updateRiskAction(riskId, input)
         : await createRiskAction(input);
       if (result.ok) {
-        router.push("/risks");
+        router.push(
+          riskAfterSave({
+            mode: riskId ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+            returnTo,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -246,39 +227,39 @@ export function RiskForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-[22px]">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Localização do risco" columns={3}>
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
         />
-        <SelectField
+        {/* F8 · P11: obra e GES com busca no servidor (sem o teto de 100); o contexto
+            (empresa, obra) só restringe — um GES de outra obra nunca aparece aqui. */}
+        <Combobox
           label="Obra/Contrato"
           name="workUnitId"
           value={workUnitId}
           onChange={selectWorkUnit}
-          options={workUnitOptions.map((w) => ({ value: w.id, label: w.name }))}
-          emptyLabel={
-            companyId && workUnitOptions.length === 0
-              ? "Empresa sem obras"
-              : "— selecione —"
-          }
+          search={(query) => searchWorkUnitOptionsAction({ ...query, companyId })}
+          contextKey={companyId}
+          disabled={!companyId}
+          disabledReason="Escolha a empresa primeiro."
+          emptyMessage="Empresa sem obras."
         />
-        <SelectField
+        <Combobox
           label="GES"
           name="gesId"
-          required
           value={gesId}
           onChange={setGesId}
-          options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
-          emptyLabel={
-            workUnitId && gesOptions.length === 0 ? "Obra sem GES" : "— selecione —"
-          }
+          search={(query) => searchGesOptionsAction({ ...query, companyId, workUnitId })}
+          contextKey={`${companyId}:${workUnitId}`}
+          disabled={!workUnitId}
+          disabledReason="Escolha a obra primeiro."
+          emptyMessage="Obra sem GES."
           error={errors.gesId}
         />
       </FormSection>
@@ -298,7 +279,6 @@ export function RiskForm({
           <SelectField
             label="Grupo do agente"
             name="agentType"
-            required
             value={draft.agentType}
             onChange={(v) => editField("agentType", v)}
             options={AGENT_TYPE_OPTIONS}
@@ -333,7 +313,6 @@ export function RiskForm({
           <TextField
             label="Descrição"
             name="description"
-            required
             value={draft.description}
             onChange={(v) => editField("description", v)}
             error={errors.description}
@@ -393,13 +372,14 @@ export function RiskForm({
         <TextField
           label="Concentração/intensidade"
           name="concentrationIntensity"
-          defaultValue={initial?.concentrationIntensity ?? ""}
+          defaultValue={formatDecimalInput(initial?.concentrationIntensity)}
           error={errors.concentrationIntensity}
         />
       </FormSection>
 
       <FieldError message={errors._} />
       <FormActions>
+        {riskId ? <CancelLink href={returnTo ?? `/risks/${riskId}`} /> : null}
         <SubmitButton
           pending={pending}
           label={riskId ? "Salvar alterações" : "Criar risco"}
@@ -414,5 +394,14 @@ export function RiskForm({
         onCancel={() => setPendingInput(null)}
       />
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function RiskForm(props: Parameters<typeof RiskFormFields>[0]) {
+  return (
+    <RequiredFields schema={riskInputSchema}>
+      <RiskFormFields {...props} />
+    </RequiredFields>
   );
 }

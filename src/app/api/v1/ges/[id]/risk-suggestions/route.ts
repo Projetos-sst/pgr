@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readOptionalJsonBody } from "@/shared/api/read-json-body";
 import { restHandler } from "@/shared/api/rest";
 import { runSuggestRisks } from "@/shared/server/pgr/ai-risk-suggestion-core";
 
@@ -15,6 +16,6 @@ type Ctx = { params: Promise<{ id: string }> };
 export function POST(req: NextRequest, { params }: Ctx) {
   return restHandler(req, async (ctx) => {
     const { id } = await params;
-    return runSuggestRisks(ctx, id);
+    return runSuggestRisks(ctx, id, await readOptionalJsonBody(req));
   });
 }

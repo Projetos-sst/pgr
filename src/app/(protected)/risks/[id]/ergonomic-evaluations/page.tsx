@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { listErgonomicEvaluationsAction } from "@/shared/server/actions/pgr/ergonomic-evaluations";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
@@ -10,7 +12,8 @@ import {
   summarizeErgonomicDimensions,
 } from "@/shared/domains/pgr/ergonomics";
 
-import { EmptyState, PageHeader } from "../../../_ui/list";
+import { hrefWithParams, ListErrorState } from "../../../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../../../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -31,6 +34,9 @@ export const dynamic = "force-dynamic";
 
 const TEMPLATE = "1fr 1.4fr 1.6fr 1.6fr 1fr 110px";
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function ErgonomicEvaluationsPage({
   params,
   searchParams,
@@ -38,7 +44,8 @@ export default async function ErgonomicEvaluationsPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ page?: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const { id: riskId } = await params;
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
@@ -70,12 +77,35 @@ export default async function ErgonomicEvaluationsPage({
             avaliação nova <strong>não</strong> apaga as anteriores — a vigente é a de
             data mais recente.
           </p>
-          <ToolbarButton href={`${basePath}/new`}>Nova avaliação</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href={`${basePath}/new`}>Nova avaliação</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState message="Sem avaliação ergonômica registrada. Crie a primeira avaliação deste risco." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as avaliações ergonômicas"
+              description="A leitura falhou; isso não quer dizer que não haja avaliações registradas."
+              code={result.error.code}
+              retryHref={hrefWithParams(basePath, sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              message={
+                canCreate
+                  ? "Sem avaliação ergonômica registrada. Crie a primeira avaliação deste risco."
+                  : `Sem avaliação ergonômica registrada. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href={`${basePath}/new`}>Nova avaliação</EmptyStateLink>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
           <>

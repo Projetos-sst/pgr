@@ -21,14 +21,11 @@ import {
   type ControlMeasure,
 } from "../schema/risks";
 import { auditedTenantWrite } from "./audited-write";
+import { cancelActivePlansTx, planOriginIs } from "./action-plans";
 import { bridgeControlMeasureToActionPlanTx } from "./control-measure-bridge";
+import { CONTROL_MEASURE_ORDER } from "./control-measure-order";
 
 export type ListControlMeasuresParams = PageParams;
-
-const LEVEL_ORDER = sql`array_position(
-  ARRAY['elimination','substitution','collective_protection','administrative','ppe']::text[],
-  ${controlMeasures.controlLevel}::text
-)`;
 
 /** Colunas de escrita (create e update). **Não** inclui `control_level`/`risk_id` (imutáveis). */
 function toWriteColumns(values: ControlMeasureWriteValues) {
@@ -137,7 +134,7 @@ export async function listControlMeasures(
       })
       .from(controlMeasures)
       .where(where)
-      .orderBy(LEVEL_ORDER)
+      .orderBy(...CONTROL_MEASURE_ORDER)
       .limit(limit)
       .offset(offset);
     const [{ total }] = await tx
@@ -228,6 +225,7 @@ export async function updateControlMeasure(
 export async function deleteControlMeasure(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "control_measures.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      await cancelActivePlansTx(tx, orgId, planOriginIs("control_measure", id));
       const rows = await tx
         .delete(controlMeasures)
         .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.id, id)))

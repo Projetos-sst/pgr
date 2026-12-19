@@ -1,11 +1,15 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { listWorkPermitsAction } from "@/shared/server/actions/work-permits/work-permits";
 
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import {
   EmptyState,
+  EmptyStateLink,
   PageHeader,
   Pagination,
   PrimaryLink,
@@ -19,12 +23,16 @@ export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<{ search?: string; page?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function PermissoesTrabalhoPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -37,7 +45,11 @@ export default async function PermissoesTrabalhoPage({
       <PageHeader
         title="Permissões de trabalho (PT)"
         description="Autorizações para trabalhos de risco (a quente, em altura, espaço confinado, etc)."
-        action={<PrimaryLink href="/work-permits/new">Nova PT</PrimaryLink>}
+        action={
+          canCreate ? (
+            <PrimaryLink href="/work-permits/new">Nova PT</PrimaryLink>
+          ) : undefined
+        }
       />
       <SearchForm
         basePath="/work-permits"
@@ -45,8 +57,26 @@ export default async function PermissoesTrabalhoPage({
         defaultValue={sp.search}
       />
 
-      {rows.length === 0 ? (
-        <EmptyState message="Nenhuma permissão de trabalho." />
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as permissões de trabalho"
+          description="A leitura falhou; isso não quer dizer que não haja permissões registradas."
+          code={result.error.code}
+          retryHref={hrefWithParams("/work-permits", sp)}
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          message={
+            canCreate
+              ? "Nenhuma permissão de trabalho."
+              : `Nenhuma permissão de trabalho. ${noWriteAccessHint(WRITE)}`
+          }
+          action={
+            canCreate ? (
+              <EmptyStateLink href="/work-permits/new">Nova PT</EmptyStateLink>
+            ) : undefined
+          }
+        />
       ) : (
         <Table headers={["Número", "Tipo", "Empresa", "Validade", "Status", ""]}>
           {rows.map((row) => (

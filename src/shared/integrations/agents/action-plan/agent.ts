@@ -10,7 +10,7 @@ import {
 } from "./prompt";
 
 /**
- * **Agente "plano de ação 5W2H" (NR-01/GRO).** A partir de um risco ou incidente **já
+ * **Agente "plano de ação 5W2H" (NR-01/GRO).** A partir de um risco **já
  * sanitizado** (allowlist não-PII), propõe um plano corretivo para pré-preencher o
  * formulário. Devolve o objeto normalizado mas ainda **cru**: quem valida com o schema
  * `.strict()` do domínio é o core, que trata saída inválida como `AI_UNAVAILABLE` em vez

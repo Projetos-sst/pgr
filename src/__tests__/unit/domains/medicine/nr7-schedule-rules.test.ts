@@ -3,6 +3,7 @@ import {
   addMonths,
   daysBetween,
   suggestDismissalExam,
+  suggestedPeriodicMonths,
   suggestPeriodicInterval,
   suggestReturnToWorkExam,
 } from "@/shared/domains/medicine/nr7-schedule-rules";
@@ -128,17 +129,27 @@ describe("suggestReturnToWorkExam (NR-7 7.5.9, regra 3 da MED-20)", () => {
 });
 
 describe("suggestPeriodicInterval (NR-7 7.5.8, II)", () => {
-  it("exposed or chronic: up to 12 months", () => {
+  it("exposed: up to 12 months", () => {
     expect(
       suggestPeriodicInterval({ exposure: "exposed", lastClinicalExamOn: "2026-01-15" }),
     ).toMatchObject({ maxIntervalMonths: 12, nextDueOn: "2027-01-15" });
-    expect(
-      suggestPeriodicInterval({
-        exposure: "not_exposed",
-        chronicDiseaseIncreasingSusceptibility: true,
-        lastClinicalExamOn: "2026-01-15",
-      }).maxIntervalMonths,
-    ).toBe(12);
+  });
+  // NOB-110 F2c (D4.4): condição crônica não força 12 meses; a regra só recebe a exposição.
+  it("no automatic periodicity from a chronic condition: the input has no chronic flag", () => {
+    const interval = suggestPeriodicInterval({
+      exposure: "not_exposed",
+      // @ts-expect-error the chronic flag no longer exists in the rule's input
+      chronicDiseaseIncreasingSusceptibility: true,
+      lastClinicalExamOn: "2026-01-15",
+    });
+    expect(interval.maxIntervalMonths).toBe(24);
+    expect(interval.reason).not.toMatch(/crônica/);
+    const months = suggestedPeriodicMonths({
+      exposure: "not_exposed",
+      // @ts-expect-error idem for the exam plan default
+      chronicDiseaseIncreasingSusceptibility: true,
+    });
+    expect(months).toBe(24);
   });
   // Caso 13: sem riscos aplicáveis declarados.
   it("declared not exposed: 24 months", () => {

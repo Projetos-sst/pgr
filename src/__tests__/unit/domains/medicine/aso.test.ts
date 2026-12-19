@@ -5,6 +5,7 @@
 import {
   ASO_EXAM_RECORD_CONCLUSION_BASIS,
   asoChecklist,
+  asoClinicalPrerequisiteMessage,
   asoContentHash,
   asoReadiness,
   composeAso,
@@ -42,6 +43,7 @@ function facts(overrides: Partial<AsoFacts> = {}): AsoFacts {
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
       companyId: "c1",
     },
     examinerConclusion: null,
@@ -69,7 +71,14 @@ function facts(overrides: Partial<AsoFacts> = {}): AsoFacts {
     procedures: [
       { procedureCode: "0281", otherDescription: null, performedAt: "2026-10-18" },
     ],
-    plannedProcedures: [{ procedureCode: "0281", otherDescription: null }],
+    plannedProcedures: [
+      {
+        procedureCode: "0281",
+        otherDescription: null,
+        examTypes: ["admissional", "periodic", "dismissal"],
+        periodicityMonths: 12,
+      },
+    ],
     riskAbsence: null,
     ...overrides,
   };
@@ -327,9 +336,11 @@ describe("asoReadiness", () => {
     ).toEqual([]);
   });
 
-  it("avisos: exame previsto não realizado, sem plano, sem coordenador", () => {
+  it("avisos: sem plano e sem coordenador; exame previsto não realizado BLOQUEIA (NOB-110)", () => {
     const codes = (f: AsoFacts) => asoReadiness(f).map((i) => i.code);
-    expect(codes(facts({ procedures: [] }))).toContain("planned_not_done_0281");
+    // Antes da NOB-110 era aviso; pela resposta do médico (questionário 2026, P3) o ASO fica
+    // pendente até o exame previsto ser realizado.
+    expect(blocking(facts({ procedures: [] }))).toEqual(["planned_not_done_0281"]);
     expect(codes(facts({ plannedProcedures: null }))).toContain("exam_plan_missing");
     expect(codes(facts({ coordinator: null }))).toContain("coordinator_missing");
     expect(
@@ -496,5 +507,51 @@ describe("examProcedureInputSchema", () => {
         result: "normal",
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("exame anulado (NOB-110, F2a)", () => {
+  it("bloqueia o ASO com exam_annulled; o exame ativo não bloqueia", () => {
+    const base = facts();
+    expect(blocking(base)).not.toContain("exam_annulled");
+    expect(blocking(facts({ exam: { ...base.exam, annulled: true } }))).toContain(
+      "exam_annulled",
+    );
+  });
+});
+
+describe("registro clínico do examinador na conferência (NOB-110, F2b)", () => {
+  const code = "examiner_clinical_record_missing";
+  it("sem nota do examinador: aviso (item g), nunca bloqueio nem pré-requisito clínico", () => {
+    const items = asoReadiness(facts({ examinerRecordAt: null }));
+    const item = items.find((i) => i.code === code);
+    expect(item).toMatchObject({
+      severity: "warning",
+      item: "g",
+      reference: "NR-7 7.6.1; CEM art. 87",
+    });
+    expect(asoClinicalPrerequisiteMessage(items)).toBeNull();
+    expect(items.filter((i) => i.severity === "blocking")).toEqual(
+      asoReadiness(facts({ examinerRecordAt: "2026-10-20T12:00:00.000Z" })).filter(
+        (i) => i.severity === "blocking",
+      ),
+    );
+  });
+
+  it("com nota do examinador ou não apurado: sem o aviso", () => {
+    expect(
+      asoReadiness(facts({ examinerRecordAt: "2026-10-20T12:00:00.000Z" })).some(
+        (i) => i.code === code,
+      ),
+    ).toBe(false);
+    expect(asoReadiness(facts()).some((i) => i.code === code)).toBe(false);
+  });
+
+  it("o aviso não entra na prévia: registrar o atendimento não muda o conteúdo nem o hash", () => {
+    const without = composeAso(facts({ examinerRecordAt: null }));
+    const withNote = composeAso(facts({ examinerRecordAt: "2026-10-20T12:00:00.000Z" }));
+    expect(without.warnings.some((w) => w.code === code)).toBe(false);
+    expect(asoContentHash(without)).toBe(asoContentHash(withNote));
+    expect(JSON.stringify(without)).not.toContain("prontuário");
   });
 });

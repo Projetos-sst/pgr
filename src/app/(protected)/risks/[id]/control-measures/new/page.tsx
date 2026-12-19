@@ -2,11 +2,13 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
+import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import { riskClassificationSchema } from "@/shared/domains/pgr/methodology";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
-import { listEmployeesAction } from "@/shared/server/actions/pgr/employees";
 
 import { PageHeader } from "../../../../_ui/list";
+import { returnLabel } from "../../../../_ui/return-to";
+import { safeReturnTo } from "../../../../_ui/safe-return-to";
 import { ControlMeasureForm } from "../_components/control-measure-form";
 import { RiskContext } from "../_components/risk-context";
 
@@ -14,39 +16,44 @@ export const dynamic = "force-dynamic";
 
 export default async function NewControlMeasurePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id: riskId } = await params;
+  const [{ id: riskId }, sp] = await Promise.all([params, searchParams]);
+  // Vindo do PGR (G-17): salvar (ou cancelar) volta para lá. Só caminho interno.
+  const returnTo = safeReturnTo(sp.returnTo);
 
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();
 
+  // Empresa do risco (pelo GES): as sugestões de responsável vêm da busca no servidor, só
+  // dessa empresa (resíduo F7; antes eram os 100 primeiros funcionários do escritório).
+  const gesResult = await getGesAction(riskResult.data.gesId);
+  const companyId = gesResult.ok ? gesResult.data.ges.companyId : null;
   const assessmentResult = await getCurrentRiskAssessmentAction(riskId);
   const currentAssessment = assessmentResult.ok ? assessmentResult.data : null;
   // `result` é texto no banco: só vale como classificação se for um valor conhecido.
   const riskClassification =
     riskClassificationSchema.safeParse(currentAssessment?.result).data ?? null;
 
-  const employeesResult = await listEmployeesAction({ pageSize: 100 });
-  const employees = employeesResult.ok
-    ? employeesResult.data.rows.map((e) => ({ id: e.id, fullName: e.fullName }))
-    : [];
-
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref={`/risks/${riskId}`}
+        backHref={returnTo ?? `/risks/${riskId}`}
+        backLabel={returnLabel(returnTo, "Voltar")}
         title="Nova medida de controle"
         description={riskResult.data.description}
       />
       <RiskContext risk={riskResult.data} assessment={currentAssessment} />
       <ControlMeasureForm
         riskId={riskId}
+        companyId={companyId}
         initial={{ applicable: false }}
-        employees={employees}
         riskClassification={riskClassification}
+        returnTo={returnTo}
       />
     </div>
   );

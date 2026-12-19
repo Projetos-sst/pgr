@@ -8,6 +8,7 @@ import { getSignedEmployeePhotoUrl } from "@/shared/integrations/storage/employe
 import { PageHeader } from "../../../_ui/list";
 import { EmployeeForm } from "../../_components/employee-form";
 import { EmployeeIcon } from "../../_components/employee-icon";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +42,7 @@ export default async function EditEmployeePage({
         backHref={`/employees/${id}`}
         backLabel="Voltar para o funcionário"
       />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <EmployeeForm
         companies={companies}
         employee={employeeResult.data}

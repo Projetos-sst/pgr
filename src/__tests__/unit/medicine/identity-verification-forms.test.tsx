@@ -59,7 +59,13 @@ describe("ApproveForm", () => {
     const parsed = identityApprovalSchema.safeParse(sent);
     expect(parsed.success).toBe(false);
     const paths = parsed.error!.issues.map((i) => i.path.join("."));
-    expect(paths).toEqual(expect.arrayContaining(["crm", "registrationUf"]));
+    expect(paths).toEqual(
+      expect.arrayContaining(["crm", "registrationUf", "evidenceRef"]),
+    );
+    // A referência de auditoria é obrigatória e vem marcada como tal.
+    expect(
+      screen.getByRole("textbox", { name: /Referência de auditoria/ }),
+    ).toBeRequired();
     const messages = parsed.error!.issues.map((i) => i.message);
     expect(messages).toEqual(
       expect.arrayContaining(["Informe o CRM conferido.", "UF do CRM inválida."]),

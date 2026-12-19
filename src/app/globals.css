@@ -38,6 +38,18 @@
   --color-accent-amber: #f5a524;
   /* variante escura do âmbar: contraste legível de texto sobre fundo claro */
   --color-accent-amber-strong: #c9820a;
+  /* azul de "Prévia" (estado de documento, F8 · P6) */
+  --color-accent-blue: #0284c7;
+  /*
+   * Texto do StatusBadge (F8 · P6): só o badge usa. Escuros o bastante para o AA (≥ 4,5:1 a
+   * 11px) contra o fundo translúcido do próprio badge, inclusive sobre o fundo da página.
+   * Guarda: _ui/__tests__/status-badge-contrast.test.ts.
+   */
+  --color-badge-green: #065f46;
+  --color-badge-amber: #92400e;
+  --color-badge-red: #a61b1f;
+  --color-badge-indigo: #4338ca;
+  --color-badge-blue: #075985;
 
   /* raio */
   --radius-field: 11px;

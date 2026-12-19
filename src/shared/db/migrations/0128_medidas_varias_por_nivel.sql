@@ -1,0 +1,1 @@
+ALTER TABLE "control_measures" DROP CONSTRAINT "uq_control_measures_org_risk_level";

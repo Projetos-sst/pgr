@@ -15,6 +15,7 @@ import {
   WORK_UNIT_STATUS_LABELS,
 } from "@/shared/domains/pgr/work-units";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
+import { workUnitInputSchema } from "@/shared/domains/pgr/work-units";
 
 import {
   CancelLink,
@@ -22,11 +23,13 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
 } from "../../_ui/form";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { workUnitAfterSave } from "../../_ui/after-save";
 
 const TYPE_OPTIONS = WORK_UNIT_TYPES.map((t) => ({
   value: t,
@@ -61,18 +64,29 @@ function companyHasAddress(company?: CompanyOption): boolean {
   );
 }
 
-export function WorkUnitForm({
+function WorkUnitFormFields({
   companies,
   workUnit,
+  initialCompanyId,
+  onboarding = false,
+  returnTo = null,
 }: {
   companies: CompanyOption[];
   workUnit?: WorkUnit;
+  /** Empresa pré-selecionada na criação (ex.: vinda do aviso do GES). */
+  initialCompanyId?: string;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de salvar, segue para o GES. */
+  onboarding?: boolean;
+  /** Caminho interno já validado (`safeReturnTo`) de quem pediu a unidade nova. */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [companyId, setCompanyId] = useState(workUnit?.companyId ?? "");
+  const [companyId, setCompanyId] = useState(
+    workUnit?.companyId ?? initialCompanyId ?? "",
+  );
   const [address, setAddress] = useState<AddressValue>(addressFrom(workUnit));
 
   const selectedCompany = useMemo(
@@ -119,7 +133,14 @@ export function WorkUnitForm({
         ? await updateWorkUnitAction(workUnit.id, input)
         : await createWorkUnitAction(input);
       if (result.ok) {
-        router.push("/work-units");
+        router.push(
+          workUnitAfterSave({
+            mode: workUnit ? "update" : "create",
+            companyId: result.data.companyId,
+            onboarding,
+            returnTo,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -130,13 +151,12 @@ export function WorkUnitForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação">
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={setCompanyId}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
@@ -145,7 +165,6 @@ export function WorkUnitForm({
         <TextField
           label="Nome"
           name="name"
-          required
           defaultValue={workUnit?.name}
           error={errors.name}
         />
@@ -174,7 +193,6 @@ export function WorkUnitForm({
         <TextField
           label="Escopo do Contrato"
           name="description"
-          required
           isFullWidth
           defaultValue={workUnit?.description}
           error={errors.description}
@@ -246,12 +264,21 @@ export function WorkUnitForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href="/work-units" />
+        <CancelLink href={returnTo ?? "/work-units"} />
         <SubmitButton
           pending={pending}
           label={workUnit ? "Salvar alterações" : "Criar unidade"}
         />
       </FormActions>
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function WorkUnitForm(props: Parameters<typeof WorkUnitFormFields>[0]) {
+  return (
+    <RequiredFields schema={workUnitInputSchema}>
+      <WorkUnitFormFields {...props} />
+    </RequiredFields>
   );
 }

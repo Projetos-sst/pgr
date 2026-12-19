@@ -17,6 +17,13 @@ const mockRefresh = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
 }));
+jest.mock("@/shared/server/actions/pgr/employees", () => ({
+  // §18: o funcionário vem da busca no servidor (Combobox), não de uma lista com teto.
+  searchEmployeeOptionsAction: jest.fn(async () => ({
+    ok: true,
+    data: { items: [], hasMore: false },
+  })),
+}));
 jest.mock("@/shared/server/actions/pgr/health-exams", () => ({
   createHealthExamAction: jest.fn(),
   updateHealthExamAction: jest.fn(),
@@ -25,10 +32,6 @@ jest.mock("@/shared/server/actions/pgr/health-exams", () => ({
 const EMPLOYEE = {
   id: "a1111111-1111-4111-8111-111111111111",
   fullName: "Beltrana Fictícia",
-};
-const OTHER = {
-  id: "a2222222-2222-4222-8222-222222222222",
-  fullName: "Cicrano Ficcional",
 };
 const EXAM_ID = "e1111111-1111-4111-8111-111111111111";
 
@@ -39,6 +42,7 @@ const INITIAL = {
   performedAt: "2026-01-14",
   validUntil: "2027-01-14",
   aptitude: "fit",
+  clinicalExamModality: "in_person",
   certificatePath: null,
 };
 
@@ -51,13 +55,7 @@ function field(name: string): HTMLInputElement {
   return form().querySelector(`[name="${name}"]`) as HTMLInputElement;
 }
 function renderNew() {
-  return render(
-    <HealthExamForm
-      employees={[EMPLOYEE]}
-      doctors={[]}
-      defaultEmployeeId={EMPLOYEE.id}
-    />,
-  );
+  return render(<HealthExamForm doctors={[]} defaultEmployeeId={EMPLOYEE.id} />);
 }
 
 describe("HealthExamForm — validações do Lote 02A", () => {
@@ -102,7 +100,7 @@ describe("HealthExamForm — validações do Lote 02A", () => {
   });
 
   it("orienta que observações clínicas ficam no prontuário do médico", () => {
-    render(<HealthExamForm employees={[EMPLOYEE]} doctors={[]} />);
+    render(<HealthExamForm doctors={[]} />);
     expect(
       screen.getByText(/Observações clínicas não ficam no cadastro do exame/),
     ).toBeInTheDocument();
@@ -116,7 +114,6 @@ describe("HealthExamForm — validações do Lote 02A", () => {
       <HealthExamForm
         id={EXAM_ID}
         initial={INITIAL}
-        employees={[EMPLOYEE, OTHER]}
         doctors={[]}
         lockedEmployee={EMPLOYEE}
       />,

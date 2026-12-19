@@ -6,7 +6,8 @@
 import Link from "next/link";
 import { render, screen } from "@testing-library/react";
 
-import { EmptyState } from "../list";
+import { EmptyState, EmptyStateLink } from "../list";
+import { PageSkeleton } from "../page-skeleton";
 
 describe("EmptyState", () => {
   it("sem action: título padrão, mensagem e nenhum link/botão (retrocompatível)", () => {
@@ -45,5 +46,25 @@ describe("EmptyState", () => {
     expect(container.firstElementChild?.className).toContain("glass-card");
     rerender(<EmptyState message="x" isFlat />);
     expect(container.firstElementChild?.className).not.toContain("glass-card");
+  });
+});
+
+describe("EmptyStateLink e PageSkeleton (F8 · P10)", () => {
+  it("EmptyStateLink é um link para a criação", () => {
+    render(
+      <EmptyState
+        message="Nenhum veículo."
+        action={<EmptyStateLink href="/vehicles/new">Cadastrar veículo</EmptyStateLink>}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Cadastrar veículo" })).toHaveAttribute(
+      "href",
+      "/vehicles/new",
+    );
+  });
+
+  it("PageSkeleton anuncia a espera com role=status", () => {
+    render(<PageSkeleton label="Carregando o PGR" variant="list" />);
+    expect(screen.getByRole("status")).toHaveTextContent("Carregando o PGR");
   });
 });
