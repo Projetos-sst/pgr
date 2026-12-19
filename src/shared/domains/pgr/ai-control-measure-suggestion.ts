@@ -140,7 +140,12 @@ const blankToUndefined = (v: unknown) =>
 const focusText = (message: string) =>
   z.preprocess(
     blankToUndefined,
-    z.string().trim().min(1).max(MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH, message).optional(),
+    z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH, message)
+      .optional(),
   );
 
 const focusLimitMessage = (label: string) =>

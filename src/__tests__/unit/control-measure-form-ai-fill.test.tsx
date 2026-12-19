@@ -193,7 +193,7 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
 
   it("pede confirmação antes de salvar com selo de IA", async () => {
     mockedFill.mockResolvedValue(ok({ measure, suggestedDeadline: null }));
-    mockedCreate.mockResolvedValue({ ok: true, data: { id: "m1" } });
+    mockedCreate.mockReturnValue(new Promise(() => {}));
     const { container } = renderForm({ riskClassification: null });
     await clickFill();
 
