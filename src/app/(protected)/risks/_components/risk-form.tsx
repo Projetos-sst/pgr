@@ -30,6 +30,7 @@ import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 import { riskInputSchema } from "@/shared/domains/pgr/risk";
 
 import {
+  CancelLink,
   FieldError,
   FormActions,
   FormError,
@@ -78,10 +79,12 @@ function RiskFormFields({
   riskId,
   initial,
   onboarding = false,
+  returnTo = null,
 }: {
   companies: CompanyOption[];
   riskId?: string;
   initial?: RiskFormInitial;
+  returnTo?: string | null;
   /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
   onboarding?: boolean;
 }) {
@@ -201,6 +204,7 @@ function RiskFormFields({
             mode: riskId ? "update" : "create",
             id: result.data.id,
             onboarding,
+            returnTo,
           }),
         );
         router.refresh();
@@ -375,6 +379,7 @@ function RiskFormFields({
 
       <FieldError message={errors._} />
       <FormActions>
+        {riskId ? <CancelLink href={returnTo ?? `/risks/${riskId}`} /> : null}
         <SubmitButton
           pending={pending}
           label={riskId ? "Salvar alterações" : "Criar risco"}

@@ -99,13 +99,29 @@ export function employeeAfterSave({ mode, id, onboarding = false }: Created): st
 }
 
 /** Risco → detalhe, onde ficam avaliações e medidas (G-15); na Trilha, o próximo passo. */
-export function riskAfterSave({ mode, id, onboarding = false }: Created): string {
-  return mode === "create" && onboarding ? TRAIL_HOME : `/risks/${id}`;
+export function riskAfterSave({
+  mode,
+  id,
+  onboarding = false,
+  returnTo,
+}: Created & { returnTo?: unknown }): string {
+  if (mode === "update") return safeReturnTo(returnTo) ?? `/risks/${id}`;
+  return onboarding ? TRAIL_HOME : `/risks/${id}`;
 }
 
 /** OS → detalhe, onde fica a assinatura (G-22); na Trilha, o próximo passo. */
 export function serviceOrderAfterSave({ mode, id, onboarding = false }: Created): string {
   return mode === "create" && onboarding ? TRAIL_HOME : `/service-orders/${id}`;
+}
+
+export function assessmentAfterSave({
+  riskId,
+  returnTo,
+}: {
+  riskId: string;
+  returnTo?: unknown;
+}): string {
+  return safeReturnTo(returnTo) ?? `/risks/${riskId}/assessments`;
 }
 
 /** Medida → de volta a quem pediu (ex.: o PGR, G-17); senão, as medidas do risco. */
@@ -117,14 +133,4 @@ export function controlMeasureAfterSave({
   returnTo?: unknown;
 }): string {
   return safeReturnTo(returnTo) ?? `/risks/${riskId}/control-measures`;
-}
-
-export function assessmentAfterSave({
-  riskId,
-  returnTo,
-}: {
-  riskId: string;
-  returnTo?: unknown;
-}): string {
-  return safeReturnTo(returnTo) ?? `/risks/${riskId}/assessments`;
 }

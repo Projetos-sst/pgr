@@ -1,10 +1,23 @@
 import "server-only";
 
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 
 import { accidentTypeLabel } from "@/shared/domains/safety/accident";
 import {
   ACTION_PLAN_DUE_SOON_DAYS,
+  ACTIVE_ACTION_PLAN_STATUSES,
   actionPlanPriorityLabel,
   actionPlanStatusLabel,
   actionPlanTypeLabel,
@@ -465,4 +478,41 @@ export async function deleteActionPlan(orgId: string, id: string): Promise<boole
       return rows.length > 0;
     }),
   );
+}
+
+export function planOriginIs(
+  originType: ActionPlanOriginType,
+  originIds: string | SQLWrapper,
+): SQL | undefined {
+  return and(
+    eq(actionPlans.originType, originType),
+    typeof originIds === "string"
+      ? eq(actionPlans.originId, originIds)
+      : inArray(actionPlans.originId, originIds),
+  );
+}
+
+export function activePlansWhere(
+  orgId: string,
+  origin: SQL | undefined,
+): SQL | undefined {
+  return and(
+    eq(actionPlans.orgId, orgId),
+    inArray(actionPlans.status, ACTIVE_ACTION_PLAN_STATUSES),
+    origin,
+  );
+}
+
+export async function cancelActivePlansTx(
+  tx: TenantTransaction,
+  orgId: string,
+  origin: SQL | undefined,
+): Promise<number> {
+  const now = new Date();
+  const rows = await tx
+    .update(actionPlans)
+    .set({ status: "cancelled", cancelledAt: now, updatedAt: now })
+    .where(activePlansWhere(orgId, origin))
+    .returning({ id: actionPlans.id });
+  return rows.length;
 }

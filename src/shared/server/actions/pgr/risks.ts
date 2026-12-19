@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { officeAction } from "@/shared/server/office-action";
@@ -49,6 +50,15 @@ export async function getRiskAction(id: string): Promise<ActionResult<Risk>> {
   });
 }
 
+export async function getRiskDependentsAction(
+  id: string,
+  excludePgrId?: string,
+): Promise<ActionResult<repo.RiskDependents>> {
+  return officeAction("pgr.risks.dependents", ({ tenantId }) =>
+    repo.getRiskDependents(tenantId, id, z.guid().optional().parse(excludePgrId)),
+  );
+}
+
 export async function createRiskAction(input: RiskInput): Promise<ActionResult<Risk>> {
   return officeAction(
     "pgr.risks.create",
@@ -83,14 +93,14 @@ export async function updateRiskAction(
 
 export async function deleteRiskAction(
   id: string,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; cancelledPlans: number }>> {
   return officeAction(
     "pgr.risks.delete",
     async ({ tenantId }) => {
       const deleted = await repo.deleteRisk(tenantId, id);
       if (!deleted) throw new NotFoundError();
       revalidatePath(BASE_PATH);
-      return { id };
+      return { id, cancelledPlans: deleted.cancelledPlans };
     },
     { audit: true },
   );

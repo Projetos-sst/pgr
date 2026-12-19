@@ -8,7 +8,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import RisksPage from "@/app/(protected)/risks/page";
 import NewControlMeasurePage from "@/app/(protected)/risks/[id]/control-measures/new/page";
 import { ControlMeasureForm } from "@/app/(protected)/risks/[id]/control-measures/_components/control-measure-form";
-import { coverageFixLink } from "@/app/(protected)/pgr/[id]/_components/pgr-consolidated-tab";
+import { coverageFixLink } from "@/app/(protected)/pgr/[id]/_components/risk-actions";
 import { createControlMeasureAction } from "@/shared/server/actions/pgr/control-measures";
 import { listRisksAction, getRiskAction } from "@/shared/server/actions/pgr/risks";
 import type { ConsolidatedRisk } from "@/shared/domains/pgr/pgr-consolidated";
@@ -31,6 +31,12 @@ jest.mock("@/shared/auth/page-guards", () => ({
 // §10: a lista de riscos decide o CTA pelas capacidades efetivas (owner não lê escopo).
 jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
   listAccessScopesAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  removeGesFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/pgr-risks", () => ({
+  deleteRiskFromPgrAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/risks", () => ({
   listRisksAction: jest.fn(),
@@ -172,7 +178,7 @@ describe("PGR → nova medida", () => {
   it("'Cadastrar medida' leva o returnTo do PGR", () => {
     const risk = { id: RISK_ID, planCoverage: "no_measure" } as ConsolidatedRisk;
     expect(coverageFixLink(risk, PGR_ID)).toEqual({
-      href: `/risks/${RISK_ID}/control-measures/new?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=consolidated`)}`,
+      href: `/risks/${RISK_ID}/control-measures/new?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=consolidated&risk=${RISK_ID}`)}`,
       label: "Cadastrar medida",
     });
   });

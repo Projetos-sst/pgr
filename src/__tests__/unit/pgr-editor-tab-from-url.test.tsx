@@ -10,7 +10,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { Pgr } from "@/shared/domains/pgr/pgr";
 import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
 import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
-import { coverageFixLink } from "@/app/(protected)/pgr/[id]/_components/pgr-consolidated-tab";
+import { coverageFixLink } from "@/app/(protected)/pgr/[id]/_components/risk-actions";
 
 let mockSearch = new URLSearchParams();
 jest.mock("next/navigation", () => ({
@@ -19,6 +19,19 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => mockSearch,
 }));
 jest.mock("@/shared/server/actions/pgr/pgr", () => ({ publishPgrAction: jest.fn() }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  removeGesFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/pgr-risks", () => ({
+  deleteRiskFromPgrAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/risks", () => ({
+  deleteRiskAction: jest.fn(),
+  getRiskDependentsAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
+  deleteControlMeasureAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/documents/pdf-batch", () => ({
   enqueuePgrPdfBatchAction: jest.fn(),
 }));
@@ -43,7 +56,10 @@ jest.mock("@/app/(protected)/pgr/[id]/_components/pgr-signature-panel", () => ({
 }));
 
 import { PgrEditorTabs } from "@/app/(protected)/pgr/[id]/_components/pgr-editor-tabs";
-import { parsePgrEditorTab } from "@/app/(protected)/pgr/[id]/_components/pgr-editor-tab";
+import {
+  parseOpenRiskId,
+  parsePgrEditorTab,
+} from "@/app/(protected)/pgr/[id]/_components/pgr-editor-tab";
 
 const PGR_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -121,6 +137,17 @@ const stepButton = (name: RegExp) =>
 beforeEach(() => {
   mockSearch = new URLSearchParams();
   window.history.replaceState(null, "", "/");
+});
+
+describe("parseOpenRiskId", () => {
+  it("aceita só um id de risco válido vindo da URL", () => {
+    expect(parseOpenRiskId("11111111-1111-1111-1111-1111111111d1")).toBe(
+      "11111111-1111-1111-1111-1111111111d1",
+    );
+    expect(parseOpenRiskId("<script>")).toBeUndefined();
+    expect(parseOpenRiskId(["11111111-1111-1111-1111-1111111111d1"])).toBeUndefined();
+    expect(parseOpenRiskId(undefined)).toBeUndefined();
+  });
 });
 
 describe("parsePgrEditorTab", () => {
@@ -221,7 +248,7 @@ describe("Inventário → nova medida", () => {
     );
     expect(fix?.href).toBe(
       `/risks/r1/control-measures/new?returnTo=${encodeURIComponent(
-        `/pgr/${PGR_ID}?tab=consolidated`,
+        `/pgr/${PGR_ID}?tab=consolidated&risk=r1`,
       )}`,
     );
   });

@@ -30,7 +30,7 @@ import { PgrRevisionsTab } from "./pgr-revisions-tab";
 import { PgrConsolidatedTab } from "./pgr-consolidated-tab";
 import { PgrSignaturePanel } from "./pgr-signature-panel";
 import { PgrDocumentsTab, type PgrFinalIssueItem } from "./pgr-documents-tab";
-import { parsePgrEditorTab, type PgrEditorTab } from "./pgr-editor-tab";
+import { parseOpenRiskId, parsePgrEditorTab, type PgrEditorTab } from "./pgr-editor-tab";
 
 type TabKey = PgrEditorTab;
 
@@ -676,7 +676,7 @@ export function PgrEditorTabs({
             <PgrConsolidatedTab
               consolidated={consolidated}
               readOnly={isLocked}
-              openRiskId={searchParams?.get("risk") ?? null}
+              openRiskId={parseOpenRiskId(searchParams?.get("risk")) ?? null}
             />
           ) : null}
           {active === "revisions" ? (

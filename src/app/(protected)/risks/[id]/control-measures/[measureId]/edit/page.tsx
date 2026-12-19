@@ -8,6 +8,8 @@ import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk
 import { getControlMeasureAction } from "@/shared/server/actions/pgr/control-measures";
 
 import { PageHeader } from "../../../../../_ui/list";
+import { returnLabel } from "../../../../../_ui/return-to";
+import { safeReturnTo } from "../../../../../_ui/safe-return-to";
 import { ControlMeasureForm } from "../../_components/control-measure-form";
 import { RiskContext } from "../../_components/risk-context";
 
@@ -15,11 +17,14 @@ export const dynamic = "force-dynamic";
 
 export default async function EditControlMeasurePage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string; measureId: string }>;
+  searchParams: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
   const { id: riskId, measureId } = await params;
+  const returnTo = safeReturnTo((await searchParams).returnTo);
 
   const measureResult = await getControlMeasureAction(measureId);
   if (!measureResult.ok) notFound();
@@ -41,7 +46,8 @@ export default async function EditControlMeasurePage({
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref={`/risks/${riskId}`}
+        backHref={returnTo ?? `/risks/${riskId}`}
+        backLabel={returnLabel(returnTo, "Voltar")}
         title="Editar medida de controle"
         description={riskResult.data.description}
       />
@@ -51,6 +57,7 @@ export default async function EditControlMeasurePage({
         companyId={companyId}
         measureId={measure.id}
         lockLevel
+        returnTo={returnTo}
         riskClassification={riskClassification}
         initial={{
           controlLevel: measure.controlLevel,
