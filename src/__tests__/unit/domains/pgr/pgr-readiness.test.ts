@@ -204,7 +204,7 @@ it("keeps a legacy unit outside the catalog valid and readable, with a warning o
   expect(notice).toEqual([
     expect.objectContaining({
       severity: "warning",
-      href: "/risks/risk/edit",
+      href: `/risks/risk/edit?returnTo=${encodeURIComponent("/pgr/pgr?tab=documents")}`,
       message: expect.stringContaining(
         "A unidade lux não está entre as usuais do grupo Químico",
       ),
@@ -243,6 +243,16 @@ describe("links das pendências levam à aba ou ao cadastro certo (revisão P2-2
     expect(hrefOf(r.issues, "machine_safety_missing")).toBe(
       `/companies/${COMPANY}/machines`,
     );
+  });
+
+  it("pendências de GES e de risco voltam à Conferência (aba documents)", () => {
+    const back = `?returnTo=${encodeURIComponent("/pgr/pgr?tab=documents")}`;
+    const r = checkPgrReadiness(data, extras, bands);
+    const gesOrRiskLinks = r.issues.filter(
+      (i) => i.href.startsWith("/ges/") || i.href.startsWith("/risks/"),
+    );
+    expect(gesOrRiskLinks.length).toBeGreaterThan(0);
+    expect(gesOrRiskLinks.every((i) => i.href.endsWith(back))).toBe(true);
   });
 
   it("sem a empresa conhecida, nunca um link que não leva a lugar nenhum: a Identificação", () => {

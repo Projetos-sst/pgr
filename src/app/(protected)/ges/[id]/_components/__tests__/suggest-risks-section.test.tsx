@@ -8,6 +8,9 @@ jest.mock("@/shared/server/actions/pgr/ai-risk-suggestion", () => ({
   acceptSuggestedRisks: jest.fn(),
   fillRisk: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),
@@ -458,6 +461,24 @@ describe("SuggestRisksSection — continuar análise", () => {
     expect(screen.getByRole("link", { name: "Continuar análise" })).toHaveAttribute(
       "href",
       `/ges/${GES_ID}/analyze`,
+    );
+  });
+
+  it("vindo do PGR, Continuar análise leva a volta ao assistente", () => {
+    const back = "/pgr/44444444-4444-4444-8444-444444444444?tab=ges";
+    render(
+      <SuggestRisksSection
+        gesId={GES_ID}
+        knownRisks={[]}
+        context={CONTEXT}
+        pendingAnalysis={2}
+        returnTo={back}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Continuar análise" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/analyze?returnTo=${encodeURIComponent(back)}`,
     );
   });
 

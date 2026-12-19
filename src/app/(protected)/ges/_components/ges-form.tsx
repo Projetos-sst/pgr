@@ -13,6 +13,7 @@ import {
 } from "react";
 
 import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
+import { addGesToPgrAction } from "@/shared/server/actions/pgr/pgr-ges";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 import { roofLabel, type GesInput, type Ges } from "@/shared/domains/pgr/ges";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
@@ -34,7 +35,12 @@ import {
 import { Button } from "../../_ui/button";
 import { FieldHint } from "../../_ui/field-hint";
 import { Combobox } from "../../_ui/combobox";
-import { gesAfterSave, withOnboarding } from "../../_ui/after-save";
+import {
+  gesAfterSave,
+  gesCreatedForPgrDestination,
+  withOnboarding,
+} from "../../_ui/after-save";
+import { withReturnTo } from "../../_ui/return-to";
 
 const ROOF_OPTIONS = [
   { value: "none", label: roofLabel.none },
@@ -57,10 +63,26 @@ const ENV_FIELDS: { name: keyof Ges; label: string }[] = [
  * Nova unidade de obra para a empresa escolhida; salvar a unidade volta a este GES
  * (`returnTo`) com a empresa já escolhida e sem perder a Trilha.
  */
-function newWorkUnitHref(companyId: string, ges: Ges | undefined, onboarding: boolean) {
+function newWorkUnitHref({
+  companyId,
+  ges,
+  pgrId,
+  returnTo,
+  onboarding,
+}: {
+  companyId: string;
+  ges?: Ges;
+  pgrId?: string;
+  returnTo?: string;
+  onboarding: boolean;
+}) {
+  const pgrParam = pgrId ? `&pgrId=${encodeURIComponent(pgrId)}` : "";
   const back = ges
-    ? `/ges/${ges.id}/edit`
-    : withOnboarding(`/ges/new?companyId=${encodeURIComponent(companyId)}`, onboarding);
+    ? withReturnTo(`/ges/${ges.id}/edit`, returnTo ?? null)
+    : withOnboarding(
+        `/ges/new?companyId=${encodeURIComponent(companyId)}${pgrParam}`,
+        onboarding,
+      );
   return withOnboarding(
     `/work-units/new?companyId=${encodeURIComponent(companyId)}` +
       `&returnTo=${encodeURIComponent(back)}`,
@@ -75,6 +97,8 @@ function GesFormFields({
   initialCompanyId,
   onboarding = false,
   onDirtyChange,
+  pgrId,
+  returnTo,
 }: {
   companies: CompanyOption[];
   ges?: Ges;
@@ -84,6 +108,8 @@ function GesFormFields({
   /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
   onboarding?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  pgrId?: string;
+  returnTo?: string;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -91,6 +117,7 @@ function GesFormFields({
   const [pending, startTransition] = useTransition();
   const [companyId, setCompanyId] = useState(ges?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(ges?.workUnitId ?? "");
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const savedSnapshot = useRef<string | null>(null);
   const readSnapshot = useCallback(
@@ -180,25 +207,47 @@ function GesFormFields({
     };
 
     startTransition(async () => {
+      if (createdId) {
+        await afterCreate(createdId);
+        return;
+      }
       const result = ges
         ? await updateGesAction(ges.id, input)
         : await createGesAction(input);
-      if (result.ok) {
-        savedSnapshot.current = readSnapshot();
-        reportDirty();
-        router.push(
-          gesAfterSave({
-            mode: ges ? "update" : "create",
-            id: result.data.id,
-            onboarding,
-          }),
-        );
-        router.refresh();
+      if (!result.ok) {
+        setErrors(result.error.fields ?? {});
+        setFormError(result.error.fields ? null : result.error.message);
         return;
       }
-      setErrors(result.error.fields ?? {});
-      setFormError(result.error.fields ? null : result.error.message);
+      savedSnapshot.current = readSnapshot();
+      reportDirty();
+      if (ges) {
+        goTo(gesAfterSave({ mode: "update", id: ges.id, onboarding, returnTo }));
+        return;
+      }
+      setCreatedId(result.data.id);
+      await afterCreate(result.data.id);
     });
+  }
+
+  function goTo(href: string) {
+    router.push(href);
+    router.refresh();
+  }
+
+  async function afterCreate(id: string) {
+    if (!pgrId) {
+      goTo(gesAfterSave({ mode: "create", id, onboarding }));
+      return;
+    }
+    const linked = await addGesToPgrAction(pgrId, { gesId: id });
+    if (!linked.ok) {
+      setFormError(
+        "O GES foi criado, mas não foi possível vinculá-lo ao PGR. Use Vincular ao PGR para tentar de novo.",
+      );
+      return;
+    }
+    goTo(gesCreatedForPgrDestination({ id, pgrId }));
   }
 
   return (
@@ -250,7 +299,7 @@ function GesFormFields({
           <p className="rounded-field border border-amber-300 bg-amber-50/80 px-3.5 py-2.5 text-[13px] text-amber-800 sm:col-span-full">
             Esta empresa ainda não tem unidade de obra, e todo GES pertence a uma.{" "}
             <Link
-              href={newWorkUnitHref(companyId, ges, onboarding)}
+              href={newWorkUnitHref({ companyId, ges, pgrId, returnTo, onboarding })}
               className="font-semibold underline"
             >
               Cadastrar unidade de obra
@@ -337,7 +386,7 @@ function GesFormFields({
         ) : null}
         <SubmitButton
           pending={pending}
-          label={ges ? "Salvar alterações" : "Criar GES"}
+          label={submitLabel(ges, createdId)}
           blockedBy={blockedReason ? blockedReasonId : undefined}
         />
       </FormActions>
@@ -346,6 +395,11 @@ function GesFormFields({
 }
 
 /** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+function submitLabel(ges: Ges | undefined, createdId: string | null): string {
+  if (ges) return "Salvar alterações";
+  return createdId ? "Vincular ao PGR" : "Criar GES";
+}
+
 export function GesForm(props: Parameters<typeof GesFormFields>[0]) {
   return (
     <RequiredFields schema={gesInputSchema}>

@@ -5,7 +5,7 @@ import { isValidCnpj } from "./cnpj";
 import { isNr09EligibleAgent } from "./nr09";
 import { unitCatalogNotice } from "./risk-agent-catalog";
 
-function unitNotices(data: PgrConsolidated) {
+function unitNotices(data: PgrConsolidated, docsBack: string) {
   return data.ges.flatMap((group) =>
     group.risks.flatMap((risk) =>
       [...new Set([risk.measurementUnit, risk.assessment?.measuredUnit ?? null])]
@@ -16,7 +16,7 @@ function unitNotices(data: PgrConsolidated) {
         .map((notice) => ({
           notice,
           context: `${group.name} — ${risk.description}`,
-          href: `/risks/${risk.id}/edit`,
+          href: `/risks/${risk.id}/edit?returnTo=${docsBack}`,
         })),
     ),
   );
@@ -54,6 +54,7 @@ export function checkPgrReadiness(
     ? `/companies/${links.companyId}/edit?returnTo=${encodeURIComponent(main)}`
     : main;
   const machinesHref = links.companyId ? `/companies/${links.companyId}/machines` : main;
+  const docsBack = encodeURIComponent(`/pgr/${data.pgr.id}?tab=documents`);
   if (!data.pgr.companyName.trim())
     add("company_name", "Informe a razão social.", "Empresa", companyEdit);
   if (!data.pgr.company?.cnpj || !isValidCnpj(data.pgr.company.cnpj))
@@ -83,7 +84,7 @@ export function checkPgrReadiness(
     add("no_ges", "Vincule os ambientes/GES ao documento.", "Inventário", gesTab);
   for (const group of data.ges) {
     const extra = extras.ges[group.id];
-    const href = `/ges/${group.id}/edit`;
+    const href = `/ges/${group.id}/edit?returnTo=${docsBack}`;
     if (!extra?.processDescription?.trim())
       add(
         "process_description",
@@ -102,7 +103,7 @@ export function checkPgrReadiness(
         "warning",
       );
     for (const risk of group.risks) {
-      const rHref = `/risks/${risk.id}/edit`;
+      const rHref = `/risks/${risk.id}/edit?returnTo=${docsBack}`;
       const context = `${group.name} — ${risk.description}`;
       if (!risk.hazard?.trim() || !risk.sources?.trim() || !risk.possibleInjuries?.trim())
         add(
@@ -169,7 +170,7 @@ export function checkPgrReadiness(
         machinesHref,
         "warning",
       );
-  for (const { notice, context, href } of unitNotices(data))
+  for (const { notice, context, href } of unitNotices(data, docsBack))
     add("unit_outside_catalog", notice, context, href, "warning");
   return {
     ready: !issues.some((i) => i.severity === "blocking"),

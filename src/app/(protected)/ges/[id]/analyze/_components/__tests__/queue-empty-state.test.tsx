@@ -39,4 +39,19 @@ describe("QueueEmptyState", () => {
     );
     expect(screen.queryByText("Nada a analisar")).not.toBeInTheDocument();
   });
+
+  it("vindo do PGR, o fim leva de volta ao PGR e os links do GES mantêm a volta", () => {
+    const back = "/pgr/44444444-4444-4444-8444-444444444444?tab=ges";
+    const keep = `returnTo=${encodeURIComponent(back)}`;
+    render(<QueueEmptyState gesId={GES_ID} finished returnTo={back} />);
+
+    expect(screen.getByRole("link", { name: "Voltar ao PGR" })).toHaveAttribute(
+      "href",
+      back,
+    );
+    expect(screen.getByRole("link", { name: "Ver riscos do GES" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/edit?${keep}#riscos`,
+    );
+  });
 });

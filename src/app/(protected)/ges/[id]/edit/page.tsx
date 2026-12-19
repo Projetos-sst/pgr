@@ -8,6 +8,8 @@ import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-sug
 import { getGesAnalysisQueueAction } from "@/shared/server/actions/pgr/risk-analysis-queue";
 
 import { PageHeader } from "../../../_ui/list";
+import { returnLabel, withReturnTo } from "../../../_ui/return-to";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
 import { GesCopiedNotice } from "../../_components/ges-copied-notice";
@@ -41,10 +43,12 @@ export default async function EditGesPage({
     riskPage?: string | string[];
     copied?: string;
     skippedEpis?: string;
+    returnTo?: string;
   }>;
 }) {
   await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const returnTo = safeReturnTo(sp.returnTo);
   const [gesResult, companiesResult, knownRisksResult, rolesResult, queueResult] =
     await Promise.all([
       getGesAction(id),
@@ -77,8 +81,9 @@ export default async function EditGesPage({
       <PageHeader
         title={gesRow.name}
         description="Detalhe, edição e gestão das funções vinculadas."
-        backHref="/ges"
-        action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
+        backHref={returnTo ?? "/ges"}
+        backLabel={returnLabel(returnTo, "Voltar")}
+        action={<DeleteGes id={gesRow.id} redirectTo={returnTo ?? "/ges"} hasLabel />}
       />
       {sp.copied === "1" ? <GesCopiedNotice skippedEpis={sp.skippedEpis} /> : null}
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
@@ -90,6 +95,7 @@ export default async function EditGesPage({
             companies={companies}
             ges={gesRow}
             exposedWorkers={exposedWorkers}
+            returnTo={returnTo ?? undefined}
           />
         </div>
         <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
@@ -98,16 +104,18 @@ export default async function EditGesPage({
           knownRisks={knownRisks}
           context={context}
           pendingAnalysis={pendingAnalysis}
+          returnTo={returnTo ?? undefined}
         />
       </GesEditDirtyProvider>
       <GesRisksSection
         gesId={gesRow.id}
         page={resolvePageParams({ page: Number(sp.riskPage) }).page}
         onboarding={sp.onboarding === "1"}
+        returnTo={returnTo}
       />
       <ExposedEmployeesSection
         gesId={gesRow.id}
-        retryHref={`/ges/${gesRow.id}/edit`}
+        retryHref={withReturnTo(`/ges/${gesRow.id}/edit`, returnTo)}
         page={pageFrom(sp.page)}
         params={{ onboarding: sp.onboarding }}
       />

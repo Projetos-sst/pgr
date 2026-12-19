@@ -53,6 +53,9 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
   updateCompanyAction: jest.fn(),
   uploadCompanyLogoAction: jest.fn(),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   createGesAction: jest.fn(),
   updateGesAction: jest.fn(),

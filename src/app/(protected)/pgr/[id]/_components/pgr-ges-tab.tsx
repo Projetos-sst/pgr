@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 
@@ -17,6 +18,7 @@ import { ConfirmModal } from "../../../_ui/confirm-modal";
 import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
 import { rowActionDangerClass } from "../../../_ui/row-actions";
 import { ToolbarButton } from "../../../_ui/data-list";
+import { withReturnTo } from "../../../_ui/return-to";
 import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
 import { GesCopiedNotice } from "../../../ges/_components/ges-copied-notice";
 
@@ -83,6 +85,8 @@ export function PgrGesTab({
   }
 
   const copyHref = `/ges/copy?pgrId=${encodeURIComponent(pgrId)}`;
+  const gesTabHref = `/pgr/${encodeURIComponent(pgrId)}?tab=ges`;
+  const newGesHref = `/ges/new?companyId=${encodeURIComponent(companyId)}&pgrId=${encodeURIComponent(pgrId)}`;
   const companyHasNoGes = companyGesCount === 0;
   const searchParams = useSearchParams();
   const copiedGesId = searchParams?.get("copied") ?? null;
@@ -104,7 +108,10 @@ export function PgrGesTab({
       {copiedGesId ? (
         <GesCopiedNotice
           skippedEpis={copiedSkippedEpis}
-          reviewHref={`/ges/${encodeURIComponent(copiedGesId)}/edit#riscos`}
+          reviewHref={withReturnTo(
+            `/ges/${encodeURIComponent(copiedGesId)}/edit#riscos`,
+            gesTabHref,
+          )}
           reviewLabel="Revisar o GES copiado"
         />
       ) : null}
@@ -117,9 +124,7 @@ export function PgrGesTab({
             Esta empresa ainda não tem GES.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <ToolbarButton href={`/ges/new?companyId=${encodeURIComponent(companyId)}`}>
-              Criar GES
-            </ToolbarButton>
+            <ToolbarButton href={newGesHref}>Criar GES</ToolbarButton>
             <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
           </div>
         </div>
@@ -159,6 +164,9 @@ export function PgrGesTab({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </Button>
+          <ToolbarButton href={newGesHref} variant="secondary">
+            Criar GES
+          </ToolbarButton>
           <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
         </div>
       ) : null}
@@ -188,7 +196,15 @@ export function PgrGesTab({
                   <span className="text-primary bg-primary/10 rounded-[6px] px-2 py-0.5 font-mono text-xs font-bold">
                     GES
                   </span>
-                  {link.gesName}
+                  <Link
+                    href={withReturnTo(
+                      `/ges/${encodeURIComponent(link.gesId)}/edit`,
+                      gesTabHref,
+                    )}
+                    className="focus-visible:outline-primary rounded-sm break-words underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    {link.gesName}
+                  </Link>
                 </div>
               </td>
               {!readOnly ? (

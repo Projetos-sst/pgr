@@ -26,6 +26,9 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
   listCompanyOptionsAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/risks", () => ({ getRiskAction: jest.fn() }));
+jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
+  addGesToPgrAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/ges", () => ({
   getGesAction: jest.fn(),
   createGesAction: jest.fn(),

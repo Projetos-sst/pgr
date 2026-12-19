@@ -4,6 +4,7 @@ import {
   controlMeasureAfterSave,
   employeeAfterSave,
   gesAfterSave,
+  gesCreatedForPgrDestination,
   jobRoleAfterSave,
   riskAfterSave,
   serviceOrderAfterSave,
@@ -77,6 +78,19 @@ describe("destino por formulário — criação", () => {
     expect(gesAfterSave({ mode: "create", id: ID })).toBe(`/ges/${ID}/edit#funcoes`);
     expect(gesAfterSave({ mode: "create", id: ID, onboarding: true })).toBe(
       `/ges/${ID}/edit?onboarding=1#funcoes`,
+    );
+  });
+
+  it("GES editado volta ao returnTo seguro; inseguro ou ausente cai em /ges", () => {
+    const back = `/pgr/${ID}?tab=ges`;
+    expect(gesAfterSave({ mode: "update", id: ID, returnTo: back })).toBe(back);
+    expect(gesAfterSave({ mode: "update", id: ID, returnTo: "//evil.com" })).toBe("/ges");
+    expect(gesAfterSave({ mode: "update", id: ID })).toBe("/ges");
+  });
+
+  it("GES criado a partir de um PGR abre a edição com returnTo codificado", () => {
+    expect(gesCreatedForPgrDestination({ id: ID, pgrId: COMPANY })).toBe(
+      `/ges/${ID}/edit?returnTo=${encodeURIComponent(`/pgr/${COMPANY}?tab=ges`)}`,
     );
   });
 

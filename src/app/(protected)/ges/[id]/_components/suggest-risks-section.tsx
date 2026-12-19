@@ -13,6 +13,7 @@ import { Button } from "@/app/(protected)/_ui/button";
 import { ConfirmModal } from "@/app/(protected)/_ui/confirm-modal";
 import { FormError } from "@/app/(protected)/_ui/form";
 import { PrimaryLink } from "@/app/(protected)/_ui/list";
+import { withReturnTo } from "@/app/(protected)/_ui/return-to";
 import {
   acceptSuggestedRisks,
   fillRisk,
@@ -94,12 +95,15 @@ export function SuggestRisksSection({
   knownRisks,
   context,
   pendingAnalysis = 0,
+  returnTo,
 }: {
   gesId: string;
   knownRisks: readonly KnownRisk[];
   context: GesContextSummary;
   pendingAnalysis?: number;
+  returnTo?: string;
 }) {
+  const analyzeHref = withReturnTo(`/ges/${gesId}/analyze`, returnTo ?? null);
   const router = useRouter();
   const { dirty } = useGesEditDirty();
   const nextId = useRef(0);
@@ -444,9 +448,9 @@ export function SuggestRisksSection({
           A sugestão foi descartada. Ela pode contar na cota do mês.
         </p>
       ) : null}
-      {notice ? <SavedRisksNotice gesId={gesId} notice={notice} /> : null}
+      {notice ? <SavedRisksNotice analyzeHref={analyzeHref} notice={notice} /> : null}
       {!notice && pendingAnalysis > 0 ? (
-        <PendingAnalysisLine gesId={gesId} count={pendingAnalysis} />
+        <PendingAnalysisLine analyzeHref={analyzeHref} count={pendingAnalysis} />
       ) : null}
 
       {open ? (
@@ -502,7 +506,13 @@ export function SuggestRisksSection({
   );
 }
 
-function PendingAnalysisLine({ gesId, count }: { gesId: string; count: number }) {
+function PendingAnalysisLine({
+  analyzeHref,
+  count,
+}: {
+  analyzeHref: string;
+  count: number;
+}) {
   return (
     <div className="flex flex-wrap items-center gap-3 text-sm">
       <p className="text-text-muted">
@@ -510,12 +520,18 @@ function PendingAnalysisLine({ gesId, count }: { gesId: string; count: number })
           ? "Falta 1 risco para analisar."
           : `Faltam ${count} riscos para analisar.`}
       </p>
-      <PrimaryLink href={`/ges/${gesId}/analyze`}>Continuar análise</PrimaryLink>
+      <PrimaryLink href={analyzeHref}>Continuar análise</PrimaryLink>
     </div>
   );
 }
 
-function SavedRisksNotice({ gesId, notice }: { gesId: string; notice: SavedNotice }) {
+function SavedRisksNotice({
+  analyzeHref,
+  notice,
+}: {
+  analyzeHref: string;
+  notice: SavedNotice;
+}) {
   const count =
     notice.created === 1 ? "1 risco salvo" : `${notice.created} riscos salvos`;
   return (
@@ -530,7 +546,7 @@ function SavedRisksNotice({ gesId, notice }: { gesId: string; notice: SavedNotic
           ? ` A IA não devolveu, e seguem marcados na lista: ${notice.pendingNames.join(", ")}.`
           : ""}
       </p>
-      <PrimaryLink href={`/ges/${gesId}/analyze`}>Analisar agora</PrimaryLink>
+      <PrimaryLink href={analyzeHref}>Analisar agora</PrimaryLink>
     </div>
   );
 }

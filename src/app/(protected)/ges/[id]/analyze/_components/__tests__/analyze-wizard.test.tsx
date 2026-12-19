@@ -470,3 +470,56 @@ describe("navegação da fila", () => {
     expect(safeReturnTo(encodeURIComponent(value))).toBeNull();
   });
 });
+
+describe("AnalyzeWizard — vindo do PGR", () => {
+  const PGR_BACK = "/pgr/44444444-4444-4444-8444-444444444444?tab=ges";
+  const keep = `returnTo=${encodeURIComponent(PGR_BACK)}`;
+
+  it("pular, continuar depois e cadastrar à mão mantêm a volta ao PGR", () => {
+    const { unmount } = renderWizard({ returnTo: PGR_BACK });
+
+    expect(screen.getByRole("link", { name: "Pular este risco" })).toHaveAttribute(
+      "href",
+      `${analyzeHref(GES_ID, RISK_B)}&${keep}`,
+    );
+    const manual = new URL(
+      screen.getByRole("link", { name: "Cadastrar medida à mão" }).getAttribute("href") ??
+        "",
+      "http://x.invalid",
+    );
+    expect(manual.searchParams.get("returnTo")).toBe(
+      `${analyzeHref(GES_ID, RISK_A)}&${keep}`,
+    );
+    unmount();
+
+    renderWizard({ returnTo: PGR_BACK, nextId: null });
+    expect(screen.getByRole("link", { name: "Continuar depois" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/edit?${keep}`,
+    );
+  });
+
+  it("gravar a análise e as medidas segue no assistente sem perder a volta ao PGR", async () => {
+    mockedCreate.mockResolvedValue({ ok: true, data: assessmentRow(RISK_A) });
+    const user = userEvent.setup();
+    renderWizard({
+      returnTo: PGR_BACK,
+      item: queueItem(RISK_A, "analysis"),
+      assessment: null,
+    });
+
+    await user.click(screen.getByRole("button", { name: "Salvar e seguir" }));
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(
+        `${afterAnalysisHref(GES_ID, RISK_A)}&${keep}`,
+      ),
+    );
+    expect(afterMeasuresHref(GES_ID, RISK_A, null, PGR_BACK)).toBe(
+      `/ges/${GES_ID}/analyze?saved=measures&prev=${RISK_A}&${keep}`,
+    );
+    expect(withoutAutoHref(GES_ID, RISK_A, PGR_BACK)).toBe(
+      `${withoutAutoHref(GES_ID, RISK_A)}&${keep}`,
+    );
+  });
+});

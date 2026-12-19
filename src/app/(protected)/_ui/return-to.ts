@@ -9,8 +9,15 @@ export function withReturnTo(path: string, returnTo: string | null): string {
   return `${base}${separator}returnTo=${encodeURIComponent(returnTo)}${hash}`;
 }
 
+function pgrReturnLabel(returnTo: string): string {
+  const tab = returnTo.match(/[?&]tab=([^&#]+)/)?.[1];
+  if (tab === "ges") return "Voltar ao PGR";
+  if (tab === "documents") return "Voltar à Conferência";
+  return "Voltar ao inventário";
+}
+
 export function returnLabel(returnTo: string | null, fallback: string): string {
-  if (returnTo?.startsWith("/pgr/")) return "Voltar ao inventário";
+  if (returnTo?.startsWith("/pgr/")) return pgrReturnLabel(returnTo);
   if (returnTo?.startsWith("/ges/")) return "Voltar ao GES";
   return fallback;
 }

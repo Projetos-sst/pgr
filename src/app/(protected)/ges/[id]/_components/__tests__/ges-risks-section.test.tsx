@@ -34,12 +34,15 @@ function page(rows: GesRiskItem[], total = rows.length) {
   return { ok: true as const, data: { rows, total } };
 }
 
-async function renderSection(props: { page?: number; onboarding?: boolean } = {}) {
+async function renderSection(
+  props: { page?: number; onboarding?: boolean; returnTo?: string } = {},
+) {
   render(
     await GesRisksSection({
       gesId: GES_ID,
       page: props.page ?? 1,
       onboarding: props.onboarding,
+      returnTo: props.returnTo,
     }),
   );
 }
@@ -122,6 +125,22 @@ describe("GesRisksSection — itens por cobertura", () => {
     expect(screen.getByRole("link", { name: "Avaliar: Ruído" })).toHaveAttribute(
       "href",
       `/risks/r9/assessments/new?returnTo=${back}`,
+    );
+  });
+
+  it("vindo do PGR, os links do risco e a paginação mantêm a volta ao PGR", async () => {
+    mockedList.mockResolvedValue(page([risk({ id: "r9" })], 45));
+    const pgr = "/pgr/44444444-4444-4444-8444-444444444444?tab=ges";
+    await renderSection({ page: 2, returnTo: pgr });
+
+    const list = `/ges/${GES_ID}/edit?riskPage=2&returnTo=${encodeURIComponent(pgr)}#riscos`;
+    expect(screen.getByRole("link", { name: "Avaliar: Ruído" })).toHaveAttribute(
+      "href",
+      `/risks/r9/assessments/new?returnTo=${encodeURIComponent(list)}`,
+    );
+    expect(screen.getByRole("link", { name: "Próxima" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/edit?riskPage=3&returnTo=${encodeURIComponent(pgr)}#riscos`,
     );
   });
 

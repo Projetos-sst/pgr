@@ -61,7 +61,7 @@ describe("PgrGesTab", () => {
     expect(screen.getByText("Esta empresa ainda não tem GES.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Criar GES" })).toHaveAttribute(
       "href",
-      `/ges/new?companyId=${COMPANY_ID}`,
+      `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
     );
     expect(
       screen.getByRole("link", { name: "Copiar GES de outro lugar" }),
@@ -88,6 +88,12 @@ describe("PgrGesTab", () => {
     expect(
       screen.getByRole("link", { name: "Copiar GES de outro lugar" }),
     ).toHaveAttribute("href", `/ges/copy?pgrId=${PGR_ID}`);
+    const create = screen.getByRole("link", { name: "Criar GES" });
+    expect(create).toHaveAttribute(
+      "href",
+      `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
+    );
+    expect(create).not.toHaveClass("btn-primary");
   });
 
   it("lista os vínculos com Desvincular quando editável", () => {
@@ -95,6 +101,15 @@ describe("PgrGesTab", () => {
 
     expect(screen.getByText("Soldagem Fictícia")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Desvincular" })).toBeInTheDocument();
+  });
+
+  it("cada GES vinculado abre o GES com a volta à aba GES deste PGR", () => {
+    renderTab({ links: LINKS, companyGesCount: 3 });
+
+    expect(screen.getByRole("link", { name: "Soldagem Fictícia" })).toHaveAttribute(
+      "href",
+      `/ges/g1/edit?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=ges`)}`,
+    );
   });
 
   it("depois de copiar pelo PGR mostra o aviso com o link para revisar o GES novo", () => {
@@ -113,7 +128,7 @@ describe("PgrGesTab", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Revisar o GES copiado" })).toHaveAttribute(
       "href",
-      "/ges/g9/edit#riscos",
+      `/ges/g9/edit?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=ges`)}#riscos`,
     );
   });
 

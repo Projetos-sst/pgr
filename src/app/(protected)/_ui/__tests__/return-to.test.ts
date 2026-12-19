@@ -46,6 +46,17 @@ describe("returnLabel", () => {
     expect(returnLabel(null, "Voltar ao risco")).toBe("Voltar ao risco");
     expect(returnLabel("/risks", "Voltar ao risco")).toBe("Voltar ao risco");
   });
+
+  it("rotula o retorno ao PGR pela aba de origem", () => {
+    expect(returnLabel(`/pgr/${PGR}?tab=ges`, "Voltar")).toBe("Voltar ao PGR");
+    expect(returnLabel(`/pgr/${PGR}?tab=documents`, "Voltar")).toBe(
+      "Voltar à Conferência",
+    );
+    expect(returnLabel(`/pgr/${PGR}?tab=consolidated`, "Voltar")).toBe(
+      "Voltar ao inventário",
+    );
+    expect(returnLabel(`/pgr/${PGR}`, "Voltar")).toBe("Voltar ao inventário");
+  });
 });
 
 describe("safeReturnTo com âncora e aninhamento", () => {

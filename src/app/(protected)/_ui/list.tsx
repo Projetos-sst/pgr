@@ -23,6 +23,7 @@ export function PageHeader({
           <Link
             href={backHref}
             aria-label={backLabel}
+            title={backLabel}
             className="glass-input rounded-field text-text-muted hover:text-text flex h-10 w-10 shrink-0 items-center justify-center transition-colors"
           >
             <svg
