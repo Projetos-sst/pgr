@@ -21,7 +21,6 @@ import {
 import {
   controlLevelLabel,
   controlLevelSchema,
-  type ControlLevel,
 } from "@/shared/domains/pgr/control-measure";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 import {
@@ -40,29 +39,18 @@ const MEASURE_AGENT_STAGES = [
 type MeasureCard = { id: number; values: ControlMeasureDraft };
 type CardErrors = Partial<Record<ControlMeasureDraftField, string>>;
 
-function duplicateLevelErrors(cards: MeasureCard[]): Map<number, CardErrors> {
-  const seen = new Set<string>();
-  const errors = new Map<number, CardErrors>();
-  for (const card of cards) {
-    if (seen.has(card.values.controlLevel)) {
-      errors.set(card.id, { controlLevel: "Já existe outra medida neste nível." });
-    }
-    seen.add(card.values.controlLevel);
-  }
-  return errors;
-}
+const LEVEL_OPTIONS = controlLevelSchema.options.map((level) => ({
+  value: level,
+  label: controlLevelLabel(level),
+}));
 
 function validateCards(
   cards: MeasureCard[],
   requiresPlan: boolean,
 ): Map<number, CardErrors> {
-  const duplicates = duplicateLevelErrors(cards);
   const errors = new Map<number, CardErrors>();
   for (const card of cards) {
-    const cardErrors = {
-      ...controlMeasureDraftErrors(card.values, requiresPlan),
-      ...duplicates.get(card.id),
-    };
+    const cardErrors = controlMeasureDraftErrors(card.values, requiresPlan);
     if (Object.keys(cardErrors).length > 0) errors.set(card.id, cardErrors);
   }
   return errors;
@@ -82,7 +70,6 @@ export function SuggestMeasuresSection({
   const [open, setOpen] = useState(false);
   const [cards, setCards] = useState<MeasureCard[]>([]);
   const [requiresPlan, setRequiresPlan] = useState(false);
-  const [existingLevels, setExistingLevels] = useState<ControlLevel[]>([]);
   const [cardErrors, setCardErrors] = useState<Map<number, CardErrors>>(new Map());
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -104,7 +91,6 @@ export function SuggestMeasuresSection({
         return;
       }
       setRequiresPlan(result.data.requiresResponsibleAndDeadline);
-      setExistingLevels(result.data.existingLevels);
       setCards(
         result.data.suggestions.map((s, id) => ({
           id,
@@ -189,7 +175,6 @@ export function SuggestMeasuresSection({
         <ReviewModal
           cards={cards}
           requiresPlan={requiresPlan}
-          existingLevels={existingLevels}
           cardErrors={cardErrors}
           generating={generating}
           pending={pending}
@@ -215,7 +200,6 @@ export function SuggestMeasuresSection({
 function ReviewModal({
   cards,
   requiresPlan,
-  existingLevels,
   cardErrors,
   generating,
   pending,
@@ -227,7 +211,6 @@ function ReviewModal({
 }: {
   cards: MeasureCard[];
   requiresPlan: boolean;
-  existingLevels: ControlLevel[];
   cardErrors: Map<number, CardErrors>;
   generating: boolean;
   pending: boolean;
@@ -237,9 +220,6 @@ function ReviewModal({
   onSave: () => void;
   onClose: () => void;
 }) {
-  const levelOptions = controlLevelSchema.options
-    .filter((level) => !existingLevels.includes(level))
-    .map((level) => ({ value: level, label: controlLevelLabel(level) }));
   return (
     <div
       role="dialog"
@@ -266,8 +246,8 @@ function ReviewModal({
         {generating ? <GeneratingState /> : null}
         {!generating && cards.length === 0 ? (
           <p className="text-text-subtle text-sm">
-            A IA pgr-e não preencheu medidas — ou este risco já tem medida em todos os
-            níveis, ou falta contexto (descrição, perigo e fontes geradoras).
+            A IA pgr-e não preencheu medidas — ou as medidas úteis já estão cadastradas
+            neste risco, ou falta contexto (descrição, perigo e fontes geradoras).
           </p>
         ) : null}
         {!generating && cards.length > 0 ? (
@@ -283,7 +263,7 @@ function ReviewModal({
                 key={card.id}
                 title={`Medida ${index + 1}`}
                 card={card}
-                levelOptions={levelOptions}
+                levelOptions={LEVEL_OPTIONS}
                 requiresPlan={requiresPlan}
                 errors={cardErrors.get(card.id) ?? {}}
                 onEdit={onEdit}

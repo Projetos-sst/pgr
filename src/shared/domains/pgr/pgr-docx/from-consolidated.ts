@@ -253,10 +253,32 @@ function mapRisk(
 
 const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
 
+function numberedMeasureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {
+  const lines = measures.map((measure, index) => {
+    const label = `${index + 1}.`;
+    if (measure.applicable) {
+      return `${label} ${text(measure.actionWhat) || text(measure.justification) || NOT_INFORMED}`;
+    }
+    const reason =
+      text(measure.justification) || text(measure.actionWhat) || NOT_INFORMED;
+    return `${label} Não aplicável: ${reason}`;
+  });
+  const monitoringValues = measures.map((measure) => text(measure.monitoring));
+  const monitoring = monitoringValues.some(Boolean)
+    ? monitoringValues.map((value, index) => `${index + 1}. ${value || "—"}`).join("\n")
+    : "";
+  return {
+    applies: measures.some((measure) => measure.applicable) ? "Sim" : "Não",
+    measures: lines.join("\n"),
+    monitoring,
+  };
+}
+
 function measureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {
   if (measures.length === 0) {
     return { applies: "—", measures: NOT_INFORMED, monitoring: "" };
   }
+  if (measures.length > 1) return numberedMeasureLevel(measures);
   const applicable = measures.filter((measure) => measure.applicable);
   const described = (applicable.length > 0 ? applicable : measures).map(
     (measure) => text(measure.actionWhat) || text(measure.justification),

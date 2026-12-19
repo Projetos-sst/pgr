@@ -173,7 +173,6 @@ beforeEach(() => {
     ok: true,
     data: {
       requiresResponsibleAndDeadline: false,
-      existingLevels: [],
       suggestions: [
         { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
       ],

@@ -20,7 +20,7 @@ export function DeleteControlMeasure({
       id={id}
       entityName="Medida de controle"
       deleteAction={(measureId) => deleteControlMeasureAction(riskId, measureId)}
-      description="Esta ação é permanente e remove apenas esta medida de controle do risco, liberando o nível NR-01 para novo cadastro."
+      description="Esta ação é permanente e remove apenas esta medida de controle do risco."
       redirectTo={redirectTo}
       hasLabel={hasLabel}
     />

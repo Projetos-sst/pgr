@@ -20,7 +20,7 @@ const CTX: RiskControlContext = {
   roleTitles: ["Soldador"],
   classification: "substantial",
   riskLevel: 15,
-  existingLevels: ["ppe"],
+  existingMeasures: [{ controlLevel: "ppe", text: "Fornecer protetor auricular" }],
 };
 
 describe("buildControlMeasurePrompt", () => {
@@ -42,8 +42,10 @@ describe("buildControlMeasurePrompt", () => {
     expect(p).toMatch(/Plano de ação prioritário/);
   });
 
-  it("avisa quais níveis já existem, para não repetir", () => {
-    expect(buildControlMeasurePrompt(CTX)).toMatch(/Níveis JÁ cadastrados[\s\S]*ppe/);
+  it("lista as medidas já cadastradas, para complementar sem repetir", () => {
+    expect(buildControlMeasurePrompt(CTX)).toMatch(
+      /JÁ cadastradas[\s\S]*ppe[\s\S]*Fornecer protetor auricular/,
+    );
   });
 
   it("omite linha de campo ausente em vez de mandar rótulo vazio", () => {
@@ -52,12 +54,12 @@ describe("buildControlMeasurePrompt", () => {
       hazard: null,
       environment: null,
       classification: null,
-      existingLevels: [],
+      existingMeasures: [],
     });
     expect(p).not.toContain("Perigo:");
     expect(p).not.toContain("Ambiente:");
     expect(p).not.toContain("Classificação vigente:");
-    expect(p).not.toContain("Níveis JÁ cadastrados");
+    expect(p).not.toContain("JÁ cadastradas");
   });
 });
 
@@ -83,7 +85,7 @@ describe("buildControlMeasurePrompt com foco", () => {
         "- Ambiente: Galpão industrial",
         "- Funções expostas: Soldador",
         "- Classificação vigente: Substancial (nível 15) — Plano de ação prioritário, com prazo curto e responsável definidos.",
-        "- Níveis JÁ cadastrados (não repita): ppe (V — EPI)",
+        "- Medidas JÁ cadastradas (complemente, não repita): ppe (V — EPI): Fornecer protetor auricular",
       ].join("\n"),
     );
   });
@@ -99,24 +101,25 @@ describe("buildControlMeasurePrompt com foco", () => {
     expect(p).toMatch(/aferição/);
   });
 
-  it("não lista o nível do foco entre os outros níveis cadastrados", () => {
+  it("com foco lista as medidas já cadastradas, inclusive do mesmo nível, para não repetir", () => {
     const p = buildControlMeasurePrompt({
       ...CTX,
-      existingLevels: ["collective_protection", "ppe"],
+      existingMeasures: [
+        { controlLevel: "collective_protection", text: "Barreira acústica" },
+        { controlLevel: "ppe", text: "Protetor auricular" },
+      ],
       focus: FOCUS,
     });
-    expect(p).toContain("Outros níveis já cadastrados");
-    expect(p).toMatch(/Outros níveis já cadastrados[^\n]*ppe/);
-    expect(p).not.toMatch(/Outros níveis já cadastrados[^\n]*collective_protection/);
+    expect(p).toMatch(
+      /Medidas JÁ cadastradas[^\n]*collective_protection[^\n]*Barreira acústica/,
+    );
+    expect(p).toMatch(/Medidas JÁ cadastradas[^\n]*ppe[^\n]*Protetor auricular/);
+    expect(p).toContain("- Já digitado — o quê: Instalar enclausuramento acústico");
   });
 
-  it("omite a linha de níveis quando só o nível do foco está cadastrado", () => {
-    const p = buildControlMeasurePrompt({
-      ...CTX,
-      existingLevels: ["collective_protection"],
-      focus: FOCUS,
-    });
-    expect(p).not.toContain("Outros níveis já cadastrados");
+  it("com foco e sem medida cadastrada omite a linha de medidas", () => {
+    const p = buildControlMeasurePrompt({ ...CTX, existingMeasures: [], focus: FOCUS });
+    expect(p).not.toContain("Medidas JÁ cadastradas");
   });
 });
 

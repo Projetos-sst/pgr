@@ -3413,7 +3413,7 @@
           }
         },
         {
-          "name": "POST /risks/:riskId/control-measures (409 nível duplicado)",
+          "name": "POST /risks/:riskId/control-measures (201 segunda medida no mesmo nível)",
           "request": {
             "method": "POST",
             "header": [

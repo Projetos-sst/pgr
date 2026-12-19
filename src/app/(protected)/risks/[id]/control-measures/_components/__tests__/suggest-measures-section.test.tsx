@@ -27,7 +27,6 @@ function okSuggestions(requiresResponsibleAndDeadline = false) {
     ok: true,
     data: {
       requiresResponsibleAndDeadline,
-      existingLevels: ["elimination"],
       suggestions: [
         {
           controlLevel: "collective_protection",
@@ -96,10 +95,33 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     expect(screen.getAllByText("Preenchido pela IA pgr-e")).toHaveLength(2);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(
-      within(within(first).getByLabelText(/Nível de controle/)).queryByRole("option", {
+      within(within(first).getByLabelText(/Nível de controle/)).getByRole("option", {
         name: /Eliminação/,
       }),
-    ).not.toBeInTheDocument();
+    ).toBeInTheDocument();
+  });
+
+  it("aceita dois cartões no mesmo nível", async () => {
+    mockedSuggest.mockResolvedValue({
+      ok: true,
+      data: {
+        requiresResponsibleAndDeadline: false,
+        suggestions: [
+          { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
+          { controlLevel: "ppe", actionWhat: "Fornecer abafador", actionHow: "Entregar" },
+        ],
+      },
+    });
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 2 } });
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} />);
+
+    await generate(user);
+    expect(screen.getByRole("group", { name: "Medida 2" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+    await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
+    expect(mockedAccept.mock.calls[0]?.[1].suggestions).toHaveLength(2);
   });
 
   it("só salva depois da confirmação e envia os valores editados sem os removidos", async () => {

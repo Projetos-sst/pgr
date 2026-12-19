@@ -12,7 +12,14 @@ import {
 } from "@/shared/domains/pgr/control-measure";
 
 import { ListErrorState } from "../../../_ui/list-error-state";
-import { EmptyState, PageHeader, PrimaryLink, Table } from "../../../_ui/list";
+import {
+  EmptyState,
+  PageHeader,
+  Pagination,
+  PrimaryLink,
+  Table,
+} from "../../../_ui/list";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { DeleteControlMeasure } from "./_components/delete-control-measure";
 import { MeasureStateBadge } from "./_components/measure-state-badge";
@@ -31,12 +38,17 @@ function todaySaoPaulo(): string {
 
 export default async function ControlMeasuresPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ page?: string; returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id: riskId } = await params;
-  const { page } = resolvePageParams({});
+  const [{ id: riskId }, sp] = await Promise.all([params, searchParams]);
+  const returnTo = safeReturnTo(sp.returnTo);
+  const { page, pageSize } = resolvePageParams({
+    page: sp.page ? Number(sp.page) : undefined,
+  });
 
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();
@@ -45,7 +57,7 @@ export default async function ControlMeasuresPage({
   const currentAssessment = assessmentResult.ok ? assessmentResult.data : null;
 
   const listResult = await listControlMeasuresAction(riskId, { page });
-  const rows = listResult.ok ? listResult.data.rows : [];
+  const { rows, total } = listResult.ok ? listResult.data : { rows: [], total: 0 };
   const today = todaySaoPaulo();
 
   return (
@@ -80,13 +92,26 @@ export default async function ControlMeasuresPage({
           retryHref={`/risks/${riskId}/control-measures`}
         />
       ) : rows.length === 0 ? (
-        <EmptyState message="Nenhuma medida de controle registrada. Crie a primeira medida por nível NR-01." />
+        <EmptyState message="Nenhuma medida de controle registrada. Crie a primeira medida de controle." />
       ) : (
-        <Table headers={["Nível NR-01", "Estado", "Status", "Responsável", "Prazo", ""]}>
+        <Table
+          headers={[
+            "Nível NR-01",
+            "Ação (o quê)",
+            "Estado",
+            "Status",
+            "Responsável",
+            "Prazo",
+            "",
+          ]}
+        >
           {rows.map((row) => (
             <tr key={row.id} className="border-t border-white/50">
               <td className="px-4 py-2 font-medium">
                 {controlLevelLabel(row.controlLevel)}
+              </td>
+              <td className="px-4 py-2">
+                {row.applicable ? (row.actionWhat ?? "—") : (row.justification ?? "—")}
               </td>
               <td className="px-4 py-2">
                 <MeasureStateBadge state={deriveMeasureState(row, today)} />
@@ -108,6 +133,14 @@ export default async function ControlMeasuresPage({
           ))}
         </Table>
       )}
+
+      <Pagination
+        basePath={`/risks/${riskId}/control-measures`}
+        page={page}
+        pageSize={pageSize}
+        total={total}
+        params={{ returnTo: returnTo ?? undefined }}
+      />
     </div>
   );
 }
