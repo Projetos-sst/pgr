@@ -406,6 +406,42 @@ describe("buildPgrDocxContent", () => {
     expect(ges.risks[0]).not.toHaveProperty("assessmentDetails");
   });
 
+  it("resultado traz a conclusão da NR-09 quando há valor medido e conclusão", () => {
+    const withConclusion: ConsolidatedRisk = {
+      ...noise,
+      id: "r8",
+      assessment: noise.assessment
+        ? {
+            ...noise.assessment,
+            measuredValue: "90",
+            nr09Conclusion: "above_limit",
+          }
+        : null,
+    };
+    const withoutValue: ConsolidatedRisk = {
+      ...noise,
+      id: "r9",
+      assessment: noise.assessment
+        ? {
+            ...noise.assessment,
+            measuredValue: null,
+            nr09Conclusion: "above_limit",
+          }
+        : null,
+    };
+    const [ges] = buildPgrDocxContent(
+      {
+        ...data,
+        ges: [{ id: "g1", name: "X", risks: [withConclusion, noise, withoutValue] }],
+      },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].result).toBe("90 dB(A) (Acima do limite de tolerância)");
+    expect(ges.risks[1].result).toBe("83,4 dB(A)");
+    expect(ges.risks[2].result).toBe("");
+  });
+
   it("unidade do eSocial com código e grupo ergonômico sem a unidade de medida", () => {
     const vibration: ConsolidatedRisk = {
       ...noise,

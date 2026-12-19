@@ -1,7 +1,15 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 
 import {
   AiFillButton,
@@ -47,6 +55,8 @@ import { riskClassificationGuidance } from "@/shared/domains/pgr/methodology";
 import type { RiskAssessment } from "@/shared/domains/pgr/control-measure";
 import type { ActionError } from "@/shared/server/result";
 
+import { assessmentAfterSave } from "../../../../_ui/after-save";
+import { Button } from "../../../../_ui/button";
 import {
   CancelLink,
   FieldError,
@@ -107,6 +117,8 @@ export function AssessmentForm({
   configured,
   initial,
   nr09Eligible = false,
+  returnTo = null,
+  startOnMeasurement = false,
   onSaved,
   secondaryAction,
   submitLabel,
@@ -118,17 +130,22 @@ export function AssessmentForm({
   initial: AssessmentFormInitial;
   /** Agente do risco é físico/químico/biológico (#39). O servidor recusa o resto. */
   nr09Eligible?: boolean;
+  returnTo?: string | null;
+  startOnMeasurement?: boolean;
   onSaved?: (assessment: RiskAssessment) => void;
   secondaryAction?: ReactNode;
   submitLabel?: string;
 }) {
   const router = useRouter();
+  const measuredValueRef = useRef<HTMLDivElement>(null);
+  const focusMeasuredValue = useRef(startOnMeasurement);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [filling, startFill] = useTransition();
   const [aiFilled, setAiFilled] = useState<ReadonlySet<FilledAssessmentField>>(new Set());
   const [aiJustification, setAiJustification] = useState<string | null>(null);
+  const [criterionKept, setCriterionKept] = useState(false);
   const [pendingInput, setPendingInput] = useState<RiskAssessmentInput | null>(null);
 
   const [criterion, setCriterion] = useState(initial.criterion ?? "qualitative");
@@ -151,6 +168,15 @@ export function AssessmentForm({
   const [nr09Conclusion, setNr09Conclusion] = useState(initial.nr09Conclusion ?? "");
 
   const showNr09 = criterion === "quantitative" && nr09Eligible;
+  const offerMeasurement = criterion === "qualitative" && nr09Eligible;
+
+  useEffect(() => {
+    if (!showNr09 || !focusMeasuredValue.current) return;
+    focusMeasuredValue.current = false;
+    measuredValueRef.current
+      ?.querySelector<HTMLInputElement>('input[name="measuredValue"]')
+      ?.focus();
+  }, [showNr09]);
 
   const suggestedConclusion = useMemo(
     () =>
@@ -186,13 +212,30 @@ export function AssessmentForm({
     };
   }
 
+  function chooseMeasurement() {
+    focusMeasuredValue.current = true;
+    editField("criterion", setCriterion)("quantitative");
+  }
+
   function applyFill(assessment: FilledRiskAssessment) {
-    setCriterion(assessment.criterion);
+    const personChoseMeasurement =
+      criterion === "quantitative" && !aiFilled.has("criterion");
+    const keepCriterion =
+      assessment.criterion === "qualitative" &&
+      (measuredValue.trim() !== "" || personChoseMeasurement);
+    if (!keepCriterion) setCriterion(assessment.criterion);
+    setCriterionKept(keepCriterion);
     setProbability(String(assessment.probability));
     setSeverity(String(assessment.severity));
     if (assessment.evaluationMethod) setEvaluationMethod(assessment.evaluationMethod);
     setAiJustification(assessment.justification);
-    setAiFilled(new Set(filledAssessmentFields(assessment)));
+    setAiFilled(
+      new Set(
+        filledAssessmentFields(assessment).filter(
+          (field) => !(keepCriterion && field === "criterion"),
+        ),
+      ),
+    );
   }
 
   function fill() {
@@ -258,7 +301,7 @@ export function AssessmentForm({
         return;
       }
       if (result.ok) {
-        router.push(`/risks/${riskId}/assessments`);
+        router.push(assessmentAfterSave({ riskId, returnTo }));
         router.refresh();
         return;
       }
@@ -280,8 +323,9 @@ export function AssessmentForm({
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-text-muted text-sm">
-          A IA pgr-e preenche critério, probabilidade e severidade. Medição, limite de
-          tolerância e conclusão da NR-09 ficam com você.
+          A IA pgr-e sugere critério, probabilidade, severidade e método de avaliação. Com
+          resultado de medição, o critério fica quantitativo. Valor medido, limite e
+          conclusão da NR-09 ficam com você.
         </p>
         <AiFillButton onClick={warning.request} pending={filling} disabled={pending} />
       </div>
@@ -295,6 +339,12 @@ export function AssessmentForm({
           {aiJustification}
         </p>
       ) : null}
+      {criterionKept && criterion === "quantitative" ? (
+        <p role="note" className="text-xs text-amber-800">
+          A IA pgr-e sugeriu o critério qualitativo. O critério ficou quantitativo porque
+          você tem resultado de medição.
+        </p>
+      ) : null}
 
       <FormSection title="Avaliação do risco (matriz 5×5)">
         <div>
@@ -303,12 +353,29 @@ export function AssessmentForm({
             name="criterion"
             required
             value={criterion}
-            onChange={editField("criterion", setCriterion)}
+            onChange={(value) => {
+              setCriterionKept(false);
+              editField("criterion", setCriterion)(value);
+            }}
+            disabled={filling}
             options={CRITERION_OPTIONS}
             error={errors.criterion}
           />
           {aiBadge("criterion")}
         </div>
+        {offerMeasurement ? (
+          <div className="rounded-field border-primary/30 bg-primary/5 flex flex-wrap items-center justify-between gap-3 border px-3.5 py-2.5 sm:col-span-full">
+            <p className="text-text-muted text-[13px]">
+              Tem o resultado de uma medição (ruído, poeira, fumos)?
+            </p>
+            <Button
+              label="Tenho resultado de medição"
+              variant="secondary"
+              onClick={chooseMeasurement}
+              disabled={filling}
+            />
+          </div>
+        ) : null}
         <TextField
           label="Data da avaliação"
           name="assessedAt"
@@ -379,15 +446,17 @@ export function AssessmentForm({
             />
             {aiBadge("evaluationMethod")}
           </div>
-          <TextField
-            label="Valor medido"
-            name="measuredValue"
-            value={measuredValue}
-            onChange={setMeasuredValue}
-            placeholder="Ex.: 87,5"
-            isMono
-            error={errors.measuredValue}
-          />
+          <div ref={measuredValueRef}>
+            <TextField
+              label="Valor medido"
+              name="measuredValue"
+              value={measuredValue}
+              onChange={setMeasuredValue}
+              placeholder="Ex.: 87,5"
+              isMono
+              error={errors.measuredValue}
+            />
+          </div>
           <SelectField
             label="Unidade da medição"
             name="measuredUnit"
@@ -465,10 +534,19 @@ export function AssessmentForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        {secondaryAction ?? <CancelLink href={`/risks/${riskId}/assessments`} />}
+        {secondaryAction ?? (
+          <CancelLink href={assessmentAfterSave({ riskId, returnTo })} />
+        )}
         <SubmitButton
           pending={pending}
-          label={submitLabel ?? (assessmentId ? "Salvar alterações" : "Criar avaliação")}
+          label={
+            submitLabel ??
+            (assessmentId
+              ? "Salvar alterações"
+              : startOnMeasurement
+                ? "Salvar medição"
+                : "Criar avaliação")
+          }
         />
       </FormActions>
 
