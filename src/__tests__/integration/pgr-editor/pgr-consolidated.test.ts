@@ -119,6 +119,15 @@ function asOwner(tenantId: string) {
     expect(risk.assessment?.riskLevel).toBe(9);
   });
 
+  it("a avaliação vigente não leva o id: o consolidado entra no hash do snapshot e o id invalidaria aprovações e emissões já feitas", async () => {
+    const result = await getPgrConsolidatedAction(PGR_IDS.pgrA);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const assessment = result.data.ges[0].risks[0].assessment;
+    expect(assessment).not.toBeNull();
+    expect(Object.keys(assessment ?? {})).not.toContain("id");
+  });
+
   it("traz identificação completa da empresa e da unidade, com preposto (#47)", async () => {
     await admin.unsafe(`
       update public.companies

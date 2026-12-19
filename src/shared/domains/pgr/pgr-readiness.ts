@@ -27,6 +27,7 @@ export type PgrReadinessIssue = {
   message: string;
   href: string;
   context: string;
+  linkLabel: string;
 };
 /** Software consistency checks, not legal requirements or a technical opinion. */
 export function checkPgrReadiness(
@@ -43,7 +44,8 @@ export function checkPgrReadiness(
     context: string,
     href: string,
     severity: "blocking" | "warning" = "blocking",
-  ) => issues.push({ code, message, context, href, severity });
+    linkLabel = "Conferir cadastro",
+  ) => issues.push({ code, message, context, href, severity, linkLabel });
   // Cada pendência leva à aba do editor (`?tab=`) ou ao cadastro onde o dado é corrigido
   // (revisão P2-2/P2-3). Os dados da empresa (razão social, CNPJ) ficam na etapa 1
   // (Identificação, "Empresa & obra"), mas só se corrigem no cadastro da empresa: o link abre a
@@ -114,9 +116,17 @@ export function checkPgrReadiness(
         );
       const assessment = risk.assessment;
       if (!assessment) {
-        add("assessment_missing", "Registre a avaliação do risco.", context, rHref);
+        add(
+          "assessment_missing",
+          "Registre a avaliação do risco.",
+          context,
+          `/risks/${risk.id}/assessments/new?returnTo=${docsBack}`,
+          "blocking",
+          "Registrar avaliação",
+        );
         continue;
       }
+      const assessmentHref = `/risks/${risk.id}/assessments?returnTo=${docsBack}`;
       if (
         assessment.probability < 1 ||
         assessment.probability > 5 ||
@@ -129,7 +139,9 @@ export function checkPgrReadiness(
           "assessment_inconsistent",
           "Probabilidade, severidade e nível calculado estão inconsistentes.",
           context,
-          rHref,
+          assessmentHref,
+          "blocking",
+          "Revisar avaliação",
         );
       const expected = classify(assessment.riskLevel, bands);
       if (risk.result !== expected)
@@ -137,7 +149,9 @@ export function checkPgrReadiness(
           "classification_changed",
           "A classificação não corresponde à metodologia atual. Revise a avaliação.",
           context,
-          rHref,
+          assessmentHref,
+          "blocking",
+          "Revisar avaliação",
         );
       if (
         assessment.criterion === "quantitative" &&
@@ -150,14 +164,18 @@ export function checkPgrReadiness(
           "measurement_incomplete",
           "Complete valor, unidade e método da avaliação quantitativa.",
           context,
-          rHref,
+          assessmentHref,
+          "blocking",
+          "Revisar avaliação",
         );
       if (risk.planCoverage === "no_measure" || risk.planCoverage === "incomplete")
         add(
           "plan_incomplete",
           "Confira as medidas e os campos pendentes do plano de ação.",
           context,
-          rHref,
+          `/risks/${risk.id}/control-measures?returnTo=${docsBack}`,
+          "blocking",
+          risk.planCoverage === "no_measure" ? "Cadastrar medidas" : "Completar medidas",
         );
     }
   }

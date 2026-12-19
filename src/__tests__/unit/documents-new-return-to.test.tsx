@@ -45,3 +45,26 @@ describe("documents/new — returnTo", () => {
     expect(await returnToFor(value)).toBe(value);
   });
 });
+
+describe("documents/new — seta de voltar", () => {
+  it("anexar documento no GES aberto pelo PGR volta ao GES com a volta ao PGR, não ao GED", async () => {
+    const back = `/ges/${ID}/edit?returnTo=${encodeURIComponent(`/pgr/${MACHINE}?tab=ges`)}`;
+    render(
+      await NewDocumentPage({
+        searchParams: Promise.resolve({ returnTo: back, returnLabel: "Carpintaria" }),
+      }),
+    );
+    expect(screen.getByRole("link", { name: "Voltar ao GES" })).toHaveAttribute(
+      "href",
+      back,
+    );
+  });
+
+  it("sem returnTo a seta volta ao GED", async () => {
+    render(await NewDocumentPage({ searchParams: Promise.resolve({}) }));
+    expect(screen.getByRole("link", { name: /Voltar/ })).toHaveAttribute(
+      "href",
+      "/documents",
+    );
+  });
+});

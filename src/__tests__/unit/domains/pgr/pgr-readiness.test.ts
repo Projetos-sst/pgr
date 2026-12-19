@@ -214,6 +214,73 @@ it("keeps a legacy unit outside the catalog valid and readable, with a warning o
   expect(usual.issues.map((i) => i.code)).not.toContain("unit_outside_catalog");
 });
 
+describe("o link de cada pendência diz o que faz", () => {
+  it.each([
+    [{ assessment: null }, "assessment_missing", "Registrar avaliação"],
+    [{ riskLevel: 9 }, "assessment_inconsistent", "Revisar avaliação"],
+    [{ result: "moderate" as const }, "classification_changed", "Revisar avaliação"],
+    [{ hazard: null }, "risk_description", "Conferir cadastro"],
+  ])("%j → %s → %s", (overrides, code, label) => {
+    expect(withRisk(overrides).issues.find((i) => i.code === code)?.linkLabel).toBe(
+      label,
+    );
+  });
+});
+
+describe("pendências de avaliação e de plano levam à tela que resolve", () => {
+  const back = encodeURIComponent("/pgr/pgr?tab=documents");
+  const incompleteMeasurement = () => {
+    const base = risk();
+    return {
+      ...base,
+      agentType: "physical" as const,
+      assessment: base.assessment && {
+        ...base.assessment,
+        criterion: "quantitative" as const,
+      },
+    };
+  };
+  const hrefOf = (r: ReturnType<typeof withRisk>, code: string) =>
+    r.issues.find((i) => i.code === code)?.href;
+
+  it("measurement_incomplete abre as avaliações do risco, não o formulário do risco", () => {
+    expect(hrefOf(withRisk(incompleteMeasurement()), "measurement_incomplete")).toBe(
+      `/risks/risk/assessments?returnTo=${back}`,
+    );
+  });
+
+  it("assessment_missing abre o cadastro de avaliação do risco, não o formulário do risco", () => {
+    expect(hrefOf(withRisk({ assessment: null }), "assessment_missing")).toBe(
+      `/risks/risk/assessments/new?returnTo=${back}`,
+    );
+  });
+
+  it("classification_changed abre as avaliações do risco", () => {
+    expect(hrefOf(withRisk({ result: "moderate" }), "classification_changed")).toBe(
+      `/risks/risk/assessments?returnTo=${back}`,
+    );
+  });
+
+  it("assessment_inconsistent abre as avaliações do risco", () => {
+    expect(hrefOf(withRisk({ riskLevel: 9 }), "assessment_inconsistent")).toBe(
+      `/risks/risk/assessments?returnTo=${back}`,
+    );
+  });
+
+  it("risco sem medida nenhuma pede para cadastrar; com medida incompleta, para completar", () => {
+    const labelOf = (r: ReturnType<typeof withRisk>) =>
+      r.issues.find((i) => i.code === "plan_incomplete")?.linkLabel;
+    expect(labelOf(withRisk({ planCoverage: "no_measure" }))).toBe("Cadastrar medidas");
+    expect(labelOf(withRisk({ planCoverage: "incomplete" }))).toBe("Completar medidas");
+  });
+
+  it("plan_incomplete abre a lista de medidas do risco, não o formulário do risco", () => {
+    expect(hrefOf(withRisk({}), "plan_incomplete")).toBe(
+      `/risks/risk/control-measures?returnTo=${back}`,
+    );
+  });
+});
+
 describe("links das pendências levam à aba ou ao cadastro certo (revisão P2-2/P2-3)", () => {
   const COMPANY = "c1111111-1111-4111-8111-111111111111";
   const broken = {

@@ -400,7 +400,7 @@ describe("buildPgrDocxContent", () => {
       probability: "3 - Exposição moderada",
       severity: "2 - Lesão ou doenças sérias reversíveis",
       controlNeed: "Informação adicional necessária",
-      result: "83,4 dB(A)",
+      result: "83,4 dB(A) — Método: Dosimetria",
       toleranceLimit: "85 dB(A)",
     });
     expect(ges.risks[0]).not.toHaveProperty("assessmentDetails");
@@ -437,9 +437,36 @@ describe("buildPgrDocxContent", () => {
       extras,
       { emittedAt: "x" },
     ).ges;
-    expect(ges.risks[0].result).toBe("90 dB(A) (Acima do limite de tolerância)");
-    expect(ges.risks[1].result).toBe("83,4 dB(A)");
-    expect(ges.risks[2].result).toBe("");
+    expect(ges.risks[0].result).toBe(
+      "90 dB(A) (Acima do limite de tolerância) — Método: Dosimetria",
+    );
+    expect(ges.risks[1].result).toBe("83,4 dB(A) — Método: Dosimetria");
+    expect(ges.risks[2].result).toBe("Método: Dosimetria");
+  });
+
+  it("resultado sem método de avaliação não acrescenta o trecho Método", () => {
+    const noMethod: ConsolidatedRisk = {
+      ...noise,
+      assessment: noise.assessment
+        ? { ...noise.assessment, evaluationMethod: null }
+        : null,
+    };
+    const [ges] = buildPgrDocxContent(
+      { ...data, ges: [{ id: "g1", name: "X", risks: [noMethod] }] },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].result).toBe("83,4 dB(A)");
+  });
+
+  it("unidade do eSocial usa a unidade da avaliação quando o risco não tem unidade", () => {
+    const noUnit: ConsolidatedRisk = { ...noise, measurementUnit: null };
+    const [ges] = buildPgrDocxContent(
+      { ...data, ges: [{ id: "g1", name: "X", risks: [noUnit] }] },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].unitValue).toBe("4 - decibel (A) (dB(A))");
   });
 
   it("unidade do eSocial com código e grupo ergonômico sem a unidade de medida", () => {

@@ -30,14 +30,46 @@ export function riskTitle(hazard: string | null, description: string): string {
   return title ? title : description;
 }
 
-export function analysisSavedMessage(title: string, result: string | null): string {
+export function analysisSavedMessage(
+  title: string,
+  result: string | null,
+  followUp: string,
+): string {
   const parsed = riskClassificationSchema.safeParse(result);
-  if (!parsed.success) return `Análise de ${title} salva. Agora, as medidas.`;
-  return `Análise de ${title} salva: ${riskClassificationLabel(parsed.data)}. Agora, as medidas.`;
+  if (!parsed.success) return `Análise de ${title} salva.${followUp}`;
+  return `Análise de ${title} salva: ${riskClassificationLabel(parsed.data)}.${followUp}`;
 }
 
-export function measuresSavedMessage(title: string, nextTitle: string | null): string {
+export function analysisFollowUp(
+  current: RiskAnalysisQueueItem | undefined,
+  savedRiskId: string,
+): string {
+  if (!current) return "";
+  if (current.id !== savedRiskId)
+    return ` Próximo: ${riskTitle(current.hazard, current.description)}.`;
+  if (current.step !== "measures") return "";
+  return current.coverage === "incomplete"
+    ? " Agora, complete as medidas."
+    : " Agora, as medidas.";
+}
+
+export function completeMeasureHref(
+  gesId: string,
+  riskId: string,
+  measureId: string,
+  returnTo: string | null = null,
+): string {
+  const back = withReturnTo(analyzeHref(gesId, riskId), returnTo);
+  return withReturnTo(`/risks/${riskId}/control-measures/${measureId}/edit`, back);
+}
+
+export function measuresSavedMessage(
+  title: string,
+  nextTitle: string | null,
+  stillIncomplete = false,
+): string {
   const saved = `Medidas de ${title} salvas.`;
+  if (stillIncomplete) return `${saved} Falta completar as medidas abaixo.`;
   return nextTitle ? `${saved} Próximo: ${nextTitle}.` : saved;
 }
 

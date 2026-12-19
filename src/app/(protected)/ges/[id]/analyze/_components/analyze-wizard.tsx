@@ -6,7 +6,12 @@ import { useEffect } from "react";
 import { CancelLink } from "@/app/(protected)/_ui/form";
 import { SecondaryLink } from "@/app/(protected)/_ui/list";
 import { AI_CONTROL_MEASURE_KIND } from "@/shared/domains/pgr/ai-control-measure-suggestion";
-import type { Risk, RiskAssessment } from "@/shared/domains/pgr/control-measure";
+import {
+  controlLevelLabel,
+  type ControlMeasure,
+  type Risk,
+  type RiskAssessment,
+} from "@/shared/domains/pgr/control-measure";
 import type { ClassificationBand } from "@/shared/domains/pgr/risk-assessment";
 import { isNr09EligibleAgent } from "@/shared/domains/pgr/nr09";
 import type {
@@ -20,17 +25,24 @@ import { SuggestMeasuresSection } from "../../../../risks/[id]/control-measures/
 import {
   afterAnalysisHref,
   afterMeasuresHref,
+  completeMeasureHref,
   manualMeasureHref,
   skipTarget,
   withoutAutoHref,
 } from "./queue-navigation";
 import { RiskAnalysisContext, RiskIdentityStrip } from "./risk-identity";
 
+export type IncompleteMeasure = Pick<
+  ControlMeasure,
+  "id" | "controlLevel" | "actionWhat" | "actionResponsible" | "actionDeadline"
+>;
+
 export type AnalyzeWizardProps = {
   gesId: string;
   item: RiskAnalysisQueueItem;
   risk: Risk;
   assessment: RiskAssessment | null;
+  incompleteMeasures?: IncompleteMeasure[];
   nextId: string | null;
   notice: string | null;
   autoMeasures: boolean;
@@ -107,11 +119,68 @@ function AnalysisStep({
   );
 }
 
+function IncompleteMeasuresBlock({
+  gesId,
+  riskId,
+  measures,
+  returnTo,
+}: {
+  gesId: string;
+  riskId: string;
+  measures: IncompleteMeasure[];
+  returnTo: string | null;
+}) {
+  if (measures.length === 0) return null;
+  return (
+    <section className="glass-panel flex flex-col gap-3 rounded-2xl p-4">
+      <h3 className="text-text text-sm font-bold">Medidas que faltam completar</h3>
+      <p className="text-text-muted text-xs">
+        A IA pgr-e não preenche responsável e prazo. Complete estas medidas aqui e use a
+        IA só para medidas novas.
+      </p>
+      <ul className="flex flex-col gap-2">
+        {measures.map((measure) => (
+          <li
+            key={measure.id}
+            className="flex flex-wrap items-center justify-between gap-3 text-sm"
+          >
+            <span className="flex flex-col gap-0.5">
+              <span>{measureLabel(measure)}</span>
+              <span className="text-text-muted text-xs">
+                {missingFieldsLabel(measure)}
+              </span>
+            </span>
+            <SecondaryLink
+              href={completeMeasureHref(gesId, riskId, measure.id, returnTo)}
+              isCompact
+            >
+              Completar medida
+            </SecondaryLink>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function missingFieldsLabel(measure: IncompleteMeasure): string {
+  if (!measure.actionResponsible && !measure.actionDeadline)
+    return "Falta responsável e prazo";
+  return measure.actionResponsible ? "Falta prazo" : "Falta responsável";
+}
+
+function measureLabel(measure: IncompleteMeasure): string {
+  const level = controlLevelLabel(measure.controlLevel);
+  const what = measure.actionWhat?.trim();
+  return what ? `${level}: ${what}` : level;
+}
+
 function MeasuresStep({
   gesId,
   item,
   risk,
   assessment,
+  incompleteMeasures = [],
   nextId,
   notice,
   autoMeasures,
@@ -120,14 +189,16 @@ function MeasuresStep({
 }: AnalyzeWizardProps) {
   const router = useRouter();
   const measuresQuota = quota.find((entry) => entry.kind === AI_CONTROL_MEASURE_KIND);
-  const autoOpen = autoMeasures && measuresQuota?.remaining !== 0;
+  const autoOpen =
+    autoMeasures && measuresQuota?.remaining !== 0 && incompleteMeasures.length === 0;
 
   useEffect(() => {
     if (autoMeasures) router.replace(withoutAutoHref(gesId, item.id, returnTo));
   }, [autoMeasures, gesId, item.id, returnTo, router]);
 
   function handleSaved() {
-    router.push(afterMeasuresHref(gesId, item.id, nextId, returnTo));
+    const target = incompleteMeasures.length > 0 ? item.id : nextId;
+    router.push(afterMeasuresHref(gesId, item.id, target, returnTo));
   }
 
   return (
@@ -135,6 +206,12 @@ function MeasuresStep({
       <SavedNotice message={notice} />
       <RiskIdentityStrip risk={risk} step="measures" />
       <RiskContext risk={risk} assessment={assessment} />
+      <IncompleteMeasuresBlock
+        gesId={gesId}
+        riskId={item.id}
+        measures={incompleteMeasures}
+        returnTo={returnTo}
+      />
       <SuggestMeasuresSection
         key={item.id}
         riskId={item.id}

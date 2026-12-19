@@ -25,8 +25,10 @@ import {
   type PgrEmissionAction,
 } from "@/shared/domains/pgr/pgr-emission";
 import { enqueuePgrPdfBatchAction } from "@/shared/server/actions/documents/pdf-batch";
+import { DownloadIcon, PgrPdfPreviewButton } from "./pgr-pdf-preview-button";
 import { PgrReadinessPanel } from "./pgr-readiness-panel";
 
+import { Button, buttonClassName } from "../../../_ui/button";
 import { Cell, DataGrid, GridHeader, GridRow, StatusBadge } from "../../../_ui/data-list";
 import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { DocumentTimeline } from "../../../_ui/document-timeline";
@@ -110,7 +112,6 @@ function PgrPdfPanel({
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const docxHref = `/api/v1/pgr/${pgrId}/docx?format=docx`;
-  const pdfHref = `/api/v1/pgr/${pgrId}/docx?format=pdf`;
 
   async function handleArchive() {
     setArchiveError(null);
@@ -197,50 +198,18 @@ function PgrPdfPanel({
       <PreviewSeal />
 
       <div className="flex flex-wrap items-center gap-2">
-        <a
-          href={docxHref}
-          className="glass-panel text-text-muted hover:text-text rounded-card flex w-fit items-center gap-2 px-4 py-2.5 text-xs font-bold transition-colors sm:text-sm"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="M7 10l5 5 5-5M12 15V3" />
-          </svg>
+        <a href={docxHref} className={buttonClassName("secondary")}>
+          <DownloadIcon />
           Baixar prévia (DOCX)
         </a>
-        <a
-          href={pdfHref}
-          className="glass-panel text-text-muted hover:text-text rounded-card flex w-fit items-center gap-2 px-4 py-2.5 text-xs font-bold transition-colors sm:text-sm"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="M7 10l5 5 5-5M12 15V3" />
-          </svg>
-          Baixar prévia (PDF)
-        </a>
-        <button
-          type="button"
+        <PgrPdfPreviewButton pgrId={pgrId} />
+        <Button
+          label="Arquivar prévia no GED"
+          pendingLabel="Enfileirando…"
+          variant="secondary"
+          pending={isArchivePending}
           onClick={handleArchive}
-          disabled={isArchivePending}
-          className="glass-panel text-text-muted hover:text-text rounded-card w-fit px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-60 sm:text-sm"
-        >
-          {isArchivePending ? "Enfileirando…" : "Arquivar prévia no GED"}
-        </button>
+        />
       </div>
 
       {archiveNotice ? (

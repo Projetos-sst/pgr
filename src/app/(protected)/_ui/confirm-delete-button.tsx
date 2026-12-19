@@ -18,6 +18,10 @@ type DependentsAction = (
   id: string,
 ) => Promise<ActionResult<Record<string, DependentValue>>>;
 
+export function stripTrailingPunctuation(text: string): string {
+  return text.replace(/[.!?;:]+$/, "");
+}
+
 function hasDependents(value: DependentValue): boolean {
   return Array.isArray(value) ? value.length > 0 : value > 0;
 }
@@ -262,7 +266,7 @@ function Overlay({
           </div>
           <div>
             <h3 id={titleId} className="text-text text-base font-extrabold sm:text-lg">
-              Excluir {entityName}?
+              Excluir {stripTrailingPunctuation(entityName)}?
             </h3>
             <p
               id={descriptionId}

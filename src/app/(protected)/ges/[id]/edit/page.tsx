@@ -119,7 +119,7 @@ export default async function EditGesPage({
         page={pageFrom(sp.page)}
         params={{ onboarding: sp.onboarding }}
       />
-      <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} />
+      <GesDocumentsSection gesId={gesRow.id} gesName={gesRow.name} returnTo={returnTo} />
     </div>
   );
 }

@@ -5,7 +5,7 @@ export type RiskAnalysisStep = "analysis" | "measures";
 
 export function riskAnalysisStep(coverage: RiskPlanCoverage): RiskAnalysisStep | null {
   if (coverage === "not_assessed") return "analysis";
-  if (coverage === "no_measure") return "measures";
+  if (coverage === "no_measure" || coverage === "incomplete") return "measures";
   return null;
 }
 

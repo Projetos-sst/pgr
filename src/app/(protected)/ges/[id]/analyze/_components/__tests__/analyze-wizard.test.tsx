@@ -44,6 +44,8 @@ import {
   afterMeasuresHref,
   analysisSavedMessage,
   analyzeHref,
+  completeMeasureHref,
+  analysisFollowUp,
   manualMeasureHref,
   measuresSavedMessage,
   parseSavedStep,
@@ -390,6 +392,102 @@ describe("AnalyzeWizard — etapa de medidas", () => {
   });
 });
 
+describe("AnalyzeWizard — medidas que faltam completar", () => {
+  const MEASURE_ID = "55555555-5555-4555-8555-555555555555";
+  const PGR_BACK = "/pgr/44444444-4444-4444-8444-444444444444?tab=ges";
+  const incomplete = [
+    {
+      id: MEASURE_ID,
+      controlLevel: "ppe" as const,
+      actionWhat: "Fornecer protetor",
+      actionResponsible: null,
+      actionDeadline: null,
+    },
+    {
+      id: "66666666-6666-4666-8666-666666666666",
+      controlLevel: "ppe" as const,
+      actionWhat: null,
+      actionResponsible: "Encarregado",
+      actionDeadline: null,
+    },
+  ];
+
+  it("risco com medida copiada sem responsável lista a medida com o link Completar", () => {
+    renderWizard({ incompleteMeasures: incomplete });
+
+    expect(screen.getByText("Medidas que faltam completar")).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Completar medida" })).toHaveLength(2);
+    expect(screen.getByText(/Fornecer protetor/)).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Cadastrar medida à mão" })).toHaveLength(
+      1,
+    );
+  });
+
+  it("o link Completar volta ao mesmo risco na etapa de medidas, sem auto nem saved", () => {
+    renderWizard({ incompleteMeasures: incomplete });
+
+    const href = screen
+      .getAllByRole("link", { name: "Completar medida" })[0]
+      .getAttribute("href");
+    const url = new URL(href ?? "", "http://x.invalid");
+    expect(url.pathname).toBe(`/risks/${RISK_A}/control-measures/${MEASURE_ID}/edit`);
+    expect(url.searchParams.get("returnTo")).toBe(analyzeHref(GES_ID, RISK_A));
+    expect(href).not.toContain("auto");
+    expect(href).not.toContain("saved");
+  });
+
+  it("o link Completar preserva o returnTo do assistente", () => {
+    renderWizard({ incompleteMeasures: incomplete, returnTo: PGR_BACK });
+
+    const href = screen
+      .getAllByRole("link", { name: "Completar medida" })[0]
+      .getAttribute("href");
+    expect(href).toBe(completeMeasureHref(GES_ID, RISK_A, MEASURE_ID, PGR_BACK));
+    const back = new URL(href ?? "", "http://x.invalid").searchParams.get("returnTo");
+    expect(back).toBe(
+      `${analyzeHref(GES_ID, RISK_A)}&returnTo=${encodeURIComponent(PGR_BACK)}`,
+    );
+  });
+
+  it("cada medida diz o que falta e o bloco explica que a IA não completa", () => {
+    renderWizard({ incompleteMeasures: incomplete });
+
+    expect(screen.getByText("Falta responsável e prazo")).toBeInTheDocument();
+    expect(screen.getByText("Falta prazo")).toBeInTheDocument();
+    expect(
+      screen.getByText(/A IA pgr-e não preenche responsável e prazo/),
+    ).toBeInTheDocument();
+  });
+
+  it("com medidas a completar a IA não abre sozinha depois da análise", async () => {
+    renderWizard({ autoMeasures: true, incompleteMeasures: incomplete });
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+    expect(mockedSuggest).not.toHaveBeenCalled();
+  });
+
+  it("medidas da IA salvas num risco com medidas a completar ficam no mesmo risco", async () => {
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
+    renderWizard({ incompleteMeasures: incomplete });
+
+    await openSuggestion();
+    await screen.findByRole("group", { name: "V — EPI" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(afterMeasuresHref(GES_ID, RISK_A, RISK_A)),
+    );
+  });
+
+  it("sem medidas incompletas não mostra o bloco", () => {
+    renderWizard();
+
+    expect(screen.queryByText("Medidas que faltam completar")).not.toBeInTheDocument();
+  });
+});
+
 describe("navegação da fila", () => {
   const queue = [queueItem(RISK_A, "analysis"), queueItem(RISK_B, "measures")];
 
@@ -406,11 +504,18 @@ describe("navegação da fila", () => {
   });
 
   it("monta os avisos de gravação", () => {
-    expect(analysisSavedMessage("Ruído", "moderate")).toBe(
+    expect(analysisSavedMessage("Ruído", "moderate", " Agora, as medidas.")).toBe(
       "Análise de Ruído salva: Moderado. Agora, as medidas.",
     );
-    expect(analysisSavedMessage("Ruído", null)).toBe(
+    expect(analysisSavedMessage("Ruído", null, " Agora, as medidas.")).toBe(
       "Análise de Ruído salva. Agora, as medidas.",
+    );
+    expect(analysisSavedMessage("Ruído", "moderate", "")).toBe(
+      "Análise de Ruído salva: Moderado.",
+    );
+    expect(analysisSavedMessage("Ruído", null, "")).toBe("Análise de Ruído salva.");
+    expect(measuresSavedMessage("Ruído", "Ruído", true)).toBe(
+      "Medidas de Ruído salvas. Falta completar as medidas abaixo.",
     );
     expect(measuresSavedMessage("Ruído", "Calor")).toBe(
       "Medidas de Ruído salvas. Próximo: Calor.",
@@ -452,6 +557,21 @@ describe("navegação da fila", () => {
       saved: { step: "measures", prevId: RISK_A },
       autoMeasures: false,
     });
+  });
+
+  it("depois da análise diz o que vem: medidas, completar medidas ou o próximo risco", () => {
+    const incompleteItem = {
+      ...queueItem(RISK_A, "measures"),
+      coverage: "incomplete" as const,
+    };
+    expect(analysisFollowUp(queueItem(RISK_A, "measures"), RISK_A)).toBe(
+      " Agora, as medidas.",
+    );
+    expect(analysisFollowUp(incompleteItem, RISK_A)).toBe(" Agora, complete as medidas.");
+    expect(analysisFollowUp(queueItem(RISK_B, "measures"), RISK_A)).toBe(
+      " Próximo: Ruído.",
+    );
+    expect(analysisFollowUp(undefined, RISK_A)).toBe("");
   });
 
   it("lê só as etapas conhecidas da URL", () => {
