@@ -164,6 +164,21 @@ export async function createRisk(orgId: string, input: RiskValues): Promise<Risk
   );
 }
 
+export async function createRisks(orgId: string, inputs: RiskValues[]): Promise<Risk[]> {
+  if (inputs.length === 0) return [];
+  return auditedTenantWrite(orgId, "risks.write_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      for (const input of inputs) {
+        await assertGesInTenant(tx, orgId, input);
+      }
+      return tx
+        .insert(risks)
+        .values(inputs.map((input) => ({ orgId, ...toRiskColumns(input) })))
+        .returning();
+    }),
+  );
+}
+
 export async function updateRisk(
   orgId: string,
   id: string,

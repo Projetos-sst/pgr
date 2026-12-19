@@ -66,6 +66,7 @@ export function PgrEditorTabs({
   companyName,
   workUnitName,
   gesLinks,
+  companyGesCount,
   revisions,
   consolidated,
   signature,
@@ -86,6 +87,7 @@ export function PgrEditorTabs({
   companyName: string;
   workUnitName: string | null;
   gesLinks: PgrGesLinkItem[];
+  companyGesCount?: number;
   revisions: PgrRevisionListItem[];
   consolidated: PgrConsolidated | null;
   signature?: PgrSignatureView;
@@ -665,6 +667,7 @@ export function PgrEditorTabs({
               pgrId={pgrId}
               companyId={pgr.companyId}
               links={gesLinks}
+              companyGesCount={companyGesCount}
               readOnly={isLocked}
             />
           ) : null}
