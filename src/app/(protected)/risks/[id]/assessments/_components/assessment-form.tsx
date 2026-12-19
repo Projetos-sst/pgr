@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useState, useTransition, type FormEvent } from "react";
+import { useMemo, useState, useTransition, type FormEvent, type ReactNode } from "react";
 
 import {
   AiFillButton,
@@ -44,6 +44,7 @@ import {
   type ClassificationBand,
 } from "@/shared/domains/pgr/risk-assessment";
 import { riskClassificationGuidance } from "@/shared/domains/pgr/methodology";
+import type { RiskAssessment } from "@/shared/domains/pgr/control-measure";
 import type { ActionError } from "@/shared/server/result";
 
 import {
@@ -107,6 +108,8 @@ export function AssessmentForm({
   initial,
   nr09Eligible = false,
   onSaved,
+  secondaryAction,
+  submitLabel,
 }: {
   riskId: string;
   assessmentId?: string;
@@ -115,7 +118,9 @@ export function AssessmentForm({
   initial: AssessmentFormInitial;
   /** Agente do risco é físico/químico/biológico (#39). O servidor recusa o resto. */
   nr09Eligible?: boolean;
-  onSaved?: () => void;
+  onSaved?: (assessment: RiskAssessment) => void;
+  secondaryAction?: ReactNode;
+  submitLabel?: string;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -249,7 +254,7 @@ export function AssessmentForm({
         ? await updateRiskAssessmentAction(riskId, assessmentId, input)
         : await createRiskAssessmentAction(riskId, input);
       if (result.ok && onSaved) {
-        onSaved();
+        onSaved(result.data);
         return;
       }
       if (result.ok) {
@@ -460,10 +465,10 @@ export function AssessmentForm({
 
       <FieldError message={errors._} />
       <FormActions>
-        <CancelLink href={`/risks/${riskId}/assessments`} />
+        {secondaryAction ?? <CancelLink href={`/risks/${riskId}/assessments`} />}
         <SubmitButton
           pending={pending}
-          label={assessmentId ? "Salvar alterações" : "Criar avaliação"}
+          label={submitLabel ?? (assessmentId ? "Salvar alterações" : "Criar avaliação")}
         />
       </FormActions>
 

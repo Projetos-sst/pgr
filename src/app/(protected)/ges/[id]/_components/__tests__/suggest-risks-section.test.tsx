@@ -443,6 +443,74 @@ describe("SuggestRisksSection — cartão manual", () => {
   });
 });
 
+describe("SuggestRisksSection — continuar análise", () => {
+  it("mostra a fila pendente com o link para o assistente", () => {
+    render(
+      <SuggestRisksSection
+        gesId={GES_ID}
+        knownRisks={[]}
+        context={CONTEXT}
+        pendingAnalysis={3}
+      />,
+    );
+
+    expect(screen.getByText("Faltam 3 riscos para analisar.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Continuar análise" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/analyze`,
+    );
+  });
+
+  it("usa o singular com um único risco", () => {
+    render(
+      <SuggestRisksSection
+        gesId={GES_ID}
+        knownRisks={[]}
+        context={CONTEXT}
+        pendingAnalysis={1}
+      />,
+    );
+
+    expect(screen.getByText("Falta 1 risco para analisar.")).toBeInTheDocument();
+  });
+
+  it("não mostra a linha sem fila pendente", () => {
+    renderSection();
+
+    expect(screen.queryByText(/para analisar/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Continuar análise" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("com o aviso de riscos salvos na tela só mostra o Analisar agora", async () => {
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1, riskIds: ["r1"] } });
+    const user = userEvent.setup();
+    render(
+      <SuggestRisksSection
+        gesId={GES_ID}
+        knownRisks={[]}
+        context={CONTEXT}
+        pendingAnalysis={2}
+      />,
+    );
+    const dialog = await openBlank(user);
+    const card = within(dialog.getByRole("group", { name: "Risco 1" }));
+
+    await user.selectOptions(card.getByLabelText(/Grupo do agente/), "chemical");
+    await user.type(card.getByLabelText(/Descrição/), "Poeira");
+    await user.click(dialog.getByRole("button", { name: "Salvar 1 risco no GES" }));
+
+    expect(
+      await screen.findByRole("link", { name: "Analisar agora" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/para analisar/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: "Continuar análise" }),
+    ).not.toBeInTheDocument();
+  });
+});
+
 describe("SuggestRisksSection — salvar", () => {
   it("salva o cartão manual e o da IA juntos, só depois da confirmação", async () => {
     mockedAccept.mockResolvedValue({

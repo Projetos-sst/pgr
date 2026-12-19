@@ -1,7 +1,8 @@
 const mockRefresh = jest.fn();
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
+  useRouter: () => ({ push: mockPush, refresh: mockRefresh, replace: mockReplace }),
 }));
 jest.mock("@/shared/server/actions/pgr/risk-assessments", () => ({
   createRiskAssessmentAction: jest.fn(),
@@ -20,7 +21,12 @@ import userEvent from "@testing-library/user-event";
 
 import { safeReturnTo } from "@/app/(protected)/_ui/safe-return-to";
 import type { Risk, RiskAssessment } from "@/shared/domains/pgr/control-measure";
-import type { RiskAnalysisQueueItem } from "@/shared/domains/pgr/risk-analysis-queue";
+import { AI_CONTROL_MEASURE_KIND } from "@/shared/domains/pgr/ai-control-measure-suggestion";
+import { AI_RISK_ASSESSMENT_FILL_KIND } from "@/shared/domains/pgr/ai-risk-assessment-fill";
+import type {
+  AiQuotaEstimate,
+  RiskAnalysisQueueItem,
+} from "@/shared/domains/pgr/risk-analysis-queue";
 import {
   aiFillErrorMessage,
   AI_REVIEW_DISMISSED_KEY,
@@ -33,7 +39,18 @@ import { createRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-ass
 import type { ActionError } from "@/shared/server/result";
 
 import { AnalyzeWizard, type AnalyzeWizardProps } from "../analyze-wizard";
-import { analyzeHref, manualMeasureHref, nextQueueId } from "../queue-navigation";
+import {
+  afterAnalysisHref,
+  afterMeasuresHref,
+  analysisSavedMessage,
+  analyzeHref,
+  manualMeasureHref,
+  measuresSavedMessage,
+  parseSavedStep,
+  nextQueueId,
+  riskTitle,
+  withoutAutoHref,
+} from "../queue-navigation";
 
 const GES_ID = "33333333-3333-4333-8333-333333333333";
 const RISK_A = "11111111-1111-4111-8111-111111111111";
@@ -102,6 +119,29 @@ function assessmentRow(riskId: string): RiskAssessment {
   };
 }
 
+function quotaWith(measuresRemaining: number | null): AiQuotaEstimate {
+  return [
+    {
+      kind: AI_RISK_ASSESSMENT_FILL_KIND,
+      needed: 1,
+      remaining: measuresRemaining,
+      enough: true,
+    },
+    {
+      kind: AI_CONTROL_MEASURE_KIND,
+      needed: 1,
+      remaining: measuresRemaining,
+      enough: measuresRemaining !== 0,
+    },
+  ];
+}
+
+async function openSuggestion() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Preencher com IA pgr-e" }));
+  return user;
+}
+
 function renderWizard(overrides: Partial<AnalyzeWizardProps> = {}) {
   const props: AnalyzeWizardProps = {
     gesId: GES_ID,
@@ -109,6 +149,9 @@ function renderWizard(overrides: Partial<AnalyzeWizardProps> = {}) {
     risk: riskRow(RISK_A),
     assessment: assessmentRow(RISK_A),
     nextId: RISK_B,
+    notice: null,
+    autoMeasures: false,
+    quota: quotaWith(10),
     bands: [{ classification: "moderate", maxLevel: 25 }],
     configured: true,
     today: "2026-11-20",
@@ -122,6 +165,7 @@ beforeEach(() => {
   localStorage.setItem(AI_REVIEW_DISMISSED_KEY, "true");
   mockRefresh.mockClear();
   mockPush.mockClear();
+  mockReplace.mockClear();
   mockedSuggest.mockReset();
   mockedAccept.mockReset();
   mockedCreate.mockReset();
@@ -138,36 +182,120 @@ beforeEach(() => {
 });
 
 describe("AnalyzeWizard — etapa de análise", () => {
-  it("mostra o formulário de avaliação", () => {
-    renderWizard({ item: queueItem(RISK_A, "analysis"), assessment: null });
+  function renderAnalysis(overrides: Partial<AnalyzeWizardProps> = {}) {
+    return renderWizard({
+      item: queueItem(RISK_A, "analysis"),
+      assessment: null,
+      ...overrides,
+    });
+  }
 
-    expect(screen.getByRole("button", { name: "Criar avaliação" })).toBeInTheDocument();
+  it("mostra o formulário de avaliação com o rótulo e a saída do assistente", () => {
+    renderAnalysis();
+
+    expect(
+      screen.getByRole("button", { name: "Salvar análise e seguir" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Criar avaliação" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cancelar" })).not.toBeInTheDocument();
     expect(screen.queryByText("Cadastrar medida à mão")).not.toBeInTheDocument();
   });
 
-  it("depois de gravar atualiza a página e não navega", async () => {
+  it("identifica o risco, a etapa e mostra descrição, fontes e exposição", () => {
+    renderAnalysis({
+      risk: { ...riskRow(RISK_A), sources: "Compressor", exposureTime: "habitual" },
+    });
+
+    expect(screen.getByText("Ruído · Físico")).toBeInTheDocument();
+    expect(screen.getByText("Etapa 1 de 2: análise")).toBeInTheDocument();
+    expect(screen.getByText("Ruído de compressor")).toBeInTheDocument();
+    expect(screen.getByText("Compressor")).toBeInTheDocument();
+    expect(screen.getByText("Tempo de exposição")).toBeInTheDocument();
+  });
+
+  it("pular leva ao próximo risco", () => {
+    renderAnalysis();
+
+    expect(screen.getByRole("link", { name: "Pular este risco" })).toHaveAttribute(
+      "href",
+      analyzeHref(GES_ID, RISK_B),
+    );
+  });
+
+  it("sem próximo risco a saída é Sair e continuar depois", () => {
+    renderAnalysis({ nextId: null });
+
+    expect(screen.getByRole("link", { name: "Sair e continuar depois" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/edit`,
+    );
+    expect(
+      screen.queryByRole("link", { name: "Pular este risco" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("depois de gravar vai para as medidas do mesmo risco com o aviso e a geração pedida", async () => {
     mockedCreate.mockResolvedValue({ ok: true, data: assessmentRow(RISK_A) });
     const user = userEvent.setup();
-    renderWizard({ item: queueItem(RISK_A, "analysis"), assessment: null });
+    renderAnalysis();
 
-    await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
+    await user.click(screen.getByRole("button", { name: "Salvar análise e seguir" }));
 
-    await waitFor(() => expect(mockRefresh).toHaveBeenCalledTimes(1));
-    expect(mockPush).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(afterAnalysisHref(GES_ID, RISK_A)),
+    );
+    expect(afterAnalysisHref(GES_ID, RISK_A)).toBe(
+      `/ges/${GES_ID}/analyze?risk=${RISK_A}&saved=analysis&prev=${RISK_A}&auto=1`,
+    );
   });
 });
 
 describe("AnalyzeWizard — etapa de medidas", () => {
-  it("mostra a classificação gravada e abre a sugestão uma única vez", async () => {
+  it("mostra a faixa da etapa e a classificação gravada", () => {
     renderWizard();
 
+    expect(screen.getByText("Ruído · Físico")).toBeInTheDocument();
+    expect(screen.getByText("Etapa 2 de 2: medidas")).toBeInTheDocument();
     expect(screen.getByText("Classificação vigente")).toBeInTheDocument();
     expect(screen.getByText("6")).toBeInTheDocument();
-    await waitFor(() => expect(mockedSuggest).toHaveBeenCalledTimes(1));
-    expect(mockedSuggest).toHaveBeenCalledWith(RISK_A);
   });
 
-  it("cadastrar à mão leva com returnTo codificado de volta à análise", async () => {
+  it("logo depois de gravar a análise abre a sugestão uma vez e tira o pedido da URL", async () => {
+    renderWizard({ autoMeasures: true });
+
+    await waitFor(() => expect(mockedSuggest).toHaveBeenCalledTimes(1));
+    expect(mockedSuggest).toHaveBeenCalledWith(RISK_A);
+    expect(mockReplace).toHaveBeenCalledWith(withoutAutoHref(GES_ID, RISK_A));
+  });
+
+  it("sem o pedido mostra o botão parado e não gera sozinho", async () => {
+    renderWizard();
+
+    expect(
+      await screen.findByRole("button", { name: "Preencher com IA pgr-e" }),
+    ).toBeInTheDocument();
+    expect(mockedSuggest).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("com a cota de medidas zerada não dispara a geração", async () => {
+    renderWizard({ autoMeasures: true, quota: quotaWith(0) });
+
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+    expect(mockedSuggest).not.toHaveBeenCalled();
+  });
+
+  it("o clique no botão gera sem o pedido", async () => {
+    renderWizard();
+
+    await openSuggestion();
+
+    await waitFor(() => expect(mockedSuggest).toHaveBeenCalledWith(RISK_A));
+  });
+
+  it("cadastrar à mão leva com returnTo codificado de volta à análise", () => {
     renderWizard();
 
     const href = screen
@@ -178,47 +306,83 @@ describe("AnalyzeWizard — etapa de medidas", () => {
       `/risks/${RISK_A}/control-measures/new?returnTo=${encodeURIComponent(expectedReturn)}`,
     );
     expect(href).toBe(manualMeasureHref(GES_ID, RISK_A));
-    await waitFor(() => expect(mockedSuggest).toHaveBeenCalled());
   });
 
-  it("pular leva ao próximo id sem gravar", async () => {
+  it("pular leva ao próximo id sem gravar", () => {
     renderWizard();
 
     expect(screen.getByRole("link", { name: "Pular este risco" })).toHaveAttribute(
       "href",
       analyzeHref(GES_ID, RISK_B),
     );
-    await waitFor(() => expect(mockedSuggest).toHaveBeenCalled());
     expect(mockedAccept).not.toHaveBeenCalled();
   });
 
-  it("esconde o pular quando o risco é o único da fila", async () => {
+  it("sem próximo risco troca o pular por Sair e continuar depois", () => {
     renderWizard({ nextId: null });
 
     expect(
       screen.queryByRole("link", { name: "Pular este risco" }),
     ).not.toBeInTheDocument();
-    await waitFor(() => expect(mockedSuggest).toHaveBeenCalled());
+    expect(screen.getByRole("link", { name: "Sair e continuar depois" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/edit`,
+    );
   });
 
-  it("depois de gravar as medidas atualiza a fila e mantém o pular até lá", async () => {
+  it("depois de gravar as medidas vai ao próximo risco com o aviso", async () => {
     mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
-    const user = userEvent.setup();
     renderWizard();
 
+    await openSuggestion();
     await screen.findByRole("group", { name: "Medida 1" });
-    expect(screen.getByRole("link", { name: "Pular este risco" })).toBeInTheDocument();
+    const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
     await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
 
-    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
-    expect(mockPush).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(afterMeasuresHref(GES_ID, RISK_A, RISK_B)),
+    );
+    expect(afterMeasuresHref(GES_ID, RISK_A, RISK_B)).toBe(
+      `/ges/${GES_ID}/analyze?risk=${RISK_B}&saved=measures&prev=${RISK_A}`,
+    );
+  });
+
+  it("sem próximo risco volta à fila do GES com o aviso de fim", async () => {
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
+    renderWizard({ nextId: null, autoMeasures: true });
+
+    await screen.findByRole("group", { name: "Medida 1" });
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(
+        `/ges/${GES_ID}/analyze?saved=measures&prev=${RISK_A}`,
+      ),
+    );
+  });
+
+  it("mostra o aviso de gravação no topo da etapa", () => {
+    renderWizard({ notice: "Análise de Ruído salva: Moderado. Agora, as medidas." });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Análise de Ruído salva: Moderado. Agora, as medidas.",
+    );
+  });
+
+  it("sem aviso não mostra a linha de gravação", () => {
+    renderWizard();
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("cota esgotada mantém a mensagem e as saídas manuais", async () => {
     const error: ActionError = { code: "QUOTA_EXCEEDED", message: "cru" };
     mockedSuggest.mockResolvedValue({ ok: false, error });
     renderWizard();
+    await openSuggestion();
 
     expect(await screen.findByText(aiFillErrorMessage(error))).toBeInTheDocument();
     expect(
@@ -235,6 +399,35 @@ describe("navegação da fila", () => {
     expect(nextQueueId(queue, 0)).toBe(RISK_B);
     expect(nextQueueId(queue, 1)).toBe(RISK_A);
     expect(nextQueueId(queue.slice(0, 1), 0)).toBeNull();
+  });
+
+  it("o título do risco cai para a descrição sem perigo", () => {
+    expect(riskTitle("Ruído", "Descrição")).toBe("Ruído");
+    expect(riskTitle(null, "Descrição")).toBe("Descrição");
+    expect(riskTitle("  ", "Descrição")).toBe("Descrição");
+  });
+
+  it("monta os avisos de gravação", () => {
+    expect(analysisSavedMessage("Ruído", "moderate")).toBe(
+      "Análise de Ruído salva: Moderado. Agora, as medidas.",
+    );
+    expect(analysisSavedMessage("Ruído", null)).toBe(
+      "Análise de Ruído salva. Agora, as medidas.",
+    );
+    expect(measuresSavedMessage("Ruído", "Calor")).toBe(
+      "Medidas de Ruído salvas. Próximo: Calor.",
+    );
+    expect(measuresSavedMessage("Ruído", null)).toBe("Medidas de Ruído salvas.");
+  });
+
+  it("lê só as etapas conhecidas da URL", () => {
+    expect(parseSavedStep("analysis")).toBe("analysis");
+    expect(parseSavedStep("measures")).toBe("measures");
+    expect(parseSavedStep("outra")).toBeNull();
+    expect(parseSavedStep(undefined)).toBeNull();
+    expect(afterMeasuresHref(GES_ID, RISK_A, null)).toBe(
+      `/ges/${GES_ID}/analyze?saved=measures&prev=${RISK_A}`,
+    );
   });
 
   it("o returnTo da análise passa pelo safeReturnTo com a query string", () => {

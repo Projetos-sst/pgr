@@ -4,9 +4,10 @@ import { AI_CONTROL_MEASURE_KIND } from "@/shared/domains/pgr/ai-control-measure
 import { AI_RISK_ASSESSMENT_FILL_KIND } from "@/shared/domains/pgr/ai-risk-assessment-fill";
 import type { AiQuotaEstimate } from "@/shared/domains/pgr/risk-analysis-queue";
 
-import { QueueEmptyState, QuotaNotice } from "../quota-notice";
+import { QuotaNotice } from "../quota-notice";
 
-const GES_ID = "33333333-3333-4333-8333-333333333333";
+const FIRST_SENTENCE =
+  "Analisar os riscos deste GES usa até 3 análises e 4 sugestões de medidas da IA pgr-e.";
 
 function quota(
   analysis: Partial<AiQuotaEstimate[0]>,
@@ -31,45 +32,68 @@ function quota(
 }
 
 describe("QuotaNotice", () => {
-  it("free com cota suficiente mostra só a primeira frase", () => {
+  it("free com cota suficiente mostra o saldo e o aviso de novo pedido", () => {
     render(<QuotaNotice quota={quota({}, {})} />);
+
+    expect(screen.getByText(FIRST_SENTENCE)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Restam 10 análises e 10 sugestões de medidas da IA pgr-e no mês.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Pedir de novo também conta.")).toBeInTheDocument();
+    expect(screen.queryByText(/acabaram/)).not.toBeInTheDocument();
+  });
+
+  it("free com cota suficiente usa o tom neutro", () => {
+    const { container } = render(<QuotaNotice quota={quota({}, {})} />);
+
+    expect(container.firstElementChild).toHaveClass("glass-card");
+    expect(container.firstElementChild).not.toHaveClass("bg-amber-50/80");
+  });
+
+  it("free com cota insuficiente usa o tom de alerta", () => {
+    const { container } = render(
+      <QuotaNotice quota={quota({ needed: 5, remaining: 2, enough: false }, {})} />,
+    );
+
+    expect(
+      screen.getByText("Restam 2 análises e 10 sugestões de medidas da IA pgr-e no mês."),
+    ).toBeInTheDocument();
+    expect(container.firstElementChild).toHaveClass(
+      "border-amber-300",
+      "bg-amber-50/80",
+      "text-amber-800",
+    );
+  });
+
+  it("usa a forma singular no saldo de uma única sugestão de medidas", () => {
+    render(<QuotaNotice quota={quota({}, { remaining: 1, enough: false })} />);
+
+    expect(
+      screen.getByText("Restam 10 análises e 1 sugestão de medidas da IA pgr-e no mês."),
+    ).toBeInTheDocument();
+  });
+
+  it("saldo zerado de análises diz que o preenchimento é à mão", () => {
+    render(<QuotaNotice quota={quota({ remaining: 0, enough: false }, {})} />);
 
     expect(
       screen.getByText(
-        "Esta sequência usa até 3 análises e 4 sugestões de medidas da IA.",
+        "As análises da IA pgr-e deste mês acabaram; você preenche à mão.",
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/Quando acabar/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Restam|Resta /)).not.toBeInTheDocument();
+    expect(screen.queryByText(/As sugestões de medidas/)).not.toBeInTheDocument();
   });
 
-  it("free com cota insuficiente para análises mostra o restante daquele tipo", () => {
-    render(<QuotaNotice quota={quota({ needed: 5, remaining: 2, enough: false }, {})} />);
+  it("saldo zerado de medidas diz que o preenchimento é à mão", () => {
+    render(<QuotaNotice quota={quota({}, { remaining: 0, enough: false })} />);
 
-    expect(screen.getByText("Restam 2 análises no mês.")).toBeInTheDocument();
     expect(
-      screen.getByText("Quando acabar, você segue preenchendo à mão."),
+      screen.getByText(
+        "As sugestões de medidas da IA pgr-e deste mês acabaram; você preenche à mão.",
+      ),
     ).toBeInTheDocument();
-  });
-
-  it("usa a forma singular quando resta uma única sugestão de medidas", () => {
-    render(<QuotaNotice quota={quota({}, { needed: 4, remaining: 1, enough: false })} />);
-
-    expect(screen.getByText("Resta 1 sugestão de medidas no mês.")).toBeInTheDocument();
-  });
-
-  it("com os dois tipos curtos mostra uma frase por tipo", () => {
-    render(
-      <QuotaNotice
-        quota={quota(
-          { needed: 5, remaining: 2, enough: false },
-          { needed: 4, remaining: 1, enough: false },
-        )}
-      />,
-    );
-
-    expect(screen.getByText("Restam 2 análises no mês.")).toBeInTheDocument();
-    expect(screen.getByText("Resta 1 sugestão de medidas no mês.")).toBeInTheDocument();
   });
 
   it("pro (remaining null) mostra só a primeira frase", () => {
@@ -82,29 +106,8 @@ describe("QuotaNotice", () => {
       />,
     );
 
-    expect(
-      screen.getByText(
-        "Esta sequência usa até 3 análises e 4 sugestões de medidas da IA.",
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/Quando acabar/)).not.toBeInTheDocument();
-  });
-});
-
-describe("QueueEmptyState", () => {
-  it("fila vazia mostra a mensagem e os links", () => {
-    render(<QueueEmptyState gesId={GES_ID} />);
-
-    expect(
-      screen.getByText("Os riscos deste GES já têm análise e medidas."),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Voltar ao GES" })).toHaveAttribute(
-      "href",
-      `/ges/${GES_ID}/edit`,
-    );
-    expect(screen.getByRole("link", { name: "Ver riscos do GES" })).toHaveAttribute(
-      "href",
-      `/ges/${GES_ID}/edit#riscos`,
-    );
+    expect(screen.getByText(FIRST_SENTENCE)).toBeInTheDocument();
+    expect(screen.queryByText(/Restam/)).not.toBeInTheDocument();
+    expect(screen.queryByText("Pedir de novo também conta.")).not.toBeInTheDocument();
   });
 });

@@ -1,17 +1,29 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
 
 import { SecondaryLink } from "@/app/(protected)/_ui/list";
+import { AI_CONTROL_MEASURE_KIND } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 import type { Risk, RiskAssessment } from "@/shared/domains/pgr/control-measure";
 import type { ClassificationBand } from "@/shared/domains/pgr/risk-assessment";
 import { isNr09EligibleAgent } from "@/shared/domains/pgr/nr09";
-import type { RiskAnalysisQueueItem } from "@/shared/domains/pgr/risk-analysis-queue";
+import type {
+  AiQuotaEstimate,
+  RiskAnalysisQueueItem,
+} from "@/shared/domains/pgr/risk-analysis-queue";
 
 import { AssessmentForm } from "../../../../risks/[id]/assessments/_components/assessment-form";
 import { RiskContext } from "../../../../risks/[id]/control-measures/_components/risk-context";
 import { SuggestMeasuresSection } from "../../../../risks/[id]/control-measures/_components/suggest-measures-section";
-import { analyzeHref, manualMeasureHref } from "./queue-navigation";
+import {
+  afterAnalysisHref,
+  afterMeasuresHref,
+  analyzeHref,
+  manualMeasureHref,
+  withoutAutoHref,
+} from "./queue-navigation";
+import { RiskAnalysisContext, RiskIdentityStrip } from "./risk-identity";
 
 export type AnalyzeWizardProps = {
   gesId: string;
@@ -19,6 +31,9 @@ export type AnalyzeWizardProps = {
   risk: Risk;
   assessment: RiskAssessment | null;
   nextId: string | null;
+  notice: string | null;
+  autoMeasures: boolean;
+  quota: AiQuotaEstimate;
   bands: ClassificationBand[];
   configured: boolean;
   today: string;
@@ -31,39 +46,99 @@ export function AnalyzeWizard(props: AnalyzeWizardProps) {
   return <MeasuresStep key={stepKey} {...props} />;
 }
 
-function AnalysisStep({ item, risk, bands, configured, today }: AnalyzeWizardProps) {
-  const router = useRouter();
+function SavedNotice({ message }: { message: string | null }) {
+  if (message === null) return null;
   return (
-    <AssessmentForm
-      riskId={item.id}
-      bands={bands}
-      configured={configured}
-      initial={{ assessedAt: today }}
-      nr09Eligible={isNr09EligibleAgent(risk.agentType)}
-      onSaved={() => router.refresh()}
-    />
+    <p role="status" className="text-sm font-medium text-green-700">
+      {message}
+    </p>
   );
 }
 
-function MeasuresStep({ gesId, item, risk, assessment, nextId }: AnalyzeWizardProps) {
+function SkipOrExit({ gesId, nextId }: { gesId: string; nextId: string | null }) {
+  if (nextId) {
+    return (
+      <SecondaryLink href={analyzeHref(gesId, nextId)}>Pular este risco</SecondaryLink>
+    );
+  }
+  return (
+    <SecondaryLink href={`/ges/${gesId}/edit`}>Sair e continuar depois</SecondaryLink>
+  );
+}
+
+function AnalysisStep({
+  gesId,
+  item,
+  risk,
+  nextId,
+  notice,
+  bands,
+  configured,
+  today,
+}: AnalyzeWizardProps) {
   const router = useRouter();
+
+  function handleSaved() {
+    router.push(afterAnalysisHref(gesId, item.id));
+  }
+
   return (
     <div className="flex flex-col gap-[22px]">
+      <SavedNotice message={notice} />
+      <RiskIdentityStrip risk={risk} step="analysis" />
+      <RiskAnalysisContext risk={risk} />
+      <AssessmentForm
+        riskId={item.id}
+        bands={bands}
+        configured={configured}
+        initial={{ assessedAt: today }}
+        nr09Eligible={isNr09EligibleAgent(risk.agentType)}
+        onSaved={handleSaved}
+        submitLabel="Salvar análise e seguir"
+        secondaryAction={<SkipOrExit gesId={gesId} nextId={nextId} />}
+      />
+    </div>
+  );
+}
+
+function MeasuresStep({
+  gesId,
+  item,
+  risk,
+  assessment,
+  nextId,
+  notice,
+  autoMeasures,
+  quota,
+}: AnalyzeWizardProps) {
+  const router = useRouter();
+  const measuresQuota = quota.find((entry) => entry.kind === AI_CONTROL_MEASURE_KIND);
+  const autoOpen = autoMeasures && measuresQuota?.remaining !== 0;
+
+  useEffect(() => {
+    if (autoMeasures) router.replace(withoutAutoHref(gesId, item.id));
+  }, [autoMeasures, gesId, item.id, router]);
+
+  function handleSaved() {
+    router.push(afterMeasuresHref(gesId, item.id, nextId));
+  }
+
+  return (
+    <div className="flex flex-col gap-[22px]">
+      <SavedNotice message={notice} />
+      <RiskIdentityStrip risk={risk} step="measures" />
       <RiskContext risk={risk} assessment={assessment} />
       <SuggestMeasuresSection
+        key={item.id}
         riskId={item.id}
-        autoOpen
-        onSaved={() => router.refresh()}
+        autoOpen={autoOpen}
+        onSaved={handleSaved}
       />
       <div className="flex flex-wrap items-center gap-3">
         <SecondaryLink href={manualMeasureHref(gesId, item.id)}>
           Cadastrar medida à mão
         </SecondaryLink>
-        {nextId ? (
-          <SecondaryLink href={analyzeHref(gesId, nextId)}>
-            Pular este risco
-          </SecondaryLink>
-        ) : null}
+        <SkipOrExit gesId={gesId} nextId={nextId} />
       </div>
     </div>
   );

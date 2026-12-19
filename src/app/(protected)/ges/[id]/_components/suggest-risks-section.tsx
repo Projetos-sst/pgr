@@ -93,10 +93,12 @@ export function SuggestRisksSection({
   gesId,
   knownRisks,
   context,
+  pendingAnalysis,
 }: {
   gesId: string;
   knownRisks: readonly KnownRisk[];
   context: GesContextSummary;
+  pendingAnalysis?: number;
 }) {
   const router = useRouter();
   const { dirty } = useGesEditDirty();
@@ -443,6 +445,9 @@ export function SuggestRisksSection({
         </p>
       ) : null}
       {notice ? <SavedRisksNotice gesId={gesId} notice={notice} /> : null}
+      {!notice && pendingAnalysis ? (
+        <PendingAnalysisLine gesId={gesId} count={pendingAnalysis} />
+      ) : null}
 
       {open ? (
         <RiskReviewModal
@@ -494,6 +499,19 @@ export function SuggestRisksSection({
         onCancel={() => setConfirmDiscard(false)}
       />
     </section>
+  );
+}
+
+function PendingAnalysisLine({ gesId, count }: { gesId: string; count: number }) {
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-sm">
+      <p className="text-text-muted">
+        {count === 1
+          ? "Falta 1 risco para analisar."
+          : `Faltam ${count} riscos para analisar.`}
+      </p>
+      <PrimaryLink href={`/ges/${gesId}/analyze`}>Continuar análise</PrimaryLink>
+    </div>
   );
 }
 

@@ -11,6 +11,7 @@ jest.mock("@/shared/server/actions/pgr/ai-risk-assessment-fill", () => ({
   fillRiskAssessmentAction: jest.fn(),
 }));
 
+import type { ComponentProps } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -28,7 +29,11 @@ const BADGE = "Preenchido pela IA pgr-e";
 const mockedFill = jest.mocked(fillRiskAssessmentAction);
 const mockedCreate = jest.mocked(createRiskAssessmentAction);
 
-function renderForm(nr09Eligible = true, onSaved?: () => void) {
+function renderForm(
+  nr09Eligible = true,
+  onSaved?: (assessment: RiskAssessment) => void,
+  extra: Partial<ComponentProps<typeof AssessmentForm>> = {},
+) {
   return render(
     <AssessmentForm
       riskId={RISK_ID}
@@ -37,6 +42,7 @@ function renderForm(nr09Eligible = true, onSaved?: () => void) {
       initial={{ assessedAt: "2026-11-20" }}
       nr09Eligible={nr09Eligible}
       onSaved={onSaved}
+      {...extra}
     />,
   );
 }
@@ -188,7 +194,37 @@ describe("AssessmentForm — preencher com a IA pgr-e", () => {
     await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(onSaved).toHaveBeenCalledWith(savedAssessment);
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("sem secondaryAction e submitLabel mostra Cancelar e Criar avaliação", () => {
+    renderForm();
+
+    expect(screen.getByRole("link", { name: "Cancelar" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Criar avaliação" })).toBeInTheDocument();
+  });
+
+  it("com assessmentId e sem submitLabel mostra Salvar alterações", () => {
+    renderForm(true, undefined, { assessmentId: "22222222-2222-4222-8222-222222222222" });
+
+    expect(screen.getByRole("button", { name: "Salvar alterações" })).toBeInTheDocument();
+  });
+
+  it("secondaryAction substitui o Cancelar e submitLabel o rótulo do botão", () => {
+    renderForm(true, undefined, {
+      secondaryAction: <a href="/pular">Pular este risco</a>,
+      submitLabel: "Salvar análise e seguir",
+    });
+
+    expect(screen.getByRole("link", { name: "Pular este risco" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cancelar" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Salvar análise e seguir" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Criar avaliação" }),
+    ).not.toBeInTheDocument();
   });
 
   it("sem onSaved navega para a lista de avaliações do risco", async () => {
