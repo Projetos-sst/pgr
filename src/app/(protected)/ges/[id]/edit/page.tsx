@@ -104,6 +104,7 @@ export default async function EditGesPage({
           knownRisks={knownRisks}
           context={context}
           pendingAnalysis={pendingAnalysis}
+          returnTo={returnTo ?? undefined}
         />
       </GesEditDirtyProvider>
       <GesRisksSection

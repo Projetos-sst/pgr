@@ -14,6 +14,8 @@ import type {
 } from "@/shared/domains/pgr/risk-analysis-queue";
 
 import { PageHeader } from "../../../_ui/list";
+import { withReturnTo } from "../../../_ui/return-to";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { AnalyzeWizard } from "./_components/analyze-wizard";
 import {
   analysisSavedMessage,
@@ -47,11 +49,12 @@ export default async function AnalyzeGesRisksPage({
   const gesName = gesResult.data.ges.name;
   const { item, nextId, saved, autoMeasures } = resolveWizardState(queue, sp);
   const notice = saved ? await savedNotice(saved.step, saved.prevId, item) : null;
+  const returnTo = safeReturnTo(sp.returnTo);
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref={`/ges/${gesId}/edit`}
+        backHref={withReturnTo(`/ges/${gesId}/edit`, returnTo)}
         backLabel="Sair e continuar depois"
         title="Analisar riscos do GES"
         description={
@@ -70,10 +73,11 @@ export default async function AnalyzeGesRisksPage({
             notice={notice}
             autoMeasures={autoMeasures}
             quota={quota}
+            returnTo={returnTo}
           />
         </>
       ) : (
-        <QueueEmptyState gesId={gesId} finished={notice !== null} />
+        <QueueEmptyState gesId={gesId} finished={notice !== null} returnTo={returnTo} />
       )}
     </div>
   );
@@ -86,6 +90,7 @@ async function CurrentRisk({
   notice,
   autoMeasures,
   quota,
+  returnTo,
 }: {
   gesId: string;
   item: RiskAnalysisQueueItem;
@@ -93,6 +98,7 @@ async function CurrentRisk({
   notice: string | null;
   autoMeasures: boolean;
   quota: AiQuotaEstimate;
+  returnTo: string | null;
 }) {
   const [riskResult, methodologyResult, assessmentResult] = await Promise.all([
     getRiskAction(item.id),
@@ -119,6 +125,7 @@ async function CurrentRisk({
       bands={methodology.classificationBands}
       configured={methodology.configured}
       today={new Date().toISOString().slice(0, 10)}
+      returnTo={returnTo}
     />
   );
 }

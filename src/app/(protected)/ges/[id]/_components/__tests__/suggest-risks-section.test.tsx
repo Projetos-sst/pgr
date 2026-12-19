@@ -464,6 +464,24 @@ describe("SuggestRisksSection — continuar análise", () => {
     );
   });
 
+  it("vindo do PGR, Continuar análise leva a volta ao assistente", () => {
+    const back = "/pgr/44444444-4444-4444-8444-444444444444?tab=ges";
+    render(
+      <SuggestRisksSection
+        gesId={GES_ID}
+        knownRisks={[]}
+        context={CONTEXT}
+        pendingAnalysis={2}
+        returnTo={back}
+      />,
+    );
+
+    expect(screen.getByRole("link", { name: "Continuar análise" })).toHaveAttribute(
+      "href",
+      `/ges/${GES_ID}/analyze?returnTo=${encodeURIComponent(back)}`,
+    );
+  });
+
   it("usa o singular com um único risco", () => {
     render(
       <SuggestRisksSection

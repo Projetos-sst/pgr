@@ -38,6 +38,7 @@ export type AnalyzeWizardProps = {
   bands: ClassificationBand[];
   configured: boolean;
   today: string;
+  returnTo?: string | null;
 };
 
 export function AnalyzeWizard(props: AnalyzeWizardProps) {
@@ -56,13 +57,15 @@ function SavedNotice({ message }: { message: string | null }) {
   );
 }
 
-function SkipOrExit({ gesId, nextId }: { gesId: string; nextId: string | null }) {
-  const target = skipTarget(gesId, nextId);
+type ExitProps = { gesId: string; nextId: string | null; returnTo: string | null };
+
+function SkipOrExit({ gesId, nextId, returnTo }: ExitProps) {
+  const target = skipTarget(gesId, nextId, returnTo);
   return <SecondaryLink href={target.href}>{target.label}</SecondaryLink>;
 }
 
-function SkipOrExitFormLink({ gesId, nextId }: { gesId: string; nextId: string | null }) {
-  const target = skipTarget(gesId, nextId);
+function SkipOrExitFormLink({ gesId, nextId, returnTo }: ExitProps) {
+  const target = skipTarget(gesId, nextId, returnTo);
   return <CancelLink href={target.href} label={target.label} />;
 }
 
@@ -75,11 +78,12 @@ function AnalysisStep({
   bands,
   configured,
   today,
+  returnTo = null,
 }: AnalyzeWizardProps) {
   const router = useRouter();
 
   function handleSaved() {
-    router.push(afterAnalysisHref(gesId, item.id));
+    router.push(afterAnalysisHref(gesId, item.id, returnTo));
   }
 
   return (
@@ -95,7 +99,9 @@ function AnalysisStep({
         nr09Eligible={isNr09EligibleAgent(risk.agentType)}
         onSaved={handleSaved}
         submitLabel="Salvar e seguir"
-        secondaryAction={<SkipOrExitFormLink gesId={gesId} nextId={nextId} />}
+        secondaryAction={
+          <SkipOrExitFormLink gesId={gesId} nextId={nextId} returnTo={returnTo} />
+        }
       />
     </div>
   );
@@ -110,17 +116,18 @@ function MeasuresStep({
   notice,
   autoMeasures,
   quota,
+  returnTo = null,
 }: AnalyzeWizardProps) {
   const router = useRouter();
   const measuresQuota = quota.find((entry) => entry.kind === AI_CONTROL_MEASURE_KIND);
   const autoOpen = autoMeasures && measuresQuota?.remaining !== 0;
 
   useEffect(() => {
-    if (autoMeasures) router.replace(withoutAutoHref(gesId, item.id));
-  }, [autoMeasures, gesId, item.id, router]);
+    if (autoMeasures) router.replace(withoutAutoHref(gesId, item.id, returnTo));
+  }, [autoMeasures, gesId, item.id, returnTo, router]);
 
   function handleSaved() {
-    router.push(afterMeasuresHref(gesId, item.id, nextId));
+    router.push(afterMeasuresHref(gesId, item.id, nextId, returnTo));
   }
 
   return (
@@ -135,10 +142,10 @@ function MeasuresStep({
         onSaved={handleSaved}
       />
       <div className="flex flex-wrap items-center gap-3">
-        <SecondaryLink href={manualMeasureHref(gesId, item.id)}>
+        <SecondaryLink href={manualMeasureHref(gesId, item.id, returnTo)}>
           Cadastrar medida à mão
         </SecondaryLink>
-        <SkipOrExit gesId={gesId} nextId={nextId} />
+        <SkipOrExit gesId={gesId} nextId={nextId} returnTo={returnTo} />
       </div>
     </div>
   );

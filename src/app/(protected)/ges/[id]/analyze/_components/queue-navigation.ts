@@ -1,3 +1,4 @@
+import { withReturnTo } from "@/app/(protected)/_ui/return-to";
 import {
   riskClassificationLabel,
   riskClassificationSchema,
@@ -49,34 +50,63 @@ export function parseSavedStep(value: string | undefined): RiskAnalysisStep | nu
   return null;
 }
 
-export function afterAnalysisHref(gesId: string, riskId: string): string {
-  return `${analyzeHref(gesId, riskId)}&saved=analysis&prev=${riskId}&auto=1`;
+export function afterAnalysisHref(
+  gesId: string,
+  riskId: string,
+  returnTo: string | null = null,
+): string {
+  return withReturnTo(
+    `${analyzeHref(gesId, riskId)}&saved=analysis&prev=${riskId}&auto=1`,
+    returnTo,
+  );
 }
 
-export function withoutAutoHref(gesId: string, riskId: string): string {
-  return `${analyzeHref(gesId, riskId)}&saved=analysis&prev=${riskId}`;
+export function withoutAutoHref(
+  gesId: string,
+  riskId: string,
+  returnTo: string | null = null,
+): string {
+  return withReturnTo(
+    `${analyzeHref(gesId, riskId)}&saved=analysis&prev=${riskId}`,
+    returnTo,
+  );
 }
 
 export function afterMeasuresHref(
   gesId: string,
   riskId: string,
   nextId: string | null,
+  returnTo: string | null = null,
 ): string {
-  if (nextId) return `${analyzeHref(gesId, nextId)}&saved=measures&prev=${riskId}`;
-  return `/ges/${gesId}/analyze?saved=measures&prev=${riskId}`;
+  const href = nextId
+    ? `${analyzeHref(gesId, nextId)}&saved=measures&prev=${riskId}`
+    : `/ges/${gesId}/analyze?saved=measures&prev=${riskId}`;
+  return withReturnTo(href, returnTo);
 }
 
 export function skipTarget(
   gesId: string,
   nextId: string | null,
+  returnTo: string | null = null,
 ): { href: string; label: string } {
-  if (nextId) return { href: analyzeHref(gesId, nextId), label: "Pular este risco" };
-  return { href: `/ges/${gesId}/edit`, label: "Continuar depois" };
+  if (nextId)
+    return {
+      href: withReturnTo(analyzeHref(gesId, nextId), returnTo),
+      label: "Pular este risco",
+    };
+  return {
+    href: withReturnTo(`/ges/${gesId}/edit`, returnTo),
+    label: "Continuar depois",
+  };
 }
 
-export function manualMeasureHref(gesId: string, riskId: string): string {
-  const returnTo = encodeURIComponent(analyzeHref(gesId, riskId));
-  return `/risks/${riskId}/control-measures/new?returnTo=${returnTo}`;
+export function manualMeasureHref(
+  gesId: string,
+  riskId: string,
+  returnTo: string | null = null,
+): string {
+  const back = encodeURIComponent(withReturnTo(analyzeHref(gesId, riskId), returnTo));
+  return `/risks/${riskId}/control-measures/new?returnTo=${back}`;
 }
 
 export type WizardSearch = {
@@ -84,6 +114,7 @@ export type WizardSearch = {
   saved?: string;
   prev?: string;
   auto?: string;
+  returnTo?: string;
 };
 
 export type WizardState = {
