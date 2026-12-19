@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { normalizeMoneyDecimal, optionalDecimalField } from "./decimal";
 import { optionalString, optionalIsoDate } from "./form-fields";
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import type { RiskClassification } from "./methodology";
@@ -25,16 +26,6 @@ export type { ControlLevel };
 // `z.coerce.boolean("false") === true` (qualquer string não vazia é truthy) — bug. Por isso
 // usamos um preprocess explícito. Ausente/desconhecido → false.
 // ---------------------------------------------------------------------------
-/** Decimal opcional em string (`""` → `undefined`); a coluna é `numeric`. */
-const optionalDecimal = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? undefined : v))
-  .optional()
-  .refine((v) => v === undefined || /^\d+(\.\d{1,2})?$/.test(v), {
-    message: "Custo estimado deve ser um valor em reais (ex.: 1500 ou 1500.00)",
-  });
-
 const TRUTHY = new Set(["true", "on", "1", "yes"]);
 const applicableField = z.preprocess((value) => {
   if (typeof value === "boolean") return value;
@@ -137,7 +128,10 @@ export const controlMeasureInputSchema = z
     actionDeadline: optionalIsoDate,
     // "Quanto" do 5W2H (#47): custo estimado em BRL, decimal opcional em string
     // (coluna `numeric`, mesmo padrão de `concentrationIntensity`).
-    actionCost: optionalDecimal,
+    actionCost: optionalDecimalField(
+      normalizeMoneyDecimal,
+      "Digite um valor em reais, como 150,00",
+    ),
   })
   .superRefine((values, ctx) => {
     // Campos mínimos do plano: obrigatórios apenas quando a medida é aplicável (FR-004).
