@@ -16,12 +16,29 @@ import { ges } from "../schema/ges";
 import { controlMeasures, riskAssessments, risks } from "../schema/risks";
 import { assertCompanyModuleTx } from "./company-modules";
 
+type GesRiskPage = { limit: number; offset: number } | null;
+
 export async function listGesRisks(
   orgId: string,
   gesId: string,
   params: PageParams = {},
 ): Promise<Paginated<GesRiskItem>> {
-  const { limit, offset } = resolvePageParams(params);
+  return readGesRisks(orgId, gesId, resolvePageParams(params));
+}
+
+export async function listAllGesRisks(
+  orgId: string,
+  gesId: string,
+): Promise<GesRiskItem[]> {
+  const { rows } = await readGesRisks(orgId, gesId, null);
+  return rows;
+}
+
+async function readGesRisks(
+  orgId: string,
+  gesId: string,
+  page: GesRiskPage,
+): Promise<Paginated<GesRiskItem>> {
   return withOrg(orgId, async (tx) => {
     const [parent] = await tx
       .select({ companyId: ges.companyId })
@@ -38,7 +55,7 @@ export async function listGesRisks(
       .where(riskScope);
     const total = counted?.total ?? 0;
 
-    const pageRows = await tx
+    const query = tx
       .select({
         id: risks.id,
         agentType: risks.agentType,
@@ -48,8 +65,10 @@ export async function listGesRisks(
       .from(risks)
       .where(riskScope)
       .orderBy(desc(risks.createdAt), desc(risks.id))
-      .limit(limit)
-      .offset(offset);
+      .$dynamic();
+    const pageRows = page
+      ? await query.limit(page.limit).offset(page.offset)
+      : await query;
     if (pageRows.length === 0) return { rows: [], total };
 
     const riskIds = pageRows.map((row) => row.id);
