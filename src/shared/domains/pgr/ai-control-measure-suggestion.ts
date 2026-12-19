@@ -26,7 +26,14 @@ export const AI_CONTROL_MEASURE_KIND = "control_measure_suggestion";
 export const MAX_MEASURE_SUGGESTIONS = 8;
 
 export function measureKey(controlLevel: ControlLevel, text: string): string {
-  return `${controlLevel}|${text.trim().toLowerCase().replace(/\s+/g, " ")}`;
+  const normalized = text
+    .normalize("NFD")
+    .replace(/\p{M}/gu, "")
+    .toLowerCase()
+    .replace(/[\s.,;:!?]+$/, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return `${controlLevel}|${normalized}`;
 }
 
 /** `null`/`""`/espaços → `undefined`; senão string não-vazia. Robusto à saída do LLM. */
@@ -120,7 +127,7 @@ export type RiskControlContext = {
   roleTitles: string[];
   classification: RiskClassification | null;
   riskLevel: number | null;
-  existingMeasures: { controlLevel: ControlLevel; text: string }[];
+  existingMeasures: { controlLevel: ControlLevel; text: string; applicable: boolean }[];
   focus?: ControlMeasureFillFocus;
 };
 
@@ -212,12 +219,6 @@ export function withLevelNames(
   return named;
 }
 
-/**
- * Valida a saída crua do modelo **item a item**: descarta os inválidos (Zod rejeita o
- * item, não o lote) e as repetidas (mesmo nível e mesmo texto do "o quê"). Lista vazia é
- * resultado válido. Aceita `unknown[]` ou `{ measures: [...] }`. O descarte do que já está
- * cadastrado é do core — depende do banco, não da resposta do modelo.
- */
 export function parseModelMeasures(raw: unknown): SuggestedControlMeasure[] {
   const arr = Array.isArray(raw)
     ? raw

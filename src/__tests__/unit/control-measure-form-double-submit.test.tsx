@@ -2,6 +2,8 @@ import { act, fireEvent, render } from "@testing-library/react";
 
 import { ControlMeasureForm } from "@/app/(protected)/risks/[id]/control-measures/_components/control-measure-form";
 import { createControlMeasureAction } from "@/shared/server/actions/pgr/control-measures";
+import type { ControlMeasure } from "@/shared/domains/pgr/control-measure";
+import type { ActionResult } from "@/shared/server/result";
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
@@ -21,8 +23,8 @@ const RISK_ID = "r0000000-0000-4000-8000-000000000001";
 
 describe("formulário de medida de controle — envio duplo", () => {
   it("dois envios seguidos criam uma medida só", async () => {
-    let resolveCreate: (value: { ok: true; data: { id: string } }) => void = () => {};
-    (createControlMeasureAction as jest.Mock).mockReturnValue(
+    let resolveCreate: (value: ActionResult<ControlMeasure>) => void = () => {};
+    jest.mocked(createControlMeasureAction).mockReturnValue(
       new Promise((resolve) => {
         resolveCreate = resolve;
       }),
@@ -41,13 +43,16 @@ describe("formulário de medida de controle — envio duplo", () => {
     expect(createControlMeasureAction).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      resolveCreate({ ok: true, data: { id: "m1" } });
+      resolveCreate({
+        ok: false,
+        error: { code: "FORBIDDEN", message: "Sem permissão." },
+      });
     });
   });
 
   it("depois de um erro o formulário pode ser enviado de novo", async () => {
-    (createControlMeasureAction as jest.Mock).mockClear();
-    (createControlMeasureAction as jest.Mock).mockResolvedValueOnce({
+    jest.mocked(createControlMeasureAction).mockClear();
+    jest.mocked(createControlMeasureAction).mockResolvedValueOnce({
       ok: false,
       error: { code: "FORBIDDEN", message: "Sem permissão." },
     });

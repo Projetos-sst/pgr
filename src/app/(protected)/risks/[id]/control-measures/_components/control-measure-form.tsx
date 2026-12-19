@@ -163,8 +163,8 @@ export function ControlMeasureForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const [filling, startFill] = useTransition();
   const submitting = useRef(false);
+  const [filling, startFill] = useTransition();
 
   const [controlLevel, setControlLevel] = useState(
     initial.controlLevel ?? CONTROL_LEVEL_OPTIONS[0].value,
@@ -403,8 +403,8 @@ export function ControlMeasureForm({
         router.refresh();
         return;
       }
-      setPendingInput(null);
       submitting.current = false;
+      setPendingInput(null);
       applyError(result.error);
     });
   }

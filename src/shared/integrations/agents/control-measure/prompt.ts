@@ -3,6 +3,7 @@ import { z } from "zod";
 import { measureStatusLabel } from "@/shared/domains/pgr/control-measure";
 import {
   MAX_MEASURE_SUGGESTIONS,
+  measureKey,
   controlLevelLabel,
   riskClassificationLabel,
   type ControlMeasureFillFocus,
@@ -122,14 +123,22 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     ? `${riskClassificationLabel(ctx.classification)}${ctx.riskLevel != null ? ` (nível ${ctx.riskLevel})` : ""} — ${riskClassificationGuidance(ctx.classification)}`
     : null;
 
-  const jaCadastrados =
-    ctx.existingMeasures.length > 0
-      ? ctx.existingMeasures
+  const focusKey = focus ? measureKey(focus.controlLevel, focus.actionWhat ?? "") : null;
+  const listMeasures = (applicable: boolean) => {
+    const measures = ctx.existingMeasures.filter(
+      (m) =>
+        m.applicable === applicable &&
+        m.text !== "" &&
+        !(focus && measureKey(m.controlLevel, m.text) === focusKey),
+    );
+    return measures.length > 0
+      ? measures
           .map(
             (m) => `${m.controlLevel} (${controlLevelLabel(m.controlLevel)}): ${m.text}`,
           )
           .join("; ")
       : null;
+  };
 
   return [
     focus
@@ -146,7 +155,8 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     line("Ambiente", ctx.environment),
     ctx.roleTitles.length > 0 ? `- Funções expostas: ${ctx.roleTitles.join("; ")}` : null,
     line("Classificação vigente", classificacao),
-    line("Medidas JÁ cadastradas (complemente, não repita)", jaCadastrados),
+    line("Medidas JÁ cadastradas (complemente, não repita)", listMeasures(true)),
+    line("Medidas avaliadas como inviáveis (não proponha de novo)", listMeasures(false)),
     ...(focus ? focusLines(focus) : []),
   ]
     .filter((l): l is string => l !== null)

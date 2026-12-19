@@ -50,7 +50,11 @@ const RISK: RiskControlContext = {
   classification: "substantial",
   riskLevel: 15,
   existingMeasures: [
-    { controlLevel: "collective_protection", text: "Barreira acústica" },
+    {
+      controlLevel: "collective_protection",
+      text: "Instalar enclausuramento",
+      applicable: true,
+    },
   ],
 };
 

@@ -333,7 +333,7 @@ describe("AnalyzeWizard — etapa de medidas", () => {
     renderWizard();
 
     await openSuggestion();
-    await screen.findByRole("group", { name: "Medida 1" });
+    await screen.findByRole("group", { name: "V — EPI" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
     await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
@@ -350,7 +350,7 @@ describe("AnalyzeWizard — etapa de medidas", () => {
     mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
     renderWizard({ nextId: null, autoMeasures: true });
 
-    await screen.findByRole("group", { name: "Medida 1" });
+    await screen.findByRole("group", { name: "V — EPI" });
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
     await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));

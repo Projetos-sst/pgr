@@ -20,7 +20,14 @@ const CTX: RiskControlContext = {
   roleTitles: ["Soldador"],
   classification: "substantial",
   riskLevel: 15,
-  existingMeasures: [{ controlLevel: "ppe", text: "Fornecer protetor auricular" }],
+  existingMeasures: [
+    { controlLevel: "ppe", text: "Fornecer protetor auricular", applicable: true },
+    {
+      controlLevel: "collective_protection",
+      text: "Cabine fechada não cabe no galpão",
+      applicable: false,
+    },
+  ],
 };
 
 describe("buildControlMeasurePrompt", () => {
@@ -46,6 +53,14 @@ describe("buildControlMeasurePrompt", () => {
     expect(buildControlMeasurePrompt(CTX)).toMatch(
       /JÁ cadastradas[\s\S]*ppe[\s\S]*Fornecer protetor auricular/,
     );
+  });
+
+  it("separa a medida avaliada como inviável, para a IA não propor de novo", () => {
+    const prompt = buildControlMeasurePrompt(CTX);
+    expect(prompt).toMatch(
+      /avaliadas como inviáveis \(não proponha de novo\): collective_protection[^\n]*Cabine fechada/,
+    );
+    expect(prompt).not.toMatch(/JÁ cadastradas[^\n]*Cabine fechada/);
   });
 
   it("omite linha de campo ausente em vez de mandar rótulo vazio", () => {
@@ -86,6 +101,7 @@ describe("buildControlMeasurePrompt com foco", () => {
         "- Funções expostas: Soldador",
         "- Classificação vigente: Substancial (nível 15) — Plano de ação prioritário, com prazo curto e responsável definidos.",
         "- Medidas JÁ cadastradas (complemente, não repita): ppe (V — EPI): Fornecer protetor auricular",
+        "- Medidas avaliadas como inviáveis (não proponha de novo): collective_protection (III — Controles de Engenharia (Proteção Coletiva)): Cabine fechada não cabe no galpão",
       ].join("\n"),
     );
   });
@@ -112,25 +128,37 @@ describe("buildControlMeasurePrompt com foco", () => {
     );
   });
 
-  it("com foco lista as medidas já cadastradas, inclusive do mesmo nível, para não repetir", () => {
+  it("com foco, lista as outras medidas do mesmo nível para não repetir", () => {
     const p = buildControlMeasurePrompt({
       ...CTX,
       existingMeasures: [
-        { controlLevel: "collective_protection", text: "Barreira acústica" },
-        { controlLevel: "ppe", text: "Protetor auricular" },
+        {
+          controlLevel: "collective_protection",
+          text: "Barreira acústica",
+          applicable: true,
+        },
+        { controlLevel: "ppe", text: "Fornecer protetor auricular", applicable: true },
       ],
       focus: FOCUS,
     });
-    expect(p).toMatch(
-      /Medidas JÁ cadastradas[^\n]*collective_protection[^\n]*Barreira acústica/,
-    );
-    expect(p).toMatch(/Medidas JÁ cadastradas[^\n]*ppe[^\n]*Protetor auricular/);
-    expect(p).toContain("- Já digitado — o quê: Instalar enclausuramento acústico");
+    expect(p).toMatch(/Medidas JÁ cadastradas[^\n]*Barreira acústica/);
+    expect(p).toMatch(/Medidas JÁ cadastradas[^\n]*Fornecer protetor auricular/);
   });
 
-  it("com foco e sem medida cadastrada omite a linha de medidas", () => {
-    const p = buildControlMeasurePrompt({ ...CTX, existingMeasures: [], focus: FOCUS });
+  it("com foco, não lista a própria medida em edição entre as já cadastradas", () => {
+    const p = buildControlMeasurePrompt({
+      ...CTX,
+      existingMeasures: [
+        {
+          controlLevel: "collective_protection",
+          text: "Instalar enclausuramento acústico",
+          applicable: true,
+        },
+      ],
+      focus: FOCUS,
+    });
     expect(p).not.toContain("Medidas JÁ cadastradas");
+    expect(p).toContain("Já digitado — o quê: Instalar enclausuramento acústico");
   });
 });
 

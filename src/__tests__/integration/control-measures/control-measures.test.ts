@@ -21,6 +21,7 @@ import {
   updateControlMeasureAction,
   deleteControlMeasureAction,
 } from "@/shared/server/actions/pgr/control-measures";
+import { getActionPlanById } from "@/shared/db/repositories/action-plans";
 import { createControlMeasure } from "@/shared/db/repositories/control-measures";
 import type {
   ControlLevel,
@@ -318,8 +319,8 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
         ids.push(created.data.id);
       }
 
-      const plans = await admin<{ origin_id: string; what: string }[]>`
-        select origin_id, what from public.action_plans
+      const plans = await admin<{ id: string; origin_id: string; what: string }[]>`
+        select id, origin_id, what from public.action_plans
         where org_id = 'org_a' and origin_type = 'control_measure' and origin_id in ${admin(ids)}
         order by what
       `;
@@ -329,6 +330,20 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
       ]);
       expect(new Set(plans.map((plan) => plan.origin_id)).size).toBe(2);
       expect(plans.some((plan) => plan.origin_id === ids[2])).toBe(false);
+
+      const titles = await Promise.all(
+        plans.map(
+          async (plan) => (await getActionPlanById("org_a", plan.id))?.origin.title,
+        ),
+      );
+      expect(titles).toEqual([
+        expect.stringContaining(
+          "Controles de Engenharia (Proteção Coletiva): Barreira acústica)",
+        ),
+        expect.stringContaining(
+          "Controles de Engenharia (Proteção Coletiva): Enclausuramento)",
+        ),
+      ]);
     });
 
     it("b. atualizar a mesma medida atualiza o MESMO plano (não duplica)", async () => {

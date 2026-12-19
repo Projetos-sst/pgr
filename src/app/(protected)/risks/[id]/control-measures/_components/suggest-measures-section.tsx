@@ -44,6 +44,16 @@ const LEVEL_OPTIONS = controlLevelSchema.options.map((level) => ({
   label: controlLevelLabel(level),
 }));
 
+function cardTitle(cards: MeasureCard[], card: MeasureCard): string {
+  const sameLevel = cards.filter(
+    (c) => c.values.controlLevel === card.values.controlLevel,
+  );
+  const parsed = controlLevelSchema.safeParse(card.values.controlLevel);
+  const label = parsed.success ? controlLevelLabel(parsed.data) : "Medida";
+  if (sameLevel.length < 2) return label;
+  return `${label} · ${sameLevel.indexOf(card) + 1} de ${sameLevel.length}`;
+}
+
 function validateCards(
   cards: MeasureCard[],
   requiresPlan: boolean,
@@ -76,6 +86,7 @@ export function SuggestMeasuresSection({
   const [notice, setNotice] = useState<string | null>(null);
   const [generating, startGenerate] = useTransition();
   const [pending, startAccept] = useTransition();
+  const submitting = useRef(false);
 
   function generate() {
     setError(null);
@@ -132,10 +143,13 @@ export function SuggestMeasuresSection({
   }
 
   function save() {
+    if (submitting.current) return;
+    submitting.current = true;
     startAccept(async () => {
       const result = await acceptSuggestedControlMeasures(riskId, {
         suggestions: cards.map((card) => card.values),
       });
+      submitting.current = false;
       setConfirming(false);
       if (!result.ok) {
         setError(result.error.message);
@@ -258,10 +272,10 @@ function ReviewModal({
                 medida (NR-01). A IA não preenche esses dois — são compromisso de pessoa.
               </p>
             ) : null}
-            {cards.map((card, index) => (
+            {cards.map((card) => (
               <MeasureCardFields
                 key={card.id}
-                title={`Medida ${index + 1}`}
+                title={cardTitle(cards, card)}
                 card={card}
                 levelOptions={LEVEL_OPTIONS}
                 requiresPlan={requiresPlan}

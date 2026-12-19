@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import ControlMeasuresPage from "@/app/(protected)/risks/[id]/control-measures/page";
 import { listControlMeasuresAction } from "@/shared/server/actions/pgr/control-measures";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
+import type { ControlMeasureListItem, Risk } from "@/shared/domains/pgr/control-measure";
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
@@ -41,7 +42,25 @@ jest.mock(
 
 const RISK_ID = "r0000000-0000-4000-8000-000000000001";
 
-function row(overrides: Record<string, unknown>) {
+const RISK: Risk = {
+  id: RISK_ID,
+  orgId: "org_a",
+  gesId: "g0000000-0000-4000-8000-000000000001",
+  agentType: "physical",
+  hazard: null,
+  description: "Ruído da serra",
+  sources: null,
+  propagation: null,
+  exposureTime: null,
+  possibleInjuries: null,
+  noxiousAgentCode: null,
+  measurementUnit: null,
+  concentrationIntensity: null,
+  createdAt: new Date("2026-01-01T00:00:00Z"),
+  updatedAt: new Date("2026-01-01T00:00:00Z"),
+};
+
+function row(overrides: Partial<ControlMeasureListItem>): ControlMeasureListItem {
   return {
     id: "m1",
     controlLevel: "collective_protection",
@@ -50,18 +69,21 @@ function row(overrides: Record<string, unknown>) {
     justification: null,
     monitoring: null,
     actionWhat: null,
+    actionHow: null,
+    actionTracking: null,
+    actionMeasurement: null,
+    actionWhy: null,
     actionResponsible: null,
     actionDeadline: null,
+    actionCost: null,
+    createdAt: new Date("2026-01-01T00:00:00Z"),
     ...overrides,
   };
 }
 
-function mockList(rows: unknown[], total: number) {
-  (getRiskAction as jest.Mock).mockResolvedValue({
-    ok: true,
-    data: { id: RISK_ID, description: "Ruído da serra" },
-  });
-  (listControlMeasuresAction as jest.Mock).mockResolvedValue({
+function mockList(rows: ControlMeasureListItem[], total: number) {
+  jest.mocked(getRiskAction).mockResolvedValue({ ok: true, data: RISK });
+  jest.mocked(listControlMeasuresAction).mockResolvedValue({
     ok: true,
     data: { rows, total },
   });
@@ -95,7 +117,7 @@ describe("lista de medidas de controle do risco", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Enclausurar a fonte")).toBeInTheDocument();
     expect(screen.getByText("Barreira acústica")).toBeInTheDocument();
-    expect(screen.getByText("Sem espaço físico")).toBeInTheDocument();
+    expect(screen.getByText("Não aplicável: Sem espaço físico")).toBeInTheDocument();
     expect(
       screen.getAllByText("III — Controles de Engenharia (Proteção Coletiva)"),
     ).toHaveLength(3);
