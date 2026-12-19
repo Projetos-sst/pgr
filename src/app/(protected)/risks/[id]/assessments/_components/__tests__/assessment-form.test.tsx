@@ -1,5 +1,7 @@
+const mockPush = jest.fn();
+const mockRefresh = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
+  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
 }));
 jest.mock("@/shared/server/actions/pgr/risk-assessments", () => ({
   createRiskAssessmentAction: jest.fn(),
@@ -16,6 +18,7 @@ import { createRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-ass
 import { fillRiskAssessmentAction } from "@/shared/server/actions/pgr/ai-risk-assessment-fill";
 import { AI_REVIEW_DISMISSED_KEY } from "@/shared/domains/platform/ai-review";
 import type { FilledRiskAssessment } from "@/shared/domains/pgr/ai-risk-assessment-fill";
+import type { RiskAssessment } from "@/shared/domains/pgr/control-measure";
 
 import { AssessmentForm } from "../assessment-form";
 
@@ -25,7 +28,7 @@ const BADGE = "Preenchido pela IA pgr-e";
 const mockedFill = jest.mocked(fillRiskAssessmentAction);
 const mockedCreate = jest.mocked(createRiskAssessmentAction);
 
-function renderForm(nr09Eligible = true) {
+function renderForm(nr09Eligible = true, onSaved?: () => void) {
   return render(
     <AssessmentForm
       riskId={RISK_ID}
@@ -33,9 +36,31 @@ function renderForm(nr09Eligible = true) {
       configured
       initial={{ assessedAt: "2026-11-20" }}
       nr09Eligible={nr09Eligible}
+      onSaved={onSaved}
     />,
   );
 }
+
+const savedAssessment: RiskAssessment = {
+  id: "22222222-2222-4222-8222-222222222222",
+  orgId: "org_a",
+  riskId: RISK_ID,
+  criterion: "qualitative",
+  probability: 1,
+  severity: 1,
+  riskLevel: 1,
+  uncertaintyDegree: 0,
+  toleranceLimit: null,
+  result: "trivial",
+  evaluationMethod: null,
+  measuredValue: null,
+  measuredUnit: null,
+  toleranceLimitValue: null,
+  nr09Conclusion: null,
+  assessedAt: "2026-11-20",
+  createdAt: new Date("2026-11-20T10:00:00Z"),
+  updatedAt: new Date("2026-11-20T10:00:00Z"),
+};
 
 function aiFilled(assessment: FilledRiskAssessment) {
   mockedFill.mockResolvedValue({ ok: true, data: { assessment } });
@@ -151,6 +176,32 @@ describe("AssessmentForm — preencher com a IA pgr-e", () => {
     expect(
       screen.queryByText("Confirmar conteúdo preenchido pela IA pgr-e"),
     ).not.toBeInTheDocument();
+  });
+
+  it("com onSaved chama o callback depois de gravar e não navega", async () => {
+    mockPush.mockClear();
+    mockedCreate.mockResolvedValue({ ok: true, data: savedAssessment });
+    const onSaved = jest.fn();
+    const user = userEvent.setup();
+    renderForm(true, onSaved);
+
+    await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("sem onSaved navega para a lista de avaliações do risco", async () => {
+    mockPush.mockClear();
+    mockedCreate.mockResolvedValue({ ok: true, data: savedAssessment });
+    const user = userEvent.setup();
+    renderForm();
+
+    await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
+
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith(`/risks/${RISK_ID}/assessments`),
+    );
   });
 
   it("explica a cota mensal estourada", async () => {

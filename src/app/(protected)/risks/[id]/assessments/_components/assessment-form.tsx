@@ -106,6 +106,7 @@ export function AssessmentForm({
   configured,
   initial,
   nr09Eligible = false,
+  onSaved,
 }: {
   riskId: string;
   assessmentId?: string;
@@ -114,6 +115,7 @@ export function AssessmentForm({
   initial: AssessmentFormInitial;
   /** Agente do risco é físico/químico/biológico (#39). O servidor recusa o resto. */
   nr09Eligible?: boolean;
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -246,6 +248,10 @@ export function AssessmentForm({
       const result = assessmentId
         ? await updateRiskAssessmentAction(riskId, assessmentId, input)
         : await createRiskAssessmentAction(riskId, input);
+      if (result.ok && onSaved) {
+        onSaved();
+        return;
+      }
       if (result.ok) {
         router.push(`/risks/${riskId}/assessments`);
         router.refresh();

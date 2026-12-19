@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { AgentProgress } from "@/app/(protected)/_ui/agent-progress";
 import {
@@ -68,8 +68,17 @@ function validateCards(
   return errors;
 }
 
-export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
+export function SuggestMeasuresSection({
+  riskId,
+  onSaved,
+  autoOpen = false,
+}: {
+  riskId: string;
+  onSaved?: () => void;
+  autoOpen?: boolean;
+}) {
   const router = useRouter();
+  const autoOpened = useRef(false);
   const [open, setOpen] = useState(false);
   const [cards, setCards] = useState<MeasureCard[]>([]);
   const [requiresPlan, setRequiresPlan] = useState(false);
@@ -107,6 +116,12 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
 
   const warning = useAiGenerateWarning(generate);
 
+  useEffect(() => {
+    if (!autoOpen || autoOpened.current) return;
+    autoOpened.current = true;
+    warning.request();
+  }, [autoOpen, warning]);
+
   function editCard(id: number, field: ControlMeasureDraftField, value: string) {
     setCards((prev) =>
       prev.map((card) =>
@@ -143,6 +158,10 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
       setOpen(false);
       setCards([]);
       setNotice(`${result.data.created} medida(s) salva(s) no risco.`);
+      if (onSaved) {
+        onSaved();
+        return;
+      }
       router.refresh();
     });
   }
