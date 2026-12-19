@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 
@@ -17,6 +18,7 @@ import { ConfirmModal } from "../../../_ui/confirm-modal";
 import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
 import { rowActionDangerClass } from "../../../_ui/row-actions";
 import { ToolbarButton } from "../../../_ui/data-list";
+import { withReturnTo } from "../../../_ui/return-to";
 import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
 import { GesCopiedNotice } from "../../../ges/_components/ges-copied-notice";
 
@@ -83,6 +85,7 @@ export function PgrGesTab({
   }
 
   const copyHref = `/ges/copy?pgrId=${encodeURIComponent(pgrId)}`;
+  const gesTabHref = `/pgr/${pgrId}?tab=ges`;
   const companyHasNoGes = companyGesCount === 0;
   const searchParams = useSearchParams();
   const copiedGesId = searchParams?.get("copied") ?? null;
@@ -104,7 +107,10 @@ export function PgrGesTab({
       {copiedGesId ? (
         <GesCopiedNotice
           skippedEpis={copiedSkippedEpis}
-          reviewHref={`/ges/${encodeURIComponent(copiedGesId)}/edit#riscos`}
+          reviewHref={withReturnTo(
+            `/ges/${encodeURIComponent(copiedGesId)}/edit#riscos`,
+            gesTabHref,
+          )}
           reviewLabel="Revisar o GES copiado"
         />
       ) : null}
@@ -190,7 +196,15 @@ export function PgrGesTab({
                   <span className="text-primary bg-primary/10 rounded-[6px] px-2 py-0.5 font-mono text-xs font-bold">
                     GES
                   </span>
-                  {link.gesName}
+                  <Link
+                    href={withReturnTo(
+                      `/ges/${encodeURIComponent(link.gesId)}/edit`,
+                      gesTabHref,
+                    )}
+                    className="hover:underline"
+                  >
+                    {link.gesName}
+                  </Link>
                 </div>
               </td>
               {!readOnly ? (

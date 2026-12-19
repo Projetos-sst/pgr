@@ -97,6 +97,15 @@ describe("PgrGesTab", () => {
     expect(screen.getByRole("button", { name: "Desvincular" })).toBeInTheDocument();
   });
 
+  it("cada GES vinculado abre o GES com a volta à aba GES deste PGR", () => {
+    renderTab({ links: LINKS, companyGesCount: 3 });
+
+    expect(screen.getByRole("link", { name: "Soldagem Fictícia" })).toHaveAttribute(
+      "href",
+      `/ges/g1/edit?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=ges`)}`,
+    );
+  });
+
   it("depois de copiar pelo PGR mostra o aviso com o link para revisar o GES novo", () => {
     mockSearchParams = new URLSearchParams("tab=ges&copied=g9&skippedEpis=2");
     renderTab({ links: LINKS, companyGesCount: 3 });
@@ -113,7 +122,7 @@ describe("PgrGesTab", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Revisar o GES copiado" })).toHaveAttribute(
       "href",
-      "/ges/g9/edit#riscos",
+      `/ges/g9/edit?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=ges`)}#riscos`,
     );
   });
 
