@@ -92,7 +92,7 @@ describe("measurementLink", () => {
 
 describe("painel do risco — medição NR-09", () => {
   it("mostra 'Sem medição registrada' e o link para risco elegível sem valor medido", () => {
-    render(<PgrConsolidatedTab consolidated={consolidated(RISK)} />);
+    render(<PgrConsolidatedTab readOnly={false} consolidated={consolidated(RISK)} />);
     fireEvent.click(screen.getByRole("button", { name: OPEN_NAME }));
 
     expect(screen.getByText("Sem medição registrada")).toBeInTheDocument();
@@ -105,7 +105,10 @@ describe("painel do risco — medição NR-09", () => {
   it("quebra palavra longa no detalhe do risco em vez de empurrar o card no celular", () => {
     const longWord = "Eletricidadesemquebradepalavraparatestarolimitedacoluna";
     render(
-      <PgrConsolidatedTab consolidated={consolidated({ ...RISK, hazard: longWord })} />,
+      <PgrConsolidatedTab
+        readOnly={false}
+        consolidated={consolidated({ ...RISK, hazard: longWord })}
+      />,
     );
     fireEvent.click(screen.getByRole("button", { name: OPEN_NAME }));
 
@@ -122,7 +125,9 @@ describe("painel do risco — medição NR-09", () => {
 
   it("agente ergonômico não mostra nem o link nem a ausência de medição", () => {
     const ergonomic: ConsolidatedRisk = { ...RISK, agentType: "ergonomic" };
-    render(<PgrConsolidatedTab consolidated={consolidated(ergonomic)} />);
+    render(
+      <PgrConsolidatedTab readOnly={false} consolidated={consolidated(ergonomic)} />,
+    );
     fireEvent.click(screen.getByRole("button", { name: OPEN_NAME }));
 
     expect(screen.queryByRole("link", { name: /Lançar medição/ })).toBeNull();
@@ -148,7 +153,7 @@ describe("painel do risco — medição NR-09", () => {
         nr09Conclusion: "above_limit",
       },
     };
-    render(<PgrConsolidatedTab consolidated={consolidated(measured)} />);
+    render(<PgrConsolidatedTab readOnly={false} consolidated={consolidated(measured)} />);
     fireEvent.click(screen.getByRole("button", { name: OPEN_NAME }));
 
     expect(screen.getByText("90 dB(A)")).toBeInTheDocument();
@@ -159,7 +164,13 @@ describe("painel do risco — medição NR-09", () => {
   it("volta do lançamento com o risco já aberto e rolado até ele", () => {
     const scrollIntoView = jest.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
-    render(<PgrConsolidatedTab consolidated={consolidated(RISK)} openRiskId={RISK.id} />);
+    render(
+      <PgrConsolidatedTab
+        readOnly={false}
+        consolidated={consolidated(RISK)}
+        openRiskId={RISK.id}
+      />,
+    );
     expect(screen.getByText("Sem medição registrada")).toBeInTheDocument();
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "start" });
   });

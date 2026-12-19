@@ -114,11 +114,14 @@ beforeEach(() => {
   });
 });
 
-async function renderMeasures(returnTo?: string) {
+async function renderMeasures(returnTo?: string, page?: string) {
   render(
     await ControlMeasuresPage({
       params: Promise.resolve({ id: RISK_ID }),
-      searchParams: Promise.resolve(returnTo === undefined ? {} : { returnTo }),
+      searchParams: Promise.resolve({
+        ...(returnTo === undefined ? {} : { returnTo }),
+        ...(page === undefined ? {} : { page }),
+      }),
     }),
   );
 }
@@ -137,6 +140,19 @@ describe("lista de medidas", () => {
     expect(screen.getByRole("link", { name: /Editar/ })).toHaveAttribute(
       "href",
       `/risks/${RISK_ID}/control-measures/m1/edit?returnTo=${encodeURIComponent(NESTED_LIST)}`,
+    );
+  });
+
+  it("na página 2 da lista, editar ou criar medida volta para a página 2", async () => {
+    await renderMeasures(INVENTORY, "2");
+    const nestedPage2 = `/risks/${RISK_ID}/control-measures?page=2&returnTo=${ENCODED_INVENTORY}`;
+    expect(screen.getByRole("link", { name: "Nova medida" })).toHaveAttribute(
+      "href",
+      `/risks/${RISK_ID}/control-measures/new?returnTo=${encodeURIComponent(nestedPage2)}`,
+    );
+    expect(screen.getByRole("link", { name: /Editar/ })).toHaveAttribute(
+      "href",
+      `/risks/${RISK_ID}/control-measures/m1/edit?returnTo=${encodeURIComponent(nestedPage2)}`,
     );
   });
 

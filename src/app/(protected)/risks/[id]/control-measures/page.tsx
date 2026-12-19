@@ -48,11 +48,14 @@ export default async function ControlMeasuresPage({
   await requireOfficeStaffPage();
   const [{ id: riskId }, sp] = await Promise.all([params, searchParams]);
   const returnTo = safeReturnTo(sp.returnTo);
-  const listHref = withReturnTo(`/risks/${riskId}/control-measures`, returnTo);
-  const nestedReturnTo = returnTo ? listHref : null;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
   });
+  const listPath = `/risks/${riskId}/control-measures`;
+  const listHref = withReturnTo(listPath, returnTo);
+  const nestedReturnTo = returnTo
+    ? withReturnTo(page > 1 ? `${listPath}?page=${page}` : listPath, returnTo)
+    : null;
 
   const riskResult = await getRiskAction(riskId);
   if (!riskResult.ok) notFound();

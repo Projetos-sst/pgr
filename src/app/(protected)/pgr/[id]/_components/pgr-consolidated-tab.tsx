@@ -274,11 +274,11 @@ function GesBlock({
 
 export function PgrConsolidatedTab({
   consolidated,
-  readOnly = false,
+  readOnly,
   openRiskId = null,
 }: {
   consolidated: PgrConsolidated | null;
-  readOnly?: boolean;
+  readOnly: boolean;
   openRiskId?: string | null;
 }) {
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() =>
