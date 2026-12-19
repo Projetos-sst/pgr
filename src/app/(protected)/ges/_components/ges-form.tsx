@@ -86,6 +86,7 @@ function GesFormFields({
   const [loadFailedFor, setLoadFailedFor] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const blockedReasonId = useId();
+  const exposedHintId = useId();
 
   useEffect(() => {
     if (!companyId) return;
@@ -226,14 +227,23 @@ function GesFormFields({
           isFullWidth
         />
         {exposedWorkers !== undefined ? (
-          <TextField
-            label="Nº de trabalhadores expostos (derivado)"
-            name="_exposedWorkers"
-            defaultValue={String(exposedWorkers)}
-            readOnly
-            isMono
-            isFullWidth
-          />
+          <div className="sm:col-span-full">
+            <TextField
+              label="Nº de trabalhadores expostos"
+              name="_exposedWorkers"
+              value={String(exposedWorkers)}
+              readOnly
+              isMono
+              describedBy={exposedHintId}
+            />
+            <p id={exposedHintId} className="text-text-subtle mt-1 text-xs">
+              Soma das funções vinculadas a este GES. Para mudar, altere a quantidade em{" "}
+              <a href="#funcoes" className="font-semibold underline">
+                Funções vinculadas
+              </a>
+              .
+            </p>
+          </div>
         ) : null}
       </FormSection>
 

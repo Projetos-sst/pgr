@@ -1,3 +1,8 @@
+const mockRouter = { refresh: jest.fn(), push: jest.fn() };
+
+jest.mock("next/navigation", () => ({
+  useRouter: () => mockRouter,
+}));
 jest.mock("@/shared/server/actions/pgr/ai-risk-suggestion", () => ({
   suggestRisks: jest.fn(),
   acceptSuggestedRisks: jest.fn(),
@@ -62,6 +67,7 @@ beforeEach(() => {
   localStorage.setItem(AI_REVIEW_DISMISSED_KEY, "true");
   mockedSuggest.mockReset();
   mockedAccept.mockReset();
+  mockRouter.refresh.mockReset();
 });
 
 describe("SuggestRisksSection — preenchimento de riscos pela IA", () => {
@@ -127,7 +133,31 @@ describe("SuggestRisksSection — preenchimento de riscos pela IA", () => {
         },
       ],
     });
-    expect(await screen.findByText(/1 risco\(s\) salvo\(s\)/)).toBeInTheDocument();
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent(
+      "1 risco salvo sem avaliação: Ruído. Avalie cada um e cadastre as medidas em Riscos deste GES.",
+    );
+    expect(
+      within(notice).getByRole("link", { name: "Riscos deste GES" }),
+    ).toHaveAttribute("href", "#riscos");
+    expect(mockRouter.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("não atualiza a página quando o salvamento falha", async () => {
+    okSuggestions();
+    mockedAccept.mockResolvedValue({
+      ok: false,
+      error: { code: "VALIDATION", message: "Dados inválidos." },
+    });
+    const user = userEvent.setup();
+    render(<SuggestRisksSection gesId={GES_ID} />);
+
+    await generate(user);
+    await user.click(screen.getByRole("button", { name: "Salvar riscos" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+
+    await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
+    expect(mockRouter.refresh).not.toHaveBeenCalled();
   });
 
   it("voltar e revisar não salva nada", async () => {

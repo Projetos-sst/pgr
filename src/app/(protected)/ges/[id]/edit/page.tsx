@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { resolvePageParams } from "@/shared/pagination";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 
@@ -10,6 +11,7 @@ import { GesForm } from "../../_components/ges-form";
 import { DeleteGes } from "../../_components/delete-ges";
 import { ManageFunctions } from "../_components/manage-functions";
 import { SuggestRisksSection } from "../_components/suggest-risks-section";
+import { GesRisksSection } from "../_components/ges-risks-section";
 import { ExposedEmployeesSection } from "../_components/exposed-employees-section";
 import { GesDocumentsSection } from "../_components/ges-documents-section";
 import { OptionsLoadError } from "../../../_ui/options-load-error";
@@ -27,7 +29,11 @@ export default async function EditGesPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ onboarding?: string; page?: string }>;
+  searchParams: Promise<{
+    onboarding?: string;
+    page?: string;
+    riskPage?: string | string[];
+  }>;
 }) {
   await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
@@ -51,12 +57,14 @@ export default async function EditGesPage({
       <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
       <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
-      <ManageFunctions
+      <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
+      <SuggestRisksSection gesId={gesRow.id} />
+      <GesRisksSection
         gesId={gesRow.id}
         companyId={gesRow.companyId}
+        page={resolvePageParams({ page: Number(sp.riskPage) }).page}
         onboarding={sp.onboarding === "1"}
       />
-      <SuggestRisksSection gesId={gesRow.id} />
       <ExposedEmployeesSection
         gesId={gesRow.id}
         retryHref={`/ges/${gesRow.id}/edit`}

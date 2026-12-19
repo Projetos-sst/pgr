@@ -353,6 +353,8 @@ export function FormSteps({
 
 export function TextField({
   label,
+  accessibleLabel,
+  describedBy,
   name,
   defaultValue,
   value,
@@ -368,6 +370,8 @@ export function TextField({
   isFullWidth,
 }: {
   label: string;
+  accessibleLabel?: string;
+  describedBy?: string;
   name: string;
   defaultValue?: string | null;
   value?: string;
@@ -393,10 +397,14 @@ export function TextField({
       <input
         name={name}
         type={type}
+        aria-label={accessibleLabel}
         placeholder={placeholder}
         aria-invalid={error ? true : undefined}
         aria-required={isRequired ? true : undefined}
-        aria-describedby={error ? errorId : undefined}
+        aria-describedby={
+          [describedBy, error ? errorId : undefined].filter(Boolean).join(" ") ||
+          undefined
+        }
         className={`${fieldClass} ${isMono ? "font-mono" : ""}`}
         readOnly={readOnly}
         list={listId}
