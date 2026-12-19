@@ -437,6 +437,7 @@ export function TextAreaField({
   placeholder,
   rows = 4,
   isFullWidth = true,
+  autoGrow = false,
 }: {
   label: string;
   name: string;
@@ -449,6 +450,7 @@ export function TextAreaField({
   placeholder?: string;
   rows?: number;
   isFullWidth?: boolean;
+  autoGrow?: boolean;
 }) {
   const controlled = value !== undefined;
   const isRequired = useFieldRequired(name, required);
@@ -464,7 +466,7 @@ export function TextAreaField({
         aria-invalid={error ? true : undefined}
         aria-required={isRequired ? true : undefined}
         aria-describedby={error ? errorId : undefined}
-        className="glass-input text-text placeholder:text-text-subtle rounded-field min-h-[88px] w-full resize-y px-3.5 py-3 text-[13px] outline-none"
+        className={`glass-input text-text placeholder:text-text-subtle rounded-field min-h-[88px] w-full resize-y px-3.5 py-3 text-[13px] outline-none ${autoGrow ? "field-sizing-content max-h-[320px]" : ""}`}
         {...(controlled
           ? { value, onChange: (e) => onChange?.(e.target.value) }
           : { defaultValue: defaultValue ?? "" })}

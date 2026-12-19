@@ -3596,6 +3596,40 @@
               "path": ["api", "v1", "control-measures", "{{controlMeasureId}}"]
             }
           }
+        },
+        {
+          "name": "POST /risks/:riskId/control-measure-fill (preenche medida por IA, 200)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"status\": \"introduced\",\n  \"actionWhat\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/control-measure-fill",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "control-measure-fill"]
+            }
+          }
         }
       ]
     },

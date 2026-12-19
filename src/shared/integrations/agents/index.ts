@@ -8,6 +8,7 @@ import {
   type SuggestedRisk,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import type {
+  ControlMeasureFillFocus,
   RiskControlContext,
   SuggestedControlMeasure,
 } from "@/shared/domains/pgr/ai-control-measure-suggestion";
@@ -91,6 +92,13 @@ export async function requestControlMeasureSuggestions(
   ctx: RiskControlContext,
 ): Promise<SuggestedControlMeasure[]> {
   return mastraAiService.run(controlMeasureAgent, ctx);
+}
+
+export async function requestControlMeasureFill(
+  ctx: RiskControlContext,
+  focus: ControlMeasureFillFocus,
+): Promise<SuggestedControlMeasure[]> {
+  return mastraAiService.run(controlMeasureAgent, { ...ctx, focus });
 }
 
 export async function requestEpiRiskFill(
