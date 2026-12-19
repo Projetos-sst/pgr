@@ -10,7 +10,6 @@ import {
   boolean,
   timestamp,
   index,
-  unique,
   check,
   pgPolicy,
 } from "drizzle-orm/pg-core";
@@ -269,11 +268,6 @@ export const controlMeasures = pgTable(
   (table) => [
     index("idx_control_measures_org_id").on(table.orgId),
     index("idx_control_measures_risk_id").on(table.riskId),
-    unique("uq_control_measures_org_risk_level").on(
-      table.orgId,
-      table.riskId,
-      table.controlLevel,
-    ),
     pgPolicy("control_measures_module_access", {
       as: "restrictive",
       for: "all",
