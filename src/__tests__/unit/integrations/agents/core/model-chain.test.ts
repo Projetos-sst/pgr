@@ -1,6 +1,7 @@
 import {
   buildModelChain,
   parseModelList,
+  resolveFallbackModels,
 } from "@/shared/integrations/agents/core/model-chain";
 
 describe("buildModelChain", () => {
@@ -46,5 +47,38 @@ describe("parseModelList", () => {
     expect(parseModelList(undefined)).toBeNull();
     expect(parseModelList("")).toBeNull();
     expect(parseModelList(" , , ")).toBeNull();
+  });
+});
+
+describe("resolveFallbackModels", () => {
+  const defaults = ["d/one", "d/two"];
+
+  it("plural preenchido é a lista completa e o singular é ignorado", () => {
+    expect(resolveFallbackModels("a/one, b/two", "c/single", defaults)).toEqual([
+      "a/one",
+      "b/two",
+    ]);
+  });
+
+  it("plural vazio e singular preenchido: singular primeiro, depois os padrões", () => {
+    expect(resolveFallbackModels("", "c/single", defaults)).toEqual([
+      "c/single",
+      "d/one",
+      "d/two",
+    ]);
+    expect(resolveFallbackModels(undefined, "c/single", defaults)).toEqual([
+      "c/single",
+      "d/one",
+      "d/two",
+    ]);
+  });
+
+  it("ambos vazios usam os padrões", () => {
+    expect(resolveFallbackModels(undefined, undefined, defaults)).toEqual(defaults);
+    expect(resolveFallbackModels(" , ", "  ", defaults)).toEqual(defaults);
+  });
+
+  it("singular já presente nos padrões não duplica", () => {
+    expect(resolveFallbackModels("", " d/two ", defaults)).toEqual(["d/two", "d/one"]);
   });
 });
