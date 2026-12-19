@@ -21,7 +21,7 @@ export default async function AnalyzeGesRisksPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ risk?: string; done?: string }>;
+  searchParams: Promise<{ risk?: string }>;
 }) {
   await requireOfficeStaffPage();
   const [{ id: gesId }, sp] = await Promise.all([params, searchParams]);
@@ -47,9 +47,7 @@ export default async function AnalyzeGesRisksPage({
           </SecondaryLink>
         }
         title="Analisar riscos do GES"
-        description={
-          item ? `${gesName} · Risco ${index + 1} de ${queue.length}` : gesName
-        }
+        description={item ? `${gesName} · ${remainingLabel(queue.length)}` : gesName}
       />
       {item ? (
         <>
@@ -57,7 +55,7 @@ export default async function AnalyzeGesRisksPage({
           <CurrentRisk gesId={gesId} item={item} nextId={nextQueueId(queue, index)} />
         </>
       ) : (
-        <QueueEmptyState gesId={gesId} done={sp.done === "1"} />
+        <QueueEmptyState gesId={gesId} />
       )}
     </div>
   );
@@ -95,4 +93,8 @@ async function CurrentRisk({
       today={new Date().toISOString().slice(0, 10)}
     />
   );
+}
+
+function remainingLabel(count: number): string {
+  return count === 1 ? "Falta 1 risco" : `Faltam ${count} riscos`;
 }

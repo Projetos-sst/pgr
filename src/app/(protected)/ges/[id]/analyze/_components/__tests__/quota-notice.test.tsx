@@ -92,11 +92,11 @@ describe("QuotaNotice", () => {
 });
 
 describe("QueueEmptyState", () => {
-  it("fila vazia sem fim mostra o estado inicial e os links", () => {
-    render(<QueueEmptyState gesId={GES_ID} done={false} />);
+  it("fila vazia mostra a mensagem e os links", () => {
+    render(<QueueEmptyState gesId={GES_ID} />);
 
     expect(
-      screen.getByText("Todos os riscos deste GES já têm análise e medidas"),
+      screen.getByText("Os riscos deste GES já têm análise e medidas."),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Voltar ao GES" })).toHaveAttribute(
       "href",
@@ -106,16 +106,5 @@ describe("QueueEmptyState", () => {
       "href",
       `/ges/${GES_ID}/edit#riscos`,
     );
-  });
-
-  it("fila vazia depois do fim mostra a mensagem de conclusão", () => {
-    render(<QueueEmptyState gesId={GES_ID} done />);
-
-    expect(
-      screen.getByText("Pronto. Os riscos deste GES têm análise e medidas."),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByText("Todos os riscos deste GES já têm análise e medidas"),
-    ).not.toBeInTheDocument();
   });
 });

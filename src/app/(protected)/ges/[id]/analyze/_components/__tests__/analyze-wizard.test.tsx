@@ -201,37 +201,18 @@ describe("AnalyzeWizard — etapa de medidas", () => {
     await waitFor(() => expect(mockedSuggest).toHaveBeenCalled());
   });
 
-  it("depois de gravar as medidas mostra Próximo risco sem atualizar a página", async () => {
+  it("depois de gravar as medidas atualiza a fila e mantém o pular até lá", async () => {
     mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
     const user = userEvent.setup();
     renderWizard();
 
     await screen.findByRole("group", { name: "Medida 1" });
-    expect(screen.queryByRole("link", { name: "Próximo risco" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Pular este risco" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
     await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
 
-    const next = await screen.findByRole("link", { name: "Próximo risco" });
-    expect(next).toHaveAttribute("href", analyzeHref(GES_ID, RISK_B));
-    expect(mockRefresh).not.toHaveBeenCalled();
-    expect(
-      screen.queryByRole("link", { name: "Pular este risco" }),
-    ).not.toBeInTheDocument();
-  });
-
-  it("sem outro risco na fila o Próximo risco leva ao fim", async () => {
-    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
-    const user = userEvent.setup();
-    renderWizard({ nextId: null });
-
-    await screen.findByRole("group", { name: "Medida 1" });
-    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
-    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
-
-    expect(await screen.findByRole("link", { name: "Próximo risco" })).toHaveAttribute(
-      "href",
-      `/ges/${GES_ID}/analyze?done=1`,
-    );
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("cota esgotada mantém a mensagem e as saídas manuais", async () => {

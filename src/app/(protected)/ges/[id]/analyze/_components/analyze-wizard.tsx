@@ -1,9 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
 
-import { PrimaryLink, SecondaryLink } from "@/app/(protected)/_ui/list";
+import { SecondaryLink } from "@/app/(protected)/_ui/list";
 import type { Risk, RiskAssessment } from "@/shared/domains/pgr/control-measure";
 import type { ClassificationBand } from "@/shared/domains/pgr/risk-assessment";
 import { isNr09EligibleAgent } from "@/shared/domains/pgr/nr09";
@@ -47,18 +46,20 @@ function AnalysisStep({ item, risk, bands, configured, today }: AnalyzeWizardPro
 }
 
 function MeasuresStep({ gesId, item, risk, assessment, nextId }: AnalyzeWizardProps) {
-  const [saved, setSaved] = useState(false);
-  const nextHref = nextId ? analyzeHref(gesId, nextId) : `/ges/${gesId}/analyze?done=1`;
+  const router = useRouter();
   return (
     <div className="flex flex-col gap-[22px]">
       <RiskContext risk={risk} assessment={assessment} />
-      <SuggestMeasuresSection riskId={item.id} autoOpen onSaved={() => setSaved(true)} />
+      <SuggestMeasuresSection
+        riskId={item.id}
+        autoOpen
+        onSaved={() => router.refresh()}
+      />
       <div className="flex flex-wrap items-center gap-3">
-        {saved ? <PrimaryLink href={nextHref}>Próximo risco</PrimaryLink> : null}
         <SecondaryLink href={manualMeasureHref(gesId, item.id)}>
           Cadastrar medida à mão
         </SecondaryLink>
-        {!saved && nextId ? (
+        {nextId ? (
           <SecondaryLink href={analyzeHref(gesId, nextId)}>
             Pular este risco
           </SecondaryLink>

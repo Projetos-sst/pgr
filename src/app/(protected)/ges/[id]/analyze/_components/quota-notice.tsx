@@ -57,19 +57,11 @@ export function QuotaNotice({ quota }: { quota: AiQuotaEstimate }) {
   );
 }
 
-export function QueueEmptyState({ gesId, done }: { gesId: string; done: boolean }) {
-  if (done) {
-    return (
-      <EmptyState
-        title="Análise concluída"
-        message="Pronto. Os riscos deste GES têm análise e medidas."
-        action={<QueueLinks gesId={gesId} />}
-      />
-    );
-  }
+export function QueueEmptyState({ gesId }: { gesId: string }) {
   return (
     <EmptyState
-      message="Todos os riscos deste GES já têm análise e medidas"
+      title="Nada a analisar"
+      message="Os riscos deste GES já têm análise e medidas."
       action={<QueueLinks gesId={gesId} />}
     />
   );
