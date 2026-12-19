@@ -12844,6 +12844,40 @@
           }
         },
         {
+          "name": "POST /ges/{id}/risk-suggestions (Sugerir riscos marcados)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"selected\": [\n    {\n      \"agentType\": \"physical\",\n      \"hazard\": \"Ruído\"\n    },\n    {\n      \"agentType\": \"psychosocial\",\n      \"hazard\": \"Turno noturno\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/risk-suggestions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "risk-suggestions"]
+            }
+          }
+        },
+        {
           "name": "POST /ges/{id}/risk-suggestions/accept (grava rascunhos)",
           "request": {
             "method": "POST",

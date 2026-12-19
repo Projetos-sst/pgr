@@ -16,7 +16,7 @@ import { PAGE_SIZE_DEFAULT } from "@/shared/pagination";
 import { listGesRisksAction } from "@/shared/server/actions/pgr/ges";
 
 import { withOnboarding } from "../../../_ui/after-save";
-import { EmptyState, EmptyStateLink, SecondaryLink } from "../../../_ui/list";
+import { EmptyState, SecondaryLink } from "../../../_ui/list";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import { StatusBadge, type StatusTone } from "../../../_ui/status-badge";
@@ -59,12 +59,10 @@ function pageHref(gesId: string, page: number, onboarding: boolean): string {
 
 export async function GesRisksSection({
   gesId,
-  companyId,
   page,
   onboarding = false,
 }: {
   gesId: string;
-  companyId: string;
   page: number;
   onboarding?: boolean;
 }) {
@@ -103,18 +101,9 @@ export async function GesRisksSection({
       <Shell>
         <EmptyState
           isFlat
-          title="Nenhum risco cadastrado neste GES"
-          message="Preencha os riscos com a IA ou cadastre o primeiro manualmente."
-          action={
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              <SecondaryLink href="#riscos-ia">Preencher com IA</SecondaryLink>
-              <EmptyStateLink
-                href={`/risks/new?companyId=${encodeURIComponent(companyId)}`}
-              >
-                Cadastrar risco
-              </EmptyStateLink>
-            </div>
-          }
+          title="Riscos deste GES ainda vazios"
+          message="Os riscos salvos aparecem aqui. Marque acima o que você observou e preencha com a IA, ou adicione um à mão."
+          action={<SecondaryLink href="#riscos-ia">Preencher com IA pgr-e</SecondaryLink>}
         />
       </Shell>
     );

@@ -2,15 +2,19 @@ import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
-import { getGesAction } from "@/shared/server/actions/pgr/ges";
+import { getGesAction, listGesJobRolesAction } from "@/shared/server/actions/pgr/ges";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
+import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-suggestion";
 
 import { PageHeader } from "../../../_ui/list";
 import { OnboardingTip } from "../../../_components/onboarding-tip";
-import { GesForm } from "../../_components/ges-form";
 import { DeleteGes } from "../../_components/delete-ges";
+import { GesEditDirtyProvider, GesFormWithDirty } from "../_components/ges-edit-dirty";
 import { ManageFunctions } from "../_components/manage-functions";
-import { SuggestRisksSection } from "../_components/suggest-risks-section";
+import {
+  SuggestRisksSection,
+  type GesContextSummary,
+} from "../_components/suggest-risks-section";
 import { GesRisksSection } from "../_components/ges-risks-section";
 import { ExposedEmployeesSection } from "../_components/exposed-employees-section";
 import { GesDocumentsSection } from "../_components/ges-documents-section";
@@ -37,13 +41,29 @@ export default async function EditGesPage({
 }) {
   await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const [gesResult, companiesResult] = await Promise.all([
+  const [gesResult, companiesResult, knownRisksResult, rolesResult] = await Promise.all([
     getGesAction(id),
     listCompanyOptionsAction(),
+    listGesKnownRisksAction(id),
+    listGesJobRolesAction(id),
   ]);
   if (!gesResult.ok) notFound();
   const { ges: gesRow, exposedWorkers } = gesResult.data;
   const companies = companiesResult.ok ? companiesResult.data : [];
+  const knownRisks = knownRisksResult.ok ? knownRisksResult.data : [];
+  const context: GesContextSummary = {
+    hasProcessDescription: (gesRow.processDescription ?? "").trim() !== "",
+    environmentFilled: [
+      gesRow.constructionType,
+      gesRow.ceilingHeight,
+      gesRow.floor,
+      gesRow.roof,
+      gesRow.lighting,
+      gesRow.ventilation,
+      gesRow.otherCharacteristics,
+    ].filter((value) => (value ?? "").trim() !== "").length,
+    roleCount: rolesResult.ok ? rolesResult.data.length : undefined,
+  };
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -56,12 +76,23 @@ export default async function EditGesPage({
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
       <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
       <OptionsLoadError results={[["as empresas", companiesResult]]} />
-      <GesForm companies={companies} ges={gesRow} exposedWorkers={exposedWorkers} />
-      <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
-      <SuggestRisksSection gesId={gesRow.id} />
+      <GesEditDirtyProvider>
+        <div id="ges-form" className="scroll-mt-24">
+          <GesFormWithDirty
+            companies={companies}
+            ges={gesRow}
+            exposedWorkers={exposedWorkers}
+          />
+        </div>
+        <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
+        <SuggestRisksSection
+          gesId={gesRow.id}
+          knownRisks={knownRisks}
+          context={context}
+        />
+      </GesEditDirtyProvider>
       <GesRisksSection
         gesId={gesRow.id}
-        companyId={gesRow.companyId}
         page={resolvePageParams({ page: Number(sp.riskPage) }).page}
         onboarding={sp.onboarding === "1"}
       />

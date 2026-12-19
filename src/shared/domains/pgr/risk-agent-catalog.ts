@@ -90,6 +90,82 @@ const normalize = (value: string) =>
     .trim()
     .toLowerCase();
 
+export type ObservedRiskGroup = {
+  agentType: RiskAgentType;
+  hazards: readonly string[];
+};
+
+export const OBSERVED_RISKS: readonly ObservedRiskGroup[] = [
+  {
+    agentType: "physical",
+    hazards: [
+      "Ruído",
+      "Calor",
+      "Frio",
+      "Umidade",
+      "Vibração",
+      "Radiação ionizante",
+      "Radiação não ionizante",
+    ],
+  },
+  {
+    agentType: "chemical",
+    hazards: ["Poeira", "Fumos metálicos", "Óleo diesel", "Combustíveis"],
+  },
+  {
+    agentType: "biological",
+    hazards: ["Vírus e bactérias", "Fungos", "Contato com esgoto ou resíduos"],
+  },
+  {
+    agentType: "ergonomic",
+    hazards: [
+      "Postura inadequada",
+      "Movimento repetitivo",
+      "Levantamento e transporte manual de carga",
+      "Ritmo excessivo",
+      "Jornada prolongada",
+      "Monotonia",
+    ],
+  },
+  {
+    agentType: "accident",
+    hazards: [
+      "Colisão ou atropelamento",
+      "Queda de carga",
+      "Queda de nível",
+      "Tombamento",
+    ],
+  },
+  {
+    agentType: "psychosocial",
+    hazards: [
+      "Sobrecarga de trabalho",
+      "Baixa autonomia",
+      "Assédio",
+      "Turno noturno",
+      "Trabalho isolado",
+    ],
+  },
+];
+
+export function normalizeRiskText(value: string | null | undefined): string {
+  return normalize(value ?? "")
+    .replace(/\s+/g, " ")
+    .replace(/[\s.,;:!?]+$/u, "");
+}
+
+export type RiskKeyInput = {
+  agentType: string;
+  hazard?: string | null;
+  description?: string | null;
+};
+
+export function riskKey(input: RiskKeyInput): string {
+  const hazard = normalizeRiskText(input.hazard);
+  const text = hazard !== "" ? hazard : normalizeRiskText(input.description);
+  return `${input.agentType}|${text}`;
+}
+
 function categoryAgents(agentType: string): readonly CatalogAgent[] {
   const category = riskAgentTypeSchema.safeParse(agentType);
   return category.success ? RISK_AGENT_CATALOG[category.data] : [];

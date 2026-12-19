@@ -11,10 +11,11 @@ jest.mock("@/shared/server/actions/pgr/work-units", () => ({
   searchWorkUnitOptionsAction: jest.fn(),
 }));
 
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import type { Ges } from "@/shared/domains/pgr/ges";
+import { updateGesAction } from "@/shared/server/actions/pgr/ges";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 
 import { GesForm } from "../ges-form";
@@ -70,6 +71,79 @@ async function renderForm(exposedWorkers: number) {
   });
   return view;
 }
+
+async function renderDirtyForm(onDirtyChange: (dirty: boolean) => void) {
+  await act(async () => {
+    render(<GesForm companies={COMPANIES} ges={GES} onDirtyChange={onDirtyChange} />);
+  });
+}
+
+describe("GesForm — alteração não salva", () => {
+  it("não avisa nada ao abrir sem alterar", async () => {
+    const onDirtyChange = jest.fn();
+    await renderDirtyForm(onDirtyChange);
+
+    expect(onDirtyChange).not.toHaveBeenCalled();
+  });
+
+  it("mudar um campo avisa true uma vez; digitar mais não repete a chamada", async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = jest.fn();
+    await renderDirtyForm(onDirtyChange);
+
+    const name = screen.getByLabelText(/^Nome do GES/);
+    await user.type(name, "x");
+    await user.type(name, "y");
+
+    expect(onDirtyChange).toHaveBeenCalledTimes(1);
+    expect(onDirtyChange).toHaveBeenCalledWith(true);
+  });
+
+  it("voltar ao valor salvo avisa false", async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = jest.fn();
+    await renderDirtyForm(onDirtyChange);
+
+    const name = screen.getByLabelText(/^Nome do GES/);
+    await user.type(name, "x");
+    await user.type(name, "{backspace}");
+
+    expect(onDirtyChange).toHaveBeenNthCalledWith(1, true);
+    expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    expect(onDirtyChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("salvar com sucesso avisa false", async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = jest.fn();
+    jest.mocked(updateGesAction).mockResolvedValue({ ok: true, data: GES });
+    await renderDirtyForm(onDirtyChange);
+
+    await user.type(screen.getByLabelText(/^Nome do GES/), "x");
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    await waitFor(() => expect(onDirtyChange).toHaveBeenLastCalledWith(false));
+    expect(onDirtyChange).toHaveBeenNthCalledWith(1, true);
+    expect(onDirtyChange).toHaveBeenCalledTimes(2);
+  });
+
+  it("falha ao salvar mantém a alteração", async () => {
+    const user = userEvent.setup();
+    const onDirtyChange = jest.fn();
+    jest.mocked(updateGesAction).mockResolvedValue({
+      ok: false,
+      error: { code: "UNKNOWN", message: "falhou" },
+    });
+    await renderDirtyForm(onDirtyChange);
+
+    await user.type(screen.getByLabelText(/^Nome do GES/), "x");
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+
+    await waitFor(() => expect(updateGesAction).toHaveBeenCalled());
+    expect(onDirtyChange).toHaveBeenCalledTimes(1);
+    expect(onDirtyChange).toHaveBeenCalledWith(true);
+  });
+});
 
 describe("GesForm — nº de trabalhadores expostos", () => {
   it("explica que é a soma das funções e leva à seção de funções", async () => {

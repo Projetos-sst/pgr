@@ -13,7 +13,6 @@ import { listGesRisksAction } from "@/shared/server/actions/pgr/ges";
 import { GesRisksSection } from "../ges-risks-section";
 
 const GES_ID = "33333333-3333-4333-8333-333333333333";
-const COMPANY_ID = "11111111-1111-4111-8111-111111111111";
 const RETURN_TO = encodeURIComponent(`/ges/${GES_ID}/edit?riskPage=1#riscos`);
 
 const mockedList = jest.mocked(listGesRisksAction);
@@ -39,7 +38,6 @@ async function renderSection(props: { page?: number; onboarding?: boolean } = {}
   render(
     await GesRisksSection({
       gesId: GES_ID,
-      companyId: COMPANY_ID,
       page: props.page ?? 1,
       onboarding: props.onboarding,
     }),
@@ -175,20 +173,24 @@ describe("GesRisksSection — itens por cobertura", () => {
 });
 
 describe("GesRisksSection — vazio e erro", () => {
-  it("vazio: oferece preencher com IA e cadastrar risco", async () => {
+  it("vazio: uma única ação leva à seção de IA na própria página", async () => {
     mockedList.mockResolvedValue(page([], 0));
     await renderSection();
 
-    expect(screen.getByText("Nenhum risco cadastrado neste GES")).toBeInTheDocument();
+    expect(screen.getByText("Riscos deste GES ainda vazios")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Os riscos salvos aparecem aqui. Marque acima o que você observou e preencha com a IA, ou adicione um à mão.",
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText("0 riscos")).toBeNull();
-    expect(screen.getByRole("link", { name: "Preencher com IA" })).toHaveAttribute(
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Preencher com IA pgr-e" })).toHaveAttribute(
       "href",
       "#riscos-ia",
     );
-    expect(screen.getByRole("link", { name: "Cadastrar risco" })).toHaveAttribute(
-      "href",
-      `/risks/new?companyId=${COMPANY_ID}`,
-    );
+    expect(screen.queryByRole("link", { name: "Adicionar risco" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Cadastrar risco" })).toBeNull();
   });
 
   it("falha de leitura nunca vira 'nenhum risco'", async () => {
@@ -201,7 +203,7 @@ describe("GesRisksSection — vazio e erro", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Não foi possível carregar os riscos deste GES/,
     );
-    expect(screen.queryByText("Nenhum risco cadastrado neste GES")).toBeNull();
+    expect(screen.queryByText("Riscos deste GES ainda vazios")).toBeNull();
     expect(screen.getByRole("link", { name: "Tentar novamente" })).toHaveAttribute(
       "href",
       `/ges/${GES_ID}/edit?riskPage=1#riscos`,
@@ -231,7 +233,7 @@ describe("GesRisksSection — vazio e erro", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Serviço não habilitado para esta empresa.",
     );
-    expect(screen.queryByText("Nenhum risco cadastrado neste GES")).toBeNull();
+    expect(screen.queryByText("Riscos deste GES ainda vazios")).toBeNull();
   });
 });
 
@@ -290,7 +292,7 @@ describe("GesRisksSection — paginação", () => {
       `/ges/${GES_ID}/edit?riskPage=2#riscos`,
     );
     expect(screen.queryByRole("link", { name: "Próxima" })).toBeNull();
-    expect(screen.queryByText("Nenhum risco cadastrado neste GES")).toBeNull();
+    expect(screen.queryByText("Riscos deste GES ainda vazios")).toBeNull();
   });
 
   it("falha na segunda leitura vira erro, não vazio", async () => {
@@ -303,6 +305,6 @@ describe("GesRisksSection — paginação", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       /Não foi possível carregar os riscos deste GES/,
     );
-    expect(screen.queryByText("Nenhum risco cadastrado neste GES")).toBeNull();
+    expect(screen.queryByText("Riscos deste GES ainda vazios")).toBeNull();
   });
 });

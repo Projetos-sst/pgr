@@ -1,154 +1,500 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState } from "react";
 
-import { AgentProgress } from "@/app/(protected)/_ui/agent-progress";
 import {
   AiFillButton,
-  AiFilledBadge,
   AiSaveConfirm,
   useAiGenerateWarning,
 } from "@/app/(protected)/_ui/ai-review";
-import { SelectField, TextField } from "@/app/(protected)/_ui/form";
-import { Skeleton } from "@/app/(protected)/_ui/skeleton";
+import { Button } from "@/app/(protected)/_ui/button";
+import { ConfirmModal } from "@/app/(protected)/_ui/confirm-modal";
+import { FormError } from "@/app/(protected)/_ui/form";
 import {
-  suggestRisks,
   acceptSuggestedRisks,
+  fillRisk,
+  suggestRisks,
 } from "@/shared/server/actions/pgr/ai-risk-suggestion";
-import { toRiskDraft, type RiskDraft } from "@/shared/domains/pgr/ai-risk-suggestion";
-import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 import {
-  exposureTimeLabel,
-  exposureTimeSchema,
-  riskAgentTypeLabel,
-  riskAgentTypeSchema,
-} from "@/shared/domains/pgr/risks";
+  MAX_SUGGESTIONS,
+  applyRiskFill,
+  dropKnownRisks,
+  toRiskDraft,
+  type KnownRisk,
+  type RiskDraft,
+  type RiskDraftField,
+  type SelectedRisk,
+} from "@/shared/domains/pgr/ai-risk-suggestion";
+import { riskKey } from "@/shared/domains/pgr/risk-agent-catalog";
+import { riskAgentTypeSchema } from "@/shared/domains/pgr/risks";
+import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 
-const RISK_AGENT_STAGES = [
-  "Pensando…",
-  "Lendo o contexto do GES…",
-  "Mapeando riscos…",
-  "Classificando os agentes de risco…",
-  "Preenchendo os campos…",
-];
+import { GES_DIRTY_HINT, useGesEditDirty } from "./ges-edit-dirty";
+import { RiskPicker } from "./risk-picker";
+import {
+  RiskReviewModal,
+  plural,
+  type CardErrors,
+  type MoreResult,
+  type ReviewCard,
+} from "./risk-review-modal";
 
-const AGENT_TYPE_OPTIONS = riskAgentTypeSchema.options.map((v) => ({
-  value: v,
-  label: riskAgentTypeLabel(v),
-}));
+const EMPTY_DRAFT: RiskDraft = {
+  agentType: "",
+  exposureTime: "",
+  hazard: "",
+  description: "",
+  sources: "",
+  propagation: "",
+  possibleInjuries: "",
+};
 
-const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
-  value: v,
-  label: exposureTimeLabel(v),
-}));
+const PSYCHOSOCIAL = "psychosocial";
 
-type DraftCard = { id: number; values: RiskDraft };
+type Generation = "first" | "more" | null;
 
-export function SuggestRisksSection({ gesId }: { gesId: string }) {
+type SavedNotice = { created: number; titles: string[]; pendingNames: string[] };
+
+export type GesContextSummary = {
+  hasProcessDescription: boolean;
+  environmentFilled: number;
+  roleCount?: number;
+};
+
+const ENVIRONMENT_FIELD_COUNT = 7;
+
+const TITLE_MAX = 60;
+
+function cardTitle(values: RiskDraft): string {
+  const title = values.hazard.trim() || values.description.trim();
+  return title.length > TITLE_MAX ? `${title.slice(0, TITLE_MAX - 1).trimEnd()}…` : title;
+}
+
+function basisLine(marked: number, context: GesContextSummary): string {
+  if (marked > 0) {
+    return marked === 1
+      ? "A IA detalhou o risco marcado."
+      : `A IA detalhou os ${marked} riscos marcados.`;
+  }
+  const process = context.hasProcessDescription
+    ? "descrição do processo"
+    : "sem descrição do processo";
+  const roles =
+    context.roleCount === undefined
+      ? ""
+      : ` e ${plural(context.roleCount, "função", "funções")}`;
+  return `A IA usou o GES salvo: ${process}, ${context.environmentFilled} de ${ENVIRONMENT_FIELD_COUNT} campos do ambiente${roles}.`;
+}
+
+export function SuggestRisksSection({
+  gesId,
+  knownRisks,
+  context,
+}: {
+  gesId: string;
+  knownRisks: readonly KnownRisk[];
+  context: GesContextSummary;
+}) {
   const router = useRouter();
+  const { dirty } = useGesEditDirty();
+  const nextId = useRef(0);
+  const epoch = useRef(0);
+  const moreRun = useRef(0);
   const [open, setOpen] = useState(false);
-  const [cards, setCards] = useState<DraftCard[]>([]);
-  const [confirming, setConfirming] = useState(false);
+  const [cards, setCards] = useState<ReviewCard[]>([]);
+  const [selected, setSelected] = useState<SelectedRisk[]>([]);
+  const [pendingRisks, setPendingRisks] = useState<SelectedRisk[]>([]);
+  const [generation, setGeneration] = useState<Generation>(null);
+  const [saving, setSaving] = useState(false);
+  const [hasGenerated, setHasGenerated] = useState(false);
+  const [psychosocialSeen, setPsychosocialSeen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [moreResult, setMoreResult] = useState<MoreResult | null>(null);
+  const [generatedEmpty, setGeneratedEmpty] = useState(false);
+  const [generatedMarked, setGeneratedMarked] = useState(0);
+  const [focusCardId, setFocusCardId] = useState<number | null>(null);
+  const [discarded, setDiscarded] = useState(false);
   const [notice, setNotice] = useState<SavedNotice | null>(null);
-  const [generating, startGenerate] = useTransition();
-  const [pending, startTransition] = useTransition();
+  const [confirmSave, setConfirmSave] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const [cardErrors, setCardErrors] = useState<Record<number, CardErrors>>({});
+  const [cardMessages, setCardMessages] = useState<Record<number, string>>({});
+  const [fillingIds, setFillingIds] = useState<number[]>([]);
 
-  function generate() {
-    setError(null);
-    setNotice(null);
+  const hasDraft = cards.length > 0;
+  const showPsychosocial =
+    hasGenerated &&
+    !psychosocialSeen &&
+    !cards.some((card) => card.values.agentType === PSYCHOSOCIAL) &&
+    !pendingRisks.some((risk) => risk.agentType === PSYCHOSOCIAL);
+
+  function makeCard(values: Partial<RiskDraft>, isAiFilled: boolean): ReviewCard {
+    const id = nextId.current;
+    nextId.current += 1;
+    return { id, values: { ...EMPTY_DRAFT, ...values }, isAiFilled, filled: [] };
+  }
+
+  function resetDraft() {
     setCards([]);
+    setPendingRisks([]);
+    setHasGenerated(false);
+    setPsychosocialSeen(false);
+    setCardErrors({});
+    setCardMessages({});
+    setFillingIds([]);
+    setMoreResult(null);
+    setGeneratedEmpty(false);
+    setFocusCardId(null);
+    setGeneration(null);
+    setError(null);
+  }
+
+  async function generate() {
+    epoch.current += 1;
+    moreRun.current += 1;
+    const mine = epoch.current;
+    resetDraft();
+    setNotice(null);
+    setDiscarded(false);
     setOpen(true);
-    startGenerate(async () => {
-      const result = await suggestRisks(gesId);
-      if (!result.ok) {
-        setOpen(false);
-        setError(aiFillErrorMessage(result.error));
-        return;
-      }
-      setCards(result.data.suggestions.map((s, id) => ({ id, values: toRiskDraft(s) })));
-    });
+    setGeneration("first");
+    const result = await suggestRisks(gesId, { selected, drafts: [] });
+    if (mine !== epoch.current) return;
+    setGeneration(null);
+    if (!result.ok) {
+      setOpen(false);
+      setError(aiFillErrorMessage(result.error));
+      return;
+    }
+    setCards(result.data.suggestions.map((s) => makeCard(toRiskDraft(s), true)));
+    setPendingRisks(result.data.missing);
+    setGeneratedMarked(selected.length);
+    setGeneratedEmpty(result.data.suggestions.length === 0 && selected.length === 0);
+    setHasGenerated(true);
+    setPsychosocialSeen(result.data.hasPsychosocial);
   }
 
   const warning = useAiGenerateWarning(generate);
 
-  function editCard(id: number, field: keyof RiskDraft, value: string) {
-    setCards((prev) =>
-      prev.map((card) =>
-        card.id === id ? { id, values: { ...card.values, [field]: value } } : card,
+  async function generateMore(retry: boolean) {
+    const mine = epoch.current;
+    moreRun.current += 1;
+    const run = moreRun.current;
+    setError(null);
+    setMoreResult(null);
+    setGeneration("more");
+    const result = await suggestRisks(gesId, {
+      selected: retry ? pendingRisks : [],
+      drafts: cards.map((card) => ({
+        agentType: card.values.agentType,
+        hazard: card.values.hazard,
+        description: card.values.description,
+      })),
+    });
+    if (mine !== epoch.current || run !== moreRun.current) return;
+    setGeneration(null);
+    if (!result.ok) {
+      setError(aiFillErrorMessage(result.error));
+      return;
+    }
+    const added = dropKnownRisks(
+      result.data.suggestions.map(toRiskDraft),
+      cards.map((card) => card.values),
+    )
+      .slice(0, Math.max(0, MAX_SUGGESTIONS - cards.length))
+      .map((values) => makeCard(values, true));
+    setCards((previous) => {
+      const current = new Set(previous.map((card) => riskKey(card.values)));
+      const fresh = added.filter((card) => !current.has(riskKey(card.values)));
+      return [...previous, ...fresh].slice(0, MAX_SUGGESTIONS);
+    });
+    setMoreResult({ count: added.length, titles: added.map((c) => cardTitle(c.values)) });
+    setFocusCardId(added[0]?.id ?? null);
+    if (retry) setPendingRisks(result.data.missing);
+    setHasGenerated(true);
+    setPsychosocialSeen((seen) => seen || result.data.hasPsychosocial);
+  }
+
+  async function fillCard(id: number) {
+    const card = cards.find((item) => item.id === id);
+    if (!card) return;
+    const mine = epoch.current;
+    setFillingIds((previous) => [...previous, id]);
+    setCardMessages((previous) => ({ ...previous, [id]: "" }));
+    const result = await fillRisk(gesId, {
+      agentType: card.values.agentType,
+      hazard: card.values.hazard,
+      description: card.values.description,
+    });
+    if (mine !== epoch.current) return;
+    setFillingIds((previous) => previous.filter((item) => item !== id));
+    if (!result.ok) {
+      setCardMessages((previous) => ({
+        ...previous,
+        [id]: aiFillErrorMessage(result.error),
+      }));
+      return;
+    }
+    const risk = result.data.risk;
+    if (!risk) {
+      setCardMessages((previous) => ({
+        ...previous,
+        [id]: "A IA não encontrou sugestão para este risco. Preencha à mão.",
+      }));
+      return;
+    }
+    setCards((previous) =>
+      previous.map((item) => {
+        if (item.id !== id) return item;
+        const applied = applyRiskFill(item.values, risk);
+        return {
+          ...item,
+          values: applied.draft,
+          isAiFilled: item.isAiFilled || applied.filled.length > 0,
+          filled: [...item.filled, ...applied.filled],
+        };
+      }),
+    );
+  }
+
+  function editCard(id: number, field: RiskDraftField, value: string) {
+    setCards((previous) =>
+      previous.map((card) =>
+        card.id === id ? { ...card, values: { ...card.values, [field]: value } } : card,
       ),
     );
   }
 
   function removeCard(id: number) {
-    setCards((prev) => prev.filter((card) => card.id !== id));
+    setCards((previous) => previous.filter((card) => card.id !== id));
+    setCardErrors((previous) =>
+      Object.fromEntries(Object.entries(previous).filter(([key]) => key !== String(id))),
+    );
   }
 
-  function save() {
-    setError(null);
-    startTransition(async () => {
-      const result = await acceptSuggestedRisks(gesId, {
-        suggestions: cards.map((card) => card.values),
-      });
-      setConfirming(false);
-      if (!result.ok) {
-        setError(result.error.message);
-        return;
-      }
-      setOpen(false);
-      setNotice({
-        created: result.data.created,
-        titles: cards.map((card) => card.values.hazard.trim() || card.values.description),
-      });
-      setCards([]);
-      router.refresh();
-    });
+  function addCard(values: Partial<RiskDraft>) {
+    if (cards.length >= MAX_SUGGESTIONS) return;
+    const card = makeCard(values, false);
+    setCards((previous) => [...previous, card]);
+    setGeneratedEmpty(false);
+    setFocusCardId(card.id);
   }
+
+  function fillByHand(risk: SelectedRisk) {
+    if (cards.length >= MAX_SUGGESTIONS) return;
+    setPendingRisks((previous) =>
+      previous.filter((item) => riskKey(item) !== riskKey(risk)),
+    );
+    addCard({ agentType: risk.agentType, hazard: risk.hazard });
+  }
+
+  function openWithBlank() {
+    setNotice(null);
+    setDiscarded(false);
+    setError(null);
+    if (cards.length === 0) addCard({});
+    setOpen(true);
+  }
+
+  function closeReview() {
+    setOpen(false);
+    setFocusCardId(null);
+    if (cards.length === 0 && generation === null) resetDraft();
+  }
+
+  function stopMore() {
+    moreRun.current += 1;
+    setGeneration(null);
+    setMoreResult(null);
+  }
+
+  function stop() {
+    discard();
+    setDiscarded(true);
+  }
+
+  function discard() {
+    epoch.current += 1;
+    moreRun.current += 1;
+    resetDraft();
+    setConfirmDiscard(false);
+    setOpen(false);
+  }
+
+  function validate(): boolean {
+    const errors: Record<number, CardErrors> = {};
+    for (const card of cards) {
+      const found: CardErrors = {};
+      if (!riskAgentTypeSchema.safeParse(card.values.agentType).success) {
+        found.agentType = "Escolha o grupo do agente.";
+      }
+      if (card.values.description.trim() === "") {
+        found.description = "Informe a descrição.";
+      }
+      if (found.agentType || found.description) errors[card.id] = found;
+    }
+    setCardErrors(errors);
+    return Object.keys(errors).length === 0;
+  }
+
+  async function save() {
+    setError(null);
+    setSaving(true);
+    const result = await acceptSuggestedRisks(gesId, {
+      suggestions: cards.map((card) => card.values),
+    });
+    setSaving(false);
+    setConfirmSave(false);
+    if (!result.ok) {
+      setError(result.error.message);
+      return;
+    }
+    epoch.current += 1;
+    moreRun.current += 1;
+    setNotice({
+      created: result.data.created,
+      titles: cards.map((card) => cardTitle(card.values)),
+      pendingNames: pendingRisks.map((risk) => risk.hazard),
+    });
+    setSelected(pendingRisks);
+    resetDraft();
+    setOpen(false);
+    router.refresh();
+  }
+
+  function requestSave() {
+    if (cards.length === 0) return;
+    if (!validate()) return;
+    if (cards.some((card) => card.isAiFilled)) setConfirmSave(true);
+    else void save();
+  }
+
+  const escapeBlocked = saving || confirmSave || confirmDiscard;
+  const busy = generation !== null || saving;
 
   return (
-    <section id="riscos-ia" className="glass-card flex scroll-mt-24 flex-col gap-3 p-4">
-      <header className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h2 className="text-text text-lg font-semibold">
-            Preenchimento de riscos com a IA pgr-e
-          </h2>
-          <p className="text-text-subtle text-sm">
-            A IA preenche os riscos a partir do processo, ambiente e funções deste GES.
-            Você revisa, edita e confirma antes de salvar.
-          </p>
-        </div>
-        <AiFillButton onClick={warning.request} pending={generating} disabled={pending} />
+    <section id="riscos-ia" className="glass-card flex scroll-mt-24 flex-col gap-4 p-4">
+      <header>
+        <h2 className="text-text text-lg font-semibold">
+          Sugestão de riscos com a IA pgr-e
+        </h2>
+        <p className="text-text-subtle mt-1 text-sm">
+          A IA sugere riscos a partir da descrição do processo, das características do
+          ambiente e das funções vinculadas. Você revisa e confirma antes de salvar.
+        </p>
       </header>
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      <RiskPicker
+        knownRisks={knownRisks}
+        selected={selected}
+        onChange={setSelected}
+        disabled={busy}
+      />
+
+      <div className="flex flex-wrap items-center gap-3">
+        {hasDraft && !open ? (
+          <>
+            <Button
+              label={`Continuar revisão (${cards.length})`}
+              onClick={() => setOpen(true)}
+            />
+            <Button
+              label="Descartar"
+              variant="secondary"
+              onClick={() => setConfirmDiscard(true)}
+            />
+          </>
+        ) : (
+          <>
+            <div className="flex flex-wrap items-center gap-3">
+              <AiFillButton
+                onClick={warning.request}
+                pending={generation === "first"}
+                disabled={dirty || busy}
+              />
+              <p className="text-text-muted text-sm">
+                {selected.length === 0
+                  ? "Nenhum marcado: a IA escolhe pelo contexto do GES"
+                  : selected.length === 1
+                    ? "1 marcado: a IA detalha só esse"
+                    : `${selected.length} marcados: a IA detalha só esses`}
+              </p>
+            </div>
+            <Button label="Adicionar risco" variant="secondary" onClick={openWithBlank} />
+          </>
+        )}
+        {dirty && !open && !hasDraft ? (
+          <div role="status" className="flex flex-wrap items-center gap-x-3 text-sm">
+            <p className="text-text-muted">{GES_DIRTY_HINT}</p>
+            <Link href="#ges-form" className="text-primary font-medium underline">
+              Salvar alterações do GES
+            </Link>
+          </div>
+        ) : null}
+      </div>
+
+      {open ? null : <FormError message={error} />}
+      {discarded ? (
+        <p role="status" className="text-text-muted text-sm">
+          A sugestão foi descartada. Ela pode contar na cota do mês.
+        </p>
+      ) : null}
       {notice ? <SavedRisksNotice notice={notice} /> : null}
 
       {open ? (
-        <ReviewModal
+        <RiskReviewModal
           cards={cards}
-          generating={generating}
-          pending={pending}
+          knownRisks={knownRisks}
+          pendingRisks={pendingRisks}
+          cardErrors={cardErrors}
+          cardMessages={cardMessages}
+          fillingIds={fillingIds}
+          firstGeneration={generation === "first"}
+          generatingMore={generation === "more"}
+          saving={saving}
+          dirty={dirty}
+          escapeBlocked={escapeBlocked}
           error={error}
+          moreResult={moreResult}
+          generatedEmpty={generatedEmpty}
+          basisLine={hasGenerated ? basisLine(generatedMarked, context) : null}
+          focusCardId={focusCardId}
+          showPsychosocial={showPsychosocial}
           onEdit={editCard}
           onRemove={removeCard}
-          onSave={() => setConfirming(true)}
-          onClose={() => setOpen(false)}
+          onFillCard={(id) => void fillCard(id)}
+          onAdd={() => addCard({})}
+          onAddPsychosocial={() => addCard({ agentType: PSYCHOSOCIAL })}
+          onSuggestMore={() => void generateMore(false)}
+          onRetryPending={() => void generateMore(true)}
+          onFillPendingByHand={fillByHand}
+          onSave={requestSave}
+          onClose={closeReview}
+          onStop={stop}
+          onStopMore={stopMore}
         />
       ) : null}
 
       {warning.modal}
       <AiSaveConfirm
-        open={confirming}
-        pending={pending}
-        onConfirm={save}
-        onCancel={() => setConfirming(false)}
+        open={confirmSave}
+        pending={saving}
+        onConfirm={() => void save()}
+        onCancel={() => setConfirmSave(false)}
+      />
+      <ConfirmModal
+        open={confirmDiscard}
+        title={`Descartar ${cards.length} ${cards.length === 1 ? "risco" : "riscos"}?`}
+        description="As edições se perdem."
+        confirmLabel="Descartar"
+        onConfirm={discard}
+        onCancel={() => setConfirmDiscard(false)}
       />
     </section>
   );
 }
-
-type SavedNotice = { created: number; titles: string[] };
 
 function SavedRisksNotice({ notice }: { notice: SavedNotice }) {
   const count =
@@ -160,187 +506,9 @@ function SavedRisksNotice({ notice }: { notice: SavedNotice }) {
         Riscos deste GES
       </a>
       .
+      {notice.pendingNames.length > 0
+        ? ` A IA não devolveu, e seguem marcados na lista: ${notice.pendingNames.join(", ")}.`
+        : ""}
     </p>
-  );
-}
-
-function ReviewModal({
-  cards,
-  generating,
-  pending,
-  error,
-  onEdit,
-  onRemove,
-  onSave,
-  onClose,
-}: {
-  cards: DraftCard[];
-  generating: boolean;
-  pending: boolean;
-  error: string | null;
-  onEdit: (id: number, field: keyof RiskDraft, value: string) => void;
-  onRemove: (id: number) => void;
-  onSave: () => void;
-  onClose: () => void;
-}) {
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Revisão dos riscos preenchidos pela IA pgr-e"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-black/40 p-4"
-    >
-      <div className="glass-card flex max-h-[85vh] w-full max-w-3xl flex-col gap-4 overflow-hidden bg-white/90 p-5">
-        <header className="flex items-center justify-between">
-          <h3 className="text-text text-lg font-semibold">
-            {generating ? "Preenchendo riscos…" : `Riscos preenchidos (${cards.length})`}
-          </h3>
-          <button
-            type="button"
-            onClick={onClose}
-            className="glass-panel text-text-muted rounded-card hover:text-text px-3 py-1 text-sm font-semibold transition-colors"
-          >
-            Fechar
-          </button>
-        </header>
-
-        {generating ? <GeneratingState /> : null}
-        {!generating && cards.length === 0 ? (
-          <p className="text-text-subtle text-sm">
-            A IA pgr-e não preencheu nenhum risco. Descreva melhor o processo e o ambiente
-            do GES e tente novamente.
-          </p>
-        ) : null}
-        {!generating && cards.length > 0 ? (
-          <div className="flex flex-col gap-3 overflow-y-auto">
-            {cards.map((card, index) => (
-              <RiskCard
-                key={card.id}
-                title={`Risco ${index + 1}`}
-                card={card}
-                onEdit={onEdit}
-                onRemove={onRemove}
-              />
-            ))}
-          </div>
-        ) : null}
-
-        {error ? <p className="text-sm text-red-600">{error}</p> : null}
-
-        <footer className="flex items-center justify-between border-t border-white/50 pt-3">
-          <span className="text-text-subtle text-sm">
-            {generating ? "Aguardando o agente…" : "Revise cada campo antes de salvar."}
-          </span>
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={generating || pending || cards.length === 0}
-            className="btn-primary rounded-pill px-5 py-2 text-sm font-semibold disabled:opacity-50"
-          >
-            {pending ? "Salvando…" : "Salvar riscos"}
-          </button>
-        </footer>
-      </div>
-    </div>
-  );
-}
-
-function GeneratingState() {
-  return (
-    <>
-      <AgentProgress stages={RISK_AGENT_STAGES} />
-      <ul aria-hidden="true" className="flex flex-col gap-2 overflow-hidden">
-        {[0, 1, 2].map((row) => (
-          <li key={row} className="glass-panel rounded-card flex flex-col gap-2 p-3">
-            <Skeleton className="h-4 w-24" />
-            <Skeleton className="h-4 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </li>
-        ))}
-      </ul>
-    </>
-  );
-}
-
-function RiskCard({
-  title,
-  card,
-  onEdit,
-  onRemove,
-}: {
-  title: string;
-  card: DraftCard;
-  onEdit: (id: number, field: keyof RiskDraft, value: string) => void;
-  onRemove: (id: number) => void;
-}) {
-  const { id, values } = card;
-  const prefix = `risk-${id}`;
-  return (
-    <fieldset className="glass-panel rounded-card flex flex-col gap-3 p-3">
-      <legend className="sr-only">{title}</legend>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-text text-sm font-semibold">{title}</span>
-          <AiFilledBadge />
-        </div>
-        <button
-          type="button"
-          onClick={() => onRemove(id)}
-          className="text-sm font-semibold text-red-600 hover:underline"
-        >
-          Remover
-        </button>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2">
-        <SelectField
-          label="Grupo do agente"
-          name={`${prefix}-agentType`}
-          required
-          value={values.agentType}
-          onChange={(v) => onEdit(id, "agentType", v)}
-          options={AGENT_TYPE_OPTIONS}
-        />
-        <SelectField
-          label="Tempo de exposição"
-          name={`${prefix}-exposureTime`}
-          value={values.exposureTime}
-          onChange={(v) => onEdit(id, "exposureTime", v)}
-          options={EXPOSURE_TIME_OPTIONS}
-          emptyLabel="— não informado —"
-        />
-        <TextField
-          label="Descrição"
-          name={`${prefix}-description`}
-          required
-          value={values.description}
-          onChange={(v) => onEdit(id, "description", v)}
-          isFullWidth
-        />
-        <TextField
-          label="Perigo"
-          name={`${prefix}-hazard`}
-          value={values.hazard}
-          onChange={(v) => onEdit(id, "hazard", v)}
-        />
-        <TextField
-          label="Fontes geradoras"
-          name={`${prefix}-sources`}
-          value={values.sources}
-          onChange={(v) => onEdit(id, "sources", v)}
-        />
-        <TextField
-          label="Meios de propagação"
-          name={`${prefix}-propagation`}
-          value={values.propagation}
-          onChange={(v) => onEdit(id, "propagation", v)}
-        />
-        <TextField
-          label="Possíveis lesões"
-          name={`${prefix}-possibleInjuries`}
-          value={values.possibleInjuries}
-          onChange={(v) => onEdit(id, "possibleInjuries", v)}
-        />
-      </div>
-    </fieldset>
   );
 }
