@@ -6,7 +6,7 @@ jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
   acceptSuggestedControlMeasures: jest.fn(),
 }));
 
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -26,7 +26,6 @@ function okSuggestions(requiresResponsibleAndDeadline = false) {
     ok: true,
     data: {
       requiresResponsibleAndDeadline,
-      existingLevels: ["elimination"],
       suggestions: [
         {
           controlLevel: "collective_protection",
@@ -48,7 +47,8 @@ function okSuggestions(requiresResponsibleAndDeadline = false) {
 
 async function generate(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: "Preencher com IA pgr-e" }));
-  return screen.findByRole("group", { name: "Medida 1" });
+  const [first] = await screen.findAllByRole("group");
+  return first;
 }
 
 beforeEach(() => {
@@ -69,7 +69,11 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     expect(mockedSuggest).not.toHaveBeenCalled();
 
     await user.click(screen.getByRole("button", { name: "Entendi, preencher" }));
-    expect(await screen.findByRole("group", { name: "Medida 1" })).toBeInTheDocument();
+    expect(
+      await screen.findByRole("group", {
+        name: "III — Controles de Engenharia (Proteção Coletiva)",
+      }),
+    ).toBeInTheDocument();
     expect(mockedSuggest).toHaveBeenCalledWith(RISK_ID);
   });
 
@@ -95,10 +99,51 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     expect(screen.getAllByText("Preenchido pela IA pgr-e")).toHaveLength(2);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
     expect(
-      within(within(first).getByLabelText(/Nível de controle/)).queryByRole("option", {
+      within(within(first).getByLabelText(/Nível de controle/)).getByRole("option", {
         name: /Eliminação/,
       }),
-    ).not.toBeInTheDocument();
+    ).toBeInTheDocument();
+  });
+
+  it("aceita dois cartões no mesmo nível", async () => {
+    mockedSuggest.mockResolvedValue({
+      ok: true,
+      data: {
+        requiresResponsibleAndDeadline: false,
+        suggestions: [
+          { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
+          { controlLevel: "ppe", actionWhat: "Fornecer abafador", actionHow: "Entregar" },
+        ],
+      },
+    });
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 2 } });
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} />);
+
+    await generate(user);
+    expect(screen.getByRole("group", { name: "V — EPI · 1 de 2" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "V — EPI · 2 de 2" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+    await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
+    expect(mockedAccept.mock.calls[0]?.[1].suggestions).toHaveLength(2);
+  });
+
+  it("dois cliques em Confirmar e salvar gravam o lote uma vez só (regressão #223)", async () => {
+    okSuggestions();
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 2 } });
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} />);
+
+    await generate(user);
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    const confirm = screen.getByRole("button", { name: "Confirmar e salvar" });
+    act(() => {
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+    });
+
+    await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
   });
 
   it("só salva depois da confirmação e envia os valores editados sem os removidos", async () => {
@@ -112,7 +157,7 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     await user.clear(what);
     await user.type(what, "Enclausurar revisado");
     await user.click(
-      within(screen.getByRole("group", { name: "Medida 2" })).getByRole("button", {
+      within(screen.getByRole("group", { name: "V — EPI" })).getByRole("button", {
         name: "Remover",
       }),
     );
@@ -147,7 +192,7 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
 
     const first = await generate(user);
     await user.click(
-      within(screen.getByRole("group", { name: "Medida 2" })).getByRole("button", {
+      within(screen.getByRole("group", { name: "V — EPI" })).getByRole("button", {
         name: "Remover",
       }),
     );
@@ -182,7 +227,11 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     await user.click(screen.getByRole("button", { name: "Voltar e revisar" }));
 
     expect(mockedAccept).not.toHaveBeenCalled();
-    expect(screen.getByRole("group", { name: "Medida 1" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("group", {
+        name: "III — Controles de Engenharia (Proteção Coletiva)",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("explica quando a cota acabou", async () => {

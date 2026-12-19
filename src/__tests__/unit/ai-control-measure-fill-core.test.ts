@@ -49,7 +49,13 @@ const RISK: RiskControlContext = {
   roleTitles: [],
   classification: "substantial",
   riskLevel: 15,
-  existingLevels: ["collective_protection"],
+  existingMeasures: [
+    {
+      controlLevel: "collective_protection",
+      text: "Instalar enclausuramento",
+      applicable: true,
+    },
+  ],
 };
 
 const MEASURE: SuggestedControlMeasure = {
@@ -134,7 +140,9 @@ describe("runControlMeasureFill", () => {
 
   it("na edição, com o nível já cadastrado, a medida é devolvida", async () => {
     const result = await runControlMeasureFill(CTX, "risk_1", INPUT);
-    expect(RISK.existingLevels).toContain("collective_protection");
+    expect(RISK.existingMeasures.map((m) => m.controlLevel)).toContain(
+      "collective_protection",
+    );
     expect(result.measure).not.toBeNull();
   });
 });

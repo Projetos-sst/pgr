@@ -163,6 +163,7 @@ export function ControlMeasureForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const submitting = useRef(false);
   const [filling, startFill] = useTransition();
 
   const [controlLevel, setControlLevel] = useState(
@@ -330,17 +331,13 @@ export function ControlMeasureForm({
   }
 
   function applyError(error: ActionError) {
-    if (error.code === "DUPLICATE") {
-      setErrors({});
-      setFormError("Este nível NR-01 já possui uma medida para este risco.");
-      return;
-    }
     setErrors(error.fields ?? {});
     setFormError(error.fields ? null : error.message);
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current) return;
     const fd = new FormData(event.currentTarget);
     const str = (k: string) => String(fd.get(k) ?? "");
     const level = controlLevelSchema.safeParse(controlLevel);
@@ -395,6 +392,8 @@ export function ControlMeasureForm({
   }
 
   function save(input: ControlMeasureInput) {
+    if (submitting.current) return;
+    submitting.current = true;
     startTransition(async () => {
       const result = measureId
         ? await updateControlMeasureAction(riskId, measureId, input)
@@ -404,6 +403,7 @@ export function ControlMeasureForm({
         router.refresh();
         return;
       }
+      submitting.current = false;
       setPendingInput(null);
       applyError(result.error);
     });

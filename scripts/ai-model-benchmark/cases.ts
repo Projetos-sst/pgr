@@ -58,7 +58,7 @@ const SCENARIOS: Scenario[] = [
       roleTitles: ["Operador de martelete", "Ajudante de obras"],
       classification: "substantial",
       riskLevel: 15,
-      existingLevels: [],
+      existingMeasures: [],
     },
   },
   {
@@ -105,7 +105,7 @@ const SCENARIOS: Scenario[] = [
       roleTitles: ["Operador de prensa", "Abastecedor de linha"],
       classification: "intolerable",
       riskLevel: 20,
-      existingLevels: [],
+      existingMeasures: [],
     },
   },
   {
@@ -152,7 +152,7 @@ const SCENARIOS: Scenario[] = [
       roleTitles: ["Auxiliar de expedição", "Conferente"],
       classification: "substantial",
       riskLevel: 16,
-      existingLevels: [],
+      existingMeasures: [],
     },
   },
   {
@@ -201,7 +201,7 @@ const SCENARIOS: Scenario[] = [
       roleTitles: ["Atendente", "Supervisor de atendimento"],
       classification: "moderate",
       riskLevel: 9,
-      existingLevels: [],
+      existingMeasures: [],
     },
   },
 ];
