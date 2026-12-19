@@ -161,7 +161,16 @@ async function countRisksLike(
     it("accept: persiste os selecionados como rascunho em risks (reusa createRisk)", async () => {
       const res = await acceptSuggestedRisks(PGR_IDS.gesA, { suggestions: TWO });
       expect(res.ok).toBe(true);
-      if (res.ok) expect(res.data.created).toBe(2);
+      if (res.ok) {
+        expect(res.data.created).toBe(2);
+        const stored = await admin<{ id: string; description: string }[]>`
+          select id, description from public.risks where id = any(${res.data.riskIds}::uuid[])`;
+        expect(res.data.riskIds).toHaveLength(2);
+        const byId = new Map(stored.map((row) => [row.id, row.description]));
+        expect(res.data.riskIds.map((id) => byId.get(id))).toEqual(
+          TWO.map((s) => s.description),
+        );
+      }
       expect(await countRisksLike(admin, PGR_IDS.gesA, "IA ")).toBe(2);
     });
 

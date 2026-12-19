@@ -12,6 +12,7 @@ import {
 import { Button } from "@/app/(protected)/_ui/button";
 import { ConfirmModal } from "@/app/(protected)/_ui/confirm-modal";
 import { FormError } from "@/app/(protected)/_ui/form";
+import { PrimaryLink } from "@/app/(protected)/_ui/list";
 import {
   acceptSuggestedRisks,
   fillRisk,
@@ -441,7 +442,7 @@ export function SuggestRisksSection({
           A sugestão foi descartada. Ela pode contar na cota do mês.
         </p>
       ) : null}
-      {notice ? <SavedRisksNotice notice={notice} /> : null}
+      {notice ? <SavedRisksNotice gesId={gesId} notice={notice} /> : null}
 
       {open ? (
         <RiskReviewModal
@@ -496,19 +497,22 @@ export function SuggestRisksSection({
   );
 }
 
-function SavedRisksNotice({ notice }: { notice: SavedNotice }) {
+function SavedRisksNotice({ gesId, notice }: { gesId: string; notice: SavedNotice }) {
   const count =
     notice.created === 1 ? "1 risco salvo" : `${notice.created} riscos salvos`;
   return (
-    <p role="status" className="text-sm text-green-700">
-      {`${count} sem avaliação: ${notice.titles.join(", ")}. Avalie cada um e cadastre as medidas em `}
-      <a href="#riscos" className="font-semibold underline underline-offset-2">
-        Riscos deste GES
-      </a>
-      .
-      {notice.pendingNames.length > 0
-        ? ` A IA não devolveu, e seguem marcados na lista: ${notice.pendingNames.join(", ")}.`
-        : ""}
-    </p>
+    <div role="status" className="flex flex-col items-start gap-3 text-sm text-green-700">
+      <p>
+        {`${count} sem avaliação: ${notice.titles.join(", ")}. Avalie cada um e cadastre as medidas em `}
+        <a href="#riscos" className="font-semibold underline underline-offset-2">
+          Riscos deste GES
+        </a>
+        .
+        {notice.pendingNames.length > 0
+          ? ` A IA não devolveu, e seguem marcados na lista: ${notice.pendingNames.join(", ")}.`
+          : ""}
+      </p>
+      <PrimaryLink href={`/ges/${gesId}/analyze`}>Analisar agora</PrimaryLink>
+    </div>
   );
 }

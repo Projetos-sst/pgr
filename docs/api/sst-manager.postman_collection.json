@@ -1476,6 +1476,27 @@
           }
         },
         {
+          "name": "GET /ges/:id/analysis-queue (fila de analise de riscos + cota de IA)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/analysis-queue",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "analysis-queue"]
+            }
+          }
+        },
+        {
           "name": "GET /ges/:id/job-roles (vinculos)",
           "request": {
             "method": "GET",
@@ -12941,6 +12962,7 @@
         {
           "name": "POST /ges/{id}/risk-suggestions/accept (grava rascunhos)",
           "request": {
+            "description": "201 com { created, riskIds }; riskIds na ordem em que os riscos foram gravados.",
             "method": "POST",
             "header": [
               {
