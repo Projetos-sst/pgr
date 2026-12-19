@@ -6,6 +6,7 @@ import { riskClassificationLabel, type RiskClassification } from "./methodology"
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import { optionalIsoDate } from "./form-fields";
 import {
+  controlMeasureStatusSchema,
   isModeratePlusClassification,
   type ControlMeasureValues,
 } from "./control-measure";
@@ -73,6 +74,8 @@ export const suggestedControlMeasureSchema = z.object({
   actionWhat: z.string().trim().min(1, "Ação (o quê) é obrigatória"),
   actionWhy: optionalText,
   actionHow: z.string().trim().min(1, "Ação (como) é obrigatória"),
+  actionTracking: optionalText,
+  actionMeasurement: optionalText,
   monitoring: optionalText,
   justification: optionalText,
 });
@@ -126,7 +129,72 @@ export type RiskControlContext = {
   riskLevel: number | null;
   /** Níveis que já têm medida cadastrada — a UNIQUE impede propor de novo. */
   existingLevels: ControlLevel[];
+  focus?: ControlMeasureFillFocus;
 };
+
+export const MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH = 2000;
+
+const blankToUndefined = (v: unknown) =>
+  typeof v === "string" && v.trim() === "" ? undefined : v;
+
+const focusText = (message: string) =>
+  z.preprocess(
+    blankToUndefined,
+    z.string().trim().min(1).max(MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH, message).optional(),
+  );
+
+const focusLimitMessage = (label: string) =>
+  `${label} deve ter no máximo ${MAX_CONTROL_MEASURE_FILL_FOCUS_LENGTH} caracteres.`;
+
+export const controlMeasureFillFocusSchema = z.object({
+  controlLevel: controlLevelSchema,
+  status: z.preprocess(blankToUndefined, controlMeasureStatusSchema.optional()),
+  actionWhat: focusText(focusLimitMessage("A ação (o quê)")),
+  actionWhy: focusText(focusLimitMessage("O motivo (por quê)")),
+  actionHow: focusText(focusLimitMessage("A ação (como)")),
+  actionTracking: focusText(focusLimitMessage("O acompanhamento")),
+  actionMeasurement: focusText(focusLimitMessage("A aferição")),
+  monitoring: focusText(focusLimitMessage("O monitoramento")),
+});
+
+export type ControlMeasureFillFocus = z.output<typeof controlMeasureFillFocusSchema>;
+export type ControlMeasureFillFocusInput = z.input<typeof controlMeasureFillFocusSchema>;
+
+export function pickMeasureForLevel(
+  measures: readonly SuggestedControlMeasure[],
+  level: ControlLevel,
+): SuggestedControlMeasure | null {
+  return measures.find((m) => m.controlLevel === level) ?? null;
+}
+
+export const CONTROL_MEASURE_FILL_FIELDS = [
+  "actionWhat",
+  "actionWhy",
+  "actionHow",
+  "actionTracking",
+  "actionMeasurement",
+  "monitoring",
+] as const;
+
+export type ControlMeasureFillField = (typeof CONTROL_MEASURE_FILL_FIELDS)[number];
+
+export function applyControlMeasureFill(
+  current: Record<ControlMeasureFillField, string>,
+  filled: SuggestedControlMeasure,
+): {
+  values: Record<ControlMeasureFillField, string>;
+  filledFields: ControlMeasureFillField[];
+} {
+  const values = { ...current };
+  const filledFields: ControlMeasureFillField[] = [];
+  for (const field of CONTROL_MEASURE_FILL_FIELDS) {
+    const suggested = filled[field] ?? "";
+    if (suggested === "" || current[field].trim() !== "") continue;
+    values[field] = suggested;
+    filledFields.push(field);
+  }
+  return { values, filledFields };
+}
 
 /**
  * Valida a saída crua do modelo **item a item**: descarta os inválidos (Zod rejeita o
