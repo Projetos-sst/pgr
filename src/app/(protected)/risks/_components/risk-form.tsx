@@ -18,6 +18,7 @@ import {
   unitOptionsFor,
 } from "@/shared/domains/pgr/risk-agent-catalog";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 import type { ActionError } from "@/shared/server/result";
 import {
@@ -367,7 +368,7 @@ function RiskFormFields({
         <TextField
           label="Concentração/intensidade"
           name="concentrationIntensity"
-          defaultValue={initial?.concentrationIntensity ?? ""}
+          defaultValue={formatDecimalInput(initial?.concentrationIntensity)}
           error={errors.concentrationIntensity}
         />
       </FormSection>

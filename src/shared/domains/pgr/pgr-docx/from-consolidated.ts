@@ -160,13 +160,6 @@ export function riskLevelText(
 
 const withoutFinalPeriod = (value: string) => value.replace(/\.\s*$/, "");
 
-const decimalComma = (value: string) => value.replace(/(\d)\.(\d)/g, "$1,$2");
-
-const measurement = (...args: Parameters<typeof formatMeasurement>) => {
-  const formatted = formatMeasurement(...args);
-  return formatted === null ? null : decimalComma(formatted);
-};
-
 const gesTitle = (name: string, index: number) => {
   let upper = name.trim().toLocaleUpperCase("pt-BR");
   const duplicated = /^GES\s*(\d+)\s*-?\s*GES(?![A-ZÀ-Ý])\s*(\d*)\s*-?\s*(.*)$/;
@@ -249,11 +242,11 @@ function mapRisk(
     severity,
     controlNeed,
     result:
-      measurement(assessment?.measuredValue, assessment?.measuredUnit) ??
-      measurement(risk.concentrationIntensity, risk.measurementUnit) ??
+      formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit) ??
+      formatMeasurement(risk.concentrationIntensity, risk.measurementUnit) ??
       "",
     toleranceLimit:
-      measurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
+      formatMeasurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
       text(assessment?.toleranceLimit),
   };
 }

@@ -173,6 +173,9 @@ export function PgrEditorTabs({
     }
   }
 
+  const unclassifiedCount =
+    totalRisks - criticalCount - highCount - mediumCount - lowCount;
+
   // Liberação das abas: fatos do cadastro (inalterado), para navegar enquanto preenche.
   const signatureState = liveSignature?.state ?? "none";
   const stepBasicFilled = Boolean(pgr.companyId && pgr.issuedAt && pgr.validUntil);
@@ -637,6 +640,13 @@ export function PgrEditorTabs({
               </span>
             </div>
           </div>
+          {unclassifiedCount > 0 ? (
+            <p className="text-text-subtle -mt-3 text-xs font-medium">
+              {unclassifiedCount === 1
+                ? "1 risco sem classificação"
+                : `${unclassifiedCount} riscos sem classificação`}
+            </p>
+          ) : null}
 
           {/* Conteúdo da Etapa Ativa */}
           {active === "basic" ? (

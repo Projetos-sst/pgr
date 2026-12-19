@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { normalizeMeasurementDecimal, optionalDecimalField } from "./decimal";
 import {
   optionalString,
   optionalUuid,
@@ -33,20 +34,6 @@ function optionalEnum<T extends z.ZodTypeAny>(schema: T) {
   );
 }
 
-/**
- * Concentração/intensidade: string decimal opcional (`""` → `undefined`). A coluna
- * `concentration_intensity` é `numeric` (Drizzle/postgres-js expõem como string), então
- * persistimos a string; o formato é validado aqui (rejeita não-numérico).
- */
-const optionalDecimal = z
-  .string()
-  .trim()
-  .transform((v) => (v === "" ? undefined : v))
-  .optional()
-  .refine((v) => v === undefined || /^\d+(\.\d+)?$/.test(v), {
-    message: "Concentração deve ser um número decimal válido",
-  });
-
 /** Campos persistidos do risco (colunas reais de `risks`). */
 const riskBaseObject = z.object({
   // Optional for existing API clients. The GES remains the persisted source of context.
@@ -62,7 +49,10 @@ const riskBaseObject = z.object({
   possibleInjuries: optionalString,
   noxiousAgentCode: optionalString,
   measurementUnit: optionalEnum(measurementUnitSchema),
-  concentrationIntensity: optionalDecimal,
+  concentrationIntensity: optionalDecimalField(
+    normalizeMeasurementDecimal,
+    "Digite a concentração como número, por exemplo 0,5",
+  ),
 });
 
 /**

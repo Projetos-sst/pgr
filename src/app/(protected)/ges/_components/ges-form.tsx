@@ -7,6 +7,7 @@ import { useEffect, useId, useState, useTransition, type FormEvent } from "react
 import { createGesAction, updateGesAction } from "@/shared/server/actions/pgr/ges";
 import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
 import { roofLabel, type GesInput, type Ges } from "@/shared/domains/pgr/ges";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 
 import { GES_FIELD_HINTS } from "@/shared/domains/pgr/field-hints";
@@ -245,7 +246,7 @@ function GesFormFields({
           <TextField
             label="Pé-direito"
             name="ceilingHeight"
-            defaultValue={ges?.ceilingHeight ?? ""}
+            defaultValue={formatDecimalInput(ges?.ceilingHeight)}
             error={errors.ceilingHeight}
           />
           <p className="text-text-subtle mt-1 text-xs">
