@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import {
   controlLevelLabel,
@@ -10,6 +10,7 @@ import {
   exposureTimeLabel,
   measurementUnitLabel,
   formatMeasurement,
+  isNr09EligibleAgent,
   nr09ConclusionLabel,
   epiNeutralizationLabel,
   ergonomicAdequacyText,
@@ -64,6 +65,25 @@ function PlanCoverageBadge({ coverage }: { coverage: RiskPlanCoverage }) {
  * volta para o Inventário deste PGR depois de salva (G-17, `returnTo` validado na página
  * da medida; a aba vem de `?tab=consolidated`).
  */
+function inventoryReturnTo(pgrId: string, riskId?: string): string {
+  const risk = riskId ? `&risk=${riskId}` : "";
+  return encodeURIComponent(`/pgr/${pgrId}?tab=consolidated${risk}`);
+}
+
+export function measurementLink(
+  risk: ConsolidatedRisk,
+  pgrId: string,
+  readOnly: boolean,
+): { href: string; label: string } | null {
+  if (readOnly || !isNr09EligibleAgent(risk.agentType)) return null;
+  return {
+    href:
+      `/risks/${risk.id}/assessments/new?criterion=quantitative` +
+      `&returnTo=${inventoryReturnTo(pgrId, risk.id)}`,
+    label: risk.assessment?.measuredValue ? "Lançar nova medição" : "Lançar medição",
+  };
+}
+
 export function coverageFixLink(
   risk: ConsolidatedRisk,
   pgrId: string,
@@ -75,7 +95,7 @@ export function coverageFixLink(
       return {
         href:
           `/risks/${risk.id}/control-measures/new` +
-          `?returnTo=${encodeURIComponent(`/pgr/${pgrId}?tab=consolidated`)}`,
+          `?returnTo=${inventoryReturnTo(pgrId)}`,
         label: "Cadastrar medida",
       };
     case "incomplete":
@@ -148,7 +168,15 @@ function getRiskBadge(riskLevel: number | null, result: string | null) {
 }
 
 /** Detalhe expandido do risco */
-function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: string }) {
+function RiskDetailPanel({
+  risk,
+  pgrId,
+  readOnly,
+}: {
+  risk: ConsolidatedRisk;
+  pgrId: string;
+  readOnly: boolean;
+}) {
   const items: [string, string | null][] = [
     ["Perigo", risk.hazard],
     ["Severidade", risk.assessment ? formatSeverity(risk.assessment.severity) : null],
@@ -176,7 +204,7 @@ function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: strin
       formatMeasurement(
         risk.assessment?.measuredValue,
         risk.assessment?.measuredUnit ?? null,
-      ),
+      ) ?? (isNr09EligibleAgent(risk.agentType) ? "Sem medição registrada" : null),
     ],
     [
       "Limite de tolerância (NR-09)",
@@ -194,6 +222,7 @@ function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: strin
   ];
   const shown = items.filter(([, v]) => v && v !== "");
   const fix = coverageFixLink(risk, pgrId);
+  const measurement = measurementLink(risk, pgrId, readOnly);
 
   return (
     <div className="glass-panel my-2 flex flex-col gap-3 rounded-[14px] border border-black/5 bg-white/40 p-4">
@@ -240,10 +269,19 @@ function RiskDetailPanel({ risk, pgrId }: { risk: ConsolidatedRisk; pgrId: strin
               <dt className="text-text-subtle font-mono text-[10px] font-bold uppercase">
                 {label}
               </dt>
-              <dd className="text-text font-medium">{value}</dd>
+              <dd className="text-text font-medium wrap-anywhere">{value}</dd>
             </div>
           ))}
         </dl>
+      ) : null}
+
+      {measurement ? (
+        <Link
+          href={measurement.href}
+          className="text-primary self-start text-xs font-bold hover:underline"
+        >
+          {measurement.label} &rarr;
+        </Link>
       ) : null}
 
       {/* Avaliação ergonômica (NR-17) — vigente; ausência é declarada, não omitida */}
@@ -419,12 +457,14 @@ function RiskCell({
 function RiskRow({
   risk,
   pgrId,
+  readOnly,
   isEven,
   expanded,
   onToggle,
 }: {
   risk: ConsolidatedRisk;
   pgrId: string;
+  readOnly: boolean;
   isEven: boolean;
   expanded: boolean;
   onToggle: () => void;
@@ -435,7 +475,10 @@ function RiskRow({
   const sourceText = risk.sources ?? "—";
 
   return (
-    <div className="border-t border-black/5 transition-colors">
+    <div
+      id={`risk-${risk.id}`}
+      className="scroll-mt-24 border-t border-black/5 transition-colors"
+    >
       <div
         onClick={onToggle}
         className={`grid cursor-pointer grid-cols-2 gap-x-3 gap-y-3 px-6 py-3.5 hover:bg-white/40 @4xl:items-center ${RISK_GRID_COLUMNS} ${
@@ -506,7 +549,7 @@ function RiskRow({
       {/* Painel expansível de detalhes */}
       {expanded ? (
         <div className="px-6 pb-4">
-          <RiskDetailPanel risk={risk} pgrId={pgrId} />
+          <RiskDetailPanel risk={risk} pgrId={pgrId} readOnly={readOnly} />
         </div>
       ) : null}
     </div>
@@ -516,11 +559,13 @@ function RiskRow({
 function GesBlock({
   ges,
   pgrId,
+  readOnly,
   expandedMap,
   toggleExpand,
 }: {
   ges: ConsolidatedGes;
   pgrId: string;
+  readOnly: boolean;
   expandedMap: Record<string, boolean>;
   toggleExpand: (id: string) => void;
 }) {
@@ -561,6 +606,7 @@ function GesBlock({
                 key={r.id}
                 risk={r}
                 pgrId={pgrId}
+                readOnly={readOnly}
                 isEven={idx % 2 === 1}
                 expanded={Boolean(expandedMap[r.id])}
                 onToggle={() => toggleExpand(r.id)}
@@ -579,10 +625,21 @@ function GesBlock({
  */
 export function PgrConsolidatedTab({
   consolidated,
+  readOnly = false,
+  openRiskId = null,
 }: {
   consolidated: PgrConsolidated | null;
+  readOnly?: boolean;
+  openRiskId?: string | null;
 }) {
-  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>({});
+  const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() =>
+    openRiskId ? { [openRiskId]: true } : {},
+  );
+
+  useEffect(() => {
+    if (!openRiskId) return;
+    document.getElementById(`risk-${openRiskId}`)?.scrollIntoView({ block: "start" });
+  }, [openRiskId]);
 
   if (!consolidated) {
     return (
@@ -678,6 +735,7 @@ export function PgrConsolidatedTab({
             key={g.id}
             ges={g}
             pgrId={consolidated.pgr.id}
+            readOnly={readOnly}
             expandedMap={expandedMap}
             toggleExpand={toggleExpand}
           />

@@ -118,3 +118,13 @@ export function controlMeasureAfterSave({
 }): string {
   return safeReturnTo(returnTo) ?? `/risks/${riskId}/control-measures`;
 }
+
+export function assessmentAfterSave({
+  riskId,
+  returnTo,
+}: {
+  riskId: string;
+  returnTo?: unknown;
+}): string {
+  return safeReturnTo(returnTo) ?? `/risks/${riskId}/assessments`;
+}

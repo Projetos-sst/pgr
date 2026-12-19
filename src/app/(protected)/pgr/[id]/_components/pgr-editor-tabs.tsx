@@ -313,6 +313,7 @@ export function PgrEditorTabs({
     setRequested(key);
     const params = new URLSearchParams(searchParams?.toString() ?? "");
     params.set("tab", key);
+    params.delete("risk");
     window.history.replaceState(null, "", `${pathname}?${params.toString()}`);
   }
 
@@ -672,7 +673,11 @@ export function PgrEditorTabs({
             />
           ) : null}
           {active === "consolidated" ? (
-            <PgrConsolidatedTab consolidated={consolidated} />
+            <PgrConsolidatedTab
+              consolidated={consolidated}
+              readOnly={isLocked}
+              openRiskId={searchParams?.get("risk") ?? null}
+            />
           ) : null}
           {active === "revisions" ? (
             <PgrRevisionsTab pgrId={pgrId} revisions={revisions} readOnly={isLocked} />
