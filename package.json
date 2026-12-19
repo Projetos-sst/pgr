@@ -24,7 +24,8 @@
     "deploy:validate": "node scripts/setup-vercel-deploy.mjs --check",
     "test:deploy": "node --test scripts/__tests__/*vercel*.test.mjs",
     "pgr-docx:template": "tsx scripts/pgr-docx/build-template.ts",
-    "pgr-docx:samples": "node --conditions=react-server --import tsx scripts/pgr-docx/render-samples.ts"
+    "pgr-docx:samples": "node --conditions=react-server --import tsx scripts/pgr-docx/render-samples.ts",
+    "ai:benchmark": "node --conditions=react-server --import tsx scripts/ai-model-benchmark/index.ts"
   },
   "dependencies": {
     "@clerk/localizations": "^4.6.8",

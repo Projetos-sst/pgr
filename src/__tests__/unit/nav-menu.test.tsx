@@ -103,6 +103,32 @@ describe("NavMenu (NOB-172)", () => {
   });
 });
 
+describe("NavMenu — ponto de quebra do cabeçalho", () => {
+  it("o menu horizontal só aparece a partir de 1440 px e a gaveta some nesse ponto", () => {
+    render(<NavMenu role="owner" />);
+
+    const desktop = screen.getByRole("navigation");
+    expect(desktop).toHaveClass("hidden", "min-[1440px]:flex");
+
+    const toggle = screen.getByRole("button", { name: "Abrir Menu de Navegação" });
+    expect(toggle.parentElement).toHaveClass("min-[1440px]:hidden");
+
+    fireEvent.click(toggle);
+    const drawer = document.getElementById("nav-mobile-panel");
+    expect(drawer).toHaveClass("min-[1440px]:hidden");
+    expect(drawer?.previousElementSibling).toHaveClass("min-[1440px]:hidden");
+  });
+
+  it("não sobra o ponto de quebra xl no menu", () => {
+    const { container } = render(<NavMenu role="owner" />);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Menu de Navegação" }));
+    const html =
+      container.outerHTML +
+      (document.getElementById("nav-mobile-panel")?.outerHTML ?? "");
+    expect(html).not.toMatch(/(^|[\s"])xl:(flex|hidden)/);
+  });
+});
+
 describe("NavMenu por papel (F8 · P8, G-01/G-03)", () => {
   it("no desktop, o client vê só o início e as duas telas que ele abre", () => {
     render(<NavMenu role="client" areas={["safety", "health"]} />);

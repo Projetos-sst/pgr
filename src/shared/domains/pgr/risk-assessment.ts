@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { normalizeMeasurementDecimal, optionalDecimalField } from "./decimal";
 import { optionalString } from "./form-fields";
 import {
   assessmentCriterionSchema,
@@ -66,20 +67,6 @@ const uncertaintyField = z.coerce
   .max(2, "Grau de incerteza deve estar entre 0 e 2")
   .default(0);
 
-/**
- * Decimal opcional em string (`""` → `undefined`) — as colunas NR-09 são `numeric` e o
- * Drizzle/postgres-js as expõem como string. Mesmo padrão de `concentrationIntensity`
- * no domínio do risco.
- */
-function optionalDecimal(message: string) {
-  return z
-    .string()
-    .trim()
-    .transform((v) => (v === "" ? undefined : v))
-    .optional()
-    .refine((v) => v === undefined || /^\d+(\.\d+)?$/.test(v), { message });
-}
-
 const optionalMeasurementUnit = z.preprocess(
   (v) => (typeof v === "string" && v.trim() === "" ? undefined : v),
   measurementUnitSchema.optional(),
@@ -105,10 +92,14 @@ const riskAssessmentBaseObject = z.object({
   assessedAt: z.iso.date("Data da avaliação inválida (use AAAA-MM-DD)"),
   // NR-09 (#39)
   evaluationMethod: optionalString,
-  measuredValue: optionalDecimal("Valor medido deve ser um número decimal válido"),
+  measuredValue: optionalDecimalField(
+    normalizeMeasurementDecimal,
+    "Digite o valor medido como número, por exemplo 87,5",
+  ),
   measuredUnit: optionalMeasurementUnit,
-  toleranceLimitValue: optionalDecimal(
-    "Limite de tolerância deve ser um número decimal válido",
+  toleranceLimitValue: optionalDecimalField(
+    normalizeMeasurementDecimal,
+    "Digite o limite de tolerância como número, por exemplo 85",
   ),
   nr09Conclusion: optionalNr09Conclusion,
 });

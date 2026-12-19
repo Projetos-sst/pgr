@@ -19,6 +19,7 @@ import {
   type FilledAssessmentField,
   type FilledRiskAssessment,
 } from "@/shared/domains/pgr/ai-risk-assessment-fill";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 import {
   assessmentCriterionSchema,
@@ -133,10 +134,12 @@ export function AssessmentForm({
   const [evaluationMethod, setEvaluationMethod] = useState(
     initial.evaluationMethod ?? "",
   );
-  const [measuredValue, setMeasuredValue] = useState(initial.measuredValue ?? "");
+  const [measuredValue, setMeasuredValue] = useState(
+    formatDecimalInput(initial.measuredValue),
+  );
   const [measuredUnit, setMeasuredUnit] = useState(initial.measuredUnit ?? "");
   const [toleranceLimitValue, setToleranceLimitValue] = useState(
-    initial.toleranceLimitValue ?? "",
+    formatDecimalInput(initial.toleranceLimitValue),
   );
   const [nr09Conclusion, setNr09Conclusion] = useState(initial.nr09Conclusion ?? "");
 
@@ -370,7 +373,7 @@ export function AssessmentForm({
             name="measuredValue"
             value={measuredValue}
             onChange={setMeasuredValue}
-            placeholder="Ex.: 87.5"
+            placeholder="Ex.: 87,5"
             isMono
             error={errors.measuredValue}
           />

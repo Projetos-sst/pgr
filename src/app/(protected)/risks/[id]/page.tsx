@@ -9,6 +9,7 @@ import {
   exposureTimeLabel,
   measurementUnitLabel,
 } from "@/shared/domains/pgr/risks";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 
 import { PageHeader } from "../../_ui/list";
 import { DeleteRisk } from "../_components/delete-risk";
@@ -102,7 +103,10 @@ export default async function RiskDetailPage({
           label="Unidade de medida"
           value={risk.measurementUnit ? measurementUnitLabel(risk.measurementUnit) : null}
         />
-        <Field label="Concentração/intensidade" value={risk.concentrationIntensity} />
+        <Field
+          label="Concentração/intensidade"
+          value={formatDecimalInput(risk.concentrationIntensity)}
+        />
       </section>
 
       <ErgonomicEvaluationSection

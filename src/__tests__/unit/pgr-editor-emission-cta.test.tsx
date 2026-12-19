@@ -8,7 +8,10 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 
 import type { Pgr } from "@/shared/domains/pgr/pgr";
-import type { PgrConsolidated } from "@/shared/domains/pgr/pgr-consolidated";
+import type {
+  ConsolidatedRisk,
+  PgrConsolidated,
+} from "@/shared/domains/pgr/pgr-consolidated";
 import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import type { PgrEmissionApproval } from "@/shared/domains/pgr/pgr-emission";
 import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
@@ -110,6 +113,7 @@ type Options = {
   isPublished?: boolean;
   finalIssues?: PgrFinalIssueItem[];
   initialTab?: "basic" | "documents" | "signature";
+  consolidated?: PgrConsolidated;
 };
 
 function renderEditor(options: Options = {}) {
@@ -124,7 +128,7 @@ function renderEditor(options: Options = {}) {
         { id: "l1", gesId: "g1", gesName: "GES Fictício", createdAt: new Date() },
       ]}
       revisions={[]}
-      consolidated={{ ges: [] } as unknown as PgrConsolidated}
+      consolidated={options.consolidated ?? ({ ges: [] } as unknown as PgrConsolidated)}
       signature={options.signature}
       linkedDocuments={[]}
       linkedDocumentsTotal={0}
@@ -343,5 +347,52 @@ describe("progresso coerente com a conferência (G-19)", () => {
     expect(
       within(screen.getByTestId("pgr-progress")).getByRole("alert"),
     ).toHaveTextContent("Não foi possível conferir o preenchimento agora");
+  });
+});
+
+describe("contadores de nível de risco", () => {
+  const risk = (id: string, riskLevel: number | null): ConsolidatedRisk => ({
+    id,
+    agentType: "physical",
+    description: "Risco fictício",
+    hazard: null,
+    sources: null,
+    propagation: null,
+    exposureTime: null,
+    possibleInjuries: null,
+    noxiousAgentCode: null,
+    measurementUnit: null,
+    concentrationIntensity: null,
+    riskLevel,
+    result: null,
+    assessment: null,
+    measures: [],
+    planCoverage: "not_assessed",
+    epis: [],
+  });
+  const withRisks = (risks: ConsolidatedRisk[]): PgrConsolidated => ({
+    pgr: {
+      id: PGR_ID,
+      companyName: "Empresa Fictícia",
+      workUnitName: null,
+      responsible: null,
+      registrationType: "not_applicable",
+      registrationNumber: null,
+      issuedAt: null,
+      validUntil: null,
+    },
+    ges: [{ id: "g1", name: "GES Fictício", risks }],
+  });
+
+  it("avisa quantos riscos ficaram fora dos contadores por não ter classificação", () => {
+    renderEditor({
+      consolidated: withRisks([risk("r1", 16), risk("r2", null), risk("r3", null)]),
+    });
+    expect(screen.getByText("2 riscos sem classificação")).toBeInTheDocument();
+  });
+
+  it("não mostra o aviso quando todos os riscos estão classificados", () => {
+    renderEditor({ consolidated: withRisks([risk("r1", 16)]) });
+    expect(screen.queryByText(/sem classificação/)).toBeNull();
   });
 });
