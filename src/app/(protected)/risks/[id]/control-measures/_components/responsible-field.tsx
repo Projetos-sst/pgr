@@ -96,7 +96,7 @@ export function ResponsibleField({
           if (query === null) setQuery(e.currentTarget.value.trim());
         }}
         onChange={(e) => setQuery(e.currentTarget.value.trim())}
-        placeholder="Nome do responsável (ou busque um funcionário)"
+        placeholder="Nome ou busque um funcionário"
         className="glass-input text-text placeholder:text-text-subtle rounded-field h-[46px] w-full px-3.5 text-[13px] outline-none"
       />
       <datalist id={listId} data-testid="responsible-suggestions">

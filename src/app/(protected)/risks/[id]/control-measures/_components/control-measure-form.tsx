@@ -15,6 +15,7 @@ import {
   updateControlMeasureAction,
 } from "@/shared/server/actions/pgr/control-measures";
 import {
+  CONTROL_MEASURE_FILL_FIELDS,
   applyControlMeasureFill,
   type ControlMeasureFillField,
 } from "@/shared/domains/pgr/ai-control-measure-suggestion";
@@ -27,6 +28,7 @@ import {
   measureStatusLabel,
   type ControlMeasureInput,
 } from "@/shared/domains/pgr/control-measure";
+import { measureDeadlineDays } from "@/shared/domains/pgr/control-measure-deadline";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import {
   riskClassificationLabel,
@@ -87,6 +89,36 @@ const PLAN_FIELD_CONFIG: {
   },
   { field: "monitoring", label: "Monitoramento", requiredWhenApplicable: false },
 ];
+
+const STALE_FILL_MESSAGE =
+  "O nível ou o status mudou durante o preenchimento. Clique de novo em Preencher com IA pgr-e.";
+
+const NOTHING_TO_FILL_MESSAGE =
+  "Todos os campos do plano já têm texto seu. Apague o que quer que a IA pgr-e refaça.";
+
+type FillStatus = { tone: "info" | "error"; text: string };
+
+type FilledFor = { level: string; status: string };
+
+function levelLabel(level: string): string {
+  const parsed = controlLevelSchema.safeParse(level);
+  return parsed.success ? controlLevelLabel(parsed.data) : level;
+}
+
+function fillSummary(
+  filledCount: number,
+  deadline: string | null,
+  markedApplicable: boolean,
+): string {
+  const parts = [
+    filledCount > 0 ? `${filledCount} campo(s) preenchido(s)` : null,
+    deadline ? `prazo sugerido para ${deadline.split("-").reverse().join("/")}` : null,
+    markedApplicable ? "medida marcada como aplicável" : null,
+  ].filter((part): part is string => part !== null);
+  if (parts.length === 0)
+    return "A IA pgr-e não mudou nada: os campos já tinham texto seu.";
+  return `${parts.join(", ")}. Revise abaixo antes de salvar.`;
+}
 
 const EMPTY_MEASURE_MESSAGE =
   "A IA não encontrou uma medida para este nível. Preencha manualmente ou tente outro nível.";
@@ -152,13 +184,28 @@ export function ControlMeasureForm({
   );
   const [deadlineFromAi, setDeadlineFromAi] = useState(false);
   const [filledOnce, setFilledOnce] = useState(false);
+  const [fillStatus, setFillStatus] = useState<FillStatus | null>(null);
+  const [filledFor, setFilledFor] = useState<FilledFor | null>(null);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [pendingInput, setPendingInput] = useState<ControlMeasureInput | null>(null);
 
   const planRef = useRef(plan);
   const deadlineRef = useRef(deadline);
   const levelRef = useRef(controlLevel);
-  const requestRef = useRef(0);
+  const statusRef = useRef(status);
   const touchedApplicableRef = useRef(false);
+  const aiFilledRef = useRef<ReadonlySet<ControlMeasureFillField>>(aiFilled);
+  const deadlineFromAiRef = useRef(false);
+
+  function writeAiFilled(next: ReadonlySet<ControlMeasureFillField>) {
+    aiFilledRef.current = next;
+    setAiFilled(next);
+  }
+
+  function writeDeadlineFromAi(next: boolean) {
+    deadlineFromAiRef.current = next;
+    setDeadlineFromAi(next);
+  }
 
   // #42: mesma regra do repositório, avaliada antes do submit. O servidor continua a autoridade.
   const requiresOwnership =
@@ -169,6 +216,11 @@ export function ControlMeasureForm({
     setControlLevel(value);
   }
 
+  function changeStatus(value: string) {
+    statusRef.current = value;
+    setStatus(value);
+  }
+
   function writePlan(next: Record<ControlMeasureFillField, string>) {
     planRef.current = next;
     setPlan(next);
@@ -176,7 +228,7 @@ export function ControlMeasureForm({
 
   function editPlanField(field: ControlMeasureFillField, value: string) {
     writePlan({ ...planRef.current, [field]: value });
-    setAiFilled((prev) => new Set([...prev].filter((f) => f !== field)));
+    writeAiFilled(new Set([...aiFilledRef.current].filter((f) => f !== field)));
   }
 
   function writeDeadline(value: string) {
@@ -186,42 +238,83 @@ export function ControlMeasureForm({
 
   function editDeadline(value: string) {
     writeDeadline(value);
-    setDeadlineFromAi(false);
+    writeDeadlineFromAi(false);
+  }
+
+  function hasRoomToFill(): boolean {
+    const deadlineOpen = deadlineRef.current.trim() === "" || deadlineFromAiRef.current;
+    return (
+      deadlineOpen ||
+      CONTROL_MEASURE_FILL_FIELDS.some(
+        (field) => planRef.current[field].trim() === "" || aiFilledRef.current.has(field),
+      )
+    );
   }
 
   function fill() {
-    setFormError(null);
+    if (!hasRoomToFill()) {
+      setFillStatus({ tone: "info", text: NOTHING_TO_FILL_MESSAGE });
+      return;
+    }
+    setFillStatus(null);
     const requestedLevel = levelRef.current;
-    const requestId = requestRef.current + 1;
-    requestRef.current = requestId;
-    const focus = { controlLevel: requestedLevel, status, ...planRef.current };
+    const requestedStatus = statusRef.current;
+    const focus = {
+      controlLevel: requestedLevel,
+      status: requestedStatus,
+      ...planRef.current,
+    };
     startFill(async () => {
       const result = await fillControlMeasureAction(riskId, focus);
-      if (levelRef.current !== requestedLevel || requestRef.current !== requestId) {
+      if (levelRef.current !== requestedLevel || statusRef.current !== requestedStatus) {
+        setFillStatus({ tone: "error", text: STALE_FILL_MESSAGE });
         return;
       }
       if (!result.ok) {
-        setFormError(aiFillErrorMessage(result.error));
+        setFillStatus({ tone: "error", text: aiFillErrorMessage(result.error) });
         return;
       }
       if (!result.data.measure) {
-        setFormError(EMPTY_MEASURE_MESSAGE);
+        setFillStatus({ tone: "error", text: EMPTY_MEASURE_MESSAGE });
         return;
       }
-      const applied = applyControlMeasureFill(planRef.current, result.data.measure);
+      const applied = applyControlMeasureFill(
+        planRef.current,
+        result.data.measure,
+        aiFilledRef.current,
+      );
       writePlan(applied.values);
-      setAiFilled((prev) => new Set([...prev, ...applied.filledFields]));
+      writeAiFilled(new Set([...aiFilledRef.current, ...applied.filledFields]));
       const suggested = result.data.suggestedDeadline;
-      if (suggested && deadlineRef.current.trim() === "") {
+      const fillDeadline =
+        suggested !== null &&
+        (deadlineRef.current.trim() === "" || deadlineFromAiRef.current);
+      if (fillDeadline) {
         writeDeadline(suggested);
-        setDeadlineFromAi(true);
+        writeDeadlineFromAi(true);
       }
+      const markApplicable = !measureId && !touchedApplicableRef.current && !applicable;
+      if (markApplicable) setApplicable(true);
       setFilledOnce(true);
-      if (!measureId && !touchedApplicableRef.current) setApplicable(true);
+      setFilledFor({ level: requestedLevel, status: requestedStatus });
+      setAiNote(result.data.measure.justification ?? null);
+      setFillStatus({
+        tone: "info",
+        text: fillSummary(
+          applied.filledFields.length,
+          fillDeadline ? suggested : null,
+          markApplicable,
+        ),
+      });
     });
   }
 
   const warning = useAiGenerateWarning(fill);
+  const staleFill =
+    filledFor !== null &&
+    aiFilled.size > 0 &&
+    (filledFor.level !== controlLevel || filledFor.status !== status);
+  const deadlineDays = measureDeadlineDays(riskClassification);
 
   function aiBadge(field: ControlMeasureFillField) {
     return aiFilled.has(field) ? <AiFilledBadge className="mt-1.5" /> : null;
@@ -326,17 +419,48 @@ export function ControlMeasureForm({
           label="Status da medida"
           name="status"
           value={status}
-          onChange={setStatus}
+          onChange={changeStatus}
           options={MEASURE_STATUS_OPTIONS}
           emptyLabel="— Automático pelo nível do risco —"
           error={errors.status}
         />
-        <div className="flex flex-wrap items-center justify-between gap-3 sm:col-span-full">
-          <p className="text-text-muted text-sm">
-            Escolha o nível e o status e a IA pgr-e sugere a ação, o acompanhamento e o
-            prazo pela classificação do risco.
+        <div className="flex flex-col gap-2 sm:col-span-full">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-text-muted max-w-[560px] text-sm">
+              Escolha o nível e o status. A IA pgr-e lê o perigo, as fontes, o GES e a
+              classificação deste risco e completa o plano 5W2H, mantendo o que você já
+              escreveu. O prazo vem da classificação do risco.
+            </p>
+            <AiFillButton
+              onClick={warning.request}
+              pending={filling}
+              disabled={pending}
+            />
+          </div>
+          <p
+            role="status"
+            aria-live="polite"
+            className={`text-xs ${fillStatus?.tone === "error" ? "text-danger" : "text-text-muted"}`}
+          >
+            {filling
+              ? `Montando a medida de nível ${levelLabel(controlLevel)} para este risco. Pode levar até 1 minuto.`
+              : (fillStatus?.text ?? "")}
           </p>
-          <AiFillButton onClick={warning.request} pending={filling} disabled={pending} />
+          {staleFill && filledFor ? (
+            <p role="note" className="text-xs text-amber-800">
+              O plano foi sugerido para o nível {levelLabel(filledFor.level)}
+              {filledFor.status !== status ? " e outro status" : ""}. Clique em Preencher
+              com IA pgr-e para refazer os campos que ainda têm o selo da IA.
+            </p>
+          ) : null}
+          {aiNote && !staleFill ? (
+            <p
+              role="note"
+              className="rounded-field border-primary/30 bg-primary/5 text-text-muted border px-3.5 py-2.5 text-[13px]"
+            >
+              <strong className="text-text">Observação da IA pgr-e:</strong> {aiNote}
+            </p>
+          ) : null}
         </div>
         <label className="flex items-center gap-2 sm:col-span-full">
           <input
@@ -346,7 +470,7 @@ export function ControlMeasureForm({
               touchedApplicableRef.current = true;
               setApplicable(e.target.checked);
             }}
-            className="h-4 w-4"
+            className="accent-primary h-4 w-4 shrink-0"
           />
           <span className="text-text-muted text-[13px] font-semibold">
             Medida aplicável a este risco
@@ -373,6 +497,7 @@ export function ControlMeasureForm({
               rows={2}
               error={errors[field]}
               isFullWidth={false}
+              autoGrow
             />
             {aiBadge(field)}
           </div>
@@ -407,13 +532,19 @@ export function ControlMeasureForm({
           {deadlineFromAi && riskClassification ? (
             <p className="text-text-subtle mt-1.5 text-xs">
               Prazo sugerido pela classificação do risco (
-              {riskClassificationLabel(riskClassification).toLowerCase()}). Você pode
+              {riskClassificationLabel(riskClassification).toLowerCase()}
+              {deadlineDays ? `: ${deadlineDays} dias a partir de hoje` : ""}). Você pode
               alterar.
             </p>
           ) : null}
-          {filledOnce && riskClassification === null ? (
+          {filledOnce && !deadline && riskClassification === null ? (
             <p className="text-text-subtle mt-1.5 text-xs">
               Prazo não sugerido: o risco ainda não tem avaliação.
+            </p>
+          ) : null}
+          {filledOnce && !deadline && riskClassification === "trivial" ? (
+            <p className="text-text-subtle mt-1.5 text-xs">
+              Prazo não sugerido: risco trivial só pede manter as medidas atuais.
             </p>
           ) : null}
         </div>

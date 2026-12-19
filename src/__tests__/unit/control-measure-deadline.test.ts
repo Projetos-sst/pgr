@@ -1,7 +1,4 @@
-import {
-  MEASURE_DEADLINE_DAYS,
-  suggestMeasureDeadline,
-} from "@/shared/domains/pgr/control-measure-deadline";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
 
 describe("suggestMeasureDeadline", () => {
   it("usa 7 dias para risco intolerável", () => {
@@ -34,15 +31,5 @@ describe("suggestMeasureDeadline", () => {
 
   it("vira o ano corretamente", () => {
     expect(suggestMeasureDeadline("substantial", "2026-12-19")).toBe("2027-01-18");
-  });
-
-  it("mantém a tabela de dias alinhada à regra", () => {
-    expect(MEASURE_DEADLINE_DAYS).toEqual({
-      intolerable: 7,
-      substantial: 30,
-      moderate: 90,
-      tolerable: 180,
-      trivial: null,
-    });
   });
 });

@@ -47,9 +47,11 @@ export const controlMeasureOutputSchema = z.object({
         ),
         actionHow: flexibleText("Como implementar — passos concretos e verificáveis."),
         actionTracking: flexibleOptionalText(
-          "Formas de acompanhamento da execução da ação",
+          "Formas de acompanhamento da execução da ação. Só no pedido de UMA medida; no pedido de várias, omita.",
         ),
-        actionMeasurement: flexibleOptionalText("Como aferir o resultado da ação"),
+        actionMeasurement: flexibleOptionalText(
+          "Como aferir o resultado da ação. Só no pedido de UMA medida; no pedido de várias, omita.",
+        ),
         monitoring: flexibleOptionalText(
           "Como verificar se a medida segue eficaz ao longo do tempo.",
         ),
@@ -87,20 +89,12 @@ export const CONTROL_MEASURE_INSTRUCTIONS = [
   "11. Em 'actionWhy', diga por que a ação é necessária, ligando-a ao perigo e às fontes deste risco. Sem base no contexto, deixe vazio.",
 ].join("\n");
 
-/**
- * Monta a mensagem **exclusivamente** a partir do contexto não-PII do risco: o risco, o
- * ambiente do GES e a classificação vigente. Nunca dados de funcionários.
- *
- * A orientação normativa da classificação (`riskClassificationGuidance`) entra no prompt
- * porque é a regra que a própria plataforma aplica — o agente deve propor medida coerente
- * com o que o sistema já exige naquele nível de risco.
- */
 function focusIntro(focus: ControlMeasureFillFocus): string {
   const level = `${focus.controlLevel} (${controlLevelLabel(focus.controlLevel)})`;
   const status = focus.status
     ? `, coerente com o status "${measureStatusLabel(focus.status)}"`
     : "";
-  return `Proponha exatamente UMA medida de controle, no nível ${level}${status}, para o risco ocupacional abaixo. Complete o que já foi digitado, sem contrariá-lo, e proponha também as formas de acompanhamento e de aferição do resultado.`;
+  return `Proponha exatamente UMA medida de controle, no nível ${level}${status}, para o risco ocupacional abaixo. Complete o que já foi digitado, sem contrariá-lo, e proponha também as formas de acompanhamento e de aferição do resultado. O nível foi escolhido pelo usuário: responda nesse nível mesmo que exista nível mais eficaz e, nesse caso, cite o mais eficaz em 'justification'. Escreva tudo em português do Brasil, sem termos em inglês. No campo 'controlLevel', devolva exatamente o código ${focus.controlLevel}; nos textos ('justification', 'actionWhy' e os outros), cite o nível pelo nome ("${controlLevelLabel(focus.controlLevel)}"), nunca pelo código.`;
 }
 
 function focusLines(focus: ControlMeasureFillFocus): (string | null)[] {
@@ -114,6 +108,14 @@ function focusLines(focus: ControlMeasureFillFocus): (string | null)[] {
   ];
 }
 
+/**
+ * Monta a mensagem **exclusivamente** a partir do contexto não-PII do risco: o risco, o
+ * ambiente do GES e a classificação vigente. Nunca dados de funcionários.
+ *
+ * A orientação normativa da classificação (`riskClassificationGuidance`) entra no prompt
+ * porque é a regra que a própria plataforma aplica — o agente deve propor medida coerente
+ * com o que o sistema já exige naquele nível de risco.
+ */
 export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
   const focus = ctx.focus;
   const classificacao = ctx.classification

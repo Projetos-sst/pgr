@@ -6,8 +6,8 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import {
   AI_CONTROL_MEASURE_KIND,
   controlMeasureFillFocusSchema,
-  pickMeasureForLevel,
   type SuggestedControlMeasure,
+  withLevelNames,
 } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
 import { requestControlMeasureFill } from "@/shared/integrations/agents";
@@ -34,12 +34,12 @@ export async function runControlMeasureFill(
   await assertControlMeasureQuota(ctx);
 
   const proposed = await requestControlMeasureFill(context, focus);
-  const measure = pickMeasureForLevel(proposed, focus.controlLevel);
+  const measure = proposed.find((m) => m.controlLevel === focus.controlLevel);
   if (!measure) return { measure: null, suggestedDeadline: null };
 
   await aiRepo.recordAiUsage(ctx.tenantId, AI_CONTROL_MEASURE_KIND);
   return {
-    measure,
+    measure: withLevelNames(measure),
     suggestedDeadline: suggestMeasureDeadline(context.classification, todayInSaoPaulo()),
   };
 }

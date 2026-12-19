@@ -6,6 +6,7 @@ jest.mock("@/shared/db/env", () => ({
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/shared/auth/require-office-staff", () => ({
+  OFFICE_STAFF_ROLES: new Set(["owner", "collaborator"]),
   requireOfficeStaff: jest.fn(),
 }));
 jest.mock("@/shared/integrations/agents", () => ({
