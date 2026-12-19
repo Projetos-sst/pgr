@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 
 import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
 import type { PgrEmissionAction } from "@/shared/domains/pgr/pgr-emission";
+import { downloadErrorMessage } from "@/shared/domains/pgr/pgr-download-error";
+
+import { stripTrailingPunctuation } from "../../../_ui/confirm-delete-button";
 
 const PRIMARY = "btn-primary shadow-primary rounded-lg px-4 py-2 text-white";
 const SECONDARY =
@@ -63,8 +66,8 @@ export function PgrReadinessPanel({
           }),
         });
         if (!response.ok) {
-          const body = await response.json();
-          setError(body.error?.message ?? "Não foi possível gerar o documento.");
+          const body: unknown = await response.json();
+          setError(downloadErrorMessage(body, "Não foi possível gerar o documento."));
           return;
         }
         const blob = await response.blob();
@@ -114,9 +117,10 @@ export function PgrReadinessPanel({
                   key={`${issue.code}-${index}`}
                   className="rounded-lg border p-3 text-sm"
                 >
-                  <strong>{issue.context}</strong>: {issue.message}{" "}
+                  <strong>{stripTrailingPunctuation(issue.context)}</strong>:{" "}
+                  {issue.message}{" "}
                   <Link className="underline" href={issue.href}>
-                    Conferir cadastro
+                    {issue.linkLabel}
                   </Link>
                   <span className="ml-2">
                     {issue.severity === "blocking" ? "Impede geração conferida" : "Aviso"}
@@ -167,7 +171,14 @@ export function PgrReadinessPanel({
         </p>
       ) : null}
       {notice ? <p role="status">{notice}</p> : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? (
+        <p
+          role="alert"
+          className="rounded-2xl border border-red-400/40 bg-red-500/10 px-4 py-3 text-xs font-semibold text-red-800"
+        >
+          {error}
+        </p>
+      ) : null}
       {report ? <p className="text-sm">{report.notice}</p> : null}
     </div>
   );

@@ -63,10 +63,12 @@ describe("PgrDocumentsTab × selo de prévia (U-15)", () => {
     const seal = screen.getByTestId("pgr-preview-seal");
     expect(seal).toHaveTextContent("Prévia");
     expect(seal).toHaveTextContent("sem valor de emissão");
-    for (const name of ["Baixar prévia (DOCX)", "Baixar prévia (PDF)"]) {
-      const link = screen.getByRole("link", { name });
-      expect(link.className).not.toMatch(/btn-primary/);
-    }
+    expect(
+      screen.getByRole("link", { name: "Baixar prévia (DOCX)" }).className,
+    ).not.toMatch(/btn-primary/);
+    expect(
+      screen.getByRole("button", { name: "Baixar prévia (PDF)" }).className,
+    ).not.toMatch(/btn-primary/);
     expect(
       screen.getByRole("button", { name: "Arquivar prévia no GED" }).className,
     ).not.toMatch(/btn-primary/);

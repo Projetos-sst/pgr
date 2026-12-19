@@ -87,7 +87,7 @@ async function seedCoverageRisks(admin: ReturnType<typeof postgres>): Promise<vo
     asOwner("org_a");
   });
 
-  it("monta a fila do mais velho ao mais novo, sem os riscos cobertos", async () => {
+  it("monta a fila do mais velho ao mais novo, sem os riscos cobertos; risco com medida sem responsável ou prazo entra na etapa de medidas", async () => {
     await seedCoverageRisks(admin);
 
     const res = await getGesAnalysisQueueAction(I.gesA);
@@ -96,6 +96,7 @@ async function seedCoverageRisks(admin: ReturnType<typeof postgres>): Promise<vo
     if (!res.ok) return;
     expect(res.data.queue.map((item) => [item.id, item.step])).toEqual([
       [I.riskA, "analysis"],
+      [RISK_INCOMPLETE, "measures"],
       [RISK_NO_MEASURE, "measures"],
     ]);
   });
@@ -138,7 +139,7 @@ async function seedCoverageRisks(admin: ReturnType<typeof postgres>): Promise<vo
       },
       {
         kind: AI_CONTROL_MEASURE_KIND,
-        needed: 2,
+        needed: 3,
         remaining: FREE_AI_SUGGESTION_MONTHLY_QUOTA,
         enough: true,
       },
@@ -166,7 +167,7 @@ async function seedCoverageRisks(admin: ReturnType<typeof postgres>): Promise<vo
         remaining: FREE_AI_SUGGESTION_MONTHLY_QUOTA,
         enough: true,
       },
-      { kind: AI_CONTROL_MEASURE_KIND, needed: 2, remaining: 1, enough: false },
+      { kind: AI_CONTROL_MEASURE_KIND, needed: 3, remaining: 1, enough: false },
     ]);
   });
 

@@ -5,6 +5,10 @@ import {
   type AiQuotaStatuses,
   type RiskAnalysisQueueItem,
 } from "@/shared/domains/pgr/risk-analysis-queue";
+import {
+  currentQueueIndex,
+  nextQueueId,
+} from "@/app/(protected)/ges/[id]/analyze/_components/queue-navigation";
 import type { GesRiskItem } from "@/shared/domains/pgr/ges-risks";
 import type { RiskPlanCoverage } from "@/shared/domains/pgr/plan-coverage";
 
@@ -43,16 +47,16 @@ function statuses(
 }
 
 describe("riskAnalysisStep", () => {
-  it("não avaliado → analysis; sem medida → measures; demais → null", () => {
+  it("não avaliado → analysis; sem medida ou com medida incompleta → measures; coberto → null", () => {
     expect(riskAnalysisStep("not_assessed")).toBe("analysis");
     expect(riskAnalysisStep("no_measure")).toBe("measures");
-    expect(riskAnalysisStep("incomplete")).toBeNull();
+    expect(riskAnalysisStep("incomplete")).toBe("measures");
     expect(riskAnalysisStep("covered")).toBeNull();
   });
 });
 
 describe("buildAnalysisQueue", () => {
-  it("exclui riscos cobertos ou incompletos e inverte a ordem recebida", () => {
+  it("exclui riscos cobertos, mantém o incompleto na etapa de medidas e inverte a ordem", () => {
     const received = [
       risk("newest", "not_assessed"),
       risk("covered", "covered"),
@@ -61,8 +65,22 @@ describe("buildAnalysisQueue", () => {
       risk("oldest", "not_assessed"),
     ];
     const queue = buildAnalysisQueue(received);
-    expect(queue.map((i) => i.id)).toEqual(["oldest", "middle", "newest"]);
-    expect(queue.map((i) => i.step)).toEqual(["analysis", "measures", "analysis"]);
+    expect(queue.map((i) => i.id)).toEqual(["oldest", "incomplete", "middle", "newest"]);
+    expect(queue.map((i) => i.step)).toEqual([
+      "analysis",
+      "measures",
+      "measures",
+      "analysis",
+    ]);
+  });
+
+  it("risco incompleto que fica coberto sai da fila e o próximo é outro risco", () => {
+    const before = buildAnalysisQueue([risk("b", "no_measure"), risk("a", "incomplete")]);
+    expect(before.map((i) => i.id)).toEqual(["a", "b"]);
+    const after = buildAnalysisQueue([risk("b", "no_measure"), risk("a", "covered")]);
+    expect(after.map((i) => i.id)).toEqual(["b"]);
+    expect(after[currentQueueIndex(after, "a")].id).toBe("b");
+    expect(nextQueueId(before, currentQueueIndex(before, "a"))).toBe("b");
   });
 
   it("não altera o array recebido", () => {
@@ -115,6 +133,16 @@ describe("estimateAiQuotaUse", () => {
   it("cota esgotada gera remaining 0 e enough false", () => {
     const [fill] = estimateAiQuotaUse(queue, statuses(1, 1, 1, 1));
     expect(fill).toEqual({ kind: FILL, needed: 1, remaining: 0, enough: false });
+  });
+
+  it("risco incompleto conta na cota de medidas, porque a IA continua disponível para ele", () => {
+    const incomplete = buildAnalysisQueue([
+      risk("a", "incomplete"),
+      risk("b", "no_measure"),
+    ]);
+    const [fill, measures] = estimateAiQuotaUse(incomplete, statuses(20, 20));
+    expect(fill.needed).toBe(0);
+    expect(measures).toEqual({ kind: MEASURES, needed: 2, remaining: 20, enough: true });
   });
 
   it("fila vazia não precisa de cota", () => {

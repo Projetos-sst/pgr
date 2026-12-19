@@ -12,6 +12,10 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   secondary: "glass-input text-text-muted hover:text-text",
 };
 
+export function buttonClassName(variant: ButtonVariant = "primary"): string {
+  return `${BASE_CLASS} ${VARIANT_CLASS[variant]}`;
+}
+
 export function Button({
   label,
   pendingLabel = "Processando…",
@@ -37,7 +41,7 @@ export function Button({
       onClick={onClick}
       disabled={pending || disabled}
       aria-busy={pending || undefined}
-      className={`${BASE_CLASS} ${VARIANT_CLASS[variant]}`}
+      className={buttonClassName(variant)}
     >
       {children}
       {pending ? pendingLabel : label}

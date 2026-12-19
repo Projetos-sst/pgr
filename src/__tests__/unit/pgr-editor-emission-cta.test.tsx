@@ -84,6 +84,7 @@ const BLOCKED: PgrReadinessReport = {
       message: "Informe o responsável pelo documento.",
       href: `/pgr/${PGR_ID}`,
       context: "Identificação",
+      linkLabel: "Conferir cadastro",
     },
   ],
 };

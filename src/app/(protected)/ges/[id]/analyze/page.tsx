@@ -4,7 +4,10 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
+import { listControlMeasuresAction } from "@/shared/server/actions/pgr/control-measures";
 import { getGesAnalysisQueueAction } from "@/shared/server/actions/pgr/risk-analysis-queue";
+import { isMeasureMissingRequiredPlanFields } from "@/shared/domains/pgr/control-measure";
+import { PAGE_SIZE_MAX } from "@/shared/pagination";
 import { getRiskMethodologyAction } from "@/shared/server/actions/pgr/risk-methodology";
 import { defaultRiskMethodology } from "@/shared/domains/pgr/methodology-presets";
 import type {
@@ -19,6 +22,7 @@ import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { AnalyzeWizard } from "./_components/analyze-wizard";
 import {
   analysisSavedMessage,
+  analysisFollowUp,
   measuresSavedMessage,
   resolveWizardState,
   riskTitle,
@@ -100,17 +104,23 @@ async function CurrentRisk({
   quota: AiQuotaEstimate;
   returnTo: string | null;
 }) {
-  const [riskResult, methodologyResult, assessmentResult] = await Promise.all([
-    getRiskAction(item.id),
-    getRiskMethodologyAction(),
-    item.step === "measures" ? getCurrentRiskAssessmentAction(item.id) : null,
-  ]);
+  const isMeasures = item.step === "measures";
+  const [riskResult, methodologyResult, assessmentResult, measuresResult] =
+    await Promise.all([
+      getRiskAction(item.id),
+      getRiskMethodologyAction(),
+      isMeasures ? getCurrentRiskAssessmentAction(item.id) : null,
+      isMeasures ? listControlMeasuresAction(item.id, { pageSize: PAGE_SIZE_MAX }) : null,
+    ]);
   if (!riskResult.ok) notFound();
 
   const methodology = methodologyResult.ok
     ? methodologyResult.data
     : { ...defaultRiskMethodology(), configured: false };
   const assessment = assessmentResult?.ok ? assessmentResult.data : null;
+  const incompleteMeasures = (measuresResult?.ok ? measuresResult.data.rows : []).filter(
+    (measure) => isMeasureMissingRequiredPlanFields(measure, item.result),
+  );
 
   return (
     <AnalyzeWizard
@@ -118,6 +128,7 @@ async function CurrentRisk({
       item={item}
       risk={riskResult.data}
       assessment={assessment}
+      incompleteMeasures={incompleteMeasures}
       nextId={nextId}
       notice={notice}
       autoMeasures={autoMeasures}
@@ -144,9 +155,9 @@ async function savedNotice(
   const title = riskTitle(prevResult.data.hazard, prevResult.data.description);
   if (step === "measures") {
     const nextTitle = current ? riskTitle(current.hazard, current.description) : null;
-    return measuresSavedMessage(title, nextTitle);
+    return measuresSavedMessage(title, nextTitle, current?.id === prevId);
   }
   const assessmentResult = await getCurrentRiskAssessmentAction(prevId);
   const result = assessmentResult.ok ? (assessmentResult.data?.result ?? null) : null;
-  return analysisSavedMessage(title, result);
+  return analysisSavedMessage(title, result, analysisFollowUp(current, prevId));
 }

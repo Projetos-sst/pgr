@@ -225,6 +225,8 @@ function mapRisk(
       ? `${measured} (${nr09ConclusionLabel(assessment.nr09Conclusion)})`
       : measured;
 
+  const unitCode = risk.measurementUnit ?? assessment?.measuredUnit ?? null;
+
   return {
     number,
     agentType: agent.label,
@@ -241,21 +243,27 @@ function mapRisk(
     esocialCode: orNotInformed(risk.noxiousAgentCode),
     unitLabel,
     unitValue:
-      !ergonomic && risk.measurementUnit
-        ? measurementUnitEsocialLabel(risk.measurementUnit)
-        : NOT_INFORMED,
+      ergonomic || !unitCode ? NOT_INFORMED : measurementUnitEsocialLabel(unitCode),
     uncertainty,
     probability,
     severity,
     controlNeed,
-    result:
+    result: withEvaluationMethod(
       measuredResult ??
-      formatMeasurement(risk.concentrationIntensity, risk.measurementUnit) ??
-      "",
+        formatMeasurement(risk.concentrationIntensity, risk.measurementUnit) ??
+        "",
+      assessment?.evaluationMethod,
+    ),
     toleranceLimit:
       formatMeasurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
       text(assessment?.toleranceLimit),
   };
+}
+
+function withEvaluationMethod(result: string, method: string | null | undefined): string {
+  const trimmed = text(method);
+  if (!trimmed) return result;
+  return result ? `${result} — Método: ${trimmed}` : `Método: ${trimmed}`;
 }
 
 function numberedMeasureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {

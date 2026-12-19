@@ -47,6 +47,7 @@ export async function getPgrReadiness(orgId: string, pgrId: string) {
       message: `${openCommunications} comunicação(ões) da Medicina do Trabalho a este PGR em aberto. Confira e registre a resposta antes de emitir.`,
       context: "Comunicação da Medicina",
       href: `/companies/${head.companyId}/pgr-communications`,
+      linkLabel: "Abrir comunicações",
     });
     report.warningCount += 1;
   }

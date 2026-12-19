@@ -190,7 +190,9 @@ describe("AssessmentForm — preenchimento por IA com valor medido", () => {
     await waitFor(() =>
       expect(screen.getByLabelText(/Critério/)).toHaveValue("quantitative"),
     );
-    await user.click(screen.getByRole("button", { name: "Preencher com IA pgr-e" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Preencher com IA pgr-e" }),
+    );
     await waitFor(() =>
       expect(screen.getByLabelText(/Critério/)).toHaveValue("qualitative"),
     );
