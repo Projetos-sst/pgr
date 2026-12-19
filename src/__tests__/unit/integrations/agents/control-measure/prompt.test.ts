@@ -17,7 +17,14 @@ const CTX: RiskControlContext = {
   roleTitles: ["Soldador"],
   classification: "substantial",
   riskLevel: 15,
-  existingMeasures: [{ controlLevel: "ppe", text: "Fornecer protetor auricular" }],
+  existingMeasures: [
+    { controlLevel: "ppe", text: "Fornecer protetor auricular", applicable: true },
+    {
+      controlLevel: "collective_protection",
+      text: "Cabine fechada não cabe no galpão",
+      applicable: false,
+    },
+  ],
 };
 
 describe("buildControlMeasurePrompt", () => {
@@ -43,6 +50,14 @@ describe("buildControlMeasurePrompt", () => {
     expect(buildControlMeasurePrompt(CTX)).toMatch(
       /JÁ cadastradas[\s\S]*ppe[\s\S]*Fornecer protetor auricular/,
     );
+  });
+
+  it("separa a medida avaliada como inviável, para a IA não propor de novo", () => {
+    const prompt = buildControlMeasurePrompt(CTX);
+    expect(prompt).toMatch(
+      /avaliadas como inviáveis \(não proponha de novo\): collective_protection[^\n]*Cabine fechada/,
+    );
+    expect(prompt).not.toMatch(/JÁ cadastradas[^\n]*Cabine fechada/);
   });
 
   it("omite linha de campo ausente em vez de mandar rótulo vazio", () => {

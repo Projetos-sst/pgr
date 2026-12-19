@@ -8,6 +8,7 @@ import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 import {
   controlLevelLabel,
+  controlMeasureSummary,
   deriveMeasureState,
 } from "@/shared/domains/pgr/control-measure";
 
@@ -66,7 +67,7 @@ export default async function ControlMeasuresPage({
         title="Medidas de controle"
         description={riskResult.data.description}
         action={
-          <div className="flex gap-2">
+          <div className="flex shrink-0 gap-2">
             <Link
               href={`/risks/${riskId}`}
               className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold transition-colors"
@@ -107,26 +108,30 @@ export default async function ControlMeasuresPage({
         >
           {rows.map((row) => (
             <tr key={row.id} className="border-t border-white/50">
-              <td className="px-4 py-2 font-medium">
+              <td className="px-4 py-2 font-medium lg:px-6">
                 {controlLevelLabel(row.controlLevel)}
               </td>
-              <td className="px-4 py-2">
-                {row.applicable ? (row.actionWhat ?? "—") : (row.justification ?? "—")}
-              </td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 lg:px-6">{controlMeasureSummary(row)}</td>
+              <td className="px-4 py-2 lg:px-6">
                 <MeasureStateBadge state={deriveMeasureState(row, today)} />
               </td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 lg:px-6">
                 <MeasureStatusBadge status={row.status} />
               </td>
-              <td className="px-4 py-2">{row.actionResponsible ?? "—"}</td>
-              <td className="px-4 py-2">{row.actionDeadline ?? "—"}</td>
-              <td className="px-4 py-2">
+              <td className="px-4 py-2 lg:px-6">{row.actionResponsible ?? "—"}</td>
+              <td className="px-4 py-2 whitespace-nowrap tabular-nums lg:px-6">
+                {row.actionDeadline ?? "—"}
+              </td>
+              <td className="px-4 py-2 lg:px-6">
                 <RowActions>
                   <EditRowAction
                     href={`/risks/${riskId}/control-measures/${row.id}/edit`}
                   />
-                  <DeleteControlMeasure riskId={riskId} id={row.id} />
+                  <DeleteControlMeasure
+                    riskId={riskId}
+                    id={row.id}
+                    summary={`${controlLevelLabel(row.controlLevel)}: ${controlMeasureSummary(row)}`}
+                  />
                 </RowActions>
               </td>
             </tr>

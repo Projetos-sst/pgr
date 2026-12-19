@@ -95,7 +95,7 @@ describe("lista de medidas de controle do risco", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("Enclausurar a fonte")).toBeInTheDocument();
     expect(screen.getByText("Barreira acústica")).toBeInTheDocument();
-    expect(screen.getByText("Sem espaço físico")).toBeInTheDocument();
+    expect(screen.getByText("Não aplicável: Sem espaço físico")).toBeInTheDocument();
     expect(
       screen.getAllByText("III — Controles de Engenharia (Proteção Coletiva)"),
     ).toHaveLength(3);

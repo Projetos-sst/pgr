@@ -94,14 +94,16 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     ? `${riskClassificationLabel(ctx.classification)}${ctx.riskLevel != null ? ` (nível ${ctx.riskLevel})` : ""} — ${riskClassificationGuidance(ctx.classification)}`
     : null;
 
-  const jaCadastrados =
-    ctx.existingMeasures.length > 0
-      ? ctx.existingMeasures
+  const listMeasures = (applicable: boolean) => {
+    const measures = ctx.existingMeasures.filter((m) => m.applicable === applicable);
+    return measures.length > 0
+      ? measures
           .map(
             (m) => `${m.controlLevel} (${controlLevelLabel(m.controlLevel)}): ${m.text}`,
           )
           .join("; ")
       : null;
+  };
 
   return [
     "Proponha as medidas de controle para o risco ocupacional abaixo.",
@@ -116,7 +118,8 @@ export function buildControlMeasurePrompt(ctx: RiskControlContext): string {
     line("Ambiente", ctx.environment),
     ctx.roleTitles.length > 0 ? `- Funções expostas: ${ctx.roleTitles.join("; ")}` : null,
     line("Classificação vigente", classificacao),
-    line("Medidas JÁ cadastradas (complemente, não repita)", jaCadastrados),
+    line("Medidas JÁ cadastradas (complemente, não repita)", listMeasures(true)),
+    line("Medidas avaliadas como inviáveis (não proponha de novo)", listMeasures(false)),
   ]
     .filter((l): l is string => l !== null)
     .join("\n");

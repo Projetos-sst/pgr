@@ -44,6 +44,16 @@ const LEVEL_OPTIONS = controlLevelSchema.options.map((level) => ({
   label: controlLevelLabel(level),
 }));
 
+function cardTitle(cards: MeasureCard[], card: MeasureCard): string {
+  const sameLevel = cards.filter(
+    (c) => c.values.controlLevel === card.values.controlLevel,
+  );
+  const parsed = controlLevelSchema.safeParse(card.values.controlLevel);
+  const label = parsed.success ? controlLevelLabel(parsed.data) : "Medida";
+  if (sameLevel.length < 2) return label;
+  return `${label} · ${sameLevel.indexOf(card) + 1} de ${sameLevel.length}`;
+}
+
 function validateCards(
   cards: MeasureCard[],
   requiresPlan: boolean,
@@ -239,10 +249,10 @@ function ReviewModal({
                 medida (NR-01). A IA não preenche esses dois — são compromisso de pessoa.
               </p>
             ) : null}
-            {cards.map((card, index) => (
+            {cards.map((card) => (
               <MeasureCardFields
                 key={card.id}
-                title={`Medida ${index + 1}`}
+                title={cardTitle(cards, card)}
                 card={card}
                 levelOptions={LEVEL_OPTIONS}
                 requiresPlan={requiresPlan}

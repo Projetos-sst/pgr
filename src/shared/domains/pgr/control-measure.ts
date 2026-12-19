@@ -216,3 +216,12 @@ export type ControlMeasureListItem = {
   actionCost: string | null;
   createdAt: Date;
 };
+
+export function controlMeasureSummary(measure: {
+  applicable: boolean;
+  actionWhat: string | null;
+  justification: string | null;
+}): string {
+  if (measure.applicable) return measure.actionWhat ?? "—";
+  return `Não aplicável: ${measure.justification ?? measure.actionWhat ?? "sem justificativa"}`;
+}

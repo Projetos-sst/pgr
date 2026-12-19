@@ -72,6 +72,7 @@ export async function fetchRiskControlContext(
     const measureRows = await tx
       .select({
         controlLevel: controlMeasures.controlLevel,
+        applicable: controlMeasures.applicable,
         actionWhat: controlMeasures.actionWhat,
         justification: controlMeasures.justification,
       })
@@ -104,6 +105,7 @@ export async function fetchRiskControlContext(
       existingMeasures: measureRows.map((r) => ({
         controlLevel: r.controlLevel as ControlLevel,
         text: r.actionWhat ?? r.justification ?? "",
+        applicable: r.applicable,
       })),
     };
   });

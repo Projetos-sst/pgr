@@ -58,6 +58,16 @@ describe("parseModelMeasures", () => {
     expect(out).toHaveLength(2);
   });
 
+  it("descarta a repetição que só difere em acento e pontuação final", () => {
+    const out = parseModelMeasures({
+      measures: [
+        { ...medida("ppe"), actionWhat: "Fornecer protetor auricular" },
+        { ...medida("ppe"), actionWhat: "Fornecer protetor aurícular." },
+      ],
+    });
+    expect(out).toHaveLength(1);
+  });
+
   it("descarta a repetição de nível e texto, ignorando caixa e espaços", () => {
     const out = parseModelMeasures({
       measures: [
