@@ -1,3 +1,4 @@
+import { withReturnTo } from "./return-to";
 import { safeReturnTo } from "./safe-return-to";
 
 /**
@@ -100,7 +101,7 @@ export function gesCreatedForPgrDestination({
   id: string;
   pgrId: string;
 }): string {
-  return `/ges/${id}/edit?returnTo=${encodeURIComponent(`/pgr/${pgrId}?tab=ges`)}`;
+  return withReturnTo(`/ges/${id}/edit`, `/pgr/${pgrId}?tab=ges`);
 }
 
 /** Função → de volta às funções do GES que pediu (`returnTo`); senão, a lista. */

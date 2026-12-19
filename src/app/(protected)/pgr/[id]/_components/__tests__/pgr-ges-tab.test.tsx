@@ -88,6 +88,10 @@ describe("PgrGesTab", () => {
     expect(
       screen.getByRole("link", { name: "Copiar GES de outro lugar" }),
     ).toHaveAttribute("href", `/ges/copy?pgrId=${PGR_ID}`);
+    expect(screen.getByRole("link", { name: "Criar GES" })).toHaveAttribute(
+      "href",
+      `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
+    );
   });
 
   it("lista os vínculos com Desvincular quando editável", () => {

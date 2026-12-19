@@ -8,7 +8,7 @@ import { listGesKnownRisksAction } from "@/shared/server/actions/pgr/ai-risk-sug
 import { getGesAnalysisQueueAction } from "@/shared/server/actions/pgr/risk-analysis-queue";
 
 import { PageHeader } from "../../../_ui/list";
-import { returnLabel } from "../../../_ui/return-to";
+import { returnLabel, withReturnTo } from "../../../_ui/return-to";
 import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
@@ -83,7 +83,7 @@ export default async function EditGesPage({
         description="Detalhe, edição e gestão das funções vinculadas."
         backHref={returnTo ?? "/ges"}
         backLabel={returnLabel(returnTo, "Voltar")}
-        action={<DeleteGes id={gesRow.id} redirectTo="/ges" hasLabel />}
+        action={<DeleteGes id={gesRow.id} redirectTo={returnTo ?? "/ges"} hasLabel />}
       />
       {sp.copied === "1" ? <GesCopiedNotice skippedEpis={sp.skippedEpis} /> : null}
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
@@ -111,10 +111,11 @@ export default async function EditGesPage({
         gesId={gesRow.id}
         page={resolvePageParams({ page: Number(sp.riskPage) }).page}
         onboarding={sp.onboarding === "1"}
+        returnTo={returnTo}
       />
       <ExposedEmployeesSection
         gesId={gesRow.id}
-        retryHref={`/ges/${gesRow.id}/edit`}
+        retryHref={withReturnTo(`/ges/${gesRow.id}/edit`, returnTo)}
         page={pageFrom(sp.page)}
         params={{ onboarding: sp.onboarding }}
       />

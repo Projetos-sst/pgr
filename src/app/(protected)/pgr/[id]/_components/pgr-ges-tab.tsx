@@ -85,7 +85,8 @@ export function PgrGesTab({
   }
 
   const copyHref = `/ges/copy?pgrId=${encodeURIComponent(pgrId)}`;
-  const gesTabHref = `/pgr/${pgrId}?tab=ges`;
+  const gesTabHref = `/pgr/${encodeURIComponent(pgrId)}?tab=ges`;
+  const newGesHref = `/ges/new?companyId=${encodeURIComponent(companyId)}&pgrId=${encodeURIComponent(pgrId)}`;
   const companyHasNoGes = companyGesCount === 0;
   const searchParams = useSearchParams();
   const copiedGesId = searchParams?.get("copied") ?? null;
@@ -123,11 +124,7 @@ export function PgrGesTab({
             Esta empresa ainda não tem GES.
           </p>
           <div className="flex flex-wrap items-center gap-3">
-            <ToolbarButton
-              href={`/ges/new?companyId=${encodeURIComponent(companyId)}&pgrId=${encodeURIComponent(pgrId)}`}
-            >
-              Criar GES
-            </ToolbarButton>
+            <ToolbarButton href={newGesHref}>Criar GES</ToolbarButton>
             <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
           </div>
         </div>
@@ -167,6 +164,7 @@ export function PgrGesTab({
               <path d="M12 5v14M5 12h14" />
             </svg>
           </Button>
+          <ToolbarButton href={newGesHref}>Criar GES</ToolbarButton>
           <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
         </div>
       ) : null}
@@ -201,7 +199,7 @@ export function PgrGesTab({
                       `/ges/${encodeURIComponent(link.gesId)}/edit`,
                       gesTabHref,
                     )}
-                    className="hover:underline"
+                    className="focus-visible:outline-primary rounded-sm break-words underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
                   >
                     {link.gesName}
                   </Link>

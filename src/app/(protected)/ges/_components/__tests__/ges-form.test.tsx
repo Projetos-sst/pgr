@@ -198,6 +198,25 @@ describe("GesForm — criação a partir de um PGR", () => {
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
+  it("depois de falhar o vínculo, tentar de novo só vincula e não cria outro GES", async () => {
+    jest
+      .mocked(addGesToPgrAction)
+      .mockResolvedValueOnce({ ok: false, error: { code: "UNKNOWN", message: "falhou" } })
+      .mockResolvedValueOnce({ ok: true, data: { pgrId: PGR_ID, gesId: NEW_ID } });
+    await submitNew(PGR_ID);
+    await screen.findByText(/O GES foi criado/);
+
+    await userEvent.click(screen.getByRole("button", { name: "Vincular ao PGR" }));
+
+    await waitFor(() =>
+      expect(mockRouter.push).toHaveBeenCalledWith(
+        `/ges/${NEW_ID}/edit?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=ges`)}`,
+      ),
+    );
+    expect(createGesAction).toHaveBeenCalledTimes(1);
+    expect(addGesToPgrAction).toHaveBeenCalledTimes(2);
+  });
+
   it("sem pgrId não vincula e segue para as funções", async () => {
     await submitNew();
 

@@ -17,6 +17,7 @@ import { listGesRisksAction } from "@/shared/server/actions/pgr/ges";
 
 import { withOnboarding } from "../../../_ui/after-save";
 import { EmptyState, SecondaryLink } from "../../../_ui/list";
+import { withReturnTo } from "../../../_ui/return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import { StatusBadge, type StatusTone } from "../../../_ui/status-badge";
@@ -53,18 +54,28 @@ function Shell({ total, children }: { total?: number; children: ReactNode }) {
   );
 }
 
-function pageHref(gesId: string, page: number, onboarding: boolean): string {
-  return withOnboarding(`/ges/${gesId}/edit?riskPage=${page}#riscos`, onboarding);
+function pageHref(
+  gesId: string,
+  page: number,
+  onboarding: boolean,
+  returnTo: string | null,
+): string {
+  return withReturnTo(
+    withOnboarding(`/ges/${gesId}/edit?riskPage=${page}#riscos`, onboarding),
+    returnTo,
+  );
 }
 
 export async function GesRisksSection({
   gesId,
   page,
   onboarding = false,
+  returnTo = null,
 }: {
   gesId: string;
   page: number;
   onboarding?: boolean;
+  returnTo?: string | null;
 }) {
   const failure = (code: string, message: string) => (
     <Shell>
@@ -75,7 +86,7 @@ export async function GesRisksSection({
       ) : (
         <SectionLoadError
           what="os riscos deste GES"
-          retryHref={pageHref(gesId, page, onboarding)}
+          retryHref={pageHref(gesId, page, onboarding, returnTo)}
         />
       )}
     </Shell>
@@ -116,7 +127,7 @@ export async function GesRisksSection({
           <RiskRow
             key={risk.id}
             risk={risk}
-            backTo={pageHref(gesId, current, onboarding)}
+            backTo={pageHref(gesId, current, onboarding, returnTo)}
           />
         ))}
       </ul>
@@ -126,7 +137,10 @@ export async function GesRisksSection({
           className="flex flex-wrap items-center justify-between gap-3"
         >
           {current > 1 ? (
-            <SecondaryLink href={pageHref(gesId, current - 1, onboarding)} isCompact>
+            <SecondaryLink
+              href={pageHref(gesId, current - 1, onboarding, returnTo)}
+              isCompact
+            >
               Anterior
             </SecondaryLink>
           ) : (
@@ -136,7 +150,10 @@ export async function GesRisksSection({
             Página {current} de {lastPage}
           </span>
           {current < lastPage ? (
-            <SecondaryLink href={pageHref(gesId, current + 1, onboarding)} isCompact>
+            <SecondaryLink
+              href={pageHref(gesId, current + 1, onboarding, returnTo)}
+              isCompact
+            >
               Próxima
             </SecondaryLink>
           ) : (

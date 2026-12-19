@@ -117,6 +117,7 @@ function GesFormFields({
   const [pending, startTransition] = useTransition();
   const [companyId, setCompanyId] = useState(ges?.companyId ?? initialCompanyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(ges?.workUnitId ?? "");
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
   const savedSnapshot = useRef<string | null>(null);
   const readSnapshot = useCallback(
@@ -206,6 +207,10 @@ function GesFormFields({
     };
 
     startTransition(async () => {
+      if (createdId) {
+        await afterCreate(createdId);
+        return;
+      }
       const result = ges
         ? await updateGesAction(ges.id, input)
         : await createGesAction(input);
@@ -220,6 +225,7 @@ function GesFormFields({
         goTo(gesAfterSave({ mode: "update", id: ges.id, onboarding, returnTo }));
         return;
       }
+      setCreatedId(result.data.id);
       await afterCreate(result.data.id);
     });
   }
@@ -237,7 +243,7 @@ function GesFormFields({
     const linked = await addGesToPgrAction(pgrId, { gesId: id });
     if (!linked.ok) {
       setFormError(
-        "O GES foi criado, mas não foi possível vinculá-lo ao PGR. Vincule-o na aba GES do PGR.",
+        "O GES foi criado, mas não foi possível vinculá-lo ao PGR. Use Vincular ao PGR para tentar de novo.",
       );
       return;
     }
@@ -380,7 +386,7 @@ function GesFormFields({
         ) : null}
         <SubmitButton
           pending={pending}
-          label={ges ? "Salvar alterações" : "Criar GES"}
+          label={submitLabel(ges, createdId)}
           blockedBy={blockedReason ? blockedReasonId : undefined}
         />
       </FormActions>
@@ -389,6 +395,11 @@ function GesFormFields({
 }
 
 /** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+function submitLabel(ges: Ges | undefined, createdId: string | null): string {
+  if (ges) return "Salvar alterações";
+  return createdId ? "Vincular ao PGR" : "Criar GES";
+}
+
 export function GesForm(props: Parameters<typeof GesFormFields>[0]) {
   return (
     <RequiredFields schema={gesInputSchema}>
