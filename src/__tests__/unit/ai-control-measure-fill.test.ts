@@ -50,6 +50,22 @@ describe("applyControlMeasureFill", () => {
     expect(filledFields).not.toContain("actionWhat");
   });
 
+  it("limpa o campo com selo quando o novo preenchimento não traz texto para ele (ficava o texto do nível antigo)", () => {
+    const current = {
+      ...EMPTY,
+      actionWhat: "Rodízio",
+      actionTracking: "Texto do nível antigo",
+    };
+    const { values, filledFields } = applyControlMeasureFill(
+      current,
+      { ...SUGGESTED, actionTracking: undefined },
+      new Set<ControlMeasureFillField>(["actionTracking"]),
+    );
+    expect(values.actionTracking).toBe("");
+    expect(filledFields).not.toContain("actionTracking");
+    expect(values.actionWhat).toBe("Rodízio");
+  });
+
   it("trata só espaços como vazio", () => {
     const { values, filledFields } = applyControlMeasureFill(
       { ...EMPTY, actionHow: "   " },
@@ -112,6 +128,9 @@ describe("withLevelNames", () => {
       "Complementa o III — Controles de Engenharia (Proteção Coletiva) já instalado",
     );
     expect(named.controlLevel).toBe("collective_protection");
+    expect(
+      withLevelNames({ ...SUGGESTED, justification: "PPE só no fim." }).justification,
+    ).toBe("V — EPI só no fim.");
     expect(named.monitoring).toBeUndefined();
   });
 });

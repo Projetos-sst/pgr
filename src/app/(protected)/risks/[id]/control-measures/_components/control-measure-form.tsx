@@ -214,11 +214,18 @@ export function ControlMeasureForm({
   function changeLevel(value: string) {
     levelRef.current = value;
     setControlLevel(value);
+    clearFillNotes();
   }
 
   function changeStatus(value: string) {
     statusRef.current = value;
     setStatus(value);
+    clearFillNotes();
+  }
+
+  function clearFillNotes() {
+    setFillStatus(null);
+    setAiNote(null);
   }
 
   function writePlan(next: Record<ControlMeasureFillField, string>) {
@@ -242,7 +249,9 @@ export function ControlMeasureForm({
   }
 
   function hasRoomToFill(): boolean {
-    const deadlineOpen = deadlineRef.current.trim() === "" || deadlineFromAiRef.current;
+    const deadlineOpen =
+      deadlineDays !== null &&
+      (deadlineRef.current.trim() === "" || deadlineFromAiRef.current);
     return (
       deadlineOpen ||
       CONTROL_MEASURE_FILL_FIELDS.some(
@@ -284,7 +293,7 @@ export function ControlMeasureForm({
         aiFilledRef.current,
       );
       writePlan(applied.values);
-      writeAiFilled(new Set([...aiFilledRef.current, ...applied.filledFields]));
+      writeAiFilled(new Set(applied.filledFields));
       const suggested = result.data.suggestedDeadline;
       const fillDeadline =
         suggested !== null &&

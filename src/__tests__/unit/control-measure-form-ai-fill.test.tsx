@@ -253,6 +253,39 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
     expect(screen.getByText(/já têm texto seu/)).toBeInTheDocument();
   });
 
+  it("risco sem prazo e plano todo escrito não gasta cota com a IA", async () => {
+    renderForm({
+      riskClassification: "trivial",
+      initial: {
+        controlLevel: "collective_protection",
+        actionWhat: "a",
+        actionWhy: "b",
+        actionHow: "c",
+        actionTracking: "d",
+        actionMeasurement: "e",
+        monitoring: "f",
+      },
+    });
+    await clickFill();
+    expect(mockedFill).not.toHaveBeenCalled();
+    expect(screen.getByText(/já têm texto seu/)).toBeInTheDocument();
+  });
+
+  it("trocar o nível tira o resumo e a observação do preenchimento anterior", async () => {
+    mockedFill.mockResolvedValue(
+      ok({
+        measure: { ...measure, justification: "Observação do nível III." },
+        suggestedDeadline: "2026-03-20",
+      }),
+    );
+    renderForm();
+    await clickFill();
+    expect(await screen.findByText("Observação do nível III.")).toBeInTheDocument();
+    fireEvent.change(field(/Nível NR-01/), { target: { value: "administrative" } });
+    expect(screen.queryByText("Observação do nível III.")).not.toBeInTheDocument();
+    expect(screen.queryByText(/campo\(s\) preenchido\(s\)/)).not.toBeInTheDocument();
+  });
+
   it("resume o que mudou junto do botão", async () => {
     mockedFill.mockResolvedValue(ok({ measure, suggestedDeadline: "2026-03-20" }));
     renderForm();

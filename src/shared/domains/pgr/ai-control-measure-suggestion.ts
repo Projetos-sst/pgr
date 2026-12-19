@@ -188,9 +188,9 @@ export function applyControlMeasureFill(
   for (const field of CONTROL_MEASURE_FILL_FIELDS) {
     const suggested = filled[field] ?? "";
     const keep = current[field].trim() !== "" && !replaceable.has(field);
-    if (suggested === "" || keep) continue;
+    if (keep || (suggested === "" && !replaceable.has(field))) continue;
     values[field] = suggested;
-    filledFields.push(field);
+    if (suggested !== "") filledFields.push(field);
   }
   return { values, filledFields };
 }
@@ -204,7 +204,7 @@ function escapeRegExp(text: string): string {
 function levelNamesIn(text: string): string {
   return controlLevelSchema.options.reduce((out, level) => {
     const label = controlLevelLabel(level);
-    const code = new RegExp(`\\b${level}\\b(\\s*\\(${escapeRegExp(label)}\\))?`, "g");
+    const code = new RegExp(`\\b${level}\\b(\\s*\\(${escapeRegExp(label)}\\))?`, "gi");
     return out.replace(code, label);
   }, text);
 }
