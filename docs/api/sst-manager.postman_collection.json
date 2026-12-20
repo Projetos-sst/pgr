@@ -13265,6 +13265,58 @@
       ]
     },
     {
+      "name": "Preenchimento da avaliação ergonômica (IA)",
+      "item": [
+        {
+          "name": "POST /risks/{id}/ergonomic-evaluation-fill (preenche por IA)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/ergonomic-evaluation-fill",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "ergonomic-evaluation-fill"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Textos do PGR preenchidos pela IA",
+      "item": [
+        {
+          "name": "POST /pgr/{id}/texts-fill (adapta introdução e objetivo por IA)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/texts-fill",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "pgr", "{{pgrId}}", "texts-fill"]
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "Sugestao de treinamentos obrigatorios (IA)",
       "item": [
         {
