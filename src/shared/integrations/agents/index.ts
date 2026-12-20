@@ -30,10 +30,20 @@ import type {
   SuggestedInstruction,
 } from "@/shared/domains/safety/ai-service-order-instructions";
 import type { WorkPermitPrecautionsContext } from "@/shared/domains/work-permits/ai-precautions-fill";
+import type {
+  FilledPgrTexts,
+  PgrTextsFillContext,
+} from "@/shared/domains/pgr/ai-pgr-texts-fill";
+import type {
+  ErgonomicEvaluationFillContext,
+  FilledErgonomicEvaluation,
+} from "@/shared/domains/pgr/ai-ergonomic-evaluation-fill";
 
 import { actionPlanAgent } from "./action-plan/agent";
 import { controlMeasureAgent } from "./control-measure/agent";
 import { epiRiskAgent } from "./epi-risk/agent";
+import { ergonomicEvaluationAgent } from "./ergonomic-evaluation/agent";
+import { pgrTextsAgent } from "./pgr-texts/agent";
 import { mastraAiService } from "./core/mastra-ai-service";
 import { requiredTrainingAgent } from "./required-training/agent";
 import { riskAssessmentAgent } from "./risk-assessment/agent";
@@ -58,6 +68,8 @@ export {
   actionPlanAgent,
   controlMeasureAgent,
   epiRiskAgent,
+  ergonomicEvaluationAgent,
+  pgrTextsAgent,
   riskAssessmentAgent,
   requiredTrainingAgent,
   serviceOrderInstructionAgent,
@@ -111,6 +123,18 @@ export async function requestRiskAssessmentFill(
   ctx: RiskAssessmentFillContext,
 ): Promise<FilledRiskAssessment | null> {
   return mastraAiService.run(riskAssessmentAgent, ctx);
+}
+
+export async function requestErgonomicEvaluationFill(
+  ctx: ErgonomicEvaluationFillContext,
+): Promise<FilledErgonomicEvaluation | null> {
+  return mastraAiService.run(ergonomicEvaluationAgent, ctx);
+}
+
+export async function requestPgrTextsFill(
+  ctx: PgrTextsFillContext,
+): Promise<FilledPgrTexts | null> {
+  return mastraAiService.run(pgrTextsAgent, ctx);
 }
 
 export async function requestWorkPermitPrecautionsFill(
