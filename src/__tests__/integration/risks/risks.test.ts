@@ -23,7 +23,7 @@ import {
 } from "@/shared/server/actions/pgr/risks";
 import { createRisks } from "@/shared/db/repositories/risks";
 import { ValidationError } from "@/shared/errors/validation-error";
-import type { RiskInput } from "@/shared/domains/pgr/risk";
+import { riskInputSchema, type RiskInput } from "@/shared/domains/pgr/risk";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS } from "../_helpers/pgr-seed";
@@ -260,8 +260,12 @@ function createInput(overrides: Partial<RiskInput> = {}): RiskInput {
       await admin`select count(*)::int as n from risks where org_id = 'org_a'`;
     await expect(
       createRisks("org_a", [
-        createInput({ description: "Válido", noxiousAgentCode: "02.01.001" }),
-        createInput({ description: "Inválido", noxiousAgentCode: "01.18.001" }),
+        riskInputSchema.parse(
+          createInput({ description: "Válido", noxiousAgentCode: "02.01.001" }),
+        ),
+        riskInputSchema.parse(
+          createInput({ description: "Inválido", noxiousAgentCode: "01.18.001" }),
+        ),
       ]),
     ).rejects.toBeInstanceOf(ValidationError);
     const after =

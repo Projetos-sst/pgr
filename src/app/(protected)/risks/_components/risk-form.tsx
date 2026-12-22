@@ -42,7 +42,6 @@ import { riskInputSchema } from "@/shared/domains/pgr/risk";
 import {
   CancelLink,
   FieldError,
-  FieldLabel,
   FormActions,
   FormError,
   FormSection,
