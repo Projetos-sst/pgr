@@ -2,7 +2,12 @@ import { z } from "zod";
 
 import { aliasPreprocessor } from "./enum-aliases";
 import { riskInputSchema, type RiskValues } from "./risk";
-import { normalizeRiskText, riskKey, type RiskKeyInput } from "./risk-agent-catalog";
+import {
+  catalogEsocialCode,
+  normalizeRiskText,
+  riskKey,
+  type RiskKeyInput,
+} from "./risk-agent-catalog";
 import {
   exposureTimeSchema,
   riskAgentTypeSchema,
@@ -340,8 +345,8 @@ export function parseModelSuggestions(raw: unknown): SuggestedRisk[] {
 
 /**
  * Mapeia uma sugestão aceita para um **rascunho** de risco (`RiskValues`): só os
- * campos da IA + o GES-alvo; avaliação 5×5, controles e campos eSocial ficam
- * vazios para o usuário completar. Reusa `riskInputSchema` como validação final.
+ * campos da IA + o GES-alvo; avaliação 5×5 e controles ficam vazios para o
+ * usuário completar. Reusa `riskInputSchema` como validação final.
  */
 export function toRiskValuesFromSuggestion(gesId: string, s: SuggestedRisk): RiskValues {
   return riskInputSchema.parse({
@@ -353,5 +358,6 @@ export function toRiskValuesFromSuggestion(gesId: string, s: SuggestedRisk): Ris
     propagation: s.propagation,
     possibleInjuries: s.possibleInjuries,
     exposureTime: s.exposureTime,
+    noxiousAgentCode: catalogEsocialCode(s.agentType, s.hazard) ?? undefined,
   });
 }
