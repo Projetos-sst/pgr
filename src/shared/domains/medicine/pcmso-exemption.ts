@@ -1,5 +1,23 @@
 import { z } from "zod";
 
+import {
+  brDate,
+  COMPANY_SIZES,
+  COMPANY_SIZE_LABELS,
+  EXEMPTION_EVENT_KINDS,
+  exemptionDigitalCondition,
+  exemptionDigitalDeclarationFields,
+  exemptionRiskGradeCondition,
+  exemptionSizeCondition,
+  exemptionText,
+  sortExemptionEvents,
+  type CompanySize,
+  type ExemptionCondition,
+  type ExemptionConditionKey,
+  type ExemptionDeclarationFacts,
+  type ExemptionEventKind,
+} from "@/shared/domains/exemption/exemption-common";
+
 import { addDays, addMonths } from "./nr7-schedule-rules";
 
 /**
@@ -29,16 +47,12 @@ export const PCMSO_EXEMPTION_EXAMS_NOTE =
 /** Vigência padrão da declaração (D1.1, a confirmar pelo Carlos). */
 export const PCMSO_EXEMPTION_VALIDITY_MONTHS = 12;
 
-export const COMPANY_SIZES = ["mei", "me", "epp"] as const;
-export type CompanySize = (typeof COMPANY_SIZES)[number];
-export const COMPANY_SIZE_LABELS: Record<CompanySize, string> = {
-  mei: "MEI",
-  me: "ME",
-  epp: "EPP",
-};
+export { COMPANY_SIZES, COMPANY_SIZE_LABELS };
+export type { CompanySize, ExemptionCondition, ExemptionConditionKey };
+export type { ExemptionDeclarationFacts };
 
-export const PCMSO_EXEMPTION_EVENT_KINDS = ["declared", "revoked"] as const;
-export type PcmsoExemptionEventKind = (typeof PCMSO_EXEMPTION_EVENT_KINDS)[number];
+export const PCMSO_EXEMPTION_EVENT_KINDS = EXEMPTION_EVENT_KINDS;
+export type PcmsoExemptionEventKind = ExemptionEventKind;
 
 /** Agentes cuja exposição impede a dispensa (NR-01 1.8.6). */
 export const EXEMPTION_BLOCKING_AGENTS = [
@@ -57,28 +71,17 @@ const AGENT_LABELS: Record<string, string> = {
   ergonomic: "ergonômico",
 };
 
-const text = (min: number, max: number, label: string) =>
-  z
-    .string({ error: `${label}: informe o texto.` })
-    .trim()
-    .min(min, `${label}: mínimo de ${min} caracteres.`)
-    .max(max, `${label}: máximo de ${max} caracteres.`);
-
 export const pcmsoExemptionDeclareSchema = z
   .object({
     companySize: z.enum(COMPANY_SIZES, { error: "Porte inválido (MEI, ME ou EPP)." }),
-    sizeEvidence: text(3, 500, "Evidência do porte"),
-    digitalDeclarationOn: z.iso.date("Data da declaração digital inválida (AAAA-MM-DD)."),
-    digitalDeclarationReference: z.preprocess(
-      (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
-      text(3, 500, "Referência da declaração digital").optional(),
-    ),
+    sizeEvidence: exemptionText(3, 500, "Evidência do porte"),
+    ...exemptionDigitalDeclarationFields,
   })
   .strict();
 export type PcmsoExemptionDeclareValues = z.infer<typeof pcmsoExemptionDeclareSchema>;
 
 export const pcmsoExemptionRevokeSchema = z
-  .object({ reason: text(10, 2000, "Motivo da revogação") })
+  .object({ reason: exemptionText(10, 2000, "Motivo da revogação") })
   .strict();
 export type PcmsoExemptionRevokeValues = z.infer<typeof pcmsoExemptionRevokeSchema>;
 
@@ -99,30 +102,6 @@ export type ExemptionGesExposure = {
   agentTypes: readonly string[];
 };
 
-export type ExemptionConditionKey =
-  | "size"
-  | "risk_grade"
-  | "digital_declaration"
-  | "exposures";
-export type ExemptionCondition = {
-  key: ExemptionConditionKey;
-  label: string;
-  /** Estado legível ("GR 3", "há risco químico validado no GES X", "não declarado"). */
-  state: string;
-  /** `true` só quando confirmada; desconhecida = `false` (na dúvida, a empresa é obrigada). */
-  met: boolean;
-};
-
-export type ExemptionDeclarationFacts = {
-  companySize: CompanySize | null;
-  sizeEvidence: string | null;
-  digitalDeclarationOn: string | null;
-  digitalDeclarationReference: string | null;
-};
-
-const brDate = (iso: string) =>
-  `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
-
 /**
  * As 4 condições do NR-01 1.8.6 com os dados vivos (GR e inventário) e os declarados (porte e
  * declaração digital). `declaration` nulo = nada declarado (porte e declaração não atendidos).
@@ -134,37 +113,12 @@ export function exemptionConditions(input: {
   exposures: readonly ExemptionGesExposure[] | null;
 }): ExemptionCondition[] {
   const d = input.declaration;
-  const size: ExemptionCondition = d?.companySize
-    ? {
-        key: "size",
-        label: "Porte MEI, ME ou EPP",
-        state: `${COMPANY_SIZE_LABELS[d.companySize]} declarado (${d.sizeEvidence ?? "sem evidência"})`,
-        met: true,
-      }
-    : { key: "size", label: "Porte MEI, ME ou EPP", state: "não declarado", met: false };
-  const grade = input.riskGrade;
-  const riskGrade: ExemptionCondition = {
-    key: "risk_grade",
-    label: "Grau de risco 1 ou 2 (NR-04)",
-    state: grade == null ? "grau de risco não cadastrado" : `grau de risco ${grade}`,
-    met: grade != null && grade >= 1 && grade <= 2,
-  };
-  const digital: ExemptionCondition = d?.digitalDeclarationOn
-    ? {
-        key: "digital_declaration",
-        label: "Declaração das informações digitais (NR-01 1.6.1)",
-        state: `declarada em ${brDate(d.digitalDeclarationOn)}${
-          d.digitalDeclarationReference ? ` (${d.digitalDeclarationReference})` : ""
-        }`,
-        met: true,
-      }
-    : {
-        key: "digital_declaration",
-        label: "Declaração das informações digitais (NR-01 1.6.1)",
-        state: "não declarada",
-        met: false,
-      };
-  return [size, riskGrade, digital, exposureCondition(input.exposures)];
+  return [
+    exemptionSizeCondition("Porte MEI, ME ou EPP", d),
+    exemptionRiskGradeCondition(input.riskGrade),
+    exemptionDigitalCondition(d),
+    exposureCondition(input.exposures),
+  ];
 }
 
 function exposureCondition(
@@ -284,9 +238,7 @@ export function pcmsoExemptionState(input: {
   exposures: readonly ExemptionGesExposure[] | null;
   today: string;
 }): PcmsoExemptionState {
-  const sorted = [...input.events].sort(
-    (a, b) => a.declaredAt.localeCompare(b.declaredAt) || a.id.localeCompare(b.id),
-  );
+  const sorted = sortExemptionEvents(input.events);
   const last = sorted.at(-1) ?? null;
   const lastDeclared = [...sorted].reverse().find((e) => e.kind === "declared") ?? null;
   const declaration = last?.kind === "declared" ? last : null;

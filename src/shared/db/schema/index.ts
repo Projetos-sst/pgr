@@ -505,6 +505,16 @@ export {
   type CompanyPcmsoExemptionDeclaration,
 } from "./pcmso-exemption";
 export {
+  companyPgrExemptionDeclarations,
+  type CompanyPgrExemptionDeclaration,
+} from "./pgr-exemption";
+export {
+  pgrGesPsychosocialEvaluations,
+  psychosocialEvaluationOutcome,
+  psychosocialListeningMethod,
+  type PgrGesPsychosocialEvaluation,
+} from "./pgr-psychosocial-evaluation";
+export {
   occupationalImmunizationRequirements,
   occupationalImmunizationRecords,
   type OccupationalImmunizationRequirement,
