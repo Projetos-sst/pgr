@@ -81,7 +81,11 @@ async function readGesRisks(
       })
       .from(riskAssessments)
       .where(
-        and(eq(riskAssessments.orgId, orgId), inArray(riskAssessments.riskId, riskIds)),
+        and(
+          eq(riskAssessments.orgId, orgId),
+          inArray(riskAssessments.riskId, riskIds),
+          eq(riskAssessments.pendingValidation, false),
+        ),
       )
       .orderBy(
         riskAssessments.riskId,
@@ -89,6 +93,19 @@ async function readGesRisks(
         desc(riskAssessments.createdAt),
       );
     const assessmentByRisk = new Map(assessments.map((row) => [row.riskId, row]));
+    const pendingRows = await tx
+      .selectDistinct({ riskId: riskAssessments.riskId })
+      .from(riskAssessments)
+      .where(
+        and(
+          eq(riskAssessments.orgId, orgId),
+          inArray(riskAssessments.riskId, riskIds),
+          eq(riskAssessments.pendingValidation, true),
+        ),
+      );
+    const pendingRiskIds = new Set(
+      pendingRows.map((row) => row.riskId).filter((id) => !assessmentByRisk.has(id)),
+    );
 
     const measureRows = await tx
       .select({
@@ -123,6 +140,7 @@ async function readGesRisks(
           result,
           measures: measuresByRisk.get(row.id) ?? [],
         }),
+        ...(pendingRiskIds.has(row.id) ? { pendingAssessment: true } : {}),
       };
     });
     return { rows, total };

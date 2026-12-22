@@ -22,6 +22,7 @@ import {
 import { returnLabel, withReturnTo } from "../../../_ui/return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { safeReturnTo } from "../../../_ui/safe-return-to";
+import { PendingValidationControl } from "../../../_ui/pending-validation-control";
 import { DeleteAssessment } from "./_components/delete-assessment";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +55,8 @@ export default async function RiskAssessmentsPage({
 
   const result = await listRiskAssessmentsAction(riskId, { page });
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
-  const currentId = page === 1 && rows.length > 0 ? rows[0].id : null;
+  const currentId =
+    page === 1 ? (rows.find((row) => !row.pendingValidation)?.id ?? null) : null;
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -112,6 +114,12 @@ export default async function RiskAssessmentsPage({
                     Vigente
                   </span>
                 ) : null}
+                <PendingValidationControl
+        kind="assessment"
+                  riskId={riskId}
+                  id={row.id}
+                  pending={row.pendingValidation}
+                />
               </td>
               <td className="px-4 py-2">{assessmentCriterionLabel(row.criterion)}</td>
               <td className="px-4 py-2">{row.probability}</td>

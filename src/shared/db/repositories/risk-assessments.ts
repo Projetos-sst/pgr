@@ -115,6 +115,8 @@ export async function listRiskAssessments(
         measuredUnit: riskAssessments.measuredUnit,
         toleranceLimitValue: riskAssessments.toleranceLimitValue,
         nr09Conclusion: riskAssessments.nr09Conclusion,
+        pendingValidation: riskAssessments.pendingValidation,
+        validatedAt: riskAssessments.validatedAt,
       })
       .from(riskAssessments)
       .where(where)
@@ -158,11 +160,51 @@ export async function getCurrentRiskAssessment(
     const [row] = await tx
       .select()
       .from(riskAssessments)
-      .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.riskId, riskId)))
+      .where(
+        and(
+          eq(riskAssessments.orgId, orgId),
+          eq(riskAssessments.riskId, riskId),
+          eq(riskAssessments.pendingValidation, false),
+        ),
+      )
       .orderBy(...ORDER)
       .limit(1);
     return row ?? null;
   });
+}
+
+export async function confirmRiskAssessment(
+  orgId: string,
+  id: string,
+  actorUserId: string,
+): Promise<RiskAssessment | null> {
+  return auditedTenantWrite(orgId, "risk_assessments.write_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      const [updated] = await tx
+        .update(riskAssessments)
+        .set({
+          pendingValidation: false,
+          validatedAt: new Date(),
+          validatedBy: actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(riskAssessments.orgId, orgId),
+            eq(riskAssessments.id, id),
+            eq(riskAssessments.pendingValidation, true),
+          ),
+        )
+        .returning();
+      if (updated) return updated;
+      const [current] = await tx
+        .select()
+        .from(riskAssessments)
+        .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.id, id)))
+        .limit(1);
+      return current ?? null;
+    }),
+  );
 }
 
 export async function createRiskAssessment(

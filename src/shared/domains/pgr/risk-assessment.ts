@@ -224,4 +224,6 @@ export type RiskAssessmentListItem = {
   measuredUnit: MeasurementUnit | null;
   toleranceLimitValue: string | null;
   nr09Conclusion: Nr09Conclusion | null;
+  pendingValidation: boolean;
+  validatedAt: Date | null;
 };

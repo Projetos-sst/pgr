@@ -29,6 +29,7 @@ import {
 } from "../../../_ui/data-list";
 import { DeleteErgonomicEvaluation } from "./_components/delete-ergonomic-evaluation";
 import { ErgonomicIcon } from "./_components/ergonomic-icon";
+import { PendingValidationControl } from "../../../_ui/pending-validation-control";
 
 export const dynamic = "force-dynamic";
 
@@ -59,7 +60,8 @@ export default async function ErgonomicEvaluationsPage({
   const result = await listErgonomicEvaluationsAction(riskId, { page });
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
   // A vigente é a primeira linha da primeira página (mesma ordem do repositório).
-  const currentId = page === 1 && rows.length > 0 ? rows[0].id : null;
+  const current = page === 1 ? rows.find((row) => !row.pendingValidation) : undefined;
+  const currentId = current?.id ?? null;
 
   return (
     <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-[22px] px-4 py-8 sm:px-8">
@@ -127,10 +129,18 @@ export default async function ErgonomicEvaluationsPage({
                     {row.assessedAt}
                   </Cell>
                   <Cell align="center">
-                    <span className="flex justify-center">
-                      <StatusBadge tone={row.id === currentId ? "indigo" : "neutral"}>
-                        {row.id === currentId ? "Vigente" : "Histórico"}
-                      </StatusBadge>
+                    <span className="flex flex-col items-center gap-1.5">
+                      {row.pendingValidation ? null : (
+                        <StatusBadge tone={row.id === currentId ? "indigo" : "neutral"}>
+                          {row.id === currentId ? "Vigente" : "Histórico"}
+                        </StatusBadge>
+                      )}
+                      <PendingValidationControl
+        kind="ergonomic"
+                        riskId={riskId}
+                        id={row.id}
+                        pending={row.pendingValidation}
+                      />
                     </span>
                   </Cell>
                   <Cell className="text-text-muted">{row.responsible ?? "—"}</Cell>
@@ -158,19 +168,19 @@ export default async function ErgonomicEvaluationsPage({
         )}
       </ListCard>
 
-      {currentId ? (
+      {current ? (
         <section className="glass-card rounded-[20px] p-5 sm:p-6">
           <h2 className="text-primary mb-4 font-mono text-[11px] tracking-[0.14em] uppercase">
             Dimensões da avaliação vigente
           </h2>
           <ul className="grid gap-2.5 sm:grid-cols-2">
             {[
-              ["Postura", rows[0].posture],
-              ["Movimentos", rows[0].movements],
-              ["Carga física", rows[0].physicalLoad],
-              ["Carga mental", rows[0].mentalLoad],
-              ["Organização do trabalho", rows[0].workOrganization],
-              ["Ambiente físico", rows[0].physicalEnvironment],
+              ["Postura", current.posture],
+              ["Movimentos", current.movements],
+              ["Carga física", current.physicalLoad],
+              ["Carga mental", current.mentalLoad],
+              ["Organização do trabalho", current.workOrganization],
+              ["Ambiente físico", current.physicalEnvironment],
             ].map(([label, value]) => (
               <li
                 key={label as string}

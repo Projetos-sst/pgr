@@ -81,6 +81,7 @@ export type GesCopyPreview = {
   epiCount: number;
   skippedEpiCount: number;
   nr17Count: number;
+  pendingAssessmentCount: number;
 };
 
 export type GesCopyResult = { id: string; skippedEpis: number };
@@ -143,5 +144,6 @@ export function buildCopiedNr17(
     physicalEnvironmentNotes: source.physicalEnvironmentNotes,
     method: source.method,
     notes: source.notes,
+    pendingValidation: true,
   };
 }

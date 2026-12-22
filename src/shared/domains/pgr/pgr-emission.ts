@@ -282,6 +282,8 @@ const STEP_CODES = {
     "no_ges",
     "risk_description",
     "assessment_missing",
+    "assessment_pending_validation",
+    "ergonomic_pending_validation",
     "assessment_inconsistent",
     "classification_changed",
     "measurement_incomplete",

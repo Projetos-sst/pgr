@@ -114,7 +114,27 @@ export function checkPgrReadiness(
           context,
           rHref,
         );
+      if (risk.ergonomicPending)
+        add(
+          "ergonomic_pending_validation",
+          "A avaliação ergonômica veio de uma cópia de GES e ainda não foi confirmada.",
+          context,
+          `/risks/${risk.id}/ergonomic-evaluations?returnTo=${docsBack}`,
+          "blocking",
+          "Confirmar avaliação",
+        );
       const assessment = risk.assessment;
+      if (!assessment && risk.pendingAssessment) {
+        add(
+          "assessment_pending_validation",
+          "A avaliação do risco veio de uma cópia de GES e ainda não foi confirmada.",
+          context,
+          `/risks/${risk.id}/assessments?returnTo=${docsBack}`,
+          "blocking",
+          "Confirmar avaliação",
+        );
+        continue;
+      }
       if (!assessment) {
         add(
           "assessment_missing",

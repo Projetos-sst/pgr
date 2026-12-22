@@ -10,6 +10,7 @@ export type GesRiskItem = {
   riskLevel: number | null;
   result: RiskClassification | null;
   coverage: RiskPlanCoverage;
+  pendingAssessment?: true;
 };
 
 export type GesRiskLink = { label: string; href: string };

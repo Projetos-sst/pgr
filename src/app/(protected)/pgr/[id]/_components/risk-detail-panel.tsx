@@ -256,6 +256,23 @@ export function RiskDetailPanel({
         />
       )}
 
+      {risk.pendingAssessment || risk.ergonomicPending ? (
+        <p className="text-xs font-semibold text-amber-800">
+          Aguardando confirmação:{" "}
+          {risk.pendingAssessment ? (
+            <Link href={`/risks/${risk.id}/assessments`} className="underline">
+              confirmar avaliação do risco
+            </Link>
+          ) : null}
+          {risk.pendingAssessment && risk.ergonomicPending ? " · " : null}
+          {risk.ergonomicPending ? (
+            <Link href={`/risks/${risk.id}/ergonomic-evaluations`} className="underline">
+              confirmar avaliação ergonômica
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
+
       <div className="flex flex-col gap-2 border-b border-black/5 pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">

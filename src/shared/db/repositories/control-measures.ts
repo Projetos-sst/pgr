@@ -72,7 +72,13 @@ async function getCurrentRiskClassificationTx(
   const [row] = await tx
     .select({ result: riskAssessments.result })
     .from(riskAssessments)
-    .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.riskId, riskId)))
+    .where(
+      and(
+        eq(riskAssessments.orgId, orgId),
+        eq(riskAssessments.riskId, riskId),
+        eq(riskAssessments.pendingValidation, false),
+      ),
+    )
     .orderBy(desc(riskAssessments.assessedAt), desc(riskAssessments.createdAt))
     .limit(1);
   return (row?.result as RiskClassification | null) ?? null;

@@ -198,11 +198,18 @@ export const riskAssessments = pgTable(
     toleranceLimitValue: numeric("tolerance_limit_value"),
     nr09Conclusion: nr09Conclusion("nr09_conclusion"),
     assessedAt: date("assessed_at").notNull().defaultNow(),
+    pendingValidation: boolean("pending_validation").notNull().default(false),
+    validatedAt: timestamp("validated_at", { withTimezone: true }),
+    validatedBy: text("validated_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("idx_risk_assessments_org_id").on(table.orgId),
+    check(
+      "risk_assessments_pending_validation_check",
+      sql`(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))`,
+    ),
     index("idx_risk_assessments_risk_id").on(table.riskId),
     check("risk_assessments_probability_check", sql`probability between 1 and 5`),
     check("risk_assessments_severity_check", sql`severity between 1 and 5`),

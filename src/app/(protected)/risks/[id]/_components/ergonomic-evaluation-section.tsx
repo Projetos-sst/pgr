@@ -7,10 +7,14 @@ import {
   ergonomicAdequacyTone,
   listErgonomicDimensions,
 } from "@/shared/domains/pgr/ergonomics";
-import { getCurrentErgonomicEvaluationAction } from "@/shared/server/actions/pgr/ergonomic-evaluations";
+import {
+  getCurrentErgonomicEvaluationAction,
+  listErgonomicEvaluationsAction,
+} from "@/shared/server/actions/pgr/ergonomic-evaluations";
 
 import { StatusBadge } from "../../../_ui/data-list";
 import { ErgonomicIcon } from "../ergonomic-evaluations/_components/ergonomic-icon";
+import { PendingValidationControl } from "../../../_ui/pending-validation-control";
 
 /**
  * Seção "Avaliação ergonômica (NR-17)" do detalhe do risco (issue #40). Mostra a
@@ -28,6 +32,10 @@ export async function ErgonomicEvaluationSection({
   const result = await getCurrentErgonomicEvaluationAction(riskId);
   const current = result.ok ? result.data : null;
   const dimensions = current ? listErgonomicDimensions(current) : [];
+  const listResult = await listErgonomicEvaluationsAction(riskId, { page: 1 });
+  const pending = listResult.ok
+    ? listResult.data.rows.find((row) => row.pendingValidation)
+    : undefined;
 
   return (
     <section className="glass-card flex flex-col gap-5 p-6 sm:p-8">
@@ -131,6 +139,17 @@ export async function ErgonomicEvaluationSection({
           {NO_ERGONOMIC_EVALUATION_LABEL} para <strong>{riskLabel}</strong>.
         </p>
       )}
+
+      {pending ? (
+        <div className="flex flex-col gap-1.5 rounded-2xl border border-dashed border-black/10 px-4 py-3">
+          <p className="text-text-subtle text-xs">
+            Há uma avaliação ergonômica vinda de cópia de GES. Ela só vale depois de
+            confirmada.
+          </p>
+          <PendingValidationControl
+        kind="ergonomic" riskId={riskId} id={pending.id} pending />
+        </div>
+      ) : null}
     </section>
   );
 }

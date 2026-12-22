@@ -3028,6 +3028,57 @@
           }
         },
         {
+          "name": "POST /risk-assessments/:id/confirm (200, confirma cópia pendente)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risk-assessments/{{riskAssessmentId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risk-assessments", "{{riskAssessmentId}}", "confirm"]
+            },
+            "description": "Grava validatedAt/validatedBy do usuário da sessão. Repetir é idempotente. Inexistente ou de outro escritório → 404."
+          }
+        },
+        {
+          "name": "POST /risk-assessments/:id/confirm (404 inexistente/cross-tenant)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risk-assessments/99999999-9999-9999-9999-999999999999/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risk-assessments", "99999999-9999-9999-9999-999999999999", "confirm"]
+            }
+          }
+        },
+        {
           "name": "GET /risk-assessments/:id",
           "request": {
             "method": "GET",
@@ -3299,6 +3350,57 @@
               "raw": "{\n  \"assessedAt\": \"2026-09-20\",\n  \"psychosocialCampaignId\": \"{{psychoCampaignId}}\"\n}"
             },
             "description": "Vínculo psicossocial é validado no servidor: campanha de outro tenant → FK_NOT_FOUND (422); de outra unidade ou ainda não encerrada → VALIDATION (422)."
+          }
+        },
+        {
+          "name": "POST /ergonomic-evaluations/:id/confirm (200, confirma cópia pendente)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/{{ergonomicEvaluationId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ergonomic-evaluations", "{{ergonomicEvaluationId}}", "confirm"]
+            },
+            "description": "Grava validatedAt/validatedBy do usuário da sessão. Repetir é idempotente. Inexistente ou de outro escritório → 404."
+          }
+        },
+        {
+          "name": "POST /ergonomic-evaluations/:id/confirm (404 inexistente/cross-tenant)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/99999999-9999-9999-9999-999999999999/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ergonomic-evaluations", "99999999-9999-9999-9999-999999999999", "confirm"]
+            }
           }
         },
         {

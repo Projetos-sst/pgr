@@ -97,6 +97,7 @@ function previewFor(companyId: string | undefined): ActionResult<GesCopyPreview>
       epiCount: 2,
       skippedEpiCount: 1,
       nr17Count: 1,
+      pendingAssessmentCount: 3,
     },
   };
 }
@@ -288,7 +289,12 @@ describe("GesCopyForm", () => {
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Os riscos chegam sem avaliação e as medidas sem responsável e prazo, para você revisar no novo local.",
+        "Os riscos chegam com a avaliação pendente de validação e as medidas sem responsável e prazo, para você revisar no novo local.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        /3 avaliações de risco vão como sugestões pendentes; as medições quantitativas não vão\./,
       ),
     ).toBeVisible();
     expect(screen.getByText(/1 EPI fica de fora/)).toBeVisible();

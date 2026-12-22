@@ -190,6 +190,9 @@ function RiskRow({ risk, backTo }: { risk: GesRiskItem; backTo: string }) {
               label={riskClassificationLabel(risk.result)}
             />
           ) : null}
+          {risk.pendingAssessment ? (
+            <StatusBadge tone="amber" label="Pendente de validação" />
+          ) : null}
           <StatusBadge
             tone={COVERAGE_TONE[risk.coverage]}
             label={planCoverageLabel(risk.coverage)}

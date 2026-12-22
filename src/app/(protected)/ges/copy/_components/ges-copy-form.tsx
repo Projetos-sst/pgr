@@ -198,8 +198,16 @@ export function GesCopyForm({
               {plural(preview.nr17Count, "avaliação NR-17", "avaliações NR-17")}.
             </p>
             <p className="text-text-muted">
-              Os riscos chegam sem avaliação e as medidas sem responsável e prazo, para
-              você revisar no novo local.
+              Os riscos chegam com a avaliação pendente de validação e as medidas sem
+              responsável e prazo, para você revisar no novo local.
+            </p>
+            <p className="text-text-muted">
+              {plural(
+                preview.pendingAssessmentCount,
+                "avaliação de risco vai como sugestão pendente",
+                "avaliações de risco vão como sugestões pendentes",
+              )}
+              ; as medições quantitativas não vão.
             </p>
             {preview.skippedEpiCount > 0 ? (
               <p className="text-amber-800">
