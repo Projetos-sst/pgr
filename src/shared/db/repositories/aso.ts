@@ -139,7 +139,7 @@ import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
 import { examinerNoteAtTx } from "./examiner-clinical-record";
-import { effectiveGesId, effectiveGesMapTx } from "./ges-lineage";
+import { currentGesResolverTx } from "./ges-lineage";
 import {
   clinicalRecordStatus,
   examinerClinicalRecordProblem,
@@ -301,8 +301,8 @@ async function examFactsTx(
     .where(and(eq(employees.orgId, ctx.tenantId), eq(employees.id, exam.employeeId)))
     .limit(1);
   if (!assigned) throw new NotFoundError();
-  const effective = await effectiveGesMapTx(tx, ctx.tenantId, assigned.companyId);
-  const employee = { ...assigned, gesId: effectiveGesId(effective, assigned.gesId) };
+  const current = await currentGesResolverTx(tx, ctx.tenantId, assigned.companyId);
+  const employee = { ...assigned, ...current(assigned.gesId, assigned.gesName) };
   const [company] = await tx
     .select({
       razaoSocial: companies.razaoSocial,

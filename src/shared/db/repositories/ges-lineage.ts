@@ -2,11 +2,7 @@ import "server-only";
 
 import { and, eq, inArray, notInArray, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
-import {
-  groupByLineage,
-  resolveEffectiveGes,
-  type GesLineageMember,
-} from "@/shared/domains/pgr/ges-lineage";
+import { groupByLineage, resolveEffectiveGes } from "@/shared/domains/pgr/ges-lineage";
 
 import type { TenantTransaction } from "../with-org";
 import { ges } from "../schema/ges";
@@ -36,23 +32,66 @@ async function issuedGesIdsTx(
   return new Set(links.filter((link) => issuedPgrs.has(link.id)).map((l) => l.gesId));
 }
 
-export async function effectiveGesMapTx(
+async function lineageMembersTx(
   tx: TenantTransaction,
   orgId: string,
   companyId?: string,
-): Promise<Map<string, string>> {
+) {
   const scope = companyId
     ? and(eq(ges.orgId, orgId), eq(ges.companyId, companyId))
     : eq(ges.orgId, orgId);
-  const members: GesLineageMember[] = await tx
-    .select({ id: ges.id, lineageId: ges.lineageId, versionNumber: ges.versionNumber })
+  const members = await tx
+    .select({
+      id: ges.id,
+      name: ges.name,
+      lineageId: ges.lineageId,
+      versionNumber: ges.versionNumber,
+    })
     .from(ges)
     .where(scope);
   const versioned = [...groupByLineage(members).values()]
     .filter((group) => group.length > 1)
     .flat()
     .map((member) => member.id);
-  return resolveEffectiveGes(members, await issuedGesIdsTx(tx, orgId, versioned));
+  const effective = resolveEffectiveGes(
+    members,
+    await issuedGesIdsTx(tx, orgId, versioned),
+  );
+  return { members, effective };
+}
+
+export async function effectiveGesMapTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId?: string,
+): Promise<Map<string, string>> {
+  return (await lineageMembersTx(tx, orgId, companyId)).effective;
+}
+
+export type CurrentGes = { gesId: string | null; gesName: string | null };
+
+export async function currentGesResolverTx(
+  tx: TenantTransaction,
+  orgId: string,
+  companyId?: string,
+): Promise<(gesId: string | null, gesName: string | null) => CurrentGes> {
+  const { members, effective } = await lineageMembersTx(tx, orgId, companyId);
+  const names = new Map(members.map((member) => [member.id, member.name]));
+  return (gesId, gesName) => {
+    if (gesId === null) return { gesId, gesName };
+    const current = effective.get(gesId) ?? gesId;
+    return { gesId: current, gesName: names.get(current) ?? gesName };
+  };
+}
+
+export async function lineageSuccessorTx(
+  tx: TenantTransaction,
+  orgId: string,
+  removed: { lineageKey: string; companyId: string },
+): Promise<string | null> {
+  const { members, effective } = await lineageMembersTx(tx, orgId, removed.companyId);
+  const member = members.find((m) => (m.lineageId ?? m.id) === removed.lineageKey);
+  return member ? (effective.get(member.id) ?? member.id) : null;
 }
 
 export function isEffectiveGes(map: ReadonlyMap<string, string>, gesId: string): boolean {

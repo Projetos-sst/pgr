@@ -110,3 +110,6 @@ export function toGesListItem(
     isPreviousVersion: row.isPreviousVersion ?? false,
   };
 }
+
+export const SCOPE_WITH_INVENTORY_MESSAGE =
+  "Há GES no inventário deste cadastro, inclusive os excluídos, que ficam guardados no histórico. Altere a situação para inativa.";

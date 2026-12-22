@@ -23,7 +23,9 @@ export function groupByLineage(
   const groups = new Map<string, GesLineageMember[]>();
   for (const member of members) {
     const key = gesLineageKey(member);
-    groups.set(key, [...(groups.get(key) ?? []), member]);
+    const group = groups.get(key);
+    if (group) group.push(member);
+    else groups.set(key, [member]);
   }
   return groups;
 }
@@ -51,4 +53,15 @@ export function alignToLineage(
     (target) => lineageKey !== null && target.lineageKey === lineageKey,
   );
   return sameLineage?.gesId ?? gesId;
+}
+
+export function lineageGesIds(
+  effective: ReadonlyMap<string, string>,
+  gesIds: readonly string[],
+): string[] {
+  const current = new Set(gesIds.map((id) => effective.get(id) ?? id));
+  const members = [...effective]
+    .filter(([, currentId]) => current.has(currentId))
+    .map(([id]) => id);
+  return [...new Set([...gesIds, ...members])];
 }

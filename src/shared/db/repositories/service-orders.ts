@@ -48,6 +48,7 @@ import {
 } from "../schema";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
+import { currentGesResolverTx } from "./ges-lineage";
 import { isServiceOrderSignedTx } from "./service-order-signature";
 
 const WRITE_EVENT = "safety.service_orders.write_rejected";
@@ -285,13 +286,19 @@ export async function buildSuggestedItems(
   employeeId: string,
 ): Promise<SuggestedItem[]> {
   return withOrg(orgId, async (tx) => {
-    const [employee] = await tx
-      .select({ id: employees.id, gesId: employees.gesId })
+    const [assigned] = await tx
+      .select({
+        id: employees.id,
+        gesId: employees.gesId,
+        companyId: employees.companyId,
+      })
       .from(employees)
       .where(and(eq(employees.orgId, orgId), eq(employees.id, employeeId)))
       .limit(1);
-    if (!employee) throw new ReferenceNotFoundError("employee");
-    if (!employee.gesId) return [];
+    if (!assigned) throw new ReferenceNotFoundError("employee");
+    if (!assigned.gesId) return [];
+    const current = await currentGesResolverTx(tx, orgId, assigned.companyId);
+    const employee = { gesId: current(assigned.gesId, null).gesId ?? assigned.gesId };
 
     const riskRows = await tx
       .select({ id: risks.id, description: risks.description })

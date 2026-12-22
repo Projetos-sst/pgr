@@ -35,7 +35,7 @@ import { actorTx } from "./clinical-records";
 import { activeHealthExam } from "./health-exams";
 import { getInternalMedicalSources } from "./medical-risk-sources";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
-import { effectiveGesId, effectiveGesMapTx } from "./ges-lineage";
+import { currentGesResolverTx } from "./ges-lineage";
 
 /**
  * Histórico de lotação e mudança de riscos (NOB-110, F6a, lacuna 5; NR-7 7.5.10). O histórico é
@@ -165,12 +165,10 @@ async function scopeTx(
         .where(and(eq(jobRoles.orgId, orgId), eq(jobRoles.id, jobRoleId)))
         .limit(1)
     : [];
-  const effective = g ? await effectiveGesMapTx(tx, orgId, g.companyId) : new Map();
-  return {
-    gesId: g ? effectiveGesId(effective, gesId) : null,
-    gesName: g?.name ?? null,
-    jobRole: j?.title ?? null,
-  };
+  const current = g
+    ? (await currentGesResolverTx(tx, orgId, g.companyId))(gesId, g.name)
+    : { gesId: null, gesName: null };
+  return { ...current, jobRole: j?.title ?? null };
 }
 
 async function compareTx(

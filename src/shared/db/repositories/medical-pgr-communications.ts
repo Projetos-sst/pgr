@@ -50,6 +50,7 @@ import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 import { actorTx } from "./clinical-records";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
+import { lineageGesIds } from "@/shared/domains/pgr/ges-lineage";
 import { effectiveGesMapTx, isEffectiveGes } from "./ges-lineage";
 
 /**
@@ -120,13 +121,10 @@ async function activeCountTx(
   );
   if (kind === "ges") {
     const effective = await effectiveGesMapTx(tx, orgId, companyId);
-    const lineage = [...effective].filter(([, current]) => current === scopeId);
     const [r] = await tx
       .select({ n: count() })
       .from(employees)
-      .where(
-        and(base, inArray(employees.gesId, [scopeId, ...lineage.map(([id]) => id)])),
-      );
+      .where(and(base, inArray(employees.gesId, lineageGesIds(effective, [scopeId]))));
     return r?.n ?? 0;
   }
   if (kind === "job_role") {

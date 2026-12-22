@@ -19,7 +19,7 @@ import { jobRoles } from "../schema/job-roles";
 import { standaloneComplementaryProcedures as standalone } from "../schema/standalone-procedures";
 import { activeHealthExam } from "./health-exams";
 import { assertCompanyModuleTx } from "./company-modules";
-import { effectiveGesId, effectiveGesMapTx } from "./ges-lineage";
+import { currentGesResolverTx } from "./ges-lineage";
 
 /**
  * Fontes do cronograma nominal do PCMSO (questionário do médico, P2): trabalhadores da empresa
@@ -75,11 +75,8 @@ export async function loadNominalScheduleSources(
         ),
       )
       .orderBy(asc(employees.fullName), asc(employees.id));
-    const effective = await effectiveGesMapTx(tx, ctx.tenantId, companyId);
-    const rows = assigned.map((row) => ({
-      ...row,
-      gesId: effectiveGesId(effective, row.gesId),
-    }));
+    const current = await currentGesResolverTx(tx, ctx.tenantId, companyId);
+    const rows = assigned.map((row) => ({ ...row, ...current(row.gesId, row.gesName) }));
     const ids = rows.map((row) => row.id);
     const exams = ids.length
       ? await tx

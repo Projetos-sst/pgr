@@ -38,7 +38,11 @@ import {
   assertGesWithoutImmunizationRecordsTx,
   gesImmunizationDependentsTx,
 } from "./immunization-guard";
-import { currentVersionsOnlyTx, gesHasSuccessor } from "./ges-lineage";
+import {
+  currentVersionsOnlyTx,
+  gesHasSuccessor,
+  lineageSuccessorTx,
+} from "./ges-lineage";
 import { classifyGesPgrsTx } from "./pgr-issued";
 
 export type ListGesParams = PageParams & {
@@ -131,7 +135,7 @@ export async function listGes(
       })
       .from(gesJobRoles)
       .innerJoin(ges, eq(ges.id, gesJobRoles.gesId))
-      .where(and(eq(gesJobRoles.orgId, orgId), where));
+      .where(and(eq(gesJobRoles.orgId, orgId), where, sql`not ${gesHasSuccessor}`));
 
     return {
       rows: rows.map((row) => toGesListItem(row, { total: row.exposed })),
@@ -237,20 +241,24 @@ const GES_IN_ISSUED_PGR_MESSAGE =
 const GES_WITH_MACHINES_MESSAGE =
   "O GES tem máquinas instaladas. Retire as máquinas antes de excluir o GES.";
 
-async function detachGesLinksTx(tx: TenantTransaction, orgId: string, id: string) {
+async function detachGesLinksTx(
+  tx: TenantTransaction,
+  orgId: string,
+  id: string,
+  successorId: string | null,
+) {
   await tx.delete(pgrGes).where(and(eq(pgrGes.orgId, orgId), eq(pgrGes.gesId, id)));
   await tx
     .update(employees)
-    .set({ gesId: null })
+    .set({ gesId: successorId })
     .where(and(eq(employees.orgId, orgId), eq(employees.gesId, id)));
   await tx
     .update(formControls)
-    .set({ gesId: null })
+    .set({ gesId: successorId })
     .where(and(eq(formControls.orgId, orgId), eq(formControls.gesId, id)));
 }
 
-export const SCOPE_WITH_INVENTORY_MESSAGE =
-  "Há GES no inventário deste cadastro, inclusive os excluídos, que ficam guardados no histórico. Altere a situação para inativa.";
+export { SCOPE_WITH_INVENTORY_MESSAGE } from "@/shared/domains/pgr/ges";
 
 function isGesForeignKeyError(value: object): boolean {
   return (
@@ -286,11 +294,15 @@ export async function deleteGes(orgId: string, id: string): Promise<boolean> {
         .limit(1);
       if (machine) throw new EntityInUseError(GES_WITH_MACHINES_MESSAGE);
       const [row] = await tx
-        .select({ deleted: sql<boolean>`public.soft_delete_ges(${orgId}, ${id}::uuid)` })
+        .select({
+          deleted: sql<boolean>`public.soft_delete_ges(${orgId}, ${id}::uuid)`,
+          lineageKey: sql<string>`coalesce(${ges.lineageId}, ${ges.id})`,
+          companyId: ges.companyId,
+        })
         .from(ges)
         .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
       if (!row?.deleted) return false;
-      await detachGesLinksTx(tx, orgId, id);
+      await detachGesLinksTx(tx, orgId, id, await lineageSuccessorTx(tx, orgId, row));
       return true;
     }),
   );

@@ -238,7 +238,17 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
   });
 
   describe("leitores com SQL próprio não trazem risco excluído", () => {
+    const OTHER_GES = "11111111-1111-1111-1111-1111111111f7";
+    const OTHER_RISK = "11111111-1111-1111-1111-1111111111f8";
+
+    async function seedLiveRisk(gesId: string) {
+      await admin`
+        insert into public.risks (id, org_id, ges_id, agent_type, description)
+        values (${OTHER_RISK}, 'org_a', ${gesId}, 'chemical', 'Vapor de solvente')`;
+    }
+
     it("fontes de risco da medicina e pendências ignoram o risco excluído", async () => {
+      await seedLiveRisk(PGR_IDS.gesA);
       expect((await deleteRiskAction(PGR_IDS.riskA)).ok).toBe(true);
 
       const sources = await getInternalMedicalSources("org_a", PGR_IDS.companyA, [
@@ -247,10 +257,17 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
       const pending = await getPendingItemGroups("org_a", "u");
 
       expect(JSON.stringify(sources)).not.toContain(PGR_IDS.riskA);
+      expect(JSON.stringify(sources)).toContain(OTHER_RISK);
       expect(JSON.stringify(pending)).not.toContain(PGR_IDS.riskA);
     });
 
     it("fontes de risco da medicina e pendências ignoram o GES excluído", async () => {
+      await admin`
+        insert into public.ges (id, org_id, company_id, work_unit_id, name)
+        values (${OTHER_GES}, 'org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA}, 'GES vizinho')`;
+      await admin`
+        insert into public.pgr_ges (org_id, pgr_id, ges_id) values ('org_a', ${PGR_IDS.pgrA}, ${OTHER_GES})`;
+      await seedLiveRisk(OTHER_GES);
       expect((await deleteGesAction(PGR_IDS.gesA)).ok).toBe(true);
 
       const sources = await getInternalMedicalSources("org_a", PGR_IDS.companyA, [
@@ -259,6 +276,7 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
       const pending = await getPendingItemGroups("org_a", "u");
 
       expect(JSON.stringify(sources)).not.toContain(PGR_IDS.riskA);
+      expect(JSON.stringify(sources)).toContain(OTHER_RISK);
       expect(JSON.stringify(pending)).not.toContain(PGR_IDS.gesA);
     });
   });

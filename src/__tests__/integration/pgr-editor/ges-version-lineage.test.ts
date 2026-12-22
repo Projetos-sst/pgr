@@ -14,7 +14,8 @@ import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import { listGes, searchGesOptions } from "@/shared/db/repositories/ges";
 import { loadNominalScheduleSources } from "@/shared/db/repositories/nominal-schedule";
 import { loadPcmsoStructureSources } from "@/shared/db/repositories/pcmso-structure";
-import { createGesVersionAction } from "@/shared/server/actions/pgr/ges";
+import { buildSuggestedItems } from "@/shared/db/repositories/service-orders";
+import { createGesVersionAction, deleteGesAction } from "@/shared/server/actions/pgr/ges";
 import { addGesToPgrAction } from "@/shared/server/actions/pgr/pgr-ges";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -138,9 +139,11 @@ const NEW_PGR = "11111111-1111-1111-1111-11111111aa01";
   });
 
   it("o GES antigo aparece como versão anterior e sai das opções para vincular a PGR", async () => {
+    const before = await listGes("org_a", {});
     const versionId = await newVersion();
 
     const list = await listGes("org_a", {});
+    expect(list.totalWorkers).toBe(before.totalWorkers);
     const old = list.rows.find((row) => row.id === PGR_IDS.gesA);
     const current = list.rows.find((row) => row.id === versionId);
     expect(old?.isPreviousVersion).toBe(true);
@@ -179,6 +182,57 @@ const NEW_PGR = "11111111-1111-1111-1111-11111111aa01";
     const [employee] = await admin<{ ges_id: string }[]>`
       select ges_id from public.employees where id = ${PGR_IDS.employeeA}`;
     expect(employee.ges_id).toBe(PGR_IDS.gesA);
+  });
+
+  async function employeeGesId() {
+    const [employee] = await admin<{ ges_id: string | null }[]>`
+      select ges_id from public.employees where id = ${PGR_IDS.employeeA}`;
+    return employee.ges_id;
+  }
+
+  it("excluir a versão anterior leva quem estava lotado nela para a versão nova", async () => {
+    const versionId = await newVersion();
+
+    const deleted = await deleteGesAction(PGR_IDS.gesA);
+
+    expect(deleted.ok).toBe(true);
+    expect(await employeeGesId()).toBe(versionId);
+  });
+
+  it("excluir a versão nova devolve à anterior quem foi lotado na nova", async () => {
+    const versionId = await newVersion();
+    await admin`update public.employees set ges_id = ${versionId} where id = ${PGR_IDS.employeeA}`;
+
+    const deleted = await deleteGesAction(versionId);
+
+    expect(deleted.ok).toBe(true);
+    expect(await employeeGesId()).toBe(PGR_IDS.gesA);
+  });
+
+  it("versão nova emitida com outro nome: o cronograma mostra o nome do GES vigente", async () => {
+    await publishOriginalPgr();
+    const versionId = await newVersion();
+    await admin`update public.ges set name = 'Nome da versão nova' where id = ${versionId}`;
+    await issueWithNewVersion(versionId);
+
+    const schedule = await loadNominalScheduleSources(owner, PGR_IDS.companyA);
+    const employee = schedule.employees.find((e) => e.id === PGR_IDS.employeeA);
+
+    expect(employee).toMatchObject({ gesId: versionId, gesName: "Nome da versão nova" });
+  });
+
+  it("ordem de serviço sugere os riscos do GES vigente para quem ficou na versão anterior", async () => {
+    await publishOriginalPgr();
+    const versionId = await newVersion();
+    await issueWithNewVersion(versionId);
+    const current = await admin<{ id: string }[]>`
+      select id from public.risks where ges_id = ${versionId} and deleted_at is null`;
+
+    const items = await buildSuggestedItems("org_a", PGR_IDS.employeeA);
+    const riskIds = items.filter((i) => i.sourceType === "risk").map((i) => i.sourceId);
+
+    expect(current.length).toBeGreaterThan(0);
+    expect(riskIds.sort()).toEqual(current.map((r) => r.id).sort());
   });
 
   it("excluir a versão nova devolve ao antigo a condição de vigente e permite outra versão", async () => {
