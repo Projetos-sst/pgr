@@ -1,11 +1,12 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
-import type {
-  RiskAssessmentListItem,
-  RiskAssessmentWriteValues,
-  RiskClassification,
+import {
+  deriveAssessmentResult,
+  type RiskAssessmentListItem,
+  type RiskAssessmentWriteValues,
+  type RiskClassification,
 } from "@/shared/domains/pgr/risk-assessment";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
@@ -17,6 +18,7 @@ import { ValidationError } from "@/shared/errors/validation-error";
 
 import { riskAssessments, risks, type RiskAssessment } from "../schema/risks";
 import { auditedTenantWrite } from "./audited-write";
+import { getRiskMethodologyView } from "./risk-methodology";
 
 export type ListRiskAssessmentsParams = PageParams;
 
@@ -173,6 +175,30 @@ export async function getCurrentRiskAssessment(
   });
 }
 
+export async function getPendingOnlyAssessmentRiskIdsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  riskIds: string[],
+): Promise<Set<string>> {
+  if (riskIds.length === 0) return new Set();
+  const rows = await tx
+    .select({
+      riskId: riskAssessments.riskId,
+      pending: sql<number>`count(*) filter (where ${riskAssessments.pendingValidation})::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(riskAssessments)
+    .where(
+      and(eq(riskAssessments.orgId, orgId), inArray(riskAssessments.riskId, riskIds)),
+    )
+    .groupBy(riskAssessments.riskId);
+  return new Set(
+    rows
+      .filter((row) => row.pending > 0 && row.pending === row.total)
+      .map((row) => row.riskId),
+  );
+}
+
 export async function confirmRiskAssessment(
   orgId: string,
   id: string,
@@ -180,9 +206,17 @@ export async function confirmRiskAssessment(
 ): Promise<RiskAssessment | null> {
   return auditedTenantWrite(orgId, "risk_assessments.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(riskAssessments)
+        .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.id, id)))
+        .limit(1);
+      if (!current?.pendingValidation) return current ?? null;
+      const { classificationBands } = await getRiskMethodologyView(orgId, tx);
       const [updated] = await tx
         .update(riskAssessments)
         .set({
+          ...deriveAssessmentResult(current, classificationBands),
           pendingValidation: false,
           validatedAt: new Date(),
           validatedBy: actorUserId,
@@ -196,13 +230,7 @@ export async function confirmRiskAssessment(
           ),
         )
         .returning();
-      if (updated) return updated;
-      const [current] = await tx
-        .select()
-        .from(riskAssessments)
-        .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.id, id)))
-        .limit(1);
-      return current ?? null;
+      return updated ?? current;
     }),
   );
 }

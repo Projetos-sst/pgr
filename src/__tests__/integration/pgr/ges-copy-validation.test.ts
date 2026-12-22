@@ -14,7 +14,11 @@ import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import { POST as CONFIRM_ERGONOMIC } from "@/app/api/v1/ergonomic-evaluations/[id]/confirm/route";
 import { POST as CONFIRM_ASSESSMENT } from "@/app/api/v1/risk-assessments/[id]/confirm/route";
 import { PUT as PUT_ASSESSMENT } from "@/app/api/v1/risk-assessments/[id]/route";
+import { createControlMeasure } from "@/shared/db/repositories/control-measures";
+import { getGesCopyPreview } from "@/shared/db/repositories/ges-copy";
+import { listGesRisks } from "@/shared/db/repositories/ges-risks";
 import { getPgrConsolidated } from "@/shared/db/repositories/pgr-consolidated";
+import type { ControlMeasureWriteValues } from "@/shared/domains/pgr/control-measure";
 import {
   getMedicalRiskInventoryAction,
   registerMedicalRiskSourceAction,
@@ -126,7 +130,7 @@ type Row = Record<string, unknown>;
       );
     }
 
-    it("leva a avaliação mais recente como sugestão pendente, sem medição nem conclusão", async () => {
+    it("leva a avaliação mais recente pendente de validação, sem medição nem conclusão", async () => {
       const gesId = await copyIntoPgrA();
       const rows = await copiedAssessments(gesId);
       expect(rows).toHaveLength(2);
@@ -258,6 +262,7 @@ type Row = Record<string, unknown>;
         severity: 4,
         riskLevel: 16,
       });
+      expect(risk?.assessment?.result).not.toBeNull();
       expect(risk).not.toHaveProperty("pendingAssessment");
     });
 
@@ -287,8 +292,14 @@ type Row = Record<string, unknown>;
         expect(confirmed.status).toBe(200);
       }
       const readiness = await getPgrReadiness("org_a", I.pgrA);
+      const copiedRiskIds = new Set(assessments.map((row) => String(row.risk_id)));
       expect(
-        readiness.issues.filter((issue) => issue.code.endsWith("_pending_validation")),
+        readiness.issues.filter(
+          (issue) =>
+            issue.code.endsWith("_pending_validation") ||
+            (issue.code === "classification_changed" &&
+              [...copiedRiskIds].some((id) => issue.href.includes(id))),
+        ),
       ).toEqual([]);
     });
 
@@ -308,6 +319,66 @@ type Row = Record<string, unknown>;
         `select validated_by from public.risk_assessments where id = '${I.riskAssessmentB}'`,
       );
       expect(row.validated_by).toBeNull();
+    });
+
+    it("a lista de riscos do GES marca a pendente e desmarca depois de confirmar", async () => {
+      const gesId = await copyIntoPgrA();
+      const before = await listGesRisks("org_a", gesId);
+      expect(before.rows.length).toBeGreaterThan(0);
+      expect(before.rows.every((row) => row.pendingAssessment === true)).toBe(true);
+      expect(before.rows.every((row) => row.result === null)).toBe(true);
+
+      for (const row of await copiedAssessments(gesId)) {
+        await confirmRiskAssessmentAction(String(row.risk_id), String(row.id));
+      }
+      const after = await listGesRisks("org_a", gesId);
+      expect(after.rows.some((row) => row.pendingAssessment)).toBe(false);
+      expect(after.rows.every((row) => row.result !== null)).toBe(true);
+    });
+
+    it("o prazo da medida ignora a classificação pendente e passa a exigir depois de confirmar", async () => {
+      const gesId = await copyIntoPgrA();
+      const [noise] = (await copiedAssessments(gesId)).filter(
+        (row) => row.risk_description === "Ruído contínuo",
+      );
+      const values: ControlMeasureWriteValues = {
+        controlLevel: "ppe",
+        applicable: true,
+        actionWhat: "Protetor auricular",
+      };
+      await expect(
+        createControlMeasure("org_a", String(noise.risk_id), values),
+      ).resolves.toMatchObject({ applicable: true });
+
+      await confirmRiskAssessmentAction(String(noise.risk_id), String(noise.id));
+      await expect(
+        createControlMeasure("org_a", String(noise.risk_id), values),
+      ).rejects.toThrow(/exige responsável e prazo/);
+    });
+
+    it("ergonômica confirmada antiga mais uma pendente nova não bloqueia a Conferência", async () => {
+      await admin.unsafe(`
+      insert into public.ergonomic_evaluations
+        (org_id, risk_id, posture, method, assessed_at, pending_validation)
+      values ('org_a','${X.riskErgo}','adequate','RULA','2025-03-01', true);
+    `);
+      const consolidated = await getPgrConsolidated("org_a", I.pgrA);
+      const risk = consolidated?.ges
+        .flatMap((group) => group.risks)
+        .find((item) => item.id === X.riskErgo);
+      expect(risk).toBeDefined();
+      expect(risk).not.toHaveProperty("ergonomicPending");
+    });
+
+    it("a prévia não conta risco excluído do GES de origem", async () => {
+      const before = await getGesCopyPreview("org_a", I.gesA);
+      await admin.unsafe(
+        `update public.risks set deleted_at = now() where id = '${X.riskErgo}'`,
+      );
+      const after = await getGesCopyPreview("org_a", I.gesA);
+      expect(after.riskCount).toBe(before.riskCount - 1);
+      expect(after.pendingAssessmentCount).toBe(before.pendingAssessmentCount - 1);
+      expect(after.nr17Count).toBe(before.nr17Count - 1);
     });
 
     it("editar a avaliação pendente (ação e PUT) não confirma", async () => {

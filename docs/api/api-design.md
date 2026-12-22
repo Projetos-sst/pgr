@@ -1009,7 +1009,7 @@ responsável/data/campanha da NR-17, máquinas, documentos, vínculos com PGR e 
 
 - **Avaliação de risco**: a cópia leva a avaliação **mais recente** de cada risco (`assessed_at`, depois
   `created_at`, `id`) só com critério, severidade, probabilidade, nível de risco e incerteza. Medição,
-  limite, conclusão NR-09 e resultado ficam nulos. A cópia nasce **pendente de validação**
+  limite, conclusão NR-09 e classificação ficam nulos. A cópia nasce **pendente de validação**
   (`pending_validation = true`); enquanto não for confirmada, ela não conta como avaliação vigente.
 - **Avaliação ergonômica**: a cópia leva a avaliação ergonômica como **pendente de validação**, com os
   mesmos campos da origem.
@@ -2945,7 +2945,8 @@ anterior à migration `0131` é confirmado (`pending_validation = false`).
   gravam `pendingValidation`, `validatedAt` nem `validatedBy`.
 - **Confirmar**: `POST /api/v1/risk-assessments/{id}/confirm` (`200`, devolve o registro) ·
   Server Action `confirmRiskAssessmentAction(riskId, id)`. Grava `validatedAt` e `validatedBy` com o
-  usuário da sessão (no bypass de dev, `x-dev-user`); nunca vem do corpo. Repetir é idempotente (devolve o
+  usuário da sessão (no bypass de dev, `x-dev-user`); nunca vem do corpo. Recalcula `riskLevel` e
+  `result` com a metodologia atual do escritório, como na criação. Repetir é idempotente (devolve o
   registro sem alterar). Inexistente ou de outro escritório → `404 NOT_FOUND`.
 
 ### Bloco NR-09 (issue #39, migration `0049_nr09_evaluation`)

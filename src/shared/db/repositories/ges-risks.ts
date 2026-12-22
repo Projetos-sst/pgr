@@ -15,6 +15,7 @@ import { withOrg } from "../with-org";
 import { ges } from "../schema/ges";
 import { controlMeasures, riskAssessments, risks } from "../schema/risks";
 import { assertCompanyModuleTx } from "./company-modules";
+import { getPendingOnlyAssessmentRiskIdsTx } from "./risk-assessments";
 
 type GesRiskPage = { limit: number; offset: number } | null;
 
@@ -93,19 +94,7 @@ async function readGesRisks(
         desc(riskAssessments.createdAt),
       );
     const assessmentByRisk = new Map(assessments.map((row) => [row.riskId, row]));
-    const pendingRows = await tx
-      .selectDistinct({ riskId: riskAssessments.riskId })
-      .from(riskAssessments)
-      .where(
-        and(
-          eq(riskAssessments.orgId, orgId),
-          inArray(riskAssessments.riskId, riskIds),
-          eq(riskAssessments.pendingValidation, true),
-        ),
-      );
-    const pendingRiskIds = new Set(
-      pendingRows.map((row) => row.riskId).filter((id) => !assessmentByRisk.has(id)),
-    );
+    const pendingRiskIds = await getPendingOnlyAssessmentRiskIdsTx(tx, orgId, riskIds);
 
     const measureRows = await tx
       .select({

@@ -32,11 +32,12 @@ import {
   getPendingOnlyErgonomicRiskIdsTx,
   getPsychosocialAggregatesTx,
 } from "./ergonomic-evaluations";
+import { getPendingOnlyAssessmentRiskIdsTx } from "./risk-assessments";
 import { pgr, pgrGes } from "../schema/pgr";
 import { companies } from "../schema/companies";
 import { workUnits } from "../schema/work-units";
 import { ges } from "../schema/ges";
-import { risks, controlMeasures, riskAssessments } from "../schema/risks";
+import { risks, controlMeasures } from "../schema/risks";
 import { CONTROL_MEASURE_ORDER } from "./control-measure-order";
 import { epiRisk, epiCatalog } from "../schema/epis";
 import { documents } from "../schema/documents";
@@ -269,22 +270,11 @@ export async function getPgrConsolidated(
       }
     }
 
-    const pendingAssessmentRisks = new Set<string>();
-    if (riskIds.length > 0) {
-      const pendingRows = await tx
-        .selectDistinct({ riskId: riskAssessments.riskId })
-        .from(riskAssessments)
-        .where(
-          and(
-            eq(riskAssessments.orgId, orgId),
-            inArray(riskAssessments.riskId, riskIds),
-            eq(riskAssessments.pendingValidation, true),
-          ),
-        );
-      for (const row of pendingRows) {
-        if (!assessmentByRisk.has(row.riskId)) pendingAssessmentRisks.add(row.riskId);
-      }
-    }
+    const pendingAssessmentRisks = await getPendingOnlyAssessmentRiskIdsTx(
+      tx,
+      orgId,
+      riskIds,
+    );
 
     // 5) Medidas por risco (um inArray) — 5W2H completo + estado derivado.
     const measuresByRisk = new Map<string, ConsolidatedMeasure[]>();

@@ -106,23 +106,43 @@ export async function getGesCopyPreview(
     const [riskRow] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(risks)
-      .where(and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId), isNull(risks.deletedAt)),
+      );
     const [measureRow] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(controlMeasures)
       .innerJoin(risks, eq(risks.id, controlMeasures.riskId))
-      .where(and(eq(controlMeasures.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(
+          eq(controlMeasures.orgId, orgId),
+          eq(risks.gesId, sourceId),
+          isNull(risks.deletedAt),
+        ),
+      );
     const [nr17Row] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(ergonomicEvaluations)
       .innerJoin(risks, eq(risks.id, ergonomicEvaluations.riskId))
-      .where(and(eq(ergonomicEvaluations.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(
+          eq(ergonomicEvaluations.orgId, orgId),
+          eq(risks.gesId, sourceId),
+          isNull(risks.deletedAt),
+        ),
+      );
 
     const [assessmentRow] = await tx
       .select({ total: sql<number>`count(distinct ${riskAssessments.riskId})::int` })
       .from(riskAssessments)
       .innerJoin(risks, eq(risks.id, riskAssessments.riskId))
-      .where(and(eq(riskAssessments.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(
+          eq(riskAssessments.orgId, orgId),
+          eq(risks.gesId, sourceId),
+          isNull(risks.deletedAt),
+        ),
+      );
 
     const targetCompanyId = destinationCompanyId ?? source.companyId;
     const [epiRow] = await tx

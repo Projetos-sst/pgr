@@ -117,21 +117,21 @@ export function checkPgrReadiness(
       if (risk.ergonomicPending)
         add(
           "ergonomic_pending_validation",
-          "A avaliação ergonômica veio de uma cópia de GES e ainda não foi confirmada.",
+          "A avaliação ergonômica (NR-17) foi copiada de outro GES. Confira e confirme para ela contar no PGR.",
           context,
           `/risks/${risk.id}/ergonomic-evaluations?returnTo=${docsBack}`,
           "blocking",
-          "Confirmar avaliação",
+          "Revisar e confirmar avaliação NR-17",
         );
       const assessment = risk.assessment;
-      if (!assessment && risk.pendingAssessment) {
+      if (risk.pendingAssessment) {
         add(
           "assessment_pending_validation",
-          "A avaliação do risco veio de uma cópia de GES e ainda não foi confirmada.",
+          "A avaliação do risco foi copiada de outro GES. Confira os valores e confirme para ela contar no PGR.",
           context,
           `/risks/${risk.id}/assessments?returnTo=${docsBack}`,
           "blocking",
-          "Confirmar avaliação",
+          "Revisar e confirmar avaliação",
         );
         continue;
       }
