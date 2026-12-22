@@ -147,7 +147,11 @@ export async function ErgonomicEvaluationSection({
             confirmada.
           </p>
           <PendingValidationControl
-        kind="ergonomic" riskId={riskId} id={pending.id} pending />
+            kind="ergonomic"
+            riskId={riskId}
+            id={pending.id}
+            pending
+          />
         </div>
       ) : null}
     </section>

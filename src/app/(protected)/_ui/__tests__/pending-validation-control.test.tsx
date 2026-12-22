@@ -12,12 +12,17 @@ jest.mock("@/shared/server/actions/pgr/ergonomic-evaluations", () => ({
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import type { ErgonomicEvaluation } from "@/shared/db/schema/ergonomics";
-import type { RiskAssessment } from "@/shared/db/schema/risks";
 import { confirmErgonomicEvaluationAction } from "@/shared/server/actions/pgr/ergonomic-evaluations";
 import { confirmRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 
 import { PendingValidationControl } from "../pending-validation-control";
+
+type Confirmed<Action extends (...args: never[]) => Promise<unknown>> = Extract<
+  Awaited<ReturnType<Action>>,
+  { ok: true }
+>["data"];
+type RiskAssessment = Confirmed<typeof confirmRiskAssessmentAction>;
+type ErgonomicEvaluation = Confirmed<typeof confirmErgonomicEvaluationAction>;
 
 const RISK_ID = "11111111-1111-4111-8111-111111111111";
 const ID = "22222222-2222-4222-8222-222222222222";
@@ -86,14 +91,21 @@ describe("PendingValidationControl", () => {
   });
 
   it("mostra o selo e o botão enquanto está pendente", () => {
-    render(<PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />);
+    render(
+      <PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />,
+    );
     expect(screen.getByText("Pendente de validação")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Confirmar avaliação" })).toBeEnabled();
   });
 
   it("some com o selo e o botão depois de confirmada", () => {
     render(
-      <PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending={false} />,
+      <PendingValidationControl
+        kind="assessment"
+        riskId={RISK_ID}
+        id={ID}
+        pending={false}
+      />,
     );
     expect(screen.queryByText("Pendente de validação")).not.toBeInTheDocument();
     expect(
@@ -103,16 +115,22 @@ describe("PendingValidationControl", () => {
 
   it("confirma a avaliação de risco pela ação e atualiza a página", async () => {
     mockedConfirmAssessment.mockResolvedValue({ ok: true, data: confirmedAssessment });
-    render(<PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />);
+    render(
+      <PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Confirmar avaliação" }));
-    await waitFor(() => expect(mockedConfirmAssessment).toHaveBeenCalledWith(RISK_ID, ID));
+    await waitFor(() =>
+      expect(mockedConfirmAssessment).toHaveBeenCalledWith(RISK_ID, ID),
+    );
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
     expect(mockedConfirmErgonomic).not.toHaveBeenCalled();
   });
 
   it("confirma a avaliação ergonômica pela ação dela", async () => {
     mockedConfirmErgonomic.mockResolvedValue({ ok: true, data: confirmedEvaluation });
-    render(<PendingValidationControl kind="ergonomic" riskId={RISK_ID} id={ID} pending />);
+    render(
+      <PendingValidationControl kind="ergonomic" riskId={RISK_ID} id={ID} pending />,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Confirmar avaliação" }));
     await waitFor(() => expect(mockedConfirmErgonomic).toHaveBeenCalledWith(RISK_ID, ID));
     expect(mockedConfirmAssessment).not.toHaveBeenCalled();
@@ -123,9 +141,13 @@ describe("PendingValidationControl", () => {
       ok: false,
       error: { code: "NOT_FOUND", message: "Avaliação não encontrada." },
     });
-    render(<PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />);
+    render(
+      <PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />,
+    );
     await userEvent.click(screen.getByRole("button", { name: "Confirmar avaliação" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Avaliação não encontrada.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Avaliação não encontrada.",
+    );
     expect(screen.getByRole("button", { name: "Confirmar avaliação" })).toBeEnabled();
   });
 });

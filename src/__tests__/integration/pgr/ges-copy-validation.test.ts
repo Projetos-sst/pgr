@@ -66,27 +66,29 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
 
 type Row = Record<string, unknown>;
 
-(enabled ? describe : describe.skip)("GES copiado: avaliação pendente de validação", () => {
-  let admin: ReturnType<typeof postgres>;
+(enabled ? describe : describe.skip)(
+  "GES copiado: avaliação pendente de validação",
+  () => {
+    let admin: ReturnType<typeof postgres>;
 
-  beforeAll(async () => {
-    admin = adminClient();
-    await admin`set client_min_messages=warning`;
-    await applyMigrations(admin);
-  });
+    beforeAll(async () => {
+      admin = adminClient();
+      await admin`set client_min_messages=warning`;
+      await applyMigrations(admin);
+    });
 
-  afterAll(async () => {
-    delete process.env.DEV_API_AUTH_BYPASS;
-    await admin.end({ timeout: 5 });
-  });
+    afterAll(async () => {
+      delete process.env.DEV_API_AUTH_BYPASS;
+      await admin.end({ timeout: 5 });
+    });
 
-  beforeEach(async () => {
-    await seedPgrBase(admin);
-    process.env.APP_ENV = "local";
-    process.env.DEV_API_AUTH_BYPASS = "true";
-    mockedGate.mockReset();
-    asStaff("org_a");
-    await admin.unsafe(`
+    beforeEach(async () => {
+      await seedPgrBase(admin);
+      process.env.APP_ENV = "local";
+      process.env.DEV_API_AUTH_BYPASS = "true";
+      mockedGate.mockReset();
+      asStaff("org_a");
+      await admin.unsafe(`
       insert into public.risk_assessments
         (id, org_id, risk_id, criterion, probability, severity, risk_level, assessed_at,
          evaluation_method, measured_value, measured_unit, tolerance_limit_value,
@@ -102,262 +104,292 @@ type Row = Record<string, unknown>;
         (org_id, risk_id, criterion, probability, severity, risk_level, assessed_at, result)
       values ('org_a','${X.riskErgo}','qualitative',2,2,4,'2025-01-01','low');
     `);
-  });
-
-  async function copyIntoPgrA(): Promise<string> {
-    const res = await copyGesAction(I.gesA, {
-      companyId: I.companyA,
-      workUnitId: I.workUnitA,
-      name: "GES copiado",
-      jobRoles: [{ jobRoleId: I.jobRoleA, workerCount: 2 }],
-      pgrId: I.pgrA,
     });
-    expect(res.ok).toBe(true);
-    return res.ok ? res.data.id : "";
-  }
 
-  async function copiedAssessments(gesId: string): Promise<Row[]> {
-    return admin.unsafe<Row[]>(
-      `select ra.*, r.description as risk_description, r.id as copied_risk_id
+    async function copyIntoPgrA(): Promise<string> {
+      const res = await copyGesAction(I.gesA, {
+        companyId: I.companyA,
+        workUnitId: I.workUnitA,
+        name: "GES copiado",
+        jobRoles: [{ jobRoleId: I.jobRoleA, workerCount: 2 }],
+        pgrId: I.pgrA,
+      });
+      expect(res.ok).toBe(true);
+      return res.ok ? res.data.id : "";
+    }
+
+    async function copiedAssessments(gesId: string): Promise<Row[]> {
+      return admin.unsafe<Row[]>(
+        `select ra.*, r.description as risk_description, r.id as copied_risk_id
          from public.risk_assessments ra join public.risks r on r.id = ra.risk_id
         where r.ges_id = '${gesId}' order by r.description`,
-    );
-  }
-
-  it("leva a avaliação mais recente como sugestão pendente, sem medição nem conclusão", async () => {
-    const gesId = await copyIntoPgrA();
-    const rows = await copiedAssessments(gesId);
-    expect(rows).toHaveLength(2);
-    const noise = rows.find((row) => row.risk_description === "Ruído contínuo");
-    expect(noise).toMatchObject({
-      criterion: "quantitative",
-      probability: 4,
-      severity: 4,
-      risk_level: 16,
-      pending_validation: true,
-      validated_at: null,
-      validated_by: null,
-      measured_value: null,
-      measured_unit: null,
-      tolerance_limit_value: null,
-      tolerance_limit: null,
-      evaluation_method: null,
-      nr09_conclusion: null,
-      result: null,
-    });
-    const nr17 = await admin.unsafe<Row[]>(
-      `select e.pending_validation from public.ergonomic_evaluations e
-         join public.risks r on r.id = e.risk_id where r.ges_id = '${gesId}'`,
-    );
-    expect(nr17).toEqual([{ pending_validation: true }]);
-  });
-
-  it("pendente não conta como avaliada no consolidado e a Conferência bloqueia com link para confirmar", async () => {
-    const gesId = await copyIntoPgrA();
-    const consolidated = await getPgrConsolidated("org_a", I.pgrA);
-    const copiedGroup = consolidated?.ges.find((group) => group.id === gesId);
-    expect(copiedGroup?.risks).toHaveLength(2);
-    for (const risk of copiedGroup?.risks ?? []) {
-      expect(risk.assessment).toBeNull();
-      expect(risk.pendingAssessment).toBe(true);
-    }
-    const ergo = copiedGroup?.risks.find((risk) => risk.description === "Postura inadequada");
-    expect(ergo?.ergonomic).toBeNull();
-    expect(ergo?.ergonomicPending).toBe(true);
-
-    const original = consolidated?.ges.find((group) => group.id === I.gesA);
-    for (const risk of original?.risks ?? []) {
-      expect(risk).not.toHaveProperty("pendingAssessment");
-      expect(risk).not.toHaveProperty("ergonomicPending");
-    }
-
-    const readiness = await getPgrReadiness("org_a", I.pgrA);
-    const back = encodeURIComponent(`/pgr/${I.pgrA}?tab=documents`);
-    const pending = readiness.issues.filter((issue) =>
-      ["assessment_pending_validation", "ergonomic_pending_validation"].includes(issue.code),
-    );
-    const ergoRiskId = String(ergo?.id);
-    const noiseRiskId = String(
-      copiedGroup?.risks.find((risk) => risk.description === "Ruído contínuo")?.id,
-    );
-    expect(pending.map((issue) => [issue.code, issue.href, issue.severity])).toEqual(
-      expect.arrayContaining([
-        [
-          "assessment_pending_validation",
-          `/risks/${noiseRiskId}/assessments?returnTo=${back}`,
-          "blocking",
-        ],
-        [
-          "assessment_pending_validation",
-          `/risks/${ergoRiskId}/assessments?returnTo=${back}`,
-          "blocking",
-        ],
-        [
-          "ergonomic_pending_validation",
-          `/risks/${ergoRiskId}/ergonomic-evaluations?returnTo=${back}`,
-          "blocking",
-        ],
-      ]),
-    );
-    expect(pending).toHaveLength(3);
-    expect(readiness.ready).toBe(false);
-    expect(
-      readiness.issues.some(
-        (issue) => issue.code === "assessment_missing" && issue.href.includes(noiseRiskId),
-      ),
-    ).toBe(false);
-  });
-
-  it("confirmar pela Server Action grava quem e quando, é idempotente e tira a pendência", async () => {
-    const gesId = await copyIntoPgrA();
-    const [noise] = (await copiedAssessments(gesId)).filter(
-      (row) => row.risk_description === "Ruído contínuo",
-    );
-    const first = await confirmRiskAssessmentAction(String(noise.risk_id), String(noise.id));
-    expect(first.ok).toBe(true);
-    if (!first.ok) return;
-    expect(first.data).toMatchObject({ pendingValidation: false, validatedBy: "conferente" });
-    expect(first.data.validatedAt).toBeInstanceOf(Date);
-
-    mockedGate.mockResolvedValue({
-      userId: "outra-pessoa",
-      tenantId: "org_a",
-      plan: "pro",
-      role: "owner",
-    });
-    const second = await confirmRiskAssessmentAction(String(noise.risk_id), String(noise.id));
-    expect(second.ok).toBe(true);
-    if (!second.ok) return;
-    expect(second.data.validatedBy).toBe("conferente");
-    expect(second.data.validatedAt?.toISOString()).toBe(first.data.validatedAt?.toISOString());
-
-    const consolidated = await getPgrConsolidated("org_a", I.pgrA);
-    const risk = consolidated?.ges
-      .find((group) => group.id === gesId)
-      ?.risks.find((item) => item.id === noise.risk_id);
-    expect(risk?.assessment).toMatchObject({ probability: 4, severity: 4, riskLevel: 16 });
-    expect(risk).not.toHaveProperty("pendingAssessment");
-  });
-
-  it("confirmar pela REST grava o usuário da requisição e a ergonômica deixa de bloquear", async () => {
-    const gesId = await copyIntoPgrA();
-    const [evaluation] = await admin.unsafe<Row[]>(
-      `select e.id from public.ergonomic_evaluations e
-         join public.risks r on r.id = e.risk_id where r.ges_id = '${gesId}'`,
-    );
-    const res = await CONFIRM_ERGONOMIC(
-      rest("POST", `ergonomic-evaluations/${evaluation.id}/confirm`),
-      params(String(evaluation.id)),
-    );
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toMatchObject({ pendingValidation: false, validatedBy: "revisor-api" });
-
-    const assessments = await copiedAssessments(gesId);
-    for (const row of assessments) {
-      const confirmed = await CONFIRM_ASSESSMENT(
-        rest("POST", `risk-assessments/${row.id}/confirm`),
-        params(String(row.id)),
       );
-      expect(confirmed.status).toBe(200);
     }
-    const readiness = await getPgrReadiness("org_a", I.pgrA);
-    expect(
-      readiness.issues.filter((issue) => issue.code.endsWith("_pending_validation")),
-    ).toEqual([]);
-  });
 
-  it("outro escritório recebe 404 na ação e na REST, sem alterar nada", async () => {
-    const action = await confirmRiskAssessmentAction(I.riskB, I.riskAssessmentB);
-    expect(action.ok).toBe(false);
-    if (!action.ok) expect(action.error.code).toBe("NOT_FOUND");
-    const ergo = await confirmErgonomicEvaluationAction(I.riskB, I.riskAssessmentB);
-    expect(ergo.ok).toBe(false);
-    if (!ergo.ok) expect(ergo.error.code).toBe("NOT_FOUND");
-    const res = await CONFIRM_ASSESSMENT(
-      rest("POST", `risk-assessments/${I.riskAssessmentB}/confirm`),
-      params(I.riskAssessmentB),
-    );
-    expect(res.status).toBe(404);
-    const [row] = await admin.unsafe<Row[]>(
-      `select validated_by from public.risk_assessments where id = '${I.riskAssessmentB}'`,
-    );
-    expect(row.validated_by).toBeNull();
-  });
-
-  it("editar a avaliação pendente (ação e PUT) não confirma", async () => {
-    const gesId = await copyIntoPgrA();
-    const [noise] = (await copiedAssessments(gesId)).filter(
-      (row) => row.risk_description === "Ruído contínuo",
-    );
-    const values = {
-      criterion: "qualitative",
-      probability: 3,
-      severity: 3,
-      uncertaintyDegree: 0,
-      assessedAt: "2026-01-10",
-    } as const;
-    const updated = await updateRiskAssessmentAction(
-      String(noise.risk_id),
-      String(noise.id),
-      values,
-    );
-    expect(updated.ok).toBe(true);
-    const put = await PUT_ASSESSMENT(
-      rest("PUT", `risk-assessments/${noise.id}`, {
-        ...values,
-        pendingValidation: false,
-        validatedBy: "invasor",
-      }),
-      params(String(noise.id)),
-    );
-    expect(put.status).toBe(200);
-    const [row] = await admin.unsafe<Row[]>(
-      `select pending_validation, validated_by, probability from public.risk_assessments where id = '${noise.id}'`,
-    );
-    expect(row).toEqual({ pending_validation: true, validated_by: null, probability: 3 });
-  });
-
-  it("nova versão do GES mantém o estado de validação da origem", async () => {
-    const copiedId = await copyIntoPgrA();
-    const version = await createGesVersionAction(copiedId);
-    expect(version.ok).toBe(true);
-    if (!version.ok) return;
-    const pendingInVersion = await copiedAssessments(version.data.id);
-    expect(pendingInVersion.map((row) => row.pending_validation)).toEqual([true, true]);
-
-    const original = await createGesVersionAction(I.gesA);
-    expect(original.ok).toBe(true);
-    if (!original.ok) return;
-    const confirmedInVersion = await copiedAssessments(original.data.id);
-    expect(confirmedInVersion.length).toBeGreaterThan(0);
-    expect(confirmedInVersion.every((row) => row.pending_validation === false)).toBe(true);
-  });
-
-  it("avaliação pendente não muda a fonte da Medicina nem o seu hash", async () => {
-    await admin`delete from risks where id = ${X.riskErgo}`;
-    await admin`delete from risk_assessments where id = ${X.newerQuantitative}`;
-    const created = await registerMedicalRiskSourceAction(I.companyA, {
-      kind: "internal",
-      pgrId: I.pgrA,
+    it("leva a avaliação mais recente como sugestão pendente, sem medição nem conclusão", async () => {
+      const gesId = await copyIntoPgrA();
+      const rows = await copiedAssessments(gesId);
+      expect(rows).toHaveLength(2);
+      const noise = rows.find((row) => row.risk_description === "Ruído contínuo");
+      expect(noise).toMatchObject({
+        criterion: "quantitative",
+        probability: 4,
+        severity: 4,
+        risk_level: 16,
+        pending_validation: true,
+        validated_at: null,
+        validated_by: null,
+        measured_value: null,
+        measured_unit: null,
+        tolerance_limit_value: null,
+        tolerance_limit: null,
+        evaluation_method: null,
+        nr09_conclusion: null,
+        result: null,
+      });
+      const nr17 = await admin.unsafe<Row[]>(
+        `select e.pending_validation from public.ergonomic_evaluations e
+         join public.risks r on r.id = e.risk_id where r.ges_id = '${gesId}'`,
+      );
+      expect(nr17).toEqual([{ pending_validation: true }]);
     });
-    expect(created.ok).toBe(true);
-    const digestBefore = await admin<{ d: string }[]>`
+
+    it("pendente não conta como avaliada no consolidado e a Conferência bloqueia com link para confirmar", async () => {
+      const gesId = await copyIntoPgrA();
+      const consolidated = await getPgrConsolidated("org_a", I.pgrA);
+      const copiedGroup = consolidated?.ges.find((group) => group.id === gesId);
+      expect(copiedGroup?.risks).toHaveLength(2);
+      for (const risk of copiedGroup?.risks ?? []) {
+        expect(risk.assessment).toBeNull();
+        expect(risk.pendingAssessment).toBe(true);
+      }
+      const ergo = copiedGroup?.risks.find(
+        (risk) => risk.description === "Postura inadequada",
+      );
+      expect(ergo?.ergonomic).toBeNull();
+      expect(ergo?.ergonomicPending).toBe(true);
+
+      const original = consolidated?.ges.find((group) => group.id === I.gesA);
+      for (const risk of original?.risks ?? []) {
+        expect(risk).not.toHaveProperty("pendingAssessment");
+        expect(risk).not.toHaveProperty("ergonomicPending");
+      }
+
+      const readiness = await getPgrReadiness("org_a", I.pgrA);
+      const back = encodeURIComponent(`/pgr/${I.pgrA}?tab=documents`);
+      const pending = readiness.issues.filter((issue) =>
+        ["assessment_pending_validation", "ergonomic_pending_validation"].includes(
+          issue.code,
+        ),
+      );
+      const ergoRiskId = String(ergo?.id);
+      const noiseRiskId = String(
+        copiedGroup?.risks.find((risk) => risk.description === "Ruído contínuo")?.id,
+      );
+      expect(pending.map((issue) => [issue.code, issue.href, issue.severity])).toEqual(
+        expect.arrayContaining([
+          [
+            "assessment_pending_validation",
+            `/risks/${noiseRiskId}/assessments?returnTo=${back}`,
+            "blocking",
+          ],
+          [
+            "assessment_pending_validation",
+            `/risks/${ergoRiskId}/assessments?returnTo=${back}`,
+            "blocking",
+          ],
+          [
+            "ergonomic_pending_validation",
+            `/risks/${ergoRiskId}/ergonomic-evaluations?returnTo=${back}`,
+            "blocking",
+          ],
+        ]),
+      );
+      expect(pending).toHaveLength(3);
+      expect(readiness.ready).toBe(false);
+      expect(
+        readiness.issues.some(
+          (issue) =>
+            issue.code === "assessment_missing" && issue.href.includes(noiseRiskId),
+        ),
+      ).toBe(false);
+    });
+
+    it("confirmar pela Server Action grava quem e quando, é idempotente e tira a pendência", async () => {
+      const gesId = await copyIntoPgrA();
+      const [noise] = (await copiedAssessments(gesId)).filter(
+        (row) => row.risk_description === "Ruído contínuo",
+      );
+      const first = await confirmRiskAssessmentAction(
+        String(noise.risk_id),
+        String(noise.id),
+      );
+      expect(first.ok).toBe(true);
+      if (!first.ok) return;
+      expect(first.data).toMatchObject({
+        pendingValidation: false,
+        validatedBy: "conferente",
+      });
+      expect(first.data.validatedAt).toBeInstanceOf(Date);
+
+      mockedGate.mockResolvedValue({
+        userId: "outra-pessoa",
+        tenantId: "org_a",
+        plan: "pro",
+        role: "owner",
+      });
+      const second = await confirmRiskAssessmentAction(
+        String(noise.risk_id),
+        String(noise.id),
+      );
+      expect(second.ok).toBe(true);
+      if (!second.ok) return;
+      expect(second.data.validatedBy).toBe("conferente");
+      expect(second.data.validatedAt?.toISOString()).toBe(
+        first.data.validatedAt?.toISOString(),
+      );
+
+      const consolidated = await getPgrConsolidated("org_a", I.pgrA);
+      const risk = consolidated?.ges
+        .find((group) => group.id === gesId)
+        ?.risks.find((item) => item.id === noise.risk_id);
+      expect(risk?.assessment).toMatchObject({
+        probability: 4,
+        severity: 4,
+        riskLevel: 16,
+      });
+      expect(risk).not.toHaveProperty("pendingAssessment");
+    });
+
+    it("confirmar pela REST grava o usuário da requisição e a ergonômica deixa de bloquear", async () => {
+      const gesId = await copyIntoPgrA();
+      const [evaluation] = await admin.unsafe<Row[]>(
+        `select e.id from public.ergonomic_evaluations e
+         join public.risks r on r.id = e.risk_id where r.ges_id = '${gesId}'`,
+      );
+      const res = await CONFIRM_ERGONOMIC(
+        rest("POST", `ergonomic-evaluations/${evaluation.id}/confirm`),
+        params(String(evaluation.id)),
+      );
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        pendingValidation: false,
+        validatedBy: "revisor-api",
+      });
+
+      const assessments = await copiedAssessments(gesId);
+      for (const row of assessments) {
+        const confirmed = await CONFIRM_ASSESSMENT(
+          rest("POST", `risk-assessments/${row.id}/confirm`),
+          params(String(row.id)),
+        );
+        expect(confirmed.status).toBe(200);
+      }
+      const readiness = await getPgrReadiness("org_a", I.pgrA);
+      expect(
+        readiness.issues.filter((issue) => issue.code.endsWith("_pending_validation")),
+      ).toEqual([]);
+    });
+
+    it("outro escritório recebe 404 na ação e na REST, sem alterar nada", async () => {
+      const action = await confirmRiskAssessmentAction(I.riskB, I.riskAssessmentB);
+      expect(action.ok).toBe(false);
+      if (!action.ok) expect(action.error.code).toBe("NOT_FOUND");
+      const ergo = await confirmErgonomicEvaluationAction(I.riskB, I.riskAssessmentB);
+      expect(ergo.ok).toBe(false);
+      if (!ergo.ok) expect(ergo.error.code).toBe("NOT_FOUND");
+      const res = await CONFIRM_ASSESSMENT(
+        rest("POST", `risk-assessments/${I.riskAssessmentB}/confirm`),
+        params(I.riskAssessmentB),
+      );
+      expect(res.status).toBe(404);
+      const [row] = await admin.unsafe<Row[]>(
+        `select validated_by from public.risk_assessments where id = '${I.riskAssessmentB}'`,
+      );
+      expect(row.validated_by).toBeNull();
+    });
+
+    it("editar a avaliação pendente (ação e PUT) não confirma", async () => {
+      const gesId = await copyIntoPgrA();
+      const [noise] = (await copiedAssessments(gesId)).filter(
+        (row) => row.risk_description === "Ruído contínuo",
+      );
+      const values = {
+        criterion: "qualitative",
+        probability: 3,
+        severity: 3,
+        uncertaintyDegree: 0,
+        assessedAt: "2026-01-10",
+      } as const;
+      const updated = await updateRiskAssessmentAction(
+        String(noise.risk_id),
+        String(noise.id),
+        values,
+      );
+      expect(updated.ok).toBe(true);
+      const put = await PUT_ASSESSMENT(
+        rest("PUT", `risk-assessments/${noise.id}`, {
+          ...values,
+          pendingValidation: false,
+          validatedBy: "invasor",
+        }),
+        params(String(noise.id)),
+      );
+      expect(put.status).toBe(200);
+      const [row] = await admin.unsafe<Row[]>(
+        `select pending_validation, validated_by, probability from public.risk_assessments where id = '${noise.id}'`,
+      );
+      expect(row).toEqual({
+        pending_validation: true,
+        validated_by: null,
+        probability: 3,
+      });
+    });
+
+    it("nova versão do GES mantém o estado de validação da origem", async () => {
+      const copiedId = await copyIntoPgrA();
+      const version = await createGesVersionAction(copiedId);
+      expect(version.ok).toBe(true);
+      if (!version.ok) return;
+      const pendingInVersion = await copiedAssessments(version.data.id);
+      expect(pendingInVersion.map((row) => row.pending_validation)).toEqual([true, true]);
+
+      const original = await createGesVersionAction(I.gesA);
+      expect(original.ok).toBe(true);
+      if (!original.ok) return;
+      const confirmedInVersion = await copiedAssessments(original.data.id);
+      expect(confirmedInVersion.length).toBeGreaterThan(0);
+      expect(confirmedInVersion.every((row) => row.pending_validation === false)).toBe(
+        true,
+      );
+    });
+
+    it("avaliação pendente não muda a fonte da Medicina nem o seu hash", async () => {
+      await admin`delete from risks where id = ${X.riskErgo}`;
+      await admin`delete from risk_assessments where id = ${X.newerQuantitative}`;
+      const created = await registerMedicalRiskSourceAction(I.companyA, {
+        kind: "internal",
+        pgrId: I.pgrA,
+      });
+      expect(created.ok).toBe(true);
+      const digestBefore = await admin<{ d: string }[]>`
       select public.medical_risk_basis_digest('org_a', ${I.companyA}) as d`;
 
-    await admin`insert into risk_assessments
+      await admin`insert into risk_assessments
       (org_id, risk_id, criterion, probability, severity, risk_level, assessed_at, pending_validation)
       values ('org_a', ${I.riskA}, 'qualitative', 5, 5, 25, '2026-06-01', true)`;
-    const inventory = await getMedicalRiskInventoryAction(I.companyA);
-    expect(inventory.ok && inventory.data.rows[0].freshness).toBe("current");
-    const digestAfter = await admin<{ d: string }[]>`
+      const inventory = await getMedicalRiskInventoryAction(I.companyA);
+      expect(inventory.ok && inventory.data.rows[0].freshness).toBe("current");
+      const digestAfter = await admin<{ d: string }[]>`
       select public.medical_risk_basis_digest('org_a', ${I.companyA}) as d`;
-    expect(digestAfter[0].d).toBe(digestBefore[0].d);
+      expect(digestAfter[0].d).toBe(digestBefore[0].d);
 
-    await admin`update risk_assessments set pending_validation = false,
+      await admin`update risk_assessments set pending_validation = false,
       validated_at = now(), validated_by = 'conferente'
       where risk_id = ${I.riskA} and assessed_at = '2026-06-01'`;
-    const changed = await getMedicalRiskInventoryAction(I.companyA);
-    expect(changed.ok && changed.data.rows[0].freshness).toBe("changed");
-  });
-});
+      const changed = await getMedicalRiskInventoryAction(I.companyA);
+      expect(changed.ok && changed.data.rows[0].freshness).toBe("changed");
+    });
+  },
+);

@@ -136,7 +136,7 @@ export default async function ErgonomicEvaluationsPage({
                         </StatusBadge>
                       )}
                       <PendingValidationControl
-        kind="ergonomic"
+                        kind="ergonomic"
                         riskId={riskId}
                         id={row.id}
                         pending={row.pendingValidation}

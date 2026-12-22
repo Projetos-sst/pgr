@@ -196,6 +196,8 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
             // NOB-110 (F6c1, 0120): inscrição da empresa (CNPJ ou CAEPF); legado fica `cnpj`, sem
             // CAEPF nem CPF do empregador (nada é presumido). Conferido à parte abaixo.
             companies: ["registration_type", "caepf", "employer_cpf"],
+            risks: ["deleted_at", "deleted_by"],
+            risk_assessments: ["pending_validation", "validated_at", "validated_by"],
           };
           const read = async () => {
             const records: Record<string, unknown> = {};
@@ -223,6 +225,12 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           expect(
             await db`select count(*)::int as n from medical_risk_sources where document_date is not null or prepared_by is not null or review_due_on is not null`,
           ).toEqual([{ n: 0 }]);
+          expect(
+            await db`select count(*)::int as n from risks where deleted_at is not null or deleted_by is not null`,
+          ).toEqual([{ n: 0 }]);
+          expect(
+            await db`select count(*) filter (where pending_validation or validated_at is not null or validated_by is not null)::int as n, count(*)::int as total from risk_assessments`,
+          ).toEqual([{ n: 0, total: 2 }]);
           // NOB-152 (MED-07): exames antigos ficam sem empresa de origem (não comprovada); nada é
           // presumido a partir do vínculo atual do funcionário.
           const [{ unverified, total }] =

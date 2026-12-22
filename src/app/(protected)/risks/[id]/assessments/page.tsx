@@ -115,7 +115,7 @@ export default async function RiskAssessmentsPage({
                   </span>
                 ) : null}
                 <PendingValidationControl
-        kind="assessment"
+                  kind="assessment"
                   riskId={riskId}
                   id={row.id}
                   pending={row.pendingValidation}

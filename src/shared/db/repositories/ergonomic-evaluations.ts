@@ -215,7 +215,9 @@ export async function getPendingOnlyErgonomicRiskIdsTx(
     )
     .groupBy(ergonomicEvaluations.riskId);
   return new Set(
-    rows.filter((row) => row.pending > 0 && row.pending === row.total).map((r) => r.riskId),
+    rows
+      .filter((row) => row.pending > 0 && row.pending === row.total)
+      .map((r) => r.riskId),
   );
 }
 
@@ -246,7 +248,9 @@ export async function confirmErgonomicEvaluation(
       const [current] = await tx
         .select()
         .from(ergonomicEvaluations)
-        .where(and(eq(ergonomicEvaluations.orgId, orgId), eq(ergonomicEvaluations.id, id)))
+        .where(
+          and(eq(ergonomicEvaluations.orgId, orgId), eq(ergonomicEvaluations.id, id)),
+        )
         .limit(1);
       return current ?? null;
     }),

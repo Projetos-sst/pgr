@@ -1,7 +1,4 @@
-import type {
-  NewRiskAssessment,
-  RiskAssessment,
-} from "@/shared/db/schema/risks";
+import type { NewRiskAssessment, RiskAssessment } from "@/shared/db/schema/risks";
 
 export function buildCopiedAssessment(
   source: RiskAssessment,

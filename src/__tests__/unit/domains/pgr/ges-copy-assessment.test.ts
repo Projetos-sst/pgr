@@ -71,4 +71,3 @@ describe("buildCopiedAssessment", () => {
     expect(copy.pendingValidation).toBe(true);
   });
 });
-
