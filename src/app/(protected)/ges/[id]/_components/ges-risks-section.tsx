@@ -171,7 +171,7 @@ export async function GesRisksSection({
 
 function RiskRow({ risk, backTo }: { risk: GesRiskItem; backTo: string }) {
   const title = risk.hazard?.trim() || risk.description;
-  const links = gesRiskLinks(risk.id, backTo, risk.coverage);
+  const links = gesRiskLinks(risk.id, backTo, risk.coverage, risk.pendingAssessment);
   const planState = riskPlanState(risk.coverage, risk.result);
   return (
     <li className="glass-panel rounded-card flex flex-col gap-3 p-3 lg:flex-row lg:items-start lg:justify-between">
@@ -195,16 +195,22 @@ function RiskRow({ risk, backTo }: { risk: GesRiskItem; backTo: string }) {
               label={riskClassificationLabel(risk.result)}
             />
           ) : null}
-          <StatusBadge
-            tone={COVERAGE_TONE[planState]}
-            label={riskPlanStateLabel(planState)}
-          />
+          {risk.pendingAssessment ? (
+            <StatusBadge tone="amber" label="Pendente de validação" />
+          ) : (
+            <StatusBadge
+              tone={COVERAGE_TONE[planState]}
+              label={riskPlanStateLabel(planState)}
+            />
+          )}
         </div>
         <span className="text-text-subtle text-xs">
-          {riskPlanStateGuidance(
-            planState,
-            measureReviewDate(risk.result, risk.assessedAt),
-          )}
+          {risk.pendingAssessment
+            ? "Avaliação copiada, aguardando sua confirmação."
+            : riskPlanStateGuidance(
+                planState,
+                measureReviewDate(risk.result, risk.assessedAt),
+              )}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">

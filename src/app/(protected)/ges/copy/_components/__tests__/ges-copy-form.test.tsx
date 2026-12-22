@@ -97,6 +97,7 @@ function previewFor(companyId: string | undefined): ActionResult<GesCopyPreview>
       epiCount: 2,
       skippedEpiCount: 1,
       nr17Count: 1,
+      pendingAssessmentCount: 3,
     },
   };
 }
@@ -284,14 +285,36 @@ describe("GesCopyForm", () => {
     await renderForm();
 
     expect(
-      screen.getByText(/4 riscos, 6 medidas, 2 EPIs e 1 avaliação NR-17/),
+      screen.getByText(
+        /4 riscos, 3 avaliações de risco, 1 avaliação NR-17, 6 medidas e 2 EPIs\./,
+      ),
     ).toBeVisible();
     expect(
       screen.getByText(
-        "Os riscos chegam sem avaliação e as medidas sem responsável e prazo, para você revisar no novo local.",
+        "As avaliações chegam pendentes de validação: só contam no PGR depois que você confirmar cada uma no novo GES.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Medições quantitativas não vão, e as medidas chegam sem responsável e prazo.",
       ),
     ).toBeVisible();
     expect(screen.getByText(/1 EPI fica de fora/)).toBeVisible();
+  });
+
+  it("origem sem avaliação não avisa de avaliação pendente", async () => {
+    const base = previewFor(COMPANY_A);
+    jest
+      .mocked(previewGesCopyAction)
+      .mockResolvedValue(
+        base.ok
+          ? { ok: true, data: { ...base.data, pendingAssessmentCount: 0, nr17Count: 0 } }
+          : base,
+      );
+    await renderForm();
+
+    expect(screen.getByText(/0 avaliações de risco, 0 avaliações NR-17/)).toBeVisible();
+    expect(screen.queryByText(/chegam pendentes de validação/)).not.toBeInTheDocument();
   });
 
   it("com pgrId a empresa fica travada e o sucesso volta ao PGR", async () => {

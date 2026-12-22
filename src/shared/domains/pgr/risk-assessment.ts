@@ -345,4 +345,6 @@ export type RiskAssessmentListItem = {
   activityInProgress: boolean | null;
   immediateAction: RiskImmediateAction | null;
   immediateActionDescription: string | null;
+  pendingValidation: boolean;
+  validatedAt: Date | null;
 };

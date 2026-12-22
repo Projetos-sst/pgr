@@ -224,6 +224,8 @@ export type ConsolidatedRisk = {
    * não quebrar fixtures anteriores à #40.
    */
   ergonomic?: ConsolidatedErgonomicEvaluation | null;
+  pendingAssessment?: true;
+  ergonomicPending?: true;
 };
 
 export type ConsolidatedGes = {

@@ -4,8 +4,10 @@ import {
   text,
   uuid,
   date,
+  boolean,
   timestamp,
   index,
+  check,
   pgPolicy,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
@@ -82,6 +84,10 @@ export const ergonomicEvaluations = pgTable(
     assessedAt: date("assessed_at").notNull().defaultNow(),
     notes: text("notes"),
 
+    pendingValidation: boolean("pending_validation").notNull().default(false),
+    validatedAt: timestamp("validated_at", { withTimezone: true }),
+    validatedBy: text("validated_by"),
+
     // --- Vínculo psicossocial (opcional, agregado — decisão Q3 = A) -------------
     // Aponta para uma campanha psicossocial do MESMO tenant e do MESMO contexto
     // (unidade do GES do risco), em estado `closed` quando usada como resultado
@@ -106,6 +112,10 @@ export const ergonomicEvaluations = pgTable(
       table.assessedAt,
     ),
     index("idx_ergonomic_evaluations_campaign").on(table.psychosocialCampaignId),
+    check(
+      "ergonomic_evaluations_pending_validation_check",
+      sql`(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))`,
+    ),
     pgPolicy("ergonomic_evaluations_module_access", {
       as: "restrictive",
       for: "all",

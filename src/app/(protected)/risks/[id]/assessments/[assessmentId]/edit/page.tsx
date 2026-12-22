@@ -11,6 +11,7 @@ import { PageHeader } from "../../../../../_ui/list";
 import { returnLabel } from "../../../../../_ui/return-to";
 import { safeReturnTo } from "../../../../../_ui/safe-return-to";
 import { AssessmentForm } from "../../_components/assessment-form";
+import { PendingValidationControl } from "../../../../../_ui/pending-validation-control";
 
 export const dynamic = "force-dynamic";
 
@@ -44,6 +45,12 @@ export default async function EditRiskAssessmentPage({
         backHref={returnTo ?? `/risks/${riskId}`}
         backLabel={returnLabel(returnTo, "Voltar")}
         title="Editar avaliação"
+      />
+      <PendingValidationControl
+        kind="assessment"
+        riskId={riskId}
+        id={assessment.id}
+        pending={assessment.pendingValidation}
       />
       <AssessmentForm
         riskId={riskId}

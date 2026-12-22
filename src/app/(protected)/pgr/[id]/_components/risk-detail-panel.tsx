@@ -32,7 +32,13 @@ import { RISK_IMMEDIATE_ACTION_LABELS } from "@/shared/domains/pgr/risk-assessme
 
 import { MeasureStatusBadge } from "../../../risks/[id]/control-measures/_components/measure-status-badge";
 import { PlanCoverageBadge, STATE_CLASS } from "./plan-coverage-badge";
-import { measurementLink, MeasureActions, RiskActionBar } from "./risk-actions";
+import { withReturnTo } from "../../../_ui/return-to";
+import {
+  inventoryReturnTo,
+  measurementLink,
+  MeasureActions,
+  RiskActionBar,
+} from "./risk-actions";
 
 export function formatSeverity(sev: number | null | undefined): string {
   if (!sev) return "—";
@@ -265,6 +271,35 @@ export function RiskDetailPanel({
           }
         />
       )}
+
+      {risk.pendingAssessment || risk.ergonomicPending ? (
+        <p className="text-xs font-semibold text-amber-800">
+          Aguardando confirmação:{" "}
+          {risk.pendingAssessment ? (
+            <Link
+              href={withReturnTo(
+                `/risks/${risk.id}/assessments`,
+                inventoryReturnTo(pgrId, risk.id),
+              )}
+              className="underline"
+            >
+              confirmar avaliação do risco
+            </Link>
+          ) : null}
+          {risk.pendingAssessment && risk.ergonomicPending ? " · " : null}
+          {risk.ergonomicPending ? (
+            <Link
+              href={withReturnTo(
+                `/risks/${risk.id}/ergonomic-evaluations`,
+                inventoryReturnTo(pgrId, risk.id),
+              )}
+              className="underline"
+            >
+              confirmar avaliação ergonômica
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
 
       <div className="flex flex-col gap-2 border-b border-black/5 pb-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-1">

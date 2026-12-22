@@ -67,6 +67,9 @@ const savedAssessment: RiskAssessment = {
   immediateAction: null,
   immediateActionDescription: null,
   assessedAt: "2026-11-20",
+  pendingValidation: false,
+  validatedAt: null,
+  validatedBy: null,
   createdAt: new Date("2026-11-20T10:00:00Z"),
   updatedAt: new Date("2026-11-20T10:00:00Z"),
 };
