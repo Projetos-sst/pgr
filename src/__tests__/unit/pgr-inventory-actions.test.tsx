@@ -7,13 +7,18 @@ import type {
   ConsolidatedRisk,
   PgrConsolidated,
 } from "@/shared/domains/pgr/pgr-consolidated";
+import { createGesVersionAction } from "@/shared/server/actions/pgr/ges";
 import { removeGesFromPgrAction } from "@/shared/server/actions/pgr/pgr-ges";
 import { deleteRiskFromPgrAction } from "@/shared/server/actions/pgr/pgr-risks";
 import { getRiskDependentsAction } from "@/shared/server/actions/pgr/risks";
 
 const mockRefresh = jest.fn();
+const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ push: jest.fn(), refresh: mockRefresh }),
+  useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
+}));
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  createGesVersionAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
   removeGesFromPgrAction: jest.fn(),
@@ -32,6 +37,7 @@ jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
 const PGR_ID = "p0000000-0000-4000-8000-000000000001";
 const RISK_ID = "r0000000-0000-4000-8000-000000000001";
 const GES_ID = "g0000000-0000-4000-8000-000000000001";
+const NEW_GES_ID = "g0000000-0000-4000-8000-000000000002";
 const MEASURE_ID = "m0000000-0000-4000-8000-000000000001";
 const RETURN_TO = encodeURIComponent(`/pgr/${PGR_ID}?tab=consolidated&risk=${RISK_ID}`);
 
@@ -119,7 +125,8 @@ beforeEach(() => {
       controlMeasures: 0,
       activeActionPlans: 0,
       pgrs: [],
-      lockedPgrs: [],
+      issuedPgrs: [],
+      gesId: GES_ID,
     },
   });
 });
@@ -247,7 +254,8 @@ describe("inventário — excluir risco pelo documento", () => {
         controlMeasures: 1,
         activeActionPlans: 1,
         pgrs: ["Outra Empresa · Obra Norte"],
-        lockedPgrs: ["Empresa Travada · Obra Sul"],
+        issuedPgrs: [],
+        gesId: GES_ID,
       },
     });
     jest.mocked(deleteRiskFromPgrAction).mockResolvedValue({
@@ -262,11 +270,8 @@ describe("inventário — excluir risco pelo documento", () => {
       screen.getByText("Planos de ação ativos que serão cancelados: 1"),
     ).toBeInTheDocument();
     expect(screen.getByText("Outra Empresa · Obra Norte")).toBeInTheDocument();
-    expect(
-      screen.getByText("Empresa Travada · Obra Sul").closest("li[data-highlight]"),
-    ).toHaveTextContent(
-      "Em PGR assinado ou publicado (o arquivo já emitido fica como está; o inventário e os arquivos gerados depois ficam sem este risco)",
-    );
+    expect(screen.getByText(/Em PGR em rascunho/)).toBeInTheDocument();
+    expect(screen.queryByText(new RegExp(GES_ID))).toBeNull();
     expect(getRiskDependentsAction).toHaveBeenCalledWith(RISK_ID, PGR_ID);
 
     await act(async () => {
@@ -280,6 +285,72 @@ describe("inventário — excluir risco pelo documento", () => {
       'Risco "Ruído de betoneira" excluído. 1 plano de ação foi cancelado.',
     );
     expect(screen.getByRole("heading", { name: "Inventário de Riscos" })).toHaveFocus();
+  });
+
+  it("GES em PGR emitido bloqueia: mostra a mensagem, esconde confirmar e cria a nova versão", async () => {
+    jest.mocked(getRiskDependentsAction).mockResolvedValue({
+      ok: true,
+      data: {
+        assessments: 1,
+        controlMeasures: 0,
+        activeActionPlans: 0,
+        pgrs: [],
+        issuedPgrs: ["Empresa Emitida · Obra Sul"],
+        gesId: GES_ID,
+      },
+    });
+    jest.mocked(createGesVersionAction).mockResolvedValue({
+      ok: true,
+      data: { id: NEW_GES_ID, replacedInPgrs: 1 },
+    });
+    renderExpanded(riskWith({}), false);
+    fireEvent.click(screen.getByRole("button", { name: /Excluir risco/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(/Este risco é de um GES que está em PGR emitido/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("Empresa Emitida · Obra Sul")).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Excluir risco" })).toBeNull();
+
+    await act(async () => {
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Criar nova versão do GES" }),
+      );
+    });
+    expect(createGesVersionAction).toHaveBeenCalledWith(GES_ID);
+    expect(mockPush).toHaveBeenCalledWith(`/ges/${NEW_GES_ID}`);
+    expect(mockRefresh).toHaveBeenCalled();
+    expect(deleteRiskFromPgrAction).not.toHaveBeenCalled();
+  });
+
+  it("falha ao criar a nova versão aparece no diálogo e não navega", async () => {
+    jest.mocked(getRiskDependentsAction).mockResolvedValue({
+      ok: true,
+      data: {
+        assessments: 0,
+        controlMeasures: 0,
+        activeActionPlans: 0,
+        pgrs: [],
+        issuedPgrs: ["Empresa Emitida · Obra Sul"],
+        gesId: GES_ID,
+      },
+    });
+    jest.mocked(createGesVersionAction).mockResolvedValue({
+      ok: false,
+      error: { code: "FORBIDDEN", message: "Sem permissão para criar a versão." },
+    });
+    renderExpanded(riskWith({}), false);
+    fireEvent.click(screen.getByRole("button", { name: /Excluir risco/ }));
+    const dialog = await screen.findByRole("dialog");
+    await act(async () => {
+      fireEvent.click(
+        await within(dialog).findByRole("button", { name: "Criar nova versão do GES" }),
+      );
+    });
+    expect(
+      within(dialog).getByText("Sem permissão para criar a versão."),
+    ).toBeInTheDocument();
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it("falha ao ler vinculações avisa, não impede a exclusão e o aviso usa os planos que o servidor cancelou", async () => {

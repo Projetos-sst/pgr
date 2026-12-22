@@ -11,6 +11,7 @@ import {
   type GesListItem,
   type GesValues,
 } from "@/shared/domains/pgr/ges";
+import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
@@ -35,6 +36,7 @@ import {
   gesImmunizationDependentsTx,
   isRestrictFkViolation,
 } from "./immunization-guard";
+import { classifyGesPgrsTx } from "./pgr-issued";
 
 export type ListGesParams = PageParams & {
   companyId?: string;
@@ -222,12 +224,17 @@ export async function listGesOptions(orgId: string): Promise<GesOption[]> {
   );
 }
 
+const GES_IN_ISSUED_PGR_MESSAGE =
+  "Este GES está em PGR emitido ou vigente e não pode ser excluído. Crie uma nova versão dele para mudar os rascunhos.";
+
 export async function deleteGes(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.ges.write_rejected", async () => {
     try {
       return await withOrg(orgId, async (tx) => {
         // NOB-110 (F6c2): registros de imunização dos lotados barram; o requisito cai junto.
         await assertGesWithoutImmunizationRecordsTx(tx, orgId, id);
+        const { issued } = await classifyGesPgrsTx(tx, orgId, id);
+        if (issued.length > 0) throw new AlreadySignedError(GES_IN_ISSUED_PGR_MESSAGE);
         const rows = await tx
           .delete(ges)
           .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))

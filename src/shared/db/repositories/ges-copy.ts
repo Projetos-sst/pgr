@@ -2,7 +2,8 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
 
 import {
   buildCopiedMeasure,
@@ -24,10 +25,11 @@ import { ges } from "../schema/ges";
 import { gesJobRoles, type NewGesJobRole } from "../schema/ges-job-roles";
 import { jobRoles, type NewJobRole } from "../schema/job-roles";
 import { pgr, pgrGes } from "../schema/pgr";
-import { controlMeasures, risks } from "../schema/risks";
+import { controlMeasures, riskAssessments, risks } from "../schema/risks";
 import { workUnits } from "../schema/work-units";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
+import { classifyGesPgrsTx } from "./pgr-issued";
 
 const AUDIT_OP = "pgr.ges.copy_rejected";
 
@@ -254,6 +256,154 @@ async function resolveDestinationRoles(
   return byNormalized;
 }
 
+async function copyVersionLinks(
+  tx: TenantTransaction,
+  orgId: string,
+  sourceId: string,
+  newGesId: string,
+): Promise<void> {
+  const links = await tx
+    .select()
+    .from(gesJobRoles)
+    .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, sourceId)));
+  if (links.length === 0) return;
+  await tx
+    .insert(gesJobRoles)
+    .values(links.map((link) => ({ ...link, id: randomUUID(), gesId: newGesId })));
+}
+
+async function copyVersionRiskChildren(
+  tx: TenantTransaction,
+  orgId: string,
+  riskIdMap: Map<string, string>,
+): Promise<void> {
+  const sourceRiskIds = [...riskIdMap.keys()];
+  const reparent = <Row extends { riskId: string }>(rows: Row[]) =>
+    rows.map((row) => ({
+      ...row,
+      id: randomUUID(),
+      riskId: riskIdMap.get(row.riskId) ?? row.riskId,
+    }));
+
+  const assessments = await tx
+    .select()
+    .from(riskAssessments)
+    .where(
+      and(
+        eq(riskAssessments.orgId, orgId),
+        inArray(riskAssessments.riskId, sourceRiskIds),
+      ),
+    );
+  if (assessments.length > 0) {
+    await tx.insert(riskAssessments).values(reparent(assessments));
+  }
+
+  const measures = await tx
+    .select()
+    .from(controlMeasures)
+    .where(
+      and(
+        eq(controlMeasures.orgId, orgId),
+        inArray(controlMeasures.riskId, sourceRiskIds),
+      ),
+    );
+  if (measures.length > 0) await tx.insert(controlMeasures).values(reparent(measures));
+
+  const evaluations = await tx
+    .select()
+    .from(ergonomicEvaluations)
+    .where(
+      and(
+        eq(ergonomicEvaluations.orgId, orgId),
+        inArray(ergonomicEvaluations.riskId, sourceRiskIds),
+      ),
+    );
+  if (evaluations.length > 0) {
+    await tx.insert(ergonomicEvaluations).values(reparent(evaluations));
+  }
+
+  const epis = await tx
+    .select()
+    .from(epiRisk)
+    .where(and(eq(epiRisk.orgId, orgId), inArray(epiRisk.riskId, sourceRiskIds)));
+  if (epis.length > 0) await tx.insert(epiRisk).values(reparent(epis));
+}
+
+async function copyVersionRisks(
+  tx: TenantTransaction,
+  orgId: string,
+  sourceId: string,
+  newGesId: string,
+): Promise<void> {
+  const sourceRisks = await tx
+    .select()
+    .from(risks)
+    .where(
+      and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId), isNull(risks.deletedAt)),
+    )
+    .orderBy(asc(risks.createdAt), asc(risks.id));
+  if (sourceRisks.length === 0) return;
+  const riskIdMap = new Map(sourceRisks.map((risk) => [risk.id, randomUUID()]));
+  await tx.insert(risks).values(
+    sourceRisks.map((risk) => ({
+      ...risk,
+      id: riskIdMap.get(risk.id) ?? randomUUID(),
+      gesId: newGesId,
+    })),
+  );
+  await copyVersionRiskChildren(tx, orgId, riskIdMap);
+}
+
+async function swapDraftPgrs(
+  tx: TenantTransaction,
+  orgId: string,
+  sourceId: string,
+  newGesId: string,
+  draftIds: string[],
+): Promise<number> {
+  if (draftIds.length === 0) return 0;
+  const rows = await tx
+    .update(pgrGes)
+    .set({ gesId: newGesId, updatedAt: new Date() })
+    .where(
+      and(
+        eq(pgrGes.orgId, orgId),
+        eq(pgrGes.gesId, sourceId),
+        inArray(pgrGes.pgrId, draftIds),
+      ),
+    )
+    .returning({ id: pgrGes.id });
+  return rows.length;
+}
+
+export async function createGesVersion(
+  orgId: string,
+  sourceId: string,
+): Promise<{ id: string; replacedInPgrs: number }> {
+  if (!z.guid().safeParse(sourceId).success) throw new NotFoundError();
+  return auditedTenantWrite(orgId, "pgr.ges.version_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      const source = await loadSourceGes(tx, orgId, sourceId);
+      await assertCompanyModuleTx(tx, orgId, source.companyId, "pgr");
+      const [created] = await tx
+        .insert(ges)
+        .values({ ...source, id: randomUUID() })
+        .returning({ id: ges.id });
+      await copyVersionLinks(tx, orgId, sourceId, created.id);
+      await copyVersionRisks(tx, orgId, sourceId, created.id);
+      const { drafts } = await classifyGesPgrsTx(tx, orgId, sourceId);
+      const replacedInPgrs = await swapDraftPgrs(
+        tx,
+        orgId,
+        sourceId,
+        created.id,
+        drafts.map((draft) => draft.id),
+      );
+      return { id: created.id, replacedInPgrs };
+    }),
+  );
+}
+
 export async function copyGes(
   orgId: string,
   sourceId: string,
@@ -338,7 +488,9 @@ export async function copyGes(
       const sourceRisks = await tx
         .select()
         .from(risks)
-        .where(and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId)))
+        .where(
+          and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId), isNull(risks.deletedAt)),
+        )
         .orderBy(asc(risks.createdAt), asc(risks.id));
 
       const riskIdMap = new Map(

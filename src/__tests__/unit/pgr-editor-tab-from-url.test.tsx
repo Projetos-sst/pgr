@@ -19,6 +19,9 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => mockSearch,
 }));
 jest.mock("@/shared/server/actions/pgr/pgr", () => ({ publishPgrAction: jest.fn() }));
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  createGesVersionAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
   removeGesFromPgrAction: jest.fn(),
 }));

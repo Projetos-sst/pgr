@@ -1,12 +1,13 @@
 import "server-only";
 
-import { and, asc, count, desc, eq, ilike, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, or, sql, type SQL } from "drizzle-orm";
 
 import { z } from "zod";
 
 import type { RiskValues, RiskListItem } from "@/shared/domains/pgr/risk";
 import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
-import { splitOtherPgrs } from "@/shared/domains/pgr/risk-dependents";
+import { otherPgrLabel, type PgrRef } from "@/shared/domains/pgr/risk-dependents";
+import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
@@ -22,13 +23,11 @@ import {
 import { withOrg, type TenantTransaction } from "../with-org";
 import { controlMeasures, riskAssessments, risks, type Risk } from "../schema/risks";
 import { actionPlans } from "../schema/action-plans";
-import { signatureRequests } from "../schema/signatures";
-import { companies } from "../schema/companies";
 import { ges } from "../schema/ges";
-import { pgr, pgrGes } from "../schema/pgr";
-import { workUnits } from "../schema/work-units";
+import { pgrGes } from "../schema/pgr";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
+import { classifyGesPgrsTx } from "./pgr-issued";
 import { activePlansWhere, cancelActivePlansTx, planOriginIs } from "./action-plans";
 
 export type ListRisksParams = PageParams & {
@@ -221,22 +220,41 @@ function riskPlanOrigins(tx: TenantTransaction, orgId: string, riskId: string) {
   return or(planOriginIs("risk", riskId), planOriginIs("control_measure", measureIds));
 }
 
+export const RISK_IN_ISSUED_PGR_MESSAGE =
+  "Este risco é de um GES que está em PGR emitido ou vigente. Crie uma nova versão do GES: ela entra no lugar dele só nos PGRs em rascunho, e os emitidos continuam como estão.";
+
+async function findLiveRisk(tx: TenantTransaction, orgId: string, id: string) {
+  const [row] = await tx
+    .select({ id: risks.id, gesId: risks.gesId })
+    .from(risks)
+    .where(and(eq(risks.orgId, orgId), eq(risks.id, id), isNull(risks.deletedAt)))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function deleteRisk(
   orgId: string,
   id: string,
 ): Promise<{ cancelledPlans: number } | null> {
   return auditedTenantWrite(orgId, "risks.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      const risk = await findLiveRisk(tx, orgId, id);
+      if (!risk) return null;
+      const { issued } = await classifyGesPgrsTx(tx, orgId, risk.gesId);
+      if (issued.length > 0) throw new AlreadySignedError(RISK_IN_ISSUED_PGR_MESSAGE);
       const cancelledPlans = await cancelActivePlansTx(
         tx,
         orgId,
         riskPlanOrigins(tx, orgId, id),
       );
-      const rows = await tx
-        .delete(risks)
-        .where(and(eq(risks.orgId, orgId), eq(risks.id, id)))
-        .returning({ id: risks.id });
-      return rows.length > 0 ? { cancelledPlans } : null;
+      const [row] = await tx
+        .select({
+          deleted: sql<boolean>`public.soft_delete_risk(${orgId}, ${risk.id}::uuid)`,
+        })
+        .from(risks)
+        .where(and(eq(risks.orgId, orgId), eq(risks.id, risk.id)))
+        .limit(1);
+      return row?.deleted ? { cancelledPlans } : null;
     }),
   );
 }
@@ -269,7 +287,8 @@ export type RiskDependents = {
   controlMeasures: number;
   activeActionPlans: number;
   pgrs: string[];
-  lockedPgrs: string[];
+  issuedPgrs: string[];
+  gesId: string;
 };
 
 export async function getRiskDependents(
@@ -282,7 +301,7 @@ export async function getRiskDependents(
     const [risk] = await tx
       .select({ id: risks.id, gesId: risks.gesId })
       .from(risks)
-      .where(and(eq(risks.orgId, orgId), eq(risks.id, riskId)))
+      .where(and(eq(risks.orgId, orgId), eq(risks.id, riskId), isNull(risks.deletedAt)))
       .limit(1);
     if (!risk) throw new NotFoundError();
 
@@ -299,43 +318,17 @@ export async function getRiskDependents(
       .from(actionPlans)
       .where(activePlansWhere(orgId, riskPlanOrigins(tx, orgId, riskId)));
 
-    const others = await tx
-      .select({
-        company: companies.razaoSocial,
-        workUnit: workUnits.name,
-        issuedAt: pgr.issuedAt,
-        locked: sql<boolean>`(${pgr.publishedAt} is not null or coalesce((
-          select ${signatureRequests.status} = 'signed' from ${signatureRequests}
-          where ${signatureRequests.orgId} = ${orgId}
-            and ${signatureRequests.targetType} = 'pgr'
-            and ${signatureRequests.targetId} = ${pgr.id}
-          order by ${signatureRequests.createdAt} desc limit 1
-        ), false))`,
-      })
-      .from(pgrGes)
-      .innerJoin(pgr, and(eq(pgr.id, pgrGes.pgrId), eq(pgr.orgId, orgId)))
-      .innerJoin(
-        companies,
-        and(eq(companies.id, pgr.companyId), eq(companies.orgId, orgId)),
-      )
-      .leftJoin(
-        workUnits,
-        and(eq(workUnits.id, pgr.workUnitId), eq(workUnits.orgId, orgId)),
-      )
-      .where(
-        and(
-          eq(pgrGes.orgId, orgId),
-          eq(pgrGes.gesId, risk.gesId),
-          excludePgrId ? ne(pgrGes.pgrId, excludePgrId) : undefined,
-        ),
-      )
-      .orderBy(asc(companies.razaoSocial), asc(workUnits.name), asc(pgr.issuedAt));
+    const { issued, drafts } = await classifyGesPgrsTx(tx, orgId, risk.gesId);
+    const others = (refs: PgrRef[]) =>
+      refs.filter((ref) => ref.id !== excludePgrId).map(otherPgrLabel);
 
     return {
       assessments: assessmentCount.total,
       controlMeasures: measureCount.total,
       activeActionPlans: planCount.total,
-      ...splitOtherPgrs(others),
+      pgrs: others(drafts),
+      issuedPgrs: others(issued),
+      gesId: risk.gesId,
     };
   });
 }

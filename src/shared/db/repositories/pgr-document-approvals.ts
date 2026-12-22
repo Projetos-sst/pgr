@@ -80,6 +80,14 @@ async function findPgr(
   return head ?? null;
 }
 
+export async function listApprovalEventsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  pgrId: string,
+): Promise<ApprovalEvent[]> {
+  return selectEvents(tx, orgId, pgrId);
+}
+
 export async function listApprovalEvents(
   orgId: string,
   pgrId: string,

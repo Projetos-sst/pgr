@@ -1239,6 +1239,27 @@
           }
         },
         {
+          "name": "POST /ges/{id}/versions (nova versao do GES, 201; troca so nos PGRs em rascunho)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/versions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "versions"]
+            }
+          }
+        },
+        {
           "name": "GET /ges (list + totalWorkers)",
           "request": {
             "method": "GET",
