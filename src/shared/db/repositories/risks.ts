@@ -6,11 +6,13 @@ import { z } from "zod";
 
 import type { RiskValues, RiskListItem } from "@/shared/domains/pgr/risk";
 import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
+import { table24CodeError } from "@/shared/domains/pgr/esocial-table24";
 import {
   otherPgrLabel,
   RISK_IN_ISSUED_PGR_MESSAGE,
 } from "@/shared/domains/pgr/risk-dependents";
 import { AlreadySignedError } from "@/shared/errors/already-signed-error";
+import { ValidationError } from "@/shared/errors/validation-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
@@ -164,9 +166,15 @@ export async function getRiskById(orgId: string, id: string): Promise<Risk | nul
   });
 }
 
+function assertTable24Code(input: RiskValues, previous?: string | null): void {
+  const message = table24CodeError(input.agentType, input.noxiousAgentCode, previous);
+  if (message !== null) throw new ValidationError(message, { noxiousAgentCode: message });
+}
+
 export async function createRisk(orgId: string, input: RiskValues): Promise<Risk> {
   return auditedTenantWrite(orgId, "risks.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      assertTable24Code(input);
       await assertGesInTenant(tx, orgId, input);
       const [row] = await tx
         .insert(risks)
@@ -182,6 +190,7 @@ export async function createRisks(orgId: string, inputs: RiskValues[]): Promise<
   return auditedTenantWrite(orgId, "risks.write_rejected", () =>
     withOrg(orgId, async (tx) => {
       for (const input of inputs) {
+        assertTable24Code(input);
         await assertGesInTenant(tx, orgId, input);
       }
       return tx
@@ -206,6 +215,16 @@ export async function updateRisk(
   return auditedTenantWrite(orgId, "risks.write_rejected", () =>
     withOrg(orgId, async (tx) => {
       await assertGesInTenant(tx, orgId, input);
+      const [saved] = await tx
+        .select({ noxiousAgentCode: risks.noxiousAgentCode, agentType: risks.agentType })
+        .from(risks)
+        .where(and(eq(risks.orgId, orgId), eq(risks.id, id)))
+        .limit(1);
+      if (!saved) return null;
+      assertTable24Code(
+        input,
+        saved.agentType === input.agentType ? saved.noxiousAgentCode : null,
+      );
       const [row] = await tx
         .update(risks)
         .set({ ...toRiskColumns(input), updatedAt: new Date() })
