@@ -46,24 +46,24 @@ describe("Tabela 24 do eSocial no catálogo", () => {
   const TABLE24_GROUPS: RiskAgentType[] = ["physical", "chemical", "biological"];
 
   it("todo esocialCode não nulo existe na Tabela 24 e está no grupo certo", () => {
-    for (const category of CATEGORIES) {
-      const codes = table24EntriesFor(category).map((entry) => entry.code);
-      for (const agent of RISK_AGENT_CATALOG[category]) {
-        if (agent.esocialCode === null) continue;
-        expect(codes).toContain(agent.esocialCode);
-      }
+    const pairs = CATEGORIES.flatMap((category) =>
+      RISK_AGENT_CATALOG[category].map((agent) => ({
+        category,
+        code: agent.esocialCode,
+      })),
+    );
+    for (const { category, code } of pairs.filter((pair) => pair.code !== null)) {
+      expect(table24EntriesFor(category).map((entry) => entry.code)).toContain(code);
     }
   });
 
   it("físico, químico e biológico sem código declaram o motivo (gap)", () => {
-    for (const category of TABLE24_GROUPS) {
-      for (const agent of RISK_AGENT_CATALOG[category]) {
-        if (agent.esocialCode === null) {
-          expect(["no_match", "broad"]).toContain(agent.esocialGap);
-        } else {
-          expect(agent.esocialGap).toBeUndefined();
-        }
-      }
+    const agents = TABLE24_GROUPS.flatMap((category) => RISK_AGENT_CATALOG[category]);
+    for (const agent of agents.filter((item) => item.esocialCode === null)) {
+      expect(["no_match", "broad"]).toContain(agent.esocialGap);
+    }
+    for (const agent of agents.filter((item) => item.esocialCode !== null)) {
+      expect(agent.esocialGap).toBeUndefined();
     }
   });
 

@@ -291,8 +291,8 @@ entre local/homolog/prod. (Mantemos só **um** arquivo Postman de propósito.)
   <https://www.gov.br/esocial/pt-br/documentacao-tecnica/leiautes-esocial-versao-s-1-3-nt-08-2026/tabelas.html>.
   No `POST` (e no lote da IA, `/ges/{id}/risk-suggestions/accept`), um código informado fora da Tabela 24
   do grupo responde `422 VALIDATION` com `fields.noxiousAgentCode` ("Código fora da Tabela 24 do eSocial
-  para este grupo."). No `PUT`, o código só é validado quando **muda** em relação ao salvo: registro
-  antigo com código fora da tabela continua editável. Sem código é sempre válido, em qualquer grupo
+  para este grupo."). No `PUT`, o código só é validado quando **muda** em relação ao salvo ou quando o grupo do risco
+  muda: registro antigo com código fora da tabela continua editável. Sem código é sempre válido, em qualquer grupo
   (ergonômico, acidente, mecânico e psicossocial não têm Tabela 24).
 - **`/ges/{id}/risk-suggestions`** (sugestão de riscos por IA): `POST` monta o contexto **não-PII** do
   GES (processo, ambiente, títulos de função) e consulta o LLM via OpenRouter (chave só no servidor)
