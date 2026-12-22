@@ -4,6 +4,8 @@ import {
   type RiskPlanState,
 } from "@/shared/domains/pgr/pgr-consolidated";
 
+import { STATUS_TONE_CLASSES } from "../../../_ui/status-badge";
+
 export const STATE_CLASS: Record<MeasureState, string> = {
   without_plan: "bg-black/5 text-text-muted",
   planned: "bg-emerald-500/15 text-emerald-700",
@@ -15,14 +17,14 @@ export const COVERAGE_CLASS: Record<RiskPlanState, string> = {
   no_measure: "bg-red-500/12 text-red-700",
   incomplete: "bg-amber-500/15 text-amber-800",
   covered: "bg-emerald-500/15 text-emerald-700",
-  monitoring_only: "bg-black/5 text-text-muted",
-  no_action_required: "bg-black/5 text-text-muted",
+  monitoring_only: STATUS_TONE_CLASSES.neutral,
+  no_action_required: STATUS_TONE_CLASSES.neutral,
 };
 
 export function PlanCoverageBadge({ state }: { state: RiskPlanState }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[state]}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${COVERAGE_CLASS[state]}`}
     >
       {riskPlanStateLabel(state)}
     </span>

@@ -64,7 +64,7 @@ function getRiskBadge(riskLevel: number | null, result: string | null) {
 }
 
 export const RISK_GRID_COLUMNS =
-  "@4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.7fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.2fr)_5.5rem]";
+  "@4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.7fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.7fr)_5.5rem]";
 
 function RiskCell({
   label,
