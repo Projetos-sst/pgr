@@ -142,3 +142,16 @@ export async function seedPgrBase(admin: ReturnType<typeof postgres>): Promise<v
       ('${I.pgrRevisionB}','org_b','${I.pgrB}',1);
   `);
 }
+
+export async function seedPsychosocialEvaluationA(
+  admin: ReturnType<typeof postgres>,
+): Promise<void> {
+  await admin.unsafe(`
+    insert into public.pgr_ges_psychosocial_evaluations
+      (org_id, pgr_id, ges_id, outcome, justification, listening_method,
+       confirmed_by, confirmed_on, recorded_by) values
+      ('org_a','${I.pgrA}','${I.gesA}','not_identified',
+       'Trabalhadores ouvidos em reunião, sem relato de fatores.','meeting',
+       'Pessoa Fictícia, técnica de segurança','2026-03-10','seed-user');
+  `);
+}

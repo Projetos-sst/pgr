@@ -8,7 +8,10 @@ import { getPsychosocialScreenAction } from "@/shared/server/actions/pgr/psychos
 import { PageHeader } from "../../../../../_ui/list";
 import { withReturnTo } from "../../../../../_ui/return-to";
 import { safeReturnTo } from "../../../../../_ui/safe-return-to";
-import { PsychosocialEvaluationForm } from "./psychosocial-evaluation-form";
+import {
+  LockedPsychosocialEvaluation,
+  PsychosocialEvaluationForm,
+} from "./psychosocial-evaluation-form";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +39,7 @@ export default async function PsychosocialEvaluationPage({
       </div>
     );
   }
-  const { gesName, risks, record, campaigns } = screen.data;
+  const { gesName, risks, record, campaigns, locked, recordedByName } = screen.data;
   const here = withReturnTo(`/pgr/${id}/ges/${gesId}/psychosocial`, returnTo);
 
   return (
@@ -75,15 +78,20 @@ export default async function PsychosocialEvaluationPage({
           Cadastrar risco psicossocial neste GES
         </Link>
       </section>
-      <PsychosocialEvaluationForm
-        key={record?.recordedAt ?? "new"}
-        pgrId={id}
-        gesId={gesId}
-        returnTo={returnTo}
-        record={record}
-        campaigns={campaigns}
-        today={todayInSaoPaulo()}
-      />
+      {locked ? (
+        <LockedPsychosocialEvaluation record={record} recordedByName={recordedByName} />
+      ) : (
+        <PsychosocialEvaluationForm
+          key={record?.recordedAt ?? "new"}
+          pgrId={id}
+          gesId={gesId}
+          returnTo={returnTo}
+          record={record}
+          recordedByName={recordedByName}
+          campaigns={campaigns}
+          today={todayInSaoPaulo()}
+        />
+      )}
     </div>
   );
 }

@@ -16,7 +16,11 @@ jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
   downloadCompanyLogo: jest.fn().mockResolvedValue(null),
 }));
 import { adminClient, applyMigrations } from "../_helpers/db";
-import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
+import {
+  seedPgrBase,
+  seedPsychosocialEvaluationA,
+  PGR_IDS as I,
+} from "../_helpers/pgr-seed";
 import { getPgrReadiness } from "@/shared/server/pgr/pgr-readiness-core";
 import { getPgrReadinessAction } from "@/shared/server/actions/pgr/pgr-readiness";
 import { generatePgrDocx } from "@/shared/server/platform/pgr-docx-core";
@@ -37,6 +41,7 @@ const enabled = !!process.env.INTEGRATION_APP_RUNTIME_URL;
   });
   beforeEach(async () => {
     await seedPgrBase(admin);
+    await seedPsychosocialEvaluationA(admin);
     process.env.APP_ENV = "local";
     process.env.DEV_API_AUTH_BYPASS = "true";
   });

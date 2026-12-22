@@ -60,9 +60,7 @@ async function assertGesInPgrTx(
     .select({ id: ges.id, workUnitId: ges.workUnitId })
     .from(pgrGes)
     .innerJoin(ges, and(eq(ges.id, pgrGes.gesId), eq(ges.orgId, orgId)))
-    .where(
-      and(eq(pgrGes.orgId, orgId), eq(pgrGes.pgrId, pgrId), eq(pgrGes.gesId, gesId)),
-    )
+    .where(and(eq(pgrGes.orgId, orgId), eq(pgrGes.pgrId, pgrId), eq(pgrGes.gesId, gesId)))
     .limit(1);
   if (!row) throw new NotFoundError();
   return row;
@@ -75,16 +73,25 @@ async function assertCampaignTx(
   workUnitId: string,
 ) {
   const [campaign] = await tx
-    .select({ id: psychosocialCampaigns.id, workUnitId: psychosocialCampaigns.workUnitId })
+    .select({
+      id: psychosocialCampaigns.id,
+      workUnitId: psychosocialCampaigns.workUnitId,
+    })
     .from(psychosocialCampaigns)
     .where(
-      and(eq(psychosocialCampaigns.orgId, orgId), eq(psychosocialCampaigns.id, campaignId)),
+      and(
+        eq(psychosocialCampaigns.orgId, orgId),
+        eq(psychosocialCampaigns.id, campaignId),
+      ),
     )
     .limit(1);
   if (!campaign || campaign.workUnitId !== workUnitId)
-    throw new ValidationError("A campanha precisa ser da mesma unidade de trabalho do GES.", {
-      campaignId: "Escolha uma campanha da unidade de trabalho deste GES.",
-    });
+    throw new ValidationError(
+      "A campanha precisa ser da mesma unidade de trabalho do GES.",
+      {
+        campaignId: "Escolha uma campanha da unidade de trabalho deste GES.",
+      },
+    );
 }
 
 async function campaignNamesTx(
@@ -117,7 +124,10 @@ export async function listPsychosocialRecordsByPgrTx(
   const campaignIds = rows.flatMap((r) => (r.campaignId ? [r.campaignId] : []));
   const names = await campaignNamesTx(tx, orgId, campaignIds);
   return new Map(
-    rows.map((r) => [r.gesId, toRecord(r, r.campaignId ? (names.get(r.campaignId) ?? null) : null)]),
+    rows.map((r) => [
+      r.gesId,
+      toRecord(r, r.campaignId ? (names.get(r.campaignId) ?? null) : null),
+    ]),
   );
 }
 
@@ -150,19 +160,16 @@ export async function loadPgrPsychosocialStatesTx(
     const record = records.get(gesId) ?? null;
     states.set(gesId, {
       gesId,
-      risks: gesRisks.map(({ id, description, agentType }) => ({ id, description, agentType })),
+      risks: gesRisks.map(({ id, description, agentType }) => ({
+        id,
+        description,
+        agentType,
+      })),
       record,
       status: psychosocialEvaluationStatus({ risks: gesRisks }, record),
     });
   }
   return states;
-}
-
-export async function loadPgrPsychosocialStates(
-  orgId: string,
-  pgrId: string,
-): Promise<Map<string, PgrGesPsychosocialState>> {
-  return withOrg(orgId, (tx) => loadPgrPsychosocialStatesTx(tx, orgId, pgrId));
 }
 
 export type PsychosocialEvaluationScreen = {
@@ -234,9 +241,12 @@ export async function upsertPsychosocialEvaluation(
       const target = await assertGesInPgrTx(tx, orgId, pgrId, gesId);
       if (values.campaignId)
         await assertCampaignTx(tx, orgId, values.campaignId, target.workUnitId);
-      const campaignId = values.listeningMethod === "campaign" ? (values.campaignId ?? null) : null;
+      const campaignId =
+        values.listeningMethod === "campaign" ? (values.campaignId ?? null) : null;
       const listeningDescription =
-        values.listeningMethod === "campaign" ? null : (values.listeningDescription ?? null);
+        values.listeningMethod === "campaign"
+          ? null
+          : (values.listeningDescription ?? null);
       const content = {
         outcome: "not_identified" as const,
         justification: values.justification,

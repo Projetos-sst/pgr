@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 
 const mockPush = jest.fn();
 jest.mock("next/navigation", () => ({
@@ -30,7 +30,10 @@ import {
   DeclarePgrExemptionForm,
   RevokePgrExemptionForm,
 } from "@/app/(protected)/companies/[id]/pgr-exemption/exemption-forms";
-import { PsychosocialEvaluationForm } from "@/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial/psychosocial-evaluation-form";
+import {
+  LockedPsychosocialEvaluation,
+  PsychosocialEvaluationForm,
+} from "@/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial/psychosocial-evaluation-form";
 import type { PsychosocialEvaluationRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
 
 const PGR = "11111111-1111-4111-8111-111111111111";
@@ -45,7 +48,7 @@ const record: PsychosocialEvaluationRecord = {
   listeningDescription: null,
   campaignId: null,
   campaignName: null,
-  confirmedBy: "Maria Souza, técnica de segurança",
+  confirmedBy: "Pessoa Fictícia, técnica de segurança",
   confirmedOn: "2026-03-10",
   recordedBy: "user_1",
   recordedAt: "2026-03-11T12:00:00.000Z",
@@ -63,6 +66,7 @@ function renderForm(
       gesId={GES}
       returnTo={RETURN_TO}
       record={overrides.record ?? null}
+      recordedByName={overrides.record ? "Pessoa Fictícia" : null}
       campaigns={overrides.campaigns ?? [{ id: CAMPAIGN, name: "Clima 2026" }]}
       today="2026-06-01"
     />,
@@ -99,7 +103,9 @@ describe("formulário da avaliação psicossocial", () => {
       target: { value: "campaign" },
     });
     expect(screen.getByLabelText(/Campanha psicossocial/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Forma de escuta/), { target: { value: "other" } });
+    fireEvent.change(screen.getByLabelText(/Forma de escuta/), {
+      target: { value: "other" },
+    });
     expect(screen.queryByLabelText(/Campanha psicossocial/)).toBeNull();
     expect(screen.getByLabelText(/Descrição da escuta/)).toBeInTheDocument();
   });
@@ -128,7 +134,7 @@ describe("formulário da avaliação psicossocial", () => {
       target: { value: CAMPAIGN },
     });
     fireEvent.change(screen.getByLabelText(/Quem confirmou/), {
-      target: { value: "Maria Souza, técnica" },
+      target: { value: "Pessoa Fictícia, técnica" },
     });
     await submit();
     expect(mockSave).toHaveBeenCalledTimes(1);
@@ -137,7 +143,7 @@ describe("formulário da avaliação psicossocial", () => {
     expect(input).toMatchObject({
       listeningMethod: "campaign",
       campaignId: CAMPAIGN,
-      confirmedBy: "Maria Souza, técnica",
+      confirmedBy: "Pessoa Fictícia, técnica",
       confirmedOn: "2026-06-01",
     });
     expect(input).not.toHaveProperty("recordedBy");
@@ -158,22 +164,47 @@ describe("formulário da avaliação psicossocial", () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  it("registro existente mostra quem registrou e quando, e permite remover", async () => {
-    mockRemove.mockResolvedValue({ ok: true, data: { gesId: GES } });
+  it("registro existente mostra o nome de quem registrou, nunca o id da sessão", () => {
     renderForm({ record });
     expect(screen.getByRole("status")).toHaveTextContent(
-      "Registrado por user_1 em 11/03/2026.",
+      "Registrado por Pessoa Fictícia em 11/03/2026.",
     );
+    expect(screen.getByRole("status")).not.toHaveTextContent("user_1");
+  });
+
+  it("remover o registro pede confirmação antes de apagar", async () => {
+    mockRemove.mockResolvedValue({ ok: true, data: { gesId: GES } });
+    renderForm({ record });
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Remover registro" }));
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Excluir o registro de fatores psicossociais não identificados",
+        }),
+      );
+    });
+    expect(mockRemove).not.toHaveBeenCalled();
+    const dialog = screen.getByRole("dialog");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Remover registro" }));
     });
     expect(mockRemove).toHaveBeenCalledWith(PGR, GES);
+  });
+
+  it("PGR travado mostra o registro sem formulário e sem remover", () => {
+    render(
+      <LockedPsychosocialEvaluation record={record} recordedByName="Pessoa Fictícia" />,
+    );
+    expect(screen.getAllByRole("status")[0]).toHaveTextContent(
+      "PGR assinado ou publicado",
+    );
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("sem registro não mostra o bloco 'Registrado por'", () => {
     renderForm();
     expect(screen.queryByRole("status")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Remover registro" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Excluir o registro/ })).toBeNull();
   });
 });
 
@@ -193,9 +224,12 @@ describe("formulários da dispensa do PGR", () => {
     fireEvent.change(screen.getByLabelText(/Evidência do porte/), {
       target: { value: "Simples Nacional" },
     });
-    fireEvent.change(screen.getByLabelText(/Data da declaração das informações digitais/), {
-      target: { value: "2026-03-01" },
-    });
+    fireEvent.change(
+      screen.getByLabelText(/Data da declaração das informações digitais/),
+      {
+        target: { value: "2026-03-01" },
+      },
+    );
     const form = container.querySelector("form");
     await act(async () => {
       if (form) fireEvent.submit(form);
@@ -247,7 +281,9 @@ describe("telas novas só usam os componentes de _ui", () => {
     );
     for (const file of readdirSync(root).filter((f) => f.endsWith(".tsx"))) {
       const source = readFileSync(path.join(root, file), "utf8");
-      expect(source).not.toMatch(/norma (exige|obriga)|obrigat[óo]ri[ao] (por norma|pela NR)/i);
+      expect(source).not.toMatch(
+        /norma (exige|obriga)|obrigat[óo]ri[ao] (por norma|pela NR)/i,
+      );
     }
   });
 });

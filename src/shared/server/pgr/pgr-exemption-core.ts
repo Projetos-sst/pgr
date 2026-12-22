@@ -51,7 +51,6 @@ export async function declarePgrExemption(
   assertPgrExemptionOwner(ctx);
   const id = companyUuid.parse(companyId);
   const values = pgrExemptionDeclareSchema.parse(raw);
-  await listPgrExemptionEvents(ctx.tenantId, id);
   const [riskGrade, exposures] = await Promise.all([
     companyRiskGradeForPgrExemption(ctx.tenantId, id),
     listCompanyGesExposures(ctx.tenantId, id),
@@ -67,7 +66,10 @@ export async function declarePgrExemption(
       `A dispensa do PGR não pode ser declarada: ${problems.join(" ")}`.trim(),
       { conditions: problems.join(" ") },
     );
-  return insertPgrExemptionDeclaration(ctx, id, { ...values, riskGradeSnapshot: riskGrade });
+  return insertPgrExemptionDeclaration(ctx, id, {
+    ...values,
+    riskGradeSnapshot: riskGrade,
+  });
 }
 
 export async function revokePgrExemption(
@@ -88,11 +90,17 @@ export async function listPgrExemptionHistory(
   ctx: TenantContext,
   companyId: string,
 ): Promise<PgrExemptionEvent[]> {
-  const history = await listPgrExemptionEvents(ctx.tenantId, companyUuid.parse(companyId));
+  const history = await listPgrExemptionEvents(
+    ctx.tenantId,
+    companyUuid.parse(companyId),
+  );
   return history.reverse();
 }
 
-export async function pgrExemptInForce(orgId: string, companyId: string): Promise<boolean> {
+export async function pgrExemptInForce(
+  orgId: string,
+  companyId: string,
+): Promise<boolean> {
   const last = await listLastPgrExemptionEvent(orgId, companyId);
   if (last?.kind !== "declared") return false;
   const [history, riskGrade, exposures] = await Promise.all([

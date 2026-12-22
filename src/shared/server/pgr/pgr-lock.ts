@@ -37,6 +37,10 @@ async function loadPgrLockState(tenantId: string, pgrId: string): Promise<PgrLoc
   };
 }
 
+export async function isPgrLocked(tenantId: string, pgrId: string): Promise<boolean> {
+  return isPgrEditLocked(await loadPgrLockState(tenantId, pgrId));
+}
+
 /**
  * Barra escrita em PGR assinado/publicado. Chamado por **toda** porta de escrita (Server Action
  * e Route Handler) — o `readOnly` da UI é conveniência, não enforcement: Server Actions e

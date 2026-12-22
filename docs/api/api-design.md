@@ -672,8 +672,8 @@ Para testar a **homologação**, use a auth real: cookie `__session`, ou `Author
 | Comunicação ao PGR            | actions/medicine/pgr-communications.ts       | listPgrCommunicationsAction, getPgrCommunicationAction, listPgrCommunicationScopesAction, createPgrCommunicationAction, recordPgrCommunicationEventAction + REST (NOB-110 F6b; só inclusão; grupo, nunca trabalhador)                                                                                                                                                                                                         |
 | Indicação de CAT              | actions/medicine/cat-notices.ts              | listEmployeeCatNoticesAction, listCompanyCatNoticesAction, getCatNoticeAction, createCatNoticeAction, recordCatNoticeEventAction + REST (NOB-110 F6b; só inclusão; sem CID, sem diagnóstico, sem emissão)                                                                                                                                                                                                                     |
 | Transferência de prontuários  | actions/medicine/custody-transfers.ts        | listCustodyTransfersAction, listAssignmentsWithoutTransferAction, getCustodyTransferAction, openCustodyTransferAction, recordCustodyTransferEventAction + REST (NOB-110 F6b; só inclusão; nada copiado nem movido)                                                                                                                                                                                                            |
-| PGR · Avaliação psicossocial  | `actions/pgr/psychosocial-evaluation.ts`     | getPsychosocialEvaluationAction, upsertPsychosocialEvaluationAction, deletePsychosocialEvaluationAction + REST `/api/v1/pgr/{id}/ges/{gesId}/psychosocial-evaluation` (GET, PUT, DELETE; 204 no DELETE) |
-| Dispensa do PGR (NR-01 1.8.4) | `actions/pgr/pgr-exemption.ts`               | getPgrExemptionAction, listPgrExemptionHistoryAction, declarePgrExemptionAction, revokePgrExemptionAction + REST `/api/v1/companies/{id}/pgr-exemption/**` (só inclusão; owner declara e revoga) |
+| PGR · Avaliação psicossocial  | `actions/pgr/psychosocial-evaluation.ts`     | getPsychosocialEvaluationAction, getPsychosocialScreenAction, savePsychosocialEvaluationAction, removePsychosocialEvaluationAction + REST `/api/v1/pgr/{id}/ges/{gesId}/psychosocial-evaluation` (GET, PUT, DELETE; 204 no DELETE)                                                                                                                                                                                            |
+| Dispensa do PGR (NR-01 1.8.4) | `actions/pgr/pgr-exemption.ts`               | getPgrExemptionAction, listPgrExemptionHistoryAction, declarePgrExemptionAction, revokePgrExemptionAction + REST `/api/v1/companies/{id}/pgr-exemption/**` (só inclusão; owner declara e revoga)                                                                                                                                                                                                                              |
 | Dispensa do PCMSO             | actions/medicine/pcmso-exemption.ts          | getPcmsoExemptionAction, listPcmsoExemptionHistoryAction, declarePcmsoExemptionAction, revokePcmsoExemptionAction + REST (NOB-110 F6c1; NR-01 1.8.6; só inclusão; nada é apagado)                                                                                                                                                                                                                                             |
 | Imunização ocupacional        | actions/medicine/immunization.ts             | listImmunizationRequirementsAction, getImmunizationRequirementAction, createImmunizationRequirementAction, updateImmunizationRequirementAction, getEmployeeImmunizationAction, recordImmunizationAction, voidImmunizationRecordAction, immunizationPendenciesAction + REST (NOB-110 F6c2; requisitos só pelo coordenador em vigor; registros só inclusão)                                                                     |
 | Anexo I da NR-7               | actions/medicine/annex-i.ts                  | searchAnnexIAction, getAnnexIEntryAction + REST `GET /api/v1/medicine/annex-i(/{id})` (NOB-110 F6c2; só leitura, sem migration; 62 linhas transcritas, nenhuma validada clinicamente)                                                                                                                                                                                                                                         |
@@ -2022,21 +2022,26 @@ REST:
 - `POST /api/v1/companies/{id}/pcmso-exemption/revocations` (`201`, owner);
 - `GET /api/v1/companies/{id}/pcmso-exemption/history`.
 
+Tela: seção "Dispensa do PCMSO" em `/companies/[id]/pcmso-readiness` (condições, situação, histórico; declarar e revogar só para o owner).
+
 ## Avaliação psicossocial por GES do PGR — `actions/pgr/psychosocial-evaluation.ts`
 
 Todo GES vinculado a um PGR precisa de avaliação psicossocial. Ela está feita quando o GES tem ao menos um risco `agentType = "psychosocial"` no inventário **ou** quando existe o registro "não identificado" deste PGR para este GES. Sem uma coisa nem outra, a Conferência do PGR mostra a pendência bloqueante `psychosocial_evaluation_missing`. Migration `pgr_ges_psychosocial_evaluations` (`UNIQUE(org_id, pgr_id, ges_id)`, FK `pgr` e `ges` em CASCADE, `campaign_id` em `psychosocial_campaigns` com SET NULL).
 
 - **Quem registra:** o registro é sempre gravado pela Server Action ou pelo REST abaixo, com a pessoa que preenche a justificativa, a forma de escuta, quem confirmou e a data. **Nenhum fluxo de IA grava esse registro** (sugestão de riscos, preenchimento de textos do PGR ou "Analisar agora"); aceitar sugestões sem fator psicossocial deixa a pendência aberta.
 - **`recordedBy`** vem sempre da sessão, nunca do corpo da requisição.
-- **Regras do servidor:** GES fora do PGR → `404 NOT_FOUND`; campanha de outra unidade de trabalho do GES → `422` no campo `campaignId`; `confirmedOn` futura → `422`; PGR aprovado, assinado ou publicado → `409 ALREADY_SIGNED` (mesma trava de `pgr_ges`).
+- **Regras do servidor:** GES fora do PGR → `404 NOT_FOUND`; campanha de outra unidade de trabalho do GES → `422` no campo `campaignId`; `confirmedOn` futura → `422`; PGR assinado ou publicado → `409 ALREADY_SIGNED` (mesma trava de `pgr_ges`).
+- **GES tirado do PGR:** o registro é apagado junto com o vínculo; se o GES voltar ao PGR, a avaliação precisa ser feita de novo.
+- **Campanha apagada depois:** o registro continua valendo e o documento mostra "Campanha psicossocial (campanha removida)".
 - **Forma de escuta:** a exigência de registrar a forma de escuta é regra do sistema. Nenhum texto afirma que a norma obriga uma forma específica.
 - **Documento:** PDF e DOCX mostram por GES "Fatores psicossociais: identificados no inventário" ou "não identificados — escuta: …; confirmado por … em dd/mm/aaaa. Justificativa: …".
 
-| Action                                   | Entrada                                                                          | Retorno                                                  |
-| ---------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| `getPsychosocialEvaluationAction`        | `pgrId, gesId`                                                                   | `{ status: identified \| not_identified \| missing, record }` |
-| `upsertPsychosocialEvaluationAction`     | `pgrId, gesId, { justification, listeningMethod, listeningDescription?, campaignId?, confirmedBy, confirmedOn }` | registro gravado (`recordedBy` da sessão)                |
-| `deletePsychosocialEvaluationAction`     | `pgrId, gesId`                                                                   | `null`                                                   |
+| Action                               | Entrada                                                                                                          | Retorno                                                                 |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `getPsychosocialEvaluationAction`    | `pgrId, gesId`                                                                                                   | registro ou `null`                                                      |
+| `getPsychosocialScreenAction`        | `pgrId, gesId`                                                                                                   | `{ gesName, risks, record, status, campaigns, locked, recordedByName }` |
+| `savePsychosocialEvaluationAction`   | `pgrId, gesId, { justification, listeningMethod, listeningDescription?, campaignId?, confirmedBy, confirmedOn }` | registro gravado (`recordedBy` da sessão)                               |
+| `removePsychosocialEvaluationAction` | `pgrId, gesId`                                                                                                   | `{ gesId }`                                                             |
 
 REST:
 
@@ -2053,12 +2058,12 @@ Registro da empresa no mesmo molde da dispensa do PCMSO (`domains/pgr/pgr-exempt
 - **Efeito (só aviso):** com dispensa vigente, a Conferência do PGR mostra o aviso `pgr_exemption_declared` (`warning`): "A empresa declarou dispensa do PGR (NR-01 1.8.4). O PGR pode ser mantido e a avaliação psicossocial de cada GES continua obrigatória." Não bloqueia nada, não remove a pendência psicossocial e não esconde o PGR.
 - **Fora da consolidada:** a dispensa não entra no objeto consolidado nem no `pgrSnapshotHash`.
 
-| Action                         | Entrada                                                                                   | Retorno                                       |
-| ------------------------------ | ----------------------------------------------------------------------------------------- | --------------------------------------------- |
-| `getPgrExemptionAction`        | `companyId`                                                                               | `{ status, label, conditions, current, history, riskGrade, reference }` |
-| `listPgrExemptionHistoryAction`| `companyId`                                                                               | eventos, mais recente primeiro                |
-| `declarePgrExemptionAction`    | `companyId, { companySize, sizeEvidence, digitalDeclarationOn, digitalDeclarationReference? }` | evento `declared` (auditado)                  |
-| `revokePgrExemptionAction`     | `companyId, { reason }`                                                                   | evento `revoked` (auditado)                   |
+| Action                          | Entrada                                                                                        | Retorno                                                                 |
+| ------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `getPgrExemptionAction`         | `companyId`                                                                                    | `{ status, label, conditions, current, history, riskGrade, reference }` |
+| `listPgrExemptionHistoryAction` | `companyId`                                                                                    | eventos, mais recente primeiro                                          |
+| `declarePgrExemptionAction`     | `companyId, { companySize, sizeEvidence, digitalDeclarationOn, digitalDeclarationReference? }` | evento `declared` (auditado)                                            |
+| `revokePgrExemptionAction`      | `companyId, { reason }`                                                                        | evento `revoked` (auditado)                                             |
 
 REST:
 

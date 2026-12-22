@@ -8,6 +8,7 @@ import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-erro
 import { withOrg, type TenantTransaction } from "../with-org";
 import { pgrGes, type PgrGes } from "../schema/pgr";
 import { ges } from "../schema/ges";
+import { pgrGesPsychosocialEvaluations } from "../schema/pgr-psychosocial-evaluation";
 import { auditedTenantWrite } from "./audited-write";
 
 const AUDIT_OP = "pgr.pgr_ges.write_rejected";
@@ -75,6 +76,15 @@ export async function removeGesFromPgr(
           and(eq(pgrGes.orgId, orgId), eq(pgrGes.pgrId, pgrId), eq(pgrGes.gesId, gesId)),
         )
         .returning({ id: pgrGes.id });
+      await tx
+        .delete(pgrGesPsychosocialEvaluations)
+        .where(
+          and(
+            eq(pgrGesPsychosocialEvaluations.orgId, orgId),
+            eq(pgrGesPsychosocialEvaluations.pgrId, pgrId),
+            eq(pgrGesPsychosocialEvaluations.gesId, gesId),
+          ),
+        );
       return rows.length > 0;
     }),
   );

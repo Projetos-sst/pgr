@@ -7,6 +7,7 @@ import {
   loadPsychosocialEvaluationScreen,
   upsertPsychosocialEvaluation,
 } from "@/shared/db/repositories/pgr-psychosocial-evaluation";
+import { listMembershipsByOrg } from "@/shared/db/repositories/org-memberships";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import {
   psychosocialEvaluationInputSchema,
@@ -14,7 +15,7 @@ import {
 } from "@/shared/domains/pgr/psychosocial-evaluation";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 
-import { assertPgrEditable } from "./pgr-lock";
+import { assertPgrEditable, isPgrLocked } from "./pgr-lock";
 
 const pgrUuid = requiredUuid("PGR inválido.");
 const gesUuid = requiredUuid("GES inválido.");
@@ -24,7 +25,11 @@ export async function getPgrPsychosocialEvaluation(
   pgrId: string,
   gesId: string,
 ): Promise<PsychosocialEvaluationRecord | null> {
-  return getPsychosocialEvaluation(ctx.tenantId, pgrUuid.parse(pgrId), gesUuid.parse(gesId));
+  return getPsychosocialEvaluation(
+    ctx.tenantId,
+    pgrUuid.parse(pgrId),
+    gesUuid.parse(gesId),
+  );
 }
 
 export async function getPgrPsychosocialScreen(
@@ -32,11 +37,24 @@ export async function getPgrPsychosocialScreen(
   pgrId: string,
   gesId: string,
 ) {
-  return loadPsychosocialEvaluationScreen(
+  const pgr = pgrUuid.parse(pgrId);
+  const screen = await loadPsychosocialEvaluationScreen(
     ctx.tenantId,
-    pgrUuid.parse(pgrId),
+    pgr,
     gesUuid.parse(gesId),
   );
+  const [locked, recordedByName] = await Promise.all([
+    isPgrLocked(ctx.tenantId, pgr),
+    screen.record ? memberName(ctx.tenantId, screen.record.recordedBy) : null,
+  ]);
+  return { ...screen, locked, recordedByName };
+}
+
+async function memberName(orgId: string, userId: string): Promise<string> {
+  const { rows } = await listMembershipsByOrg(orgId, { pageSize: 1000 });
+  const member = rows.find((row) => row.userId === userId);
+  const name = [member?.firstName, member?.lastName].filter(Boolean).join(" ").trim();
+  return name || member?.email || "usuário removido da equipe";
 }
 
 export async function savePgrPsychosocialEvaluation(

@@ -29,7 +29,7 @@ const record: PsychosocialEvaluationRecord = {
   listeningDescription: null,
   campaignId: null,
   campaignName: null,
-  confirmedBy: "Maria Souza, técnica de segurança",
+  confirmedBy: "Pessoa Fictícia, técnica de segurança",
   confirmedOn: "2026-03-10",
   recordedBy: "user_1",
   recordedAt: "2026-03-10T12:00:00.000Z",
@@ -105,7 +105,13 @@ const extras: PgrDocxExtras = {
       ventilation: null,
       otherCharacteristics: null,
       jobRoles: [
-        { id: "role", title: "Função", description: "Atividade", workSchedule: null, workerCount: 1 },
+        {
+          id: "role",
+          title: "Função",
+          description: "Atividade",
+          workSchedule: null,
+          workerCount: 1,
+        },
       ],
     },
   },
@@ -147,22 +153,31 @@ describe("Conferência — avaliação psicossocial por GES", () => {
   it("a pendência some com registro 'não identificado' completo", () => {
     expect(
       codes(
-        withGes({ id: "ges", name: "Ambiente", risks: [], psychosocialEvaluation: record }),
+        withGes({
+          id: "ges",
+          name: "Ambiente",
+          risks: [],
+          psychosocialEvaluation: record,
+        }),
       ),
     ).not.toContain("psychosocial_evaluation_missing");
   });
 
-  it("registro incompleto (campanha apagada) não resolve a pendência", () => {
+  it("campanha apagada depois do registro não reabre a pendência", () => {
     expect(
       codes(
         withGes({
           id: "ges",
           name: "Ambiente",
           risks: [],
-          psychosocialEvaluation: { ...record, listeningMethod: "campaign", campaignId: null },
+          psychosocialEvaluation: {
+            ...record,
+            listeningMethod: "campaign",
+            campaignId: null,
+          },
         }),
       ),
-    ).toContain("psychosocial_evaluation_missing");
+    ).not.toContain("psychosocial_evaluation_missing");
   });
 
   it("a mensagem não diz que a norma exige uma forma de escuta específica", () => {
@@ -197,7 +212,9 @@ describe("Conferência — dispensa do PGR só informa", () => {
       psychosocialEvaluation: record,
     });
     const without = checkPgrReadiness(done, extras, bands);
-    const withExemption = checkPgrReadiness(done, extras, bands, { exemptionDeclared: true });
+    const withExemption = checkPgrReadiness(done, extras, bands, {
+      exemptionDeclared: true,
+    });
     expect(withExemption.ready).toBe(without.ready);
     expect(withExemption.blockingCount).toBe(without.blockingCount);
     expect(withExemption.warningCount).toBe(without.warningCount + 1);

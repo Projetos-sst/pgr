@@ -34,7 +34,11 @@ jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
 }));
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { adminClient, applyMigrations } from "../_helpers/db";
-import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
+import {
+  seedPgrBase,
+  seedPsychosocialEvaluationA,
+  PGR_IDS as I,
+} from "../_helpers/pgr-seed";
 import {
   assignDocumentReviewer,
   cancelFinalIssue,
@@ -158,6 +162,7 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
   });
   beforeEach(async () => {
     await seedPgrBase(admin);
+    await seedPsychosocialEvaluationA(admin);
     await admin.unsafe(`
       insert into users (id,email) values ('owner','owner@example.test'),
         ('author','author@example.test'), ('reviewer','reviewer@example.test'),

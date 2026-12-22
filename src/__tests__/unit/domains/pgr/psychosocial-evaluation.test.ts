@@ -5,6 +5,7 @@ import {
   psychosocialEvaluationInputSchema,
   psychosocialEvaluationStatus,
   psychosocialEvaluationStatusLabel,
+  psychosocialListeningDetail,
   type PsychosocialEvaluationRecord,
 } from "@/shared/domains/pgr/psychosocial-evaluation";
 
@@ -13,7 +14,7 @@ const CAMPAIGN = "11111111-1111-4111-8111-111111111111";
 const valid = {
   justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
   listeningMethod: "meeting",
-  confirmedBy: "Maria Souza, técnica de segurança",
+  confirmedBy: "Pessoa Fictícia, técnica de segurança",
   confirmedOn: "2026-03-10",
 };
 
@@ -60,7 +61,11 @@ describe("psychosocialEvaluationInputSchema", () => {
   });
 
   it("forma de escuta 'outra' exige a descrição", () => {
-    const issues = issuesOf({ ...valid, listeningMethod: "other", listeningDescription: " " });
+    const issues = issuesOf({
+      ...valid,
+      listeningMethod: "other",
+      listeningDescription: " ",
+    });
     expect(issues.map((i) => i.path[0])).toEqual(["listeningDescription"]);
     expect(
       psychosocialEvaluationInputSchema.safeParse({
@@ -91,7 +96,9 @@ describe("psychosocialEvaluationInputSchema", () => {
 });
 
 describe("psychosocialEvaluationStatus", () => {
-  const withPsychosocial = { risks: [{ agentType: "physical" }, { agentType: "psychosocial" }] };
+  const withPsychosocial = {
+    risks: [{ agentType: "physical" }, { agentType: "psychosocial" }],
+  };
   const without = { risks: [{ agentType: "physical" }] };
 
   it("identified quando há risco psicossocial, mesmo com registro", () => {
@@ -109,14 +116,29 @@ describe("psychosocialEvaluationStatus", () => {
   });
 
   it.each([
-    ["campanha apagada (campaign sem campanha)", { listeningMethod: "campaign" as const }],
-    ["'outra' sem descrição", { listeningMethod: "other" as const, listeningDescription: " " }],
+    [
+      "'outra' sem descrição",
+      { listeningMethod: "other" as const, listeningDescription: " " },
+    ],
     ["justificativa curta", { justification: "curta" }],
     ["sem quem confirmou", { confirmedBy: " " }],
   ])("registro incompleto vira missing: %s", (_label, patch) => {
     const incomplete = { ...record, ...patch };
     expect(isPsychosocialEvaluationComplete(incomplete)).toBe(false);
     expect(psychosocialEvaluationStatus(without, incomplete)).toBe("missing");
+  });
+
+  it("campanha apagada depois do registro não reabre a pendência nem some do documento", () => {
+    const orphan = {
+      ...record,
+      listeningMethod: "campaign" as const,
+      campaignId: null,
+      campaignName: null,
+    };
+    expect(psychosocialEvaluationStatus(without, orphan)).toBe("not_identified");
+    expect(psychosocialListeningDetail(orphan)).toBe(
+      "Campanha psicossocial (campanha removida)",
+    );
   });
 
   it("campanha preenchida e descrição de 'outra' deixam o registro completo", () => {
@@ -161,7 +183,7 @@ describe("rótulos e linha do documento", () => {
         justification: "Trabalhadores ouvidos em reunião, sem relato de fatores",
       }),
     ).toBe(
-      "Fatores psicossociais: não identificados — escuta: Reunião com os trabalhadores; confirmado por Maria Souza, técnica de segurança em 10/03/2026. Justificativa: Trabalhadores ouvidos em reunião, sem relato de fatores.",
+      "Fatores psicossociais: não identificados — escuta: Reunião com os trabalhadores; confirmado por Pessoa Fictícia, técnica de segurança em 10/03/2026. Justificativa: Trabalhadores ouvidos em reunião, sem relato de fatores.",
     );
   });
 

@@ -17,6 +17,10 @@ import {
   PUT,
 } from "@/app/api/v1/pgr/[id]/ges/[gesId]/psychosocial-evaluation/route";
 import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consolidated";
+import {
+  addGesToPgrAction,
+  removeGesFromPgrAction,
+} from "@/shared/server/actions/pgr/pgr-ges";
 import { getPgrReadinessAction } from "@/shared/server/actions/pgr/pgr-readiness";
 import {
   getPsychosocialEvaluationAction,
@@ -32,8 +36,16 @@ const enabled =
 
 const mockedGate = requireOfficeStaff as jest.MockedFunction<typeof requireOfficeStaff>;
 
-type Actor = { tenantId: string; userId: string; role: "owner" | "collaborator" | "client" };
-const staffA: Actor = { tenantId: "org_a", userId: "session-user-a", role: "collaborator" };
+type Actor = {
+  tenantId: string;
+  userId: string;
+  role: "owner" | "collaborator" | "client";
+};
+const staffA: Actor = {
+  tenantId: "org_a",
+  userId: "session-user-a",
+  role: "collaborator",
+};
 const ownerB: Actor = { tenantId: "org_b", userId: "session-user-b", role: "owner" };
 
 const GES_OTHER_PGR = "11111111-1111-4111-8111-1111111111f1";
@@ -44,7 +56,7 @@ const CAMPAIGN_OTHER_UNIT = "11111111-1111-4111-8111-1111111111f4";
 const BODY = {
   justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
   listeningMethod: "meeting",
-  confirmedBy: "Maria Souza, técnica de segurança",
+  confirmedBy: "Pessoa Fictícia, técnica de segurança",
   confirmedOn: "2026-03-10",
 };
 const CAMPAIGN_BODY = {
@@ -64,7 +76,9 @@ const req = (actor: Actor, method = "GET", body?: unknown) =>
       "x-dev-role": actor.role,
     },
   });
-const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, gesId }) });
+const params = (id: string, gesId: string) => ({
+  params: Promise.resolve({ id, gesId }),
+});
 
 (enabled ? describe : describe.skip)("avaliação psicossocial por GES do PGR", () => {
   let admin: ReturnType<typeof postgres>;
@@ -100,7 +114,9 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
   });
 
   const rows = () =>
-    admin<{ recorded_by: string; campaign_id: string | null; listening_method: string }[]>`
+    admin<
+      { recorded_by: string; campaign_id: string | null; listening_method: string }[]
+    >`
       select recorded_by, campaign_id, listening_method::text from public.pgr_ges_psychosocial_evaluations`;
 
   describe("REST", () => {
@@ -115,7 +131,10 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
       });
 
       const replaced = await PUT(
-        req(staffA, "PUT", { ...BODY, justification: "Segunda conversa com a equipe do GES." }),
+        req(staffA, "PUT", {
+          ...BODY,
+          justification: "Segunda conversa com a equipe do GES.",
+        }),
         params(I.pgrA, I.gesA),
       );
       expect(replaced.status).toBe(200);
@@ -168,10 +187,12 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
     it("GES de outro PGR → 404 em GET, PUT e DELETE; GES de outro tenant → 404", async () => {
       for (const gesId of [GES_OTHER_PGR, I.gesB]) {
         expect((await GET(req(staffA), params(I.pgrA, gesId))).status).toBe(404);
-        expect(
-          (await PUT(req(staffA, "PUT", BODY), params(I.pgrA, gesId))).status,
-        ).toBe(404);
-        expect((await DELETE(req(staffA, "DELETE"), params(I.pgrA, gesId))).status).toBe(404);
+        expect((await PUT(req(staffA, "PUT", BODY), params(I.pgrA, gesId))).status).toBe(
+          404,
+        );
+        expect((await DELETE(req(staffA, "DELETE"), params(I.pgrA, gesId))).status).toBe(
+          404,
+        );
       }
       expect(await rows()).toHaveLength(0);
     });
@@ -196,7 +217,10 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
       await PUT(req(staffA, "PUT", BODY), params(I.pgrA, I.gesA));
       await admin`update public.pgr set published_at = now() where id = ${I.pgrA}`;
       const put = await PUT(
-        req(staffA, "PUT", { ...BODY, justification: "Tentativa de alterar PGR travado." }),
+        req(staffA, "PUT", {
+          ...BODY,
+          justification: "Tentativa de alterar PGR travado.",
+        }),
         params(I.pgrA, I.gesA),
       );
       expect(put.status).toBe(409);
@@ -209,15 +233,21 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
     it("isolamento: outro tenant não vê nem altera (404) e não enxerga o registro no banco", async () => {
       await PUT(req(staffA, "PUT", BODY), params(I.pgrA, I.gesA));
       expect((await GET(req(ownerB), params(I.pgrA, I.gesA))).status).toBe(404);
-      expect((await PUT(req(ownerB, "PUT", BODY), params(I.pgrA, I.gesA))).status).toBe(404);
-      expect((await DELETE(req(ownerB, "DELETE"), params(I.pgrA, I.gesA))).status).toBe(404);
+      expect((await PUT(req(ownerB, "PUT", BODY), params(I.pgrA, I.gesA))).status).toBe(
+        404,
+      );
+      expect((await DELETE(req(ownerB, "DELETE"), params(I.pgrA, I.gesA))).status).toBe(
+        404,
+      );
       expect(await rows()).toHaveLength(1);
     });
 
     it("cliente recebe 403", async () => {
       const client: Actor = { ...staffA, role: "client" };
       expect((await GET(req(client), params(I.pgrA, I.gesA))).status).toBe(403);
-      expect((await PUT(req(client, "PUT", BODY), params(I.pgrA, I.gesA))).status).toBe(403);
+      expect((await PUT(req(client, "PUT", BODY), params(I.pgrA, I.gesA))).status).toBe(
+        403,
+      );
     });
   });
 
@@ -228,7 +258,10 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
       expect((await rows())[0].recorded_by).toBe("session-user-a");
 
       const read = await getPsychosocialEvaluationAction(I.pgrA, I.gesA);
-      expect(read).toMatchObject({ ok: true, data: { justification: BODY.justification } });
+      expect(read).toMatchObject({
+        ok: true,
+        data: { justification: BODY.justification },
+      });
 
       const removed = await removePsychosocialEvaluationAction(I.pgrA, I.gesA);
       expect(removed).toEqual({ ok: true, data: { gesId: I.gesA } });
@@ -236,10 +269,12 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
     });
 
     it("mesmas regras: GES de outro PGR → NOT_FOUND, campanha de outra unidade → VALIDATION, PGR travado → recusa", async () => {
-      expect(await savePsychosocialEvaluationAction(I.pgrA, GES_OTHER_PGR, BODY)).toMatchObject(
-        { ok: false, error: { code: "NOT_FOUND" } },
-      );
-      expect(await removePsychosocialEvaluationAction(I.pgrA, GES_OTHER_PGR)).toMatchObject({
+      expect(
+        await savePsychosocialEvaluationAction(I.pgrA, GES_OTHER_PGR, BODY),
+      ).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(
+        await removePsychosocialEvaluationAction(I.pgrA, GES_OTHER_PGR),
+      ).toMatchObject({
         ok: false,
         error: { code: "NOT_FOUND" },
       });
@@ -289,11 +324,21 @@ const params = (id: string, gesId: string) => ({ params: Promise.resolve({ id, g
       expect(await issueCodes()).toContain("psychosocial_evaluation_missing");
     });
 
-    it("registro com a campanha apagada deixa de valer e a pendência volta", async () => {
+    it("campanha apagada depois do registro não reabre a pendência", async () => {
       await savePsychosocialEvaluationAction(I.pgrA, I.gesA, CAMPAIGN_BODY);
       expect(await issueCodes()).not.toContain("psychosocial_evaluation_missing");
       await admin`delete from public.psychosocial_campaigns where id = ${CAMPAIGN_SAME_UNIT}`;
       expect((await rows())[0].campaign_id).toBeNull();
+      expect(await issueCodes()).not.toContain("psychosocial_evaluation_missing");
+    });
+
+    it("GES tirado do PGR perde o registro: vinculado de novo, a pendência volta", async () => {
+      await savePsychosocialEvaluationAction(I.pgrA, I.gesA, BODY);
+      expect(await removeGesFromPgrAction(I.pgrA, I.gesA)).toMatchObject({ ok: true });
+      expect(await rows()).toHaveLength(0);
+      expect(await addGesToPgrAction(I.pgrA, { gesId: I.gesA })).toMatchObject({
+        ok: true,
+      });
       expect(await issueCodes()).toContain("psychosocial_evaluation_missing");
     });
 

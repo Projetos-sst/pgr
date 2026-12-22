@@ -2347,7 +2347,7 @@
           "name": "PGR · Avaliação psicossocial por GES",
           "item": [
             {
-              "name": "GET /pgr/:id/ges/:gesId/psychosocial-evaluation (status e registro)",
+              "name": "GET /pgr/:id/ges/:gesId/psychosocial-evaluation (registro ou null)",
               "request": {
                 "method": "GET",
                 "header": [

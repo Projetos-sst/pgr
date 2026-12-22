@@ -69,4 +69,36 @@ GRANT SELECT, INSERT ON public.company_pgr_exemption_declarations TO app_runtime
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.pgr_ges_psychosocial_evaluations TO app_runtime;--> statement-breakpoint
 DROP TRIGGER IF EXISTS set_updated_at_pgr_ges_psychosocial_evaluations ON public.pgr_ges_psychosocial_evaluations;--> statement-breakpoint
 CREATE TRIGGER set_updated_at_pgr_ges_psychosocial_evaluations BEFORE UPDATE ON public.pgr_ges_psychosocial_evaluations
-  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.company_pgr_exemption_guard()
+RETURNS trigger
+LANGUAGE plpgsql SECURITY INVOKER SET search_path = public, pg_temp AS $$
+DECLARE
+  v_grade smallint;
+  v_last text;
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtext('pgr_exemption:' || NEW.org_id || ':' || NEW.company_id::text));
+  NEW.declared_at := now();
+  SELECT e.kind INTO v_last
+    FROM public.company_pgr_exemption_declarations e
+   WHERE e.org_id = NEW.org_id AND e.company_id = NEW.company_id
+   ORDER BY e.declared_at DESC, e.id DESC
+   LIMIT 1;
+  IF NEW.kind = 'declared' THEN
+    SELECT c.risk_grade INTO v_grade
+      FROM public.companies c
+     WHERE c.id = NEW.company_id AND c.org_id = NEW.org_id;
+    IF v_grade IS DISTINCT FROM NEW.risk_grade_snapshot THEN
+      RAISE EXCEPTION 'O grau de risco da declaração é o do cadastro da empresa.'
+        USING ERRCODE = '23514';
+    END IF;
+  ELSIF v_last IS DISTINCT FROM 'declared' THEN
+    RAISE EXCEPTION 'Não há declaração de dispensa em vigor para revogar.'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.company_pgr_exemption_guard() FROM PUBLIC;--> statement-breakpoint
+CREATE TRIGGER company_pgr_exemption_guard BEFORE INSERT ON public.company_pgr_exemption_declarations
+  FOR EACH ROW EXECUTE FUNCTION public.company_pgr_exemption_guard();

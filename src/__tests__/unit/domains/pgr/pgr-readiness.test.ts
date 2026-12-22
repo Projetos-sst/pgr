@@ -47,7 +47,7 @@ const data: PgrConsolidated = {
         listeningDescription: null,
         campaignId: null,
         campaignName: null,
-        confirmedBy: "Maria Souza, técnica de segurança",
+        confirmedBy: "Pessoa Fictícia, técnica de segurança",
         confirmedOn: "2026-03-10",
         recordedBy: "user_1",
         recordedAt: "2026-03-10T12:00:00.000Z",

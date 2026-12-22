@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { todayInSaoPaulo } from "@/shared/dates";
+import { brDate, exemptionText } from "@/shared/domains/exemption/exemption-common";
 
 import { requiredUuid } from "./form-fields";
 
@@ -32,36 +33,28 @@ export const PSYCHOSOCIAL_JUSTIFICATION_MIN = 20;
 
 const MAX_TEXT = 2000;
 
-function requiredText(label: string, min: number, max: number) {
-  return z
-    .string({ error: `${label}: informe o texto.` })
-    .trim()
-    .min(min, `${label}: mínimo de ${min} caracteres.`)
-    .max(max, `${label}: máximo de ${max} caracteres.`);
-}
-
 const blankToUndefined = (value: unknown) =>
   typeof value === "string" && value.trim() === "" ? undefined : value;
 
 export const psychosocialEvaluationInputSchema = z
   .object({
-    justification: requiredText(
-      "Justificativa",
+    justification: exemptionText(
       PSYCHOSOCIAL_JUSTIFICATION_MIN,
       MAX_TEXT,
+      "Justificativa",
     ),
     listeningMethod: z.enum(PSYCHOSOCIAL_LISTENING_METHODS, {
       error: "Escolha a forma de escuta registrada pelo sistema.",
     }),
     listeningDescription: z.preprocess(
       blankToUndefined,
-      requiredText("Descrição da escuta", 3, MAX_TEXT).optional(),
+      exemptionText(3, MAX_TEXT, "Descrição da escuta").optional(),
     ),
     campaignId: z.preprocess(
       blankToUndefined,
       requiredUuid("Campanha inválida.").optional(),
     ),
-    confirmedBy: requiredText("Quem confirmou (nome e função)", 3, 200),
+    confirmedBy: exemptionText(3, 200, "Quem confirmou (nome e função)"),
     confirmedOn: z.iso.date("Data da confirmação inválida (AAAA-MM-DD)."),
   })
   .strict()
@@ -86,7 +79,9 @@ export const psychosocialEvaluationInputSchema = z
       });
   });
 
-export type PsychosocialEvaluationInput = z.input<typeof psychosocialEvaluationInputSchema>;
+export type PsychosocialEvaluationInput = z.input<
+  typeof psychosocialEvaluationInputSchema
+>;
 export type PsychosocialEvaluationValues = z.output<
   typeof psychosocialEvaluationInputSchema
 >;
@@ -122,7 +117,6 @@ export function isPsychosocialEvaluationComplete(
 ): boolean {
   if (record.justification.trim().length < PSYCHOSOCIAL_JUSTIFICATION_MIN) return false;
   if (record.confirmedBy.trim() === "" || record.confirmedOn === "") return false;
-  if (record.listeningMethod === "campaign") return record.campaignId !== null;
   if (record.listeningMethod === "other")
     return (record.listeningDescription ?? "").trim() !== "";
   return true;
@@ -134,10 +128,10 @@ export function psychosocialEvaluationStatus(
 ): PsychosocialEvaluationStatus {
   if (ges.risks.some((risk) => risk.agentType === PSYCHOSOCIAL_AGENT_TYPE))
     return "identified";
-  return record && isPsychosocialEvaluationComplete(record) ? "not_identified" : "missing";
+  return record && isPsychosocialEvaluationComplete(record)
+    ? "not_identified"
+    : "missing";
 }
-
-const brDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 
 export function psychosocialEvaluationStatusLabel(
   status: PsychosocialEvaluationStatus,
@@ -155,7 +149,9 @@ export function psychosocialListeningDetail(record: {
   campaignName: string | null;
 }): string {
   const label = PSYCHOSOCIAL_LISTENING_METHOD_LABELS[record.listeningMethod];
-  const detail = record.campaignName ?? record.listeningDescription;
+  const removedCampaign =
+    record.listeningMethod === "campaign" ? "campanha removida" : null;
+  const detail = record.campaignName ?? record.listeningDescription ?? removedCampaign;
   return detail ? `${label} (${detail})` : label;
 }
 

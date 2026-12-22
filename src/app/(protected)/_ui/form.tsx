@@ -436,6 +436,8 @@ export function TextAreaField({
   error,
   placeholder,
   rows = 4,
+  minLength,
+  maxLength,
   isFullWidth = true,
   autoGrow = false,
 }: {
@@ -449,6 +451,8 @@ export function TextAreaField({
   error?: string;
   placeholder?: string;
   rows?: number;
+  minLength?: number;
+  maxLength?: number;
   isFullWidth?: boolean;
   autoGrow?: boolean;
 }) {
@@ -461,6 +465,8 @@ export function TextAreaField({
       <textarea
         name={name}
         rows={rows}
+        minLength={minLength}
+        maxLength={maxLength}
         placeholder={placeholder}
         readOnly={readOnly}
         aria-invalid={error ? true : undefined}

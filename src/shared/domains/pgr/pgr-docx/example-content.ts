@@ -210,7 +210,7 @@ export const PGR_DOCX_EXAMPLE_CONTENT: PgrDocxContent = {
         { name: "SERVENTE", description: "" },
       ],
       psychosocial:
-        "Fatores psicossociais: não identificados — escuta: Reunião com os trabalhadores; confirmado por Maria Souza, técnica de segurança, em 10/03/2026. Justificativa: Equipe ouvida em reunião sem relato de fatores psicossociais.",
+        "Fatores psicossociais: não identificados — escuta: Reunião com os trabalhadores; confirmado por Pessoa Fictícia, técnica de segurança, em 10/03/2026. Justificativa: Equipe ouvida em reunião sem relato de fatores psicossociais.",
       risks: [
         {
           number: 1,

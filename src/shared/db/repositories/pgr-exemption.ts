@@ -9,11 +9,8 @@ import type {
   PgrExemptionEvent,
   PgrExemptionGesExposure,
 } from "@/shared/domains/pgr/pgr-exemption";
-import { NotFoundError } from "@/shared/errors/not-found-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
-import { companies } from "../schema/companies";
-import { companyModules } from "../schema/company-modules";
 import { ges } from "../schema/ges";
 import {
   companyPgrExemptionDeclarations as events,
@@ -21,13 +18,7 @@ import {
 } from "../schema/pgr-exemption";
 import { risks } from "../schema/risks";
 import { auditedTenantWrite } from "./audited-write";
-
-async function actorTx<T>(ctx: TenantContext, fn: (tx: TenantTransaction) => Promise<T>) {
-  return withOrg(ctx.tenantId, async (tx) => {
-    await tx.execute(sql`select set_config('app.current_actor', ${ctx.userId}, true)`);
-    return fn(tx);
-  });
-}
+import { assertExemptionCompanyTx, exemptionActorTx } from "./exemption-common";
 
 export function assertPgrExemptionOwner(ctx: TenantContext) {
   if (ctx.role !== "owner")
@@ -36,30 +27,12 @@ export function assertPgrExemptionOwner(ctx: TenantContext) {
     );
 }
 
-async function assertCompanyTx(tx: TenantTransaction, orgId: string, companyId: string) {
-  const [company] = await tx
-    .select({ id: companies.id, riskGrade: companies.riskGrade })
-    .from(companies)
-    .where(and(eq(companies.orgId, orgId), eq(companies.id, companyId)))
-    .limit(1);
-  if (!company) throw new NotFoundError();
-  const [enabled] = await tx
-    .select({ id: companyModules.id })
-    .from(companyModules)
-    .where(
-      and(
-        eq(companyModules.orgId, orgId),
-        eq(companyModules.companyId, companyId),
-        eq(companyModules.module, "pgr"),
-        eq(companyModules.enabled, true),
-      ),
-    )
-    .limit(1);
-  if (!enabled) throw new ForbiddenError("Serviço não habilitado para esta empresa.");
-  return company;
-}
+const assertCompanyTx = (tx: TenantTransaction, orgId: string, companyId: string) =>
+  assertExemptionCompanyTx(tx, orgId, companyId, ["pgr"]);
 
-export function toPgrExemptionEvent(row: CompanyPgrExemptionDeclaration): PgrExemptionEvent {
+export function toPgrExemptionEvent(
+  row: CompanyPgrExemptionDeclaration,
+): PgrExemptionEvent {
   return {
     id: row.id,
     kind: row.kind,
@@ -146,7 +119,7 @@ export async function insertPgrExemptionDeclaration(
 ): Promise<PgrExemptionEvent> {
   assertPgrExemptionOwner(ctx);
   return auditedTenantWrite(ctx.tenantId, "pgr.exemption.declare_rejected", () =>
-    actorTx(ctx, async (tx) => {
+    exemptionActorTx(ctx, async (tx) => {
       await assertCompanyTx(tx, ctx.tenantId, companyId);
       const [row] = await tx
         .insert(events)
@@ -174,7 +147,7 @@ export async function insertPgrExemptionRevocation(
 ): Promise<PgrExemptionEvent> {
   assertPgrExemptionOwner(ctx);
   return auditedTenantWrite(ctx.tenantId, "pgr.exemption.revoke_rejected", () =>
-    actorTx(ctx, async (tx) => {
+    exemptionActorTx(ctx, async (tx) => {
       await assertCompanyTx(tx, ctx.tenantId, companyId);
       const [row] = await tx
         .insert(events)

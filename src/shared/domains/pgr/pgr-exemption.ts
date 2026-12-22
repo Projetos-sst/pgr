@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import {
-  brDate,
+  type ExemptionDeclarationFacts,
   exemptionDigitalCondition,
   exemptionDigitalDeclarationFields,
   exemptionRiskGradeCondition,
@@ -122,7 +122,7 @@ export function pgrExemptionExposureCondition(
 
 export function pgrExemptionConditions(input: {
   riskGrade: number | null;
-  declaration: PgrExemptionEvent | null;
+  declaration: ExemptionDeclarationFacts | null;
   exposures: readonly PgrExemptionGesExposure[] | null;
 }): ExemptionCondition[] {
   const d = input.declaration;
@@ -184,23 +184,11 @@ export function pgrExemptionDeclarationProblems(input: {
   for (const c of pgrExemptionConditions({
     riskGrade: input.riskGrade,
     declaration: {
-      id: "",
-      kind: "declared",
-      companySize: input.values.companySize,
-      sizeEvidence: input.values.sizeEvidence,
-      digitalDeclarationOn: input.values.digitalDeclarationOn,
+      ...input.values,
       digitalDeclarationReference: input.values.digitalDeclarationReference ?? null,
-      riskGradeSnapshot: input.riskGrade,
-      reason: null,
-      declaredBy: "",
-      declaredAt: "",
     },
     exposures: input.exposures,
   }))
     if (!c.met) problems.push(`${c.label}: ${c.state}.`);
   return problems;
-}
-
-export function pgrExemptionDeclaredOn(state: PgrExemptionState): string | null {
-  return state.current ? brDate(state.current.declaredAt.slice(0, 10)) : null;
 }
