@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { seedPgrBase } from "../_helpers/pgr-seed";
+import { PGR_IDS, seedPgrBase } from "../_helpers/pgr-seed";
 import { seedMedicine } from "../_helpers/medicine-seed";
 import { ACCESS_IDS, seedAccessScopeFixtures } from "../_helpers/access-scope-seed";
 
@@ -196,6 +196,8 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
             // NOB-110 (F6c1, 0120): inscrição da empresa (CNPJ ou CAEPF); legado fica `cnpj`, sem
             // CAEPF nem CPF do empregador (nada é presumido). Conferido à parte abaixo.
             companies: ["registration_type", "caepf", "employer_cpf"],
+            risks: ["deleted_at", "deleted_by"],
+            risk_assessments: ["pending_validation", "validated_at", "validated_by"],
           };
           const read = async () => {
             const records: Record<string, unknown> = {};
@@ -223,6 +225,12 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           expect(
             await db`select count(*)::int as n from medical_risk_sources where document_date is not null or prepared_by is not null or review_due_on is not null`,
           ).toEqual([{ n: 0 }]);
+          expect(
+            await db`select count(*)::int as n from risks where deleted_at is not null or deleted_by is not null`,
+          ).toEqual([{ n: 0 }]);
+          expect(
+            await db`select count(*) filter (where pending_validation or validated_at is not null or validated_by is not null)::int as n, count(*)::int as total from risk_assessments`,
+          ).toEqual([{ n: 0, total: 2 }]);
           // NOB-152 (MED-07): exames antigos ficam sem empresa de origem (não comprovada); nada é
           // presumido a partir do vínculo atual do funcionário.
           const [{ unverified, total }] =
@@ -490,6 +498,55 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         fs.rmSync(resolved, { recursive: true, force: true });
       }
     }, 120_000);
+
+    it("upgrades 0128 to the latest keeping medical_risk_basis_digest of an existing PGR basis", async () => {
+      const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0128-"));
+      try {
+        fs.mkdirSync(path.join(baseline, "meta"));
+        const entries = journal.entries.filter((e) => e.idx <= 128);
+        fs.writeFileSync(
+          path.join(baseline, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          fs.copyFileSync(
+            path.join(folder, `${entry.tag}.sql`),
+            path.join(baseline, `${entry.tag}.sql`),
+          );
+        await isolated(async (db) => {
+          await migrate(drizzle(db), { migrationsFolder: baseline });
+          await seedPgrBase(db);
+          await db`insert into medical_risk_sources (org_id, company_id, kind, title, version, reference, origin_pgr_id, fingerprint, registered_by)
+            values ('org_a', ${PGR_IDS.companyA}, 'internal', 'PGR', '1', 'PGR:1', ${PGR_IDS.pgrA}, 'fp-digest', 'staff')`;
+          const digest = async () => {
+            const [row] = await db<{ digest: string }[]>`
+              select public.medical_risk_basis_digest('org_a', ${PGR_IDS.companyA}::uuid) as digest`;
+            return row.digest;
+          };
+          const previewDigest = await digest();
+          const [{ risks }] = await db<{ risks: number }[]>`
+            select count(*)::int as risks from risks r join pgr_ges pg on pg.ges_id = r.ges_id
+            where pg.pgr_id = ${PGR_IDS.pgrA}`;
+          expect(risks).toBeGreaterThan(0);
+
+          await migrate(drizzle(db), { migrationsFolder: folder });
+          await assertFinal(db);
+
+          expect(await digest()).toBe(previewDigest);
+          const [{ signable }] = await db<{ signable: boolean }[]>`
+            select ${previewDigest}::text = public.medical_risk_basis_digest('org_a', ${PGR_IDS.companyA}::uuid) as signable`;
+          expect(signable).toBe(true);
+        });
+      } finally {
+        const resolved = path.resolve(baseline);
+        if (
+          !resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) ||
+          !path.basename(resolved).startsWith("pgr-0128-")
+        )
+          throw new Error("Invalid migration rehearsal cleanup path.");
+        fs.rmSync(resolved, { recursive: true, force: true });
+      }
+    }, 300_000);
 
     it("upgrades 0126 to 0127: accidents_max_number is a locked-down DEFINER (resíduo F7)", async () => {
       const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0126-"));

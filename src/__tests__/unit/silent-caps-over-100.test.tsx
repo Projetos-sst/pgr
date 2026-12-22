@@ -216,7 +216,11 @@ describe(`GES do PGR — empresa com ${N} GES`, () => {
       jest.advanceTimersByTime(0);
     });
     await flush();
-    expect(mockSearchGes).toHaveBeenLastCalledWith({ q: "", companyId: "c1" });
+    expect(mockSearchGes).toHaveBeenLastCalledWith({
+      q: "",
+      companyId: "c1",
+      purpose: "pgr",
+    });
     expect(
       screen.getByText(/Mostrando os 20 primeiros. Digite para refinar/),
     ).toBeInTheDocument();
@@ -229,6 +233,7 @@ describe(`GES do PGR — empresa com ${N} GES`, () => {
     expect(mockSearchGes).toHaveBeenLastCalledWith({
       q: `Setor ${pad(125)}`,
       companyId: "c1",
+      purpose: "pgr",
     });
     const listbox = screen.getByRole("listbox");
     fireEvent.click(within(listbox).getByRole("option", { name: /Setor 125/ }));

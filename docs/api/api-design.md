@@ -676,12 +676,12 @@ Para testar a **homologação**, use a auth real: cookie `__session`, ou `Author
 | Trilha por empresa (F8 · P4)  | `actions/platform/onboarding.ts`             | listTrailCompaniesAction(params), getCompanyTrailAction(companyId) + REST `GET /api/v1/onboarding/companies(/{id})` (núcleo `onboarding-core.ts`; repositório `success-trail.ts`: uma transação `withOrg`, savepoint por grupo, sem N+1; só existência/estado/contagem)                                                                                                                                                       |
 | EPI × risco (vínculo)         | `actions/pgr/epi-risk.ts`                    | list, available (busca nome/CA), add, update (neutralização), remove + REST `/api/v1/risks/{id}/epis/**`                                                                                                                                                                                                                                                                                                                      |
 | EPI × risco (IA pgr-e)        | `actions/pgr/ai-epi-risk-fill.ts`            | fill (não persiste), acceptFill + REST `/api/v1/risks/{id}/epi-fill(/accept)`                                                                                                                                                                                                                                                                                                                                                 |
-| Avaliação de risco (5×5)      | `actions/pgr/risk-assessments.ts`            | list, get, getCurrent, create, update, delete + REST `/api/v1/risks/{id}/assessments` · `/risk-assessments/{id}` (histórico 1:N; snapshot de `result`; sem 409)                                                                                                                                                                                                                                                               |
+| Avaliação de risco (5×5)      | `actions/pgr/risk-assessments.ts`            | list, get, getCurrent, create, update, delete + REST `/api/v1/risks/{id}/assessments` · `/risk-assessments/{id}` · `/risk-assessments/{id}/confirm` (histórico 1:N; snapshot de `result`; sem 409; confirmação de cópia)                                                                                                                                                                                                      |
 | Avaliação de risco (IA pgr-e) | `actions/pgr/ai-risk-assessment-fill.ts`     | fill (não persiste) + REST `/api/v1/risks/{id}/assessment-fill`                                                                                                                                                                                                                                                                                                                                                               |
 | Avaliação ergonômica (IA)     | `actions/pgr/ai-ergonomic-*.ts`              | fill (não persiste) + REST `/api/v1/risks/{id}/ergonomic-evaluation-fill`                                                                                                                                                                                                                                                                                                                                                     |
 | Medida de controle (IA pgr-e) | `actions/pgr/ai-control-measures.ts`         | fill (não persiste; uma medida por nível + prazo pela classificação) + REST `/api/v1/risks/{id}/control-measure-fill`                                                                                                                                                                                                                                                                                                         |
 | PT (IA pgr-e)                 | `actions/work-permits/ai-precautions.ts`     | fill (não persiste) + REST `/api/v1/work-permits/precautions-fill`                                                                                                                                                                                                                                                                                                                                                            |
-| Avaliação ergonômica (NR-17)  | `actions/pgr/ergonomic-evaluations.ts`       | list, get, getCurrent, listLinkableCampaigns, create, update, delete + REST `/api/v1/risks/{id}/ergonomic-evaluations` · `/ergonomic-evaluations/{id}` (histórico 1:N; seis dimensões opcionais; vínculo opcional com campanha psicossocial encerrada)                                                                                                                                                                        |
+| Avaliação ergonômica (NR-17)  | `actions/pgr/ergonomic-evaluations.ts`       | list, get, getCurrent, listLinkableCampaigns, create, update, delete + REST `/api/v1/risks/{id}/ergonomic-evaluations` · `/ergonomic-evaluations/{id}` · `/ergonomic-evaluations/{id}/confirm` (histórico 1:N; seis dimensões opcionais; vínculo opcional com campanha psicossocial encerrada; confirmação de cópia)                                                                                                          |
 | NR-18 + relação de EPIs       | `actions/pgr/pgr-nr18.ts`                    | getPgrNr18Checklist, getPgrEpiRelation + REST `GET /api/v1/pgr/{id}/nr18-checklist` · `GET /api/v1/pgr/{id}/epi-relation` (derivados; nenhuma escrita, nenhuma tabela nova)                                                                                                                                                                                                                                                   |
 | Medidas de controle (5W2H)    | `actions/pgr/control-measures.ts`            | list, get, create, update, delete + REST `/api/v1/risks/{id}/control-measures` · `/control-measures/{id}` (várias por nível NR-01; estados derivados; sem 409 por nível repetido)                                                                                                                                                                                                                                             |
 | Categoria                     | `actions/pgr/categories.ts`                  | list, get, create, update, delete (catálogo `epi`/`machine`)                                                                                                                                                                                                                                                                                                                                                                  |
@@ -1020,9 +1020,23 @@ Cópia **independente** do GES: editar a cópia não muda a origem e vice-versa.
 funções (vínculo com `workSchedule` da origem), riscos (grupo, perigo, descrição, fontes, propagação,
 tempo de exposição, lesões, código do agente), medidas (nível, aplicável, justificativa, monitoramento,
 5W2H, acompanhamento e medição da eficácia), NR-17 (adequações, anotações, método e observações) e EPIs
-indicados com a neutralização. **Não copia**: funcionários, avaliações de risco (o risco chega sem
-avaliação), concentração/intensidade e unidade de medida, responsável, prazo, custo e status das medidas,
+indicados com a neutralização. **Não copia**: funcionários, medições e conclusão das avaliações de risco,
+concentração/intensidade e unidade de medida, responsável, prazo, custo e status das medidas,
 responsável/data/campanha da NR-17, máquinas, documentos, vínculos com PGR e histórico.
+
+- **Avaliação de risco**: a cópia leva a avaliação **mais recente** de cada risco (`assessed_at`, depois
+  `created_at`, `id`) só com critério, severidade, probabilidade, nível de risco e incerteza. Medição,
+  limite, conclusão NR-09 e classificação ficam nulos. A cópia nasce **pendente de validação**
+  (`pending_validation = true`); enquanto não for confirmada, ela não conta como avaliação vigente.
+- **Avaliação ergonômica**: a cópia leva a avaliação ergonômica como **pendente de validação**, com os
+  mesmos campos da origem.
+- **Prévia** (`GET`): devolve `pendingAssessmentCount`, o número de riscos com avaliação de risco que
+  entram como pendentes na cópia.
+- **Versão de GES** (`createGesVersion`) não muda: copia o estado de validação da origem. Pendente continua
+  pendente; confirmada continua confirmada.
+- **Confirmação**: ver `POST /api/v1/risk-assessments/{id}/confirm` e
+  `POST /api/v1/ergonomic-evaluations/{id}/confirm` nas seções de avaliação. Enquanto houver avaliação
+  pendente, a Conferência bloqueia a emissão do PGR, com um item por avaliação e link para a confirmação.
 
 - **Funções**: casam pelo nome na empresa de destino (sem diferenciar maiúscula, acento ou espaço
   sobrando). Existente → reaproveitada sem alteração; inexistente → criada com nome, CBO, jornada,
@@ -2935,6 +2949,23 @@ DELETE 204).
 **Erros REST**: 422 (validação/FK `riskId`), 404 (cross-tenant/inexistente), 403 (`client`);
 **nunca 409**.
 
+### Validação (cópia de GES)
+
+Avaliação copiada por `copyGes` nasce com `pendingValidation = true`. Pendente **não conta** como avaliação
+vigente: consolidado, PDF/DOCX/snapshot, contagens, nível de risco, painel e matriz tratam o risco como sem
+avaliação enquanto a única avaliação for pendente. Quando há uma confirmada mais recente, ela vale. Dado
+anterior à migration `0131` é confirmado (`pending_validation = false`).
+
+- Campos de leitura: `pendingValidation` (boolean), `validatedAt` (timestamp ou `null`), `validatedBy`
+  (id do usuário ou `null`).
+- **Editar não confirma**: `PUT /api/v1/risk-assessments/{id}` e a Server Action de update não aceitam nem
+  gravam `pendingValidation`, `validatedAt` nem `validatedBy`.
+- **Confirmar**: `POST /api/v1/risk-assessments/{id}/confirm` (`200`, devolve o registro) ·
+  Server Action `confirmRiskAssessmentAction(riskId, id)`. Grava `validatedAt` e `validatedBy` com o
+  usuário da sessão (no bypass de dev, `x-dev-user`); nunca vem do corpo. Recalcula `riskLevel` e
+  `result` com a metodologia atual do escritório, como na criação. Repetir é idempotente (devolve o
+  registro sem alterar). Inexistente ou de outro escritório → `404 NOT_FOUND`.
+
 ### Bloco NR-09 (issue #39, migration `0049_nr09_evaluation`)
 
 Campos **opcionais** do mesmo corpo, para a avaliação quantitativa da NR-09 (item 9.4.3):
@@ -2962,6 +2993,13 @@ Avaliação ergonômica preliminar (**AEP**) vinculada a um risco do inventário
 desempate determinístico por `createdAt` e `id`. Criar avaliação nova **nunca** sobrescreve a
 anterior. REST espelho: `/api/v1/risks/{id}/ergonomic-evaluations` (GET, POST 201) ·
 `/api/v1/ergonomic-evaluations/{id}` (GET, PUT, DELETE 204).
+
+**Validação**: a avaliação copiada por `copyGes` nasce pendente (mesmas regras da avaliação de risco).
+`POST /api/v1/ergonomic-evaluations/{id}/confirm` (`200`, devolve o registro) ·
+Server Action `confirmErgonomicEvaluationAction(riskId, id)` grava `validatedAt`/`validatedBy` do usuário
+da sessão, é idempotente e devolve `404 NOT_FOUND` para inexistente ou outro escritório. `PUT` e a Server
+Action de update não alteram `pendingValidation`, `validatedAt` nem `validatedBy`. A Conferência bloqueia
+a emissão enquanto houver avaliação ergonômica pendente.
 
 | Action                                | Entrada                                | Retorno (`data`)                                                              |
 | ------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------- |

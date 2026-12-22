@@ -1,5 +1,5 @@
 {
-  "id": "6fcc661a-96ad-4f0f-af6e-fc7b8b637501",
+  "id": "98ed2e97-09f7-4aa9-b72f-8bc0d523b6bb",
   "prevId": "2e019a71-223b-4118-a72b-5aef78b0fbb4",
   "version": "7",
   "dialect": "postgresql",
@@ -11395,6 +11395,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pending_validation": {
+          "name": "pending_validation",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "validated_at": {
+          "name": "validated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "validated_by": {
+          "name": "validated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "psychosocial_campaign_id": {
           "name": "psychosocial_campaign_id",
           "type": "uuid",
@@ -11555,7 +11574,12 @@
           "withCheck": "org_id = current_setting('app.current_org', true)"
         }
       },
-      "checkConstraints": {},
+      "checkConstraints": {
+        "ergonomic_evaluations_pending_validation_check": {
+          "name": "ergonomic_evaluations_pending_validation_check",
+          "value": "(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))"
+        }
+      },
       "isRLSEnabled": true
     },
     "public.esocial_batches": {
@@ -13836,30 +13860,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 1
-        },
-        "exposed_workers_informed": {
-          "name": "exposed_workers_informed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "exposed_workers_reason": {
-          "name": "exposed_workers_reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "exposed_workers_informed_by": {
-          "name": "exposed_workers_informed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "exposed_workers_informed_at": {
-          "name": "exposed_workers_informed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -14036,20 +14036,7 @@
           "withCheck": "org_id = current_setting('app.current_org', true)"
         }
       },
-      "checkConstraints": {
-        "ges_exposed_workers_informed_positive": {
-          "name": "ges_exposed_workers_informed_positive",
-          "value": "\"ges\".\"exposed_workers_informed\" is null or \"ges\".\"exposed_workers_informed\" > 0"
-        },
-        "ges_exposed_workers_all_or_none": {
-          "name": "ges_exposed_workers_all_or_none",
-          "value": "(\"ges\".\"exposed_workers_informed\" is null and \"ges\".\"exposed_workers_reason\" is null and \"ges\".\"exposed_workers_informed_by\" is null and \"ges\".\"exposed_workers_informed_at\" is null) or (\"ges\".\"exposed_workers_informed\" is not null and \"ges\".\"exposed_workers_reason\" is not null and \"ges\".\"exposed_workers_informed_by\" is not null and \"ges\".\"exposed_workers_informed_at\" is not null)"
-        },
-        "ges_exposed_workers_reason_min_length": {
-          "name": "ges_exposed_workers_reason_min_length",
-          "value": "\"ges\".\"exposed_workers_reason\" is null or char_length(trim(\"ges\".\"exposed_workers_reason\")) >= 10"
-        }
-      },
+      "checkConstraints": {},
       "isRLSEnabled": true
     },
     "public.company_health_campaign_events": {
@@ -31358,6 +31345,25 @@
           "notNull": true,
           "default": "now()"
         },
+        "pending_validation": {
+          "name": "pending_validation",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "validated_at": {
+          "name": "validated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "validated_by": {
+          "name": "validated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -31458,6 +31464,10 @@
         }
       },
       "checkConstraints": {
+        "risk_assessments_pending_validation_check": {
+          "name": "risk_assessments_pending_validation_check",
+          "value": "(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))"
+        },
         "risk_assessments_probability_check": {
           "name": "risk_assessments_probability_check",
           "value": "probability between 1 and 5"
@@ -34649,183 +34659,6 @@
             "app_runtime"
           ],
           "using": "(nullif(current_setting('app.current_actor', true), '') is null or exists (select 1 from public.org_memberships m where m.org_id = current_setting('app.current_org', true) and m.user_id = nullif(current_setting('app.current_actor', true), '') and m.role in ('owner','org:admin')) or not exists (select 1 from public.member_access_scopes s where s.org_id = current_setting('app.current_org', true) and s.user_id = nullif(current_setting('app.current_actor', true), '')) or exists (select 1 from public.member_access_scopes s where s.org_id = current_setting('app.current_org', true) and s.user_id = nullif(current_setting('app.current_actor', true), '') and s.company_id = \"work_units\".\"company_id\" and (s.work_unit_id is null or \"work_units\".\"id\" is null or s.work_unit_id = \"work_units\".\"id\")))"
-        }
-      },
-      "checkConstraints": {},
-      "isRLSEnabled": true
-    },
-    "public.pgr_ges_exposed_snapshots": {
-      "name": "pgr_ges_exposed_snapshots",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "pgr_id": {
-          "name": "pgr_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ges_id": {
-          "name": "ges_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "computed": {
-          "name": "computed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "informed": {
-          "name": "informed",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "effective": {
-          "name": "effective",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "reason": {
-          "name": "reason",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "idx_pgr_ges_exposed_snapshots_org_pgr": {
-          "name": "idx_pgr_ges_exposed_snapshots_org_pgr",
-          "columns": [
-            {
-              "expression": "org_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "pgr_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "idx_pgr_ges_exposed_snapshots_ges_id": {
-          "name": "idx_pgr_ges_exposed_snapshots_ges_id",
-          "columns": [
-            {
-              "expression": "ges_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "pgr_ges_exposed_snapshots_org_id_orgs_id_fk": {
-          "name": "pgr_ges_exposed_snapshots_org_id_orgs_id_fk",
-          "tableFrom": "pgr_ges_exposed_snapshots",
-          "tableTo": "orgs",
-          "columnsFrom": [
-            "org_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "pgr_ges_exposed_snapshots_pgr_id_pgr_id_fk": {
-          "name": "pgr_ges_exposed_snapshots_pgr_id_pgr_id_fk",
-          "tableFrom": "pgr_ges_exposed_snapshots",
-          "tableTo": "pgr",
-          "columnsFrom": [
-            "pgr_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "pgr_ges_exposed_snapshots_ges_id_ges_id_fk": {
-          "name": "pgr_ges_exposed_snapshots_ges_id_ges_id_fk",
-          "tableFrom": "pgr_ges_exposed_snapshots",
-          "tableTo": "ges",
-          "columnsFrom": [
-            "ges_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "restrict",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "uq_pgr_ges_exposed_snapshots_org_pgr_ges": {
-          "name": "uq_pgr_ges_exposed_snapshots_org_pgr_ges",
-          "nullsNotDistinct": false,
-          "columns": [
-            "org_id",
-            "pgr_id",
-            "ges_id"
-          ]
-        }
-      },
-      "policies": {
-        "pgr_ges_exposed_snapshots_module_access": {
-          "name": "pgr_ges_exposed_snapshots_module_access",
-          "as": "RESTRICTIVE",
-          "for": "ALL",
-          "to": [
-            "app_runtime"
-          ],
-          "using": "exists (select 1 from public.pgr parent where parent.id = \"pgr_ges_exposed_snapshots\".\"pgr_id\" and parent.org_id = \"pgr_ges_exposed_snapshots\".\"org_id\")",
-          "withCheck": "exists (select 1 from public.pgr parent where parent.id = \"pgr_ges_exposed_snapshots\".\"pgr_id\" and parent.org_id = \"pgr_ges_exposed_snapshots\".\"org_id\")"
-        },
-        "pgr_ges_exposed_snapshots_isolation": {
-          "name": "pgr_ges_exposed_snapshots_isolation",
-          "as": "PERMISSIVE",
-          "for": "ALL",
-          "to": [
-            "app_runtime"
-          ],
-          "using": "org_id = current_setting('app.current_org', true)",
-          "withCheck": "org_id = current_setting('app.current_org', true)"
         }
       },
       "checkConstraints": {},

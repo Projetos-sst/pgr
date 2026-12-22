@@ -39,6 +39,10 @@ jest.mock("@/shared/server/actions/pgr/risk-assessments", () => ({
   createRiskAssessmentAction: jest.fn(),
   updateRiskAssessmentAction: jest.fn(),
   deleteRiskAssessmentAction: jest.fn(),
+  confirmRiskAssessmentAction: jest.fn(),
+}));
+jest.mock("@/shared/server/actions/pgr/ergonomic-evaluations", () => ({
+  confirmErgonomicEvaluationAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/control-measures", () => ({
   listControlMeasuresAction: jest.fn(),
