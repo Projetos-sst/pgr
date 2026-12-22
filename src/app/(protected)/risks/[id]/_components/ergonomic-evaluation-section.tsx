@@ -6,6 +6,7 @@ import {
   ergonomicAdequacyText,
   ergonomicAdequacyTone,
   listErgonomicDimensions,
+  summarizeErgonomicDimensions,
 } from "@/shared/domains/pgr/ergonomics";
 import {
   getCurrentErgonomicEvaluationAction,
@@ -36,6 +37,7 @@ export async function ErgonomicEvaluationSection({
   const pending = listResult.ok
     ? listResult.data.rows.find((row) => row.pendingValidation)
     : undefined;
+  const pendingSummary = pending ? summarizeErgonomicDimensions(pending) : "";
 
   return (
     <section className="glass-card flex flex-col gap-5 p-6 sm:p-8">
@@ -63,7 +65,11 @@ export async function ErgonomicEvaluationSection({
           </Link>
           <Link
             href={`${basePath}/new`}
-            className="btn-primary rounded-card px-4 py-2 text-xs font-bold text-white"
+            className={
+              pending
+                ? "glass-panel text-text-muted hover:text-text rounded-card px-4 py-2 text-xs font-bold transition-colors"
+                : "btn-primary rounded-card px-4 py-2 text-xs font-bold text-white"
+            }
           >
             Nova avaliação
           </Link>
@@ -134,24 +140,37 @@ export async function ErgonomicEvaluationSection({
             Editar avaliação vigente →
           </Link>
         </>
-      ) : (
+      ) : pending ? null : (
         <p className="text-text-subtle rounded-2xl border border-dashed border-black/10 px-4 py-6 text-center text-xs">
           {NO_ERGONOMIC_EVALUATION_LABEL} para <strong>{riskLabel}</strong>.
         </p>
       )}
 
       {pending ? (
-        <div className="flex flex-col gap-1.5 rounded-2xl border border-dashed border-black/10 px-4 py-3">
-          <p className="text-text-subtle text-xs">
-            Há uma avaliação ergonômica vinda de cópia de GES. Ela só vale depois de
-            confirmada.
-          </p>
-          <PendingValidationControl
-            kind="ergonomic"
-            riskId={riskId}
-            id={pending.id}
-            pending
-          />
+        <div className="flex flex-col gap-3 rounded-2xl border border-dashed border-amber-300 px-4 py-4">
+          <div className="flex flex-col gap-1">
+            <p className="text-text text-sm font-semibold">
+              Avaliação ergonômica copiada, aguardando confirmação
+            </p>
+            <p className="text-text-subtle text-xs">
+              {pending.assessedAt} · {pending.method ?? "Sem método informado"} ·{" "}
+              {pendingSummary}. Ela só conta no PGR depois de confirmada.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <PendingValidationControl
+              kind="ergonomic"
+              riskId={riskId}
+              id={pending.id}
+              pending
+            />
+            <Link
+              href={`${basePath}/${pending.id}/edit`}
+              className="text-primary text-xs font-bold hover:underline"
+            >
+              Ver avaliação →
+            </Link>
+          </div>
         </div>
       ) : null}
     </section>

@@ -22,6 +22,7 @@ import {
 import { returnLabel, withReturnTo } from "../../../_ui/return-to";
 import { EditRowAction, RowActions } from "../../../_ui/row-actions";
 import { safeReturnTo } from "../../../_ui/safe-return-to";
+import { StatusBadge } from "../../../_ui/status-badge";
 import { PendingValidationControl } from "../../../_ui/pending-validation-control";
 import { DeleteAssessment } from "./_components/delete-assessment";
 
@@ -114,12 +115,11 @@ export default async function RiskAssessmentsPage({
                     Vigente
                   </span>
                 ) : null}
-                <PendingValidationControl
-                  kind="assessment"
-                  riskId={riskId}
-                  id={row.id}
-                  pending={row.pendingValidation}
-                />
+                {row.pendingValidation ? (
+                  <span className="ml-2 inline-flex">
+                    <StatusBadge tone="amber">Pendente de validação</StatusBadge>
+                  </span>
+                ) : null}
               </td>
               <td className="px-4 py-2">{assessmentCriterionLabel(row.criterion)}</td>
               <td className="px-4 py-2">{row.probability}</td>
@@ -129,6 +129,13 @@ export default async function RiskAssessmentsPage({
               <td className="px-4 py-2">{row.uncertaintyDegree}</td>
               <td className="px-4 py-2">
                 <RowActions>
+                  <PendingValidationControl
+                    kind="assessment"
+                    riskId={riskId}
+                    id={row.id}
+                    pending={row.pendingValidation}
+                    placement="row"
+                  />
                   <EditRowAction
                     href={withReturnTo(
                       `/risks/${riskId}/assessments/${row.id}/edit`,

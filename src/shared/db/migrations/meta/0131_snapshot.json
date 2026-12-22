@@ -1,5 +1,5 @@
 {
-  "id": "bc95ad26-fea3-4a7e-91a1-63ac0b08b64a",
+  "id": "98ed2e97-09f7-4aa9-b72f-8bc0d523b6bb",
   "prevId": "2e019a71-223b-4118-a72b-5aef78b0fbb4",
   "version": "7",
   "dialect": "postgresql",
@@ -11395,6 +11395,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "pending_validation": {
+          "name": "pending_validation",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "validated_at": {
+          "name": "validated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "validated_by": {
+          "name": "validated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "psychosocial_campaign_id": {
           "name": "psychosocial_campaign_id",
           "type": "uuid",
@@ -11414,25 +11433,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "pending_validation": {
-          "name": "pending_validation",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "validated_at": {
-          "name": "validated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "validated_by": {
-          "name": "validated_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -31345,20 +31345,6 @@
           "notNull": true,
           "default": "now()"
         },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        },
         "pending_validation": {
           "name": "pending_validation",
           "type": "boolean",
@@ -31377,6 +31363,20 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
         }
       },
       "indexes": {
@@ -31464,6 +31464,10 @@
         }
       },
       "checkConstraints": {
+        "risk_assessments_pending_validation_check": {
+          "name": "risk_assessments_pending_validation_check",
+          "value": "(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))"
+        },
         "risk_assessments_probability_check": {
           "name": "risk_assessments_probability_check",
           "value": "probability between 1 and 5"
@@ -31491,10 +31495,6 @@
         "risk_assessments_quantitative_criterion_check": {
           "name": "risk_assessments_quantitative_criterion_check",
           "value": "criterion = 'quantitative' or (measured_value is null and measured_unit is null and tolerance_limit_value is null and nr09_conclusion is null and evaluation_method is null)"
-        },
-        "risk_assessments_pending_validation_check": {
-          "name": "risk_assessments_pending_validation_check",
-          "value": "(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))"
         }
       },
       "isRLSEnabled": true

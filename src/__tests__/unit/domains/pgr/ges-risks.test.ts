@@ -15,6 +15,17 @@ describe("gesRiskLinks", () => {
     });
   });
 
+  it("avaliação copiada pendente: o próximo passo é confirmar a copiada, não criar outra", () => {
+    expect(gesRiskLinks("risk-1", BACK, "not_assessed", true)).toEqual({
+      detail: DETAIL,
+      edit: EDIT,
+      next: {
+        label: "Confirmar avaliação",
+        href: `/risks/risk-1/assessments${RETURN_QUERY}`,
+      },
+    });
+  });
+
   it("sem medida: o próximo passo é cadastrar medida", () => {
     expect(gesRiskLinks("risk-1", BACK, "no_measure")).toEqual({
       detail: DETAIL,

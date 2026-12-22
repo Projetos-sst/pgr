@@ -21,6 +21,8 @@ export type GesRiskLinks = {
   next: GesRiskLink | null;
 };
 
+const PENDING_STEP = { label: "Confirmar avaliação", path: "/assessments" };
+
 const NEXT_STEP: Record<RiskPlanCoverage, { label: string; path: string } | null> = {
   not_assessed: { label: "Avaliar", path: "/assessments/new" },
   no_measure: { label: "Cadastrar medida", path: "/control-measures/new" },
@@ -32,10 +34,12 @@ export function gesRiskLinks(
   riskId: string,
   backTo: string,
   coverage: RiskPlanCoverage,
+  pendingAssessment = false,
 ): GesRiskLinks {
   const returnTo = `?returnTo=${encodeURIComponent(backTo)}`;
   const href = (path: string) => `/risks/${riskId}${path}${returnTo}`;
-  const step = NEXT_STEP[coverage];
+  const step =
+    pendingAssessment && coverage === "not_assessed" ? PENDING_STEP : NEXT_STEP[coverage];
   return {
     detail: href(""),
     edit: href("/edit"),

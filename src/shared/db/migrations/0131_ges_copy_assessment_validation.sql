@@ -1,11 +1,11 @@
-ALTER TABLE "risk_assessments" ADD COLUMN "pending_validation" boolean DEFAULT false NOT NULL;--> statement-breakpoint
-ALTER TABLE "risk_assessments" ADD COLUMN "validated_at" timestamp with time zone;--> statement-breakpoint
-ALTER TABLE "risk_assessments" ADD COLUMN "validated_by" text;--> statement-breakpoint
-ALTER TABLE "risk_assessments" ADD CONSTRAINT "risk_assessments_pending_validation_check" CHECK ((not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null)));--> statement-breakpoint
 ALTER TABLE "ergonomic_evaluations" ADD COLUMN "pending_validation" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "ergonomic_evaluations" ADD COLUMN "validated_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "ergonomic_evaluations" ADD COLUMN "validated_by" text;--> statement-breakpoint
+ALTER TABLE "risk_assessments" ADD COLUMN "pending_validation" boolean DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE "risk_assessments" ADD COLUMN "validated_at" timestamp with time zone;--> statement-breakpoint
+ALTER TABLE "risk_assessments" ADD COLUMN "validated_by" text;--> statement-breakpoint
 ALTER TABLE "ergonomic_evaluations" ADD CONSTRAINT "ergonomic_evaluations_pending_validation_check" CHECK ((not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null)));--> statement-breakpoint
+ALTER TABLE "risk_assessments" ADD CONSTRAINT "risk_assessments_pending_validation_check" CHECK ((not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null)));--> statement-breakpoint
 CREATE OR REPLACE FUNCTION public.medical_risk_basis_digest(p_org text, p_company uuid)
 RETURNS text
 LANGUAGE sql

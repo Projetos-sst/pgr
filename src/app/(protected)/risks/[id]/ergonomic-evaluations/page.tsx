@@ -33,7 +33,7 @@ import { PendingValidationControl } from "../../../_ui/pending-validation-contro
 
 export const dynamic = "force-dynamic";
 
-const TEMPLATE = "1fr 1.4fr 1.6fr 1.6fr 1fr 110px";
+const TEMPLATE = "1fr 1.4fr 1.6fr 1.6fr 1fr 130px";
 
 // CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
 const WRITE = createInArea("safety");
@@ -129,19 +129,13 @@ export default async function ErgonomicEvaluationsPage({
                     {row.assessedAt}
                   </Cell>
                   <Cell align="center">
-                    <span className="flex flex-col items-center gap-1.5">
-                      {row.pendingValidation ? null : (
-                        <StatusBadge tone={row.id === currentId ? "indigo" : "neutral"}>
-                          {row.id === currentId ? "Vigente" : "Histórico"}
-                        </StatusBadge>
-                      )}
-                      <PendingValidationControl
-                        kind="ergonomic"
-                        riskId={riskId}
-                        id={row.id}
-                        pending={row.pendingValidation}
-                      />
-                    </span>
+                    {row.pendingValidation ? (
+                      <StatusBadge tone="amber">Pendente de validação</StatusBadge>
+                    ) : (
+                      <StatusBadge tone={row.id === currentId ? "indigo" : "neutral"}>
+                        {row.id === currentId ? "Vigente" : "Histórico"}
+                      </StatusBadge>
+                    )}
                   </Cell>
                   <Cell className="text-text-muted">{row.responsible ?? "—"}</Cell>
                   <Cell className="text-text-muted">{row.method ?? "—"}</Cell>
@@ -150,6 +144,13 @@ export default async function ErgonomicEvaluationsPage({
                   </Cell>
                   <Cell align="center">
                     <RowActions align="center">
+                      <PendingValidationControl
+                        kind="ergonomic"
+                        riskId={riskId}
+                        id={row.id}
+                        pending={row.pendingValidation}
+                        placement="row"
+                      />
                       <EditIconLink href={`${basePath}/${row.id}/edit`} />
                       <DeleteErgonomicEvaluation riskId={riskId} id={row.id} />
                     </RowActions>

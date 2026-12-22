@@ -7,6 +7,7 @@ import { confirmErgonomicEvaluationAction } from "@/shared/server/actions/pgr/er
 import { confirmRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 
 import { Button } from "./button";
+import { rowActionClass } from "./row-actions";
 import { StatusBadge } from "./status-badge";
 
 const CONFIRM = {
@@ -19,11 +20,13 @@ export function PendingValidationControl({
   riskId,
   id,
   pending,
+  placement = "inline",
 }: {
   kind: keyof typeof CONFIRM;
   riskId: string;
   id: string;
   pending: boolean;
+  placement?: "inline" | "row";
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -43,6 +46,42 @@ export function PendingValidationControl({
     });
   }
 
+  const alert = error ? (
+    <span role="alert" className="text-xs text-red-700">
+      {error}
+    </span>
+  ) : null;
+
+  if (placement === "row") {
+    return (
+      <>
+        {alert}
+        <button
+          type="button"
+          aria-label="Confirmar avaliação"
+          title="Confirmar avaliação"
+          disabled={isPending}
+          onClick={confirm}
+          className={`${rowActionClass} disabled:opacity-50`}
+        >
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+          >
+            <path d="M20 6 9 17l-5-5" />
+          </svg>
+        </button>
+      </>
+    );
+  }
+
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <StatusBadge tone="amber">Pendente de validação</StatusBadge>
@@ -53,11 +92,7 @@ export function PendingValidationControl({
         pending={isPending}
         onClick={confirm}
       />
-      {error ? (
-        <span role="alert" className="text-xs text-red-700">
-          {error}
-        </span>
-      ) : null}
+      {alert}
     </span>
   );
 }
