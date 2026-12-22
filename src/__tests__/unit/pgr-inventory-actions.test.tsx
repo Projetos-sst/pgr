@@ -318,7 +318,9 @@ describe("inventário — excluir risco pelo documento", () => {
       );
     });
     expect(createGesVersionAction).toHaveBeenCalledWith(GES_ID);
-    expect(mockPush).toHaveBeenCalledWith(`/ges/${NEW_GES_ID}`);
+    expect(mockPush).toHaveBeenCalledWith(
+      `/ges/${NEW_GES_ID}/edit?version=1&replacedInPgrs=1#riscos`,
+    );
     expect(mockRefresh).toHaveBeenCalled();
     expect(deleteRiskFromPgrAction).not.toHaveBeenCalled();
   });

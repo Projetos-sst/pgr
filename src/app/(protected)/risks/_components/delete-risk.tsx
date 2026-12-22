@@ -42,7 +42,9 @@ function CreateGesVersion({ gesId }: { gesId: string }) {
         setError(result.error.message);
         return;
       }
-      router.push(`/ges/${result.data.id}`);
+      router.push(
+        `/ges/${result.data.id}/edit?version=1&replacedInPgrs=${result.data.replacedInPgrs}#riscos`,
+      );
       router.refresh();
     });
   }
