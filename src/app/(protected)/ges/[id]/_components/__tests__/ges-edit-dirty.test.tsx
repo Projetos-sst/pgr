@@ -47,6 +47,10 @@ const GES: Ges = {
   otherCharacteristics: null,
   createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"),
+  deletedAt: null,
+  deletedBy: null,
+  previousVersionId: null,
+  versionNumber: 1,
 };
 
 const COMPANIES = [

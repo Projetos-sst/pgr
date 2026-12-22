@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { SignatureMethodValue } from "@/shared/domains/signatures/types";
 
@@ -82,6 +82,37 @@ export type LatestRequestRow = {
  * Solicitação mais recente de um alvo (`target_type`+`target_id`) no tenant. Servida pelo índice
  * `idx_signature_requests_target`. Leitura → sem `auditedTenantWrite`. **Nunca** devolve token/hash.
  */
+export async function getLatestRequestsByTargetsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  targetType: string,
+  targetIds: readonly string[],
+): Promise<Map<string, LatestRequestRow>> {
+  const byTarget = new Map<string, LatestRequestRow>();
+  if (targetIds.length === 0) return byTarget;
+  const rows = await tx
+    .selectDistinctOn([signatureRequests.targetId], {
+      targetId: signatureRequests.targetId,
+      id: signatureRequests.id,
+      status: signatureRequests.status,
+      expiresAt: signatureRequests.expiresAt,
+      signedAt: signatureCaptures.signedAt,
+      signerName: signatureCaptures.signerName,
+    })
+    .from(signatureRequests)
+    .leftJoin(signatureCaptures, eq(signatureCaptures.requestId, signatureRequests.id))
+    .where(
+      and(
+        eq(signatureRequests.orgId, orgId),
+        eq(signatureRequests.targetType, targetType),
+        inArray(signatureRequests.targetId, [...targetIds]),
+      ),
+    )
+    .orderBy(signatureRequests.targetId, desc(signatureRequests.createdAt));
+  for (const { targetId, ...row } of rows) if (targetId) byTarget.set(targetId, row);
+  return byTarget;
+}
+
 export async function getLatestRequestByTargetTx(
   tx: TenantTransaction,
   orgId: string,

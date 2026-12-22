@@ -3,12 +3,14 @@ import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
+import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { pgrGes, type PgrGes } from "../schema/pgr";
 import { ges } from "../schema/ges";
 import { auditedTenantWrite } from "./audited-write";
+import { isPgrIssuedTx } from "./pgr-issued";
 
 const AUDIT_OP = "pgr.pgr_ges.write_rejected";
 
@@ -61,6 +63,9 @@ export async function addGesToPgr(
   );
 }
 
+const ISSUED_PGR_UNLINK_MESSAGE =
+  "PGR aprovado, emitido ou publicado não perde GES. Registre uma nova revisão do documento.";
+
 /** Remove (físico) apenas o vínculo — o GES e seus riscos permanecem. `false` ⇒ NOT_FOUND. */
 export async function removeGesFromPgr(
   orgId: string,
@@ -69,6 +74,8 @@ export async function removeGesFromPgr(
 ): Promise<boolean> {
   return auditedTenantWrite(orgId, AUDIT_OP, () =>
     withOrg(orgId, async (tx) => {
+      if (await isPgrIssuedTx(tx, orgId, pgrId))
+        throw new AlreadySignedError(ISSUED_PGR_UNLINK_MESSAGE);
       const rows = await tx
         .delete(pgrGes)
         .where(
