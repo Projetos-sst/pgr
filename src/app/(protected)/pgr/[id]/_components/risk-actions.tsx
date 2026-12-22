@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   controlLevelLabel,
   isNr09EligibleAgent,
+  riskPlanState,
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
@@ -42,23 +43,37 @@ export function measurementLink(
 export function coverageFixLink(
   risk: ConsolidatedRisk,
   pgrId: string,
-): { href: string; label: string } | null {
+): { href: string; label: string; required: boolean } | null {
   const returnTo = inventoryReturnTo(pgrId, risk.id);
-  switch (risk.planCoverage) {
+  const newMeasureHref = withReturnTo(`/risks/${risk.id}/control-measures/new`, returnTo);
+  if (risk.pendingAssessment && risk.planCoverage === "not_assessed") {
+    return {
+      href: withReturnTo(`/risks/${risk.id}/assessments`, returnTo),
+      label: "Confirmar avaliação",
+      required: true,
+    };
+  }
+  switch (riskPlanState(risk.planCoverage, risk.result)) {
     case "not_assessed":
       return {
         href: withReturnTo(`/risks/${risk.id}/assessments/new`, returnTo),
         label: "Avaliar risco",
+        required: true,
       };
     case "no_measure":
+      return { href: newMeasureHref, label: "Cadastrar medida", required: true };
+    case "monitoring_only":
+    case "no_action_required":
       return {
-        href: withReturnTo(`/risks/${risk.id}/control-measures/new`, returnTo),
-        label: "Cadastrar medida",
+        href: newMeasureHref,
+        label: "Cadastrar medida (opcional)",
+        required: false,
       };
     case "incomplete":
       return {
         href: withReturnTo(`/risks/${risk.id}/control-measures`, returnTo),
         label: "Revisar medidas",
+        required: true,
       };
     case "covered":
       return null;
@@ -82,7 +97,7 @@ export function RiskActionBar({
       aria-label="Ações do risco"
       className="flex flex-wrap items-center gap-2 border-b border-black/5 pb-3"
     >
-      {fix ? (
+      {fix?.required ? (
         <Link href={fix.href} className={FIX_LINK_CLASS}>
           {fix.label}
         </Link>
@@ -105,6 +120,11 @@ export function RiskActionBar({
       >
         Medidas de controle
       </Link>
+      {fix && !fix.required ? (
+        <Link href={fix.href} className={ACTION_LINK_CLASS}>
+          {fix.label}
+        </Link>
+      ) : null}
       <div className="ml-auto">
         <DeleteRisk
           id={risk.id}

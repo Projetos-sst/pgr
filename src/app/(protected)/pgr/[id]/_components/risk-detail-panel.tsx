@@ -13,7 +13,8 @@ import {
   NO_ERGONOMIC_EVALUATION_LABEL,
   PSYCHOSOCIAL_AGGREGATE_LABEL,
   isNr09EligibleAgent,
-  planCoverageGuidance,
+  riskPlanState,
+  riskPlanStateGuidance,
   type ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
 import {
@@ -22,6 +23,12 @@ import {
   riskClassificationSchema,
 } from "@/shared/domains/pgr/methodology";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
+import { formatCivilDate } from "@/shared/dates";
+import {
+  measureReviewDate,
+  measureReviewText,
+} from "@/shared/domains/pgr/control-measure-deadline";
+import { RISK_IMMEDIATE_ACTION_LABELS } from "@/shared/domains/pgr/risk-assessment";
 
 import { MeasureStatusBadge } from "../../../risks/[id]/control-measures/_components/measure-status-badge";
 import { PlanCoverageBadge, STATE_CLASS } from "./plan-coverage-badge";
@@ -188,7 +195,7 @@ function MeasuresSection({
           ["Acompanhamento", m.actionTracking],
           ["Medição", m.actionMeasurement],
           ["Responsável", m.actionResponsible],
-          ["Prazo", m.actionDeadline],
+          ["Prazo", m.actionDeadline ? formatCivilDate(m.actionDeadline, "br") : null],
         ];
         const plan5w2h = plan.filter(([, v]) => v && v !== "");
         return (
@@ -246,6 +253,9 @@ export function RiskDetailPanel({
 }) {
   const shown = detailItems(risk).filter(([, v]) => v && v !== "");
   const classification = riskClassificationSchema.safeParse(risk.result).data ?? null;
+  const reviewText = measureReviewText(classification, risk.assessment?.assessedAt);
+  const planState = riskPlanState(risk.planCoverage, risk.result);
+  const immediateAction = risk.assessment?.immediateAction ?? null;
   const measurement = measurementLink(risk, pgrId, readOnly);
 
   return (
@@ -295,11 +305,16 @@ export function RiskDetailPanel({
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="text-text-subtle text-xs font-medium">Plano de ação</span>
-            <PlanCoverageBadge coverage={risk.planCoverage} />
+            <PlanCoverageBadge state={planState} pending={risk.pendingAssessment} />
           </div>
           {readOnly ? null : (
             <p className="text-text-subtle text-xs">
-              {planCoverageGuidance(risk.planCoverage)}
+              {risk.pendingAssessment
+                ? "Avaliação copiada, aguardando sua confirmação."
+                : riskPlanStateGuidance(
+                    planState,
+                    measureReviewDate(risk.result, risk.assessment?.assessedAt),
+                  )}
             </p>
           )}
         </div>
@@ -316,6 +331,19 @@ export function RiskDetailPanel({
           <p className="text-text-subtle text-xs">
             {riskClassificationGuidance(classification)}
           </p>
+          {readOnly && reviewText ? (
+            <p className="text-text text-xs font-medium">{reviewText}</p>
+          ) : null}
+          {immediateAction ? (
+            <p className="text-text text-xs">
+              <span className="font-semibold">
+                Providência imediata: {RISK_IMMEDIATE_ACTION_LABELS[immediateAction]}
+              </span>
+              {risk.assessment?.immediateActionDescription
+                ? ` — ${risk.assessment.immediateActionDescription}`
+                : ""}
+            </p>
+          ) : null}
         </div>
       ) : null}
 

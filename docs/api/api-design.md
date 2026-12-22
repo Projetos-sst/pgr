@@ -370,13 +370,15 @@ QUOTA_EXCEEDED`; falha do LLM → `502 AI_UNAVAILABLE`; grupo de agente inválid
 - **`/risks/{id}/control-measure-suggestions`** (medidas de controle por IA): `POST` monta o contexto
   **não-PII** do risco (o risco, o ambiente do GES, títulos de função, classificação vigente e os
   medidas já cadastradas) e devolve `{ suggestions: [{ controlLevel, actionWhat, actionWhy?, actionHow,
-monitoring?, justification? }], requiresResponsibleAndDeadline }`, ordenadas pela
+monitoring?, justification? }], requiresResponsibleAndDeadline, suggestedDeadline }`, ordenadas pela
   hierarquia da NR-01 — **nada é persistido**. A tela mostra cada medida num card editável, e o usuário
   confirma antes de gravar. O risco aceita **várias medidas por nível**; só são descartadas as sugestões
   que repetem nível e texto de uma medida já cadastrada. A resposta traz `requiresResponsibleAndDeadline`: risco
   **moderado ou superior** exige `actionResponsible` + `actionDeadline` em cada medida
-  aplicável (regra da issue #42) — a IA não os preenche (são compromisso de pessoa), então
-  o aceite tem de trazê-los ou o servidor recusa com `422 VALIDATION`.
+  aplicável (regra da issue #42). A IA não preenche o responsável (é compromisso de pessoa); o prazo
+  vem de `suggestedDeadline` (padrão do sistema pela classificação, `null` em tolerável, trivial ou sem
+  avaliação). O aceite tem de trazer os dois ou o servidor recusa com `422 VALIDATION`. Cada item do
+  aceite aceita `deadlineJustification?`: obrigatório quando o prazo difere do sugerido.
   `POST /accept` grava as aceitas (já editadas) reusando `createControlMeasure`
   (que aplica a regra de status pela classificação e espelha no Plano de Ação), `201` com `{ created }`.
   O lote é conferido antes de gravar: falta de responsável/prazo em risco moderado+ →
@@ -390,8 +392,8 @@ monitoring?, justification? }], requiresResponsibleAndDeadline }`, ordenadas pel
   `{ measure: { controlLevel, actionWhat, actionWhy?, actionHow, actionTracking?, actionMeasurement?,
 monitoring?, justification? } | null, suggestedDeadline: string | null }` — **nada é persistido**; o usuário
   revisa no formulário e salva pelo `POST /risks/{id}/control-measures` de sempre. O prazo sugerido vem da
-  classificação do risco (intolerável 7 dias, substancial 30, moderado 90, tolerável 180; trivial ou risco sem
-  avaliação → `null`) e é só sugestão. A IA **nunca** define status, responsável, prazo nem custo: o nível e o
+  classificação do risco (padrão do sistema: intolerável = hoje, substancial 30 dias, moderado 90; tolerável,
+  trivial ou risco sem avaliação → `null`) e é só sugestão; trocá-lo exige `deadlineJustification` no salvamento. A IA **nunca** define status, responsável, prazo nem custo: o nível e o
   status são os escolhidos pela pessoa.
   Na edição, o nível da própria medida já está cadastrado e **não** é descartado. `measure: null` quando a IA
   não devolve medida do nível pedido (nesse caso não registra uso). Foco inválido → `422 VALIDATION` (sem
@@ -2965,6 +2967,9 @@ anterior à migration `0131` é confirmado (`pending_validation = false`).
   usuário da sessão (no bypass de dev, `x-dev-user`); nunca vem do corpo. Recalcula `riskLevel` e
   `result` com a metodologia atual do escritório, como na criação. Repetir é idempotente (devolve o
   registro sem alterar). Inexistente ou de outro escritório → `404 NOT_FOUND`.
+  Se a classificação recalculada for intolerável ou substancial, vale a mesma regra da providência
+  imediata da criação: sem ela registrada (edite a avaliação antes), devolve `422 VALIDATION` e a
+  avaliação continua pendente.
 
 ### Bloco NR-09 (issue #39, migration `0049_nr09_evaluation`)
 
@@ -2982,6 +2987,28 @@ Regras (422 quando violadas — a aplicação valida e o banco também tem CHECK
 
 A **conclusão é informada pelo profissional**: o servidor nunca a deriva nem a sobrescreve. A tela
 sugere um valor quando há medição e limite comparáveis, e quem confirma é o usuário.
+
+### Providência imediata (intolerável e substancial)
+
+Campos **opcionais** do mesmo corpo (create, PUT e a resposta): `activityInProgress` (boolean, só
+respondido para risco **substancial**), `immediateAction` (`activity_stopped` = paralisação da atividade |
+`provisional_measure` = medida provisória) e `immediateActionDescription` (texto; espaços nas pontas são
+removidos e vazio vira `null`). A regra é aplicada **no repositório** (`createRiskAssessment` /
+`updateRiskAssessment`), logo a mesma validação vale para a Server Action, o `POST` e o `PUT`
+(`/api/v1/risk-assessments/{id}`), depois de calcular o resultado.
+
+| Resultado da avaliação           | Exigência                                                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `intolerable`                    | `immediateAction` e `immediateActionDescription` obrigatórios.                                                                         |
+| `substantial`                    | `activityInProgress` respondido. Com `true`: `immediateAction = provisional_measure` e descrição obrigatórios. Com `false`: nada mais. |
+| `moderate`/`tolerable`/`trivial` | Nenhuma. Os três campos são gravados como `null` (mesmo que venham preenchidos).                                                       |
+
+Violação → `422 VALIDATION`. A `message` resume a exigência ("Risco intolerável: registre a paralisação da
+atividade ou uma medida provisória antes de salvar." ou "Risco substancial com atividade em andamento:
+registre uma medida provisória.") e `fields` diz o que falta em cada campo (por exemplo `immediateAction`:
+"Escolha paralisação da atividade ou medida provisória."). Nada é gravado parcialmente. A providência da
+avaliação vigente aparece no inventário do PGR; avaliação sem providência não ganha campo novo na visão
+consolidada (o hash de PGR já aprovado não muda).
 
 ---
 
@@ -3085,6 +3112,37 @@ O 5W2H do PGR é **completo** desde a migration `0050_measure_why_cost`: o quê 
 (`actionResponsible`), como (`actionHow`) e quanto (`actionCost`). Nenhum deles é obrigatório
 retroativamente — medida antiga sem motivo/custo aparece como "não informado" no PDF. O módulo
 `action_plans` (ponte #51) **não** alimenta o PGR.
+
+### Prazo padrão por classificação e justificativa da troca
+
+O **prazo sugerido** é um padrão do sistema (não é prazo fixado por norma), calculado no servidor com
+a data de hoje em America/Sao_Paulo: `intolerable` = hoje (0 dias), `substantial` = 30 dias,
+`moderate` = 90 dias, `tolerable` e `trivial` = sem prazo. `POST /risks/{id}/control-measure-fill` e o
+aceite de sugestões da IA usam a mesma regra. Para `tolerable` há uma data **de revisão** do risco,
+180 dias contados da data da avaliação vigente: não é gravada nem vira ação obrigatória, e aparece no
+inventário do PGR e no documento (PDF e DOCX).
+
+Campos novos da medida (corpo do create e do PUT, e na resposta): `deadlineJustification` (texto;
+espaços nas pontas removidos, vazio vira `null`), `deadlineChangedBy` e `deadlineChangedAt`. Os dois
+últimos são **somente de saída**: quem grava é o servidor (autor da sessão e instante da troca), nunca
+o corpo da requisição.
+
+Regra de justificativa:
+
+- O prazo sugerido só vale para medida **aplicável** (`applicable: true`); medida não aplicável não
+  tem prazo sugerido.
+- **Criação**: se houver prazo sugerido e o `actionDeadline` enviado for diferente dele (inclusive
+  vazio, que remove o sugerido), `deadlineJustification` é obrigatório.
+- **Edição**: se o `actionDeadline` enviado for diferente do já salvo (inclusive vazio, que apaga o
+  prazo), `deadlineJustification` é obrigatório. Sem prazo salvo, vale a regra da criação.
+- Troca com justificativa grava `deadlineJustification`, `deadlineChangedBy` e `deadlineChangedAt`.
+  Uma edição que mantém o prazo preserva os três campos. Uma mudança que não exige justificativa
+  (por exemplo, voltar ao prazo sugerido) limpa os três.
+- Falta de justificativa → `422 VALIDATION` com "Informe a justificativa da troca ou da remoção do prazo."
+
+A regra fica no repositório `createControlMeasure` / `updateControlMeasure`, então vale para a Server
+Action, o REST (`/api/v1/risks/{id}/control-measures` e `/api/v1/control-measures/{id}`) e o aceite de
+sugestões da IA.
 
 ---
 

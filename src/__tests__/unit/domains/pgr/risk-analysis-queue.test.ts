@@ -48,10 +48,21 @@ function statuses(
 
 describe("riskAnalysisStep", () => {
   it("não avaliado → analysis; sem medida ou com medida incompleta → measures; coberto → null", () => {
-    expect(riskAnalysisStep("not_assessed")).toBe("analysis");
-    expect(riskAnalysisStep("no_measure")).toBe("measures");
-    expect(riskAnalysisStep("incomplete")).toBe("measures");
-    expect(riskAnalysisStep("covered")).toBeNull();
+    expect(riskAnalysisStep("not_assessed", null)).toBe("analysis");
+    expect(riskAnalysisStep("no_measure", "moderate")).toBe("measures");
+    expect(riskAnalysisStep("incomplete", "substantial")).toBe("measures");
+    expect(riskAnalysisStep("covered", "moderate")).toBeNull();
+  });
+
+  it("tolerável ou trivial sem medida não entra na fila", () => {
+    expect(riskAnalysisStep("no_measure", "tolerable")).toBeNull();
+    expect(riskAnalysisStep("no_measure", "trivial")).toBeNull();
+    expect(
+      buildAnalysisQueue([
+        { ...risk("a", "no_measure"), result: "tolerable" },
+        { ...risk("b", "no_measure"), result: "moderate" },
+      ]).map((i) => i.id),
+    ).toEqual(["b"]);
   });
 });
 

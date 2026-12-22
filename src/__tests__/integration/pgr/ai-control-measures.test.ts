@@ -18,6 +18,8 @@ import {
   acceptSuggestedControlMeasures,
   suggestControlMeasures,
 } from "@/shared/server/actions/pgr/ai-control-measures";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
+import { todayInSaoPaulo } from "@/shared/dates";
 import { FREE_AI_SUGGESTION_MONTHLY_QUOTA } from "@/shared/tenant/plan";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -200,12 +202,36 @@ const edited = {
 
     const res = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
       suggestions: [
-        { ...edited, actionResponsible: "SESMT", actionDeadline: "2026-12-31" },
+        {
+          ...edited,
+          actionResponsible: "SESMT",
+          actionDeadline: suggestMeasureDeadline("moderate", todayInSaoPaulo()),
+        },
       ],
     });
     expect(res.ok).toBe(true);
     expect(await measuresOfRiskA(admin)).toContainEqual(
       expect.objectContaining({ action_responsible: "SESMT" }),
     );
+  });
+
+  it("accept: prazo diferente do sugerido exige justificativa; com ela grava a troca", async () => {
+    await admin`update public.risk_assessments set result = 'moderate'
+      where id = ${PGR_IDS.riskAssessmentA}`;
+    const base = { ...edited, actionResponsible: "SESMT", actionDeadline: "2030-01-01" };
+    const missing = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
+      suggestions: [base],
+    });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error.code).toBe("VALIDATION");
+
+    const res = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
+      suggestions: [{ ...base, deadlineJustification: "Parada programada da fábrica" }],
+    });
+    expect(res.ok).toBe(true);
+    const [row] = await admin<{ deadline_justification: string | null }[]>`
+      select deadline_justification from public.control_measures
+      where risk_id = ${PGR_IDS.riskA} and control_level = 'collective_protection'`;
+    expect(row.deadline_justification).toBe("Parada programada da fábrica");
   });
 });

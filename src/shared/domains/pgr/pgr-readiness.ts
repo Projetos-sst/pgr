@@ -1,8 +1,9 @@
-import type { PgrConsolidated } from "./pgr-consolidated";
+import type { ConsolidatedRisk, PgrConsolidated } from "./pgr-consolidated";
 import type { PgrDocxExtras } from "./pgr-docx/from-consolidated";
 import { classify, type ClassificationBand } from "./methodology";
 import { isValidCnpj } from "./cnpj";
 import { isNr09EligibleAgent } from "./nr09";
+import { riskPlanState } from "./plan-coverage";
 import { unitCatalogNotice } from "./risk-agent-catalog";
 
 function unitNotices(data: PgrConsolidated, docsBack: string) {
@@ -30,6 +31,25 @@ export type PgrReadinessIssue = {
   linkLabel: string;
 };
 /** Software consistency checks, not legal requirements or a technical opinion. */
+function planIssues(
+  risk: ConsolidatedRisk,
+  context: string,
+  docsBack: string,
+): PgrReadinessIssue[] {
+  const state = riskPlanState(risk.planCoverage, risk.result);
+  if (state !== "no_measure" && state !== "incomplete") return [];
+  return [
+    {
+      code: "plan_incomplete",
+      message: "Confira as medidas e os campos pendentes do plano de ação.",
+      context,
+      href: `/risks/${risk.id}/control-measures?returnTo=${docsBack}`,
+      severity: "blocking",
+      linkLabel: state === "no_measure" ? "Cadastrar medidas" : "Completar medidas",
+    },
+  ];
+}
+
 export function checkPgrReadiness(
   data: PgrConsolidated,
   extras: PgrDocxExtras,
@@ -188,15 +208,7 @@ export function checkPgrReadiness(
           "blocking",
           "Revisar avaliação",
         );
-      if (risk.planCoverage === "no_measure" || risk.planCoverage === "incomplete")
-        add(
-          "plan_incomplete",
-          "Confira as medidas e os campos pendentes do plano de ação.",
-          context,
-          `/risks/${risk.id}/control-measures?returnTo=${docsBack}`,
-          "blocking",
-          risk.planCoverage === "no_measure" ? "Cadastrar medidas" : "Completar medidas",
-        );
+      issues.push(...planIssues(risk, context, docsBack));
     }
   }
   for (const machine of extras.machines ?? [])

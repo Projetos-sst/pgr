@@ -43,10 +43,6 @@ jest.mock("@/shared/server/actions/pgr/ergonomic-evaluations", () => ({
   listLinkableCampaignsAction: jest.fn(),
   createErgonomicEvaluationAction: jest.fn(),
   updateErgonomicEvaluationAction: jest.fn(),
-  confirmErgonomicEvaluationAction: jest.fn(),
-}));
-jest.mock("@/shared/server/actions/pgr/risk-assessments", () => ({
-  confirmRiskAssessmentAction: jest.fn(),
 }));
 jest.mock("@/shared/server/actions/pgr/ai-ergonomic-evaluation-fill", () => ({
   fillErgonomicEvaluationAction: jest.fn(),

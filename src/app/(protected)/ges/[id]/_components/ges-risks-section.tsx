@@ -7,10 +7,12 @@ import {
   type RiskClassification,
 } from "@/shared/domains/pgr/methodology";
 import {
-  planCoverageGuidance,
-  planCoverageLabel,
-  type RiskPlanCoverage,
+  riskPlanState,
+  riskPlanStateGuidance,
+  riskPlanStateLabel,
+  type RiskPlanState,
 } from "@/shared/domains/pgr/plan-coverage";
+import { measureReviewDate } from "@/shared/domains/pgr/control-measure-deadline";
 import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
 import { PAGE_SIZE_DEFAULT } from "@/shared/pagination";
 import { listGesRisksAction } from "@/shared/server/actions/pgr/ges";
@@ -23,11 +25,13 @@ import { SectionLoadError } from "../../../_ui/section-load-error";
 import { StatusBadge, type StatusTone } from "../../../_ui/status-badge";
 import { DeleteRisk } from "../../../risks/_components/delete-risk";
 
-const COVERAGE_TONE: Record<RiskPlanCoverage, StatusTone> = {
+const COVERAGE_TONE: Record<RiskPlanState, StatusTone> = {
   covered: "green",
   incomplete: "amber",
   no_measure: "amber",
   not_assessed: "red",
+  monitoring_only: "neutral",
+  no_action_required: "neutral",
 };
 
 const CLASSIFICATION_TONE: Record<RiskClassification, StatusTone> = {
@@ -167,7 +171,14 @@ export async function GesRisksSection({
 
 function RiskRow({ risk, backTo }: { risk: GesRiskItem; backTo: string }) {
   const title = risk.hazard?.trim() || risk.description;
-  const links = gesRiskLinks(risk.id, backTo, risk.coverage, risk.pendingAssessment);
+  const links = gesRiskLinks(
+    risk.id,
+    backTo,
+    risk.coverage,
+    risk.pendingAssessment,
+    risk.result,
+  );
+  const planState = riskPlanState(risk.coverage, risk.result);
   return (
     <li className="glass-panel rounded-card flex flex-col gap-3 p-3 lg:flex-row lg:items-start lg:justify-between">
       <div className="flex min-w-0 flex-col gap-1">
@@ -194,15 +205,18 @@ function RiskRow({ risk, backTo }: { risk: GesRiskItem; backTo: string }) {
             <StatusBadge tone="amber" label="Pendente de validação" />
           ) : (
             <StatusBadge
-              tone={COVERAGE_TONE[risk.coverage]}
-              label={planCoverageLabel(risk.coverage)}
+              tone={COVERAGE_TONE[planState]}
+              label={riskPlanStateLabel(planState)}
             />
           )}
         </div>
         <span className="text-text-subtle text-xs">
           {risk.pendingAssessment
             ? "Avaliação copiada, aguardando sua confirmação."
-            : planCoverageGuidance(risk.coverage)}
+            : riskPlanStateGuidance(
+                planState,
+                measureReviewDate(risk.result, risk.assessedAt),
+              )}
         </span>
       </div>
       <div className="flex flex-wrap items-center gap-2 lg:justify-end">

@@ -19,6 +19,7 @@ import { getGesCopyPreview } from "@/shared/db/repositories/ges-copy";
 import { listGesRisks } from "@/shared/db/repositories/ges-risks";
 import { getPgrConsolidated } from "@/shared/db/repositories/pgr-consolidated";
 import type { ControlMeasureWriteValues } from "@/shared/domains/pgr/control-measure";
+import { riskPlanState } from "@/shared/domains/pgr/plan-coverage";
 import {
   getMedicalRiskInventoryAction,
   registerMedicalRiskSourceAction,
@@ -122,6 +123,13 @@ type Row = Record<string, unknown>;
       return res.ok ? res.data.id : "";
     }
 
+    async function answerImmediateAction(gesId: string): Promise<void> {
+      await admin`update risk_assessments ra set activity_in_progress = false,
+        immediate_action = 'activity_stopped',
+        immediate_action_description = 'Atividade parada até conferir a avaliação copiada.'
+        from risks r where r.id = ra.risk_id and r.ges_id = ${gesId}`;
+    }
+
     async function copiedAssessments(gesId: string): Promise<Row[]> {
       return admin.unsafe<Row[]>(
         `select ra.*, r.description as risk_description, r.id as copied_risk_id
@@ -221,6 +229,7 @@ type Row = Record<string, unknown>;
 
     it("confirmar pela Server Action grava quem e quando, é idempotente e tira a pendência", async () => {
       const gesId = await copyIntoPgrA();
+      await answerImmediateAction(gesId);
       const [noise] = (await copiedAssessments(gesId)).filter(
         (row) => row.risk_description === "Ruído contínuo",
       );
@@ -268,6 +277,7 @@ type Row = Record<string, unknown>;
 
     it("confirmar pela REST grava o usuário da requisição e a ergonômica deixa de bloquear", async () => {
       const gesId = await copyIntoPgrA();
+      await answerImmediateAction(gesId);
       const [evaluation] = await admin.unsafe<Row[]>(
         `select e.id from public.ergonomic_evaluations e
          join public.risks r on r.id = e.risk_id where r.ges_id = '${gesId}'`,
@@ -303,6 +313,31 @@ type Row = Record<string, unknown>;
       ).toEqual([]);
     });
 
+    it("confirmar avaliação copiada que vira intolerável exige a providência imediata (ação e REST)", async () => {
+      const [pending] = await admin<{ id: string }[]>`insert into risk_assessments
+        (org_id, risk_id, criterion, probability, severity, risk_level, assessed_at, pending_validation)
+        values ('org_a', ${I.riskA}, 'qualitative', 5, 5, 25, '2026-06-01', true) returning id`;
+
+      const action = await confirmRiskAssessmentAction(I.riskA, pending.id);
+      expect(action.ok).toBe(false);
+      if (!action.ok) expect(action.error.code).toBe("VALIDATION");
+      const res = await CONFIRM_ASSESSMENT(
+        rest("POST", `risk-assessments/${pending.id}/confirm`),
+        params(pending.id),
+      );
+      expect(res.status).toBe(422);
+      const [still] = await admin<{ pending_validation: boolean }[]>`
+        select pending_validation from risk_assessments where id = ${pending.id}`;
+      expect(still.pending_validation).toBe(true);
+
+      await admin`update risk_assessments set immediate_action = 'activity_stopped',
+        immediate_action_description = 'Atividade parada até instalar a proteção coletiva.'
+        where id = ${pending.id}`;
+      const confirmed = await confirmRiskAssessmentAction(I.riskA, pending.id);
+      expect(confirmed.ok && confirmed.data.result).toBe("intolerable");
+      expect(confirmed.ok && confirmed.data.pendingValidation).toBe(false);
+    });
+
     it("outro escritório recebe 404 na ação e na REST, sem alterar nada", async () => {
       const action = await confirmRiskAssessmentAction(I.riskB, I.riskAssessmentB);
       expect(action.ok).toBe(false);
@@ -327,7 +362,14 @@ type Row = Record<string, unknown>;
       expect(before.rows.length).toBeGreaterThan(0);
       expect(before.rows.every((row) => row.pendingAssessment === true)).toBe(true);
       expect(before.rows.every((row) => row.result === null)).toBe(true);
+      expect(
+        before.rows.map((row) => riskPlanState(row.coverage, row.result)),
+      ).not.toEqual(expect.arrayContaining(["monitoring_only"]));
+      expect(
+        before.rows.map((row) => riskPlanState(row.coverage, row.result)),
+      ).not.toEqual(expect.arrayContaining(["no_action_required"]));
 
+      await answerImmediateAction(gesId);
       for (const row of await copiedAssessments(gesId)) {
         await confirmRiskAssessmentAction(String(row.risk_id), String(row.id));
       }
@@ -345,11 +387,13 @@ type Row = Record<string, unknown>;
         controlLevel: "ppe",
         applicable: true,
         actionWhat: "Protetor auricular",
+        deadlineJustification: null,
       };
       await expect(
         createControlMeasure("org_a", String(noise.risk_id), values),
       ).resolves.toMatchObject({ applicable: true });
 
+      await answerImmediateAction(gesId);
       await confirmRiskAssessmentAction(String(noise.risk_id), String(noise.id));
       await expect(
         createControlMeasure("org_a", String(noise.risk_id), values),

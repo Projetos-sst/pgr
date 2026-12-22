@@ -11,6 +11,7 @@ import {
   riskLevelText,
   type PgrDocxExtras,
 } from "@/shared/domains/pgr/pgr-docx/from-consolidated";
+import { buildPgrHtml } from "@/shared/domains/pgr/pgr-pdf-template";
 
 const address = {
   zipCode: "13000-000",
@@ -399,7 +400,8 @@ describe("buildPgrDocxContent", () => {
       uncertainty: "1 - Incerta",
       probability: "3 - Exposição moderada",
       severity: "2 - Lesão ou doenças sérias reversíveis",
-      controlNeed: "Informação adicional necessária",
+      controlNeed:
+        "Informação adicional necessária Revisar o risco até 28/02/2027 (180 dias da avaliação, sem ação obrigatória).",
       result: "83,4 dB(A) — Método: Dosimetria",
       toleranceLimit: "85 dB(A)",
     });
@@ -790,5 +792,42 @@ describe("várias medidas no mesmo nível NR-01", () => {
       "Cabine fechada",
     ]);
     expect(actions[0].responsible).toBe("SESMT");
+  });
+});
+
+describe("data de revisão do risco tolerável no PDF", () => {
+  it("o PDF mostra a data de revisão contada da avaliação, sem virar ação", () => {
+    const html = buildPgrHtml(data, { generatedAt: "02/10/2026 09:30" });
+    expect(html).toContain(
+      "Revisar o risco até 28/02/2027 (180 dias da avaliação, sem ação obrigatória).",
+    );
+  });
+});
+
+describe("estado do plano de risco tolerável ou trivial sem medida no PDF", () => {
+  const semMedida = (result: "tolerable" | "trivial" | "moderate"): PgrConsolidated => ({
+    ...data,
+    ges: [
+      {
+        id: "g1",
+        name: "ESTRUTURA",
+        risks: [{ ...noise, result, measures: [], planCoverage: "no_measure" }],
+      },
+    ],
+  });
+
+  it("PGR em elaboração mostra o estado neutro", () => {
+    const options = { generatedAt: "02/10/2026 09:30", neutralPlanStates: true };
+    expect(buildPgrHtml(semMedida("tolerable"), options)).toContain("Só acompanhamento");
+    expect(buildPgrHtml(semMedida("trivial"), options)).toContain("Sem ação exigida");
+    expect(buildPgrHtml(semMedida("moderate"), options)).toContain("Sem medida");
+  });
+
+  it("PGR aprovado, assinado ou publicado gera o mesmo texto de antes", () => {
+    const html = buildPgrHtml(semMedida("tolerable"), {
+      generatedAt: "02/10/2026 09:30",
+    });
+    expect(html).toContain("Sem medida");
+    expect(html).not.toContain("Só acompanhamento");
   });
 });
