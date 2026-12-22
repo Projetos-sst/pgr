@@ -49,6 +49,9 @@ jest.mock("@/shared/db/repositories/pgr", () => ({
 jest.mock("@/shared/db/repositories/medical-pgr-communications", () => ({
   countOpenInternalCommunications: jest.fn().mockResolvedValue(0),
 }));
+jest.mock("@/shared/server/pgr/pgr-exemption-core", () => ({
+  pgrExemptInForce: jest.fn().mockResolvedValue(false),
+}));
 jest.mock("@/shared/db/repositories/pgr-document-approvals", () => ({
   listApprovalEvents: jest.fn().mockResolvedValue([]),
 }));

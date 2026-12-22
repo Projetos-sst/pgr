@@ -1,0 +1,253 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+import { act, fireEvent, render, screen } from "@testing-library/react";
+
+const mockPush = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push: mockPush, refresh: jest.fn() }),
+}));
+
+const mockSave = jest.fn();
+const mockRemove = jest.fn();
+jest.mock("@/shared/server/actions/pgr/psychosocial-evaluation", () => ({
+  savePsychosocialEvaluationAction: (pgrId: string, gesId: string, input: unknown) =>
+    mockSave(pgrId, gesId, input),
+  removePsychosocialEvaluationAction: (pgrId: string, gesId: string) =>
+    mockRemove(pgrId, gesId),
+}));
+
+const mockDeclare = jest.fn();
+const mockRevoke = jest.fn();
+jest.mock("@/shared/server/actions/pgr/pgr-exemption", () => ({
+  declarePgrExemptionAction: (companyId: string, input: unknown) =>
+    mockDeclare(companyId, input),
+  revokePgrExemptionAction: (companyId: string, input: unknown) =>
+    mockRevoke(companyId, input),
+}));
+
+import {
+  DeclarePgrExemptionForm,
+  RevokePgrExemptionForm,
+} from "@/app/(protected)/companies/[id]/pgr-exemption/exemption-forms";
+import { PsychosocialEvaluationForm } from "@/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial/psychosocial-evaluation-form";
+import type { PsychosocialEvaluationRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
+
+const PGR = "11111111-1111-4111-8111-111111111111";
+const GES = "11111111-1111-4111-8111-1111111111a2";
+const CAMPAIGN = "11111111-1111-4111-8111-1111111111e9";
+const RETURN_TO = "/pgr/abc?tab=documents";
+
+const record: PsychosocialEvaluationRecord = {
+  outcome: "not_identified",
+  justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
+  listeningMethod: "meeting",
+  listeningDescription: null,
+  campaignId: null,
+  campaignName: null,
+  confirmedBy: "Maria Souza, técnica de segurança",
+  confirmedOn: "2026-03-10",
+  recordedBy: "user_1",
+  recordedAt: "2026-03-11T12:00:00.000Z",
+};
+
+function renderForm(
+  overrides: Partial<{
+    record: PsychosocialEvaluationRecord | null;
+    campaigns: { id: string; name: string }[];
+  }> = {},
+) {
+  return render(
+    <PsychosocialEvaluationForm
+      pgrId={PGR}
+      gesId={GES}
+      returnTo={RETURN_TO}
+      record={overrides.record ?? null}
+      campaigns={overrides.campaigns ?? [{ id: CAMPAIGN, name: "Clima 2026" }]}
+      today="2026-06-01"
+    />,
+  );
+}
+
+const submit = async () => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Salvar avaliação" }));
+  });
+};
+
+describe("formulário da avaliação psicossocial", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("oferece as 5 formas de escuta e a data de hoje por padrão", () => {
+    renderForm();
+    const method = screen.getByLabelText(/Forma de escuta/);
+    expect(Array.from(method.querySelectorAll("option")).map((o) => o.value)).toEqual([
+      "",
+      "campaign",
+      "interview",
+      "meeting",
+      "questionnaire",
+      "other",
+    ]);
+    expect(screen.getByLabelText(/Data da confirmação/)).toHaveValue("2026-06-01");
+  });
+
+  it("campanha só aparece com a forma 'campanha'; descrição só com 'outra'", () => {
+    renderForm();
+    expect(screen.queryByLabelText(/Campanha psicossocial/)).toBeNull();
+    fireEvent.change(screen.getByLabelText(/Forma de escuta/), {
+      target: { value: "campaign" },
+    });
+    expect(screen.getByLabelText(/Campanha psicossocial/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(/Forma de escuta/), { target: { value: "other" } });
+    expect(screen.queryByLabelText(/Campanha psicossocial/)).toBeNull();
+    expect(screen.getByLabelText(/Descrição da escuta/)).toBeInTheDocument();
+  });
+
+  it("sem campanha na unidade, oferece o link para criar uma", () => {
+    renderForm({ campaigns: [] });
+    fireEvent.change(screen.getByLabelText(/Forma de escuta/), {
+      target: { value: "campaign" },
+    });
+    expect(screen.getByRole("link", { name: "Criar campanha" })).toHaveAttribute(
+      "href",
+      "/psychosocial/campaigns/new",
+    );
+  });
+
+  it("salva sem enviar autoria e volta para o returnTo", async () => {
+    mockSave.mockResolvedValue({ ok: true, data: record });
+    renderForm();
+    fireEvent.change(screen.getByLabelText(/Justificativa/), {
+      target: { value: "Trabalhadores ouvidos em reunião, sem relato." },
+    });
+    fireEvent.change(screen.getByLabelText(/Forma de escuta/), {
+      target: { value: "campaign" },
+    });
+    fireEvent.change(screen.getByLabelText(/Campanha psicossocial/), {
+      target: { value: CAMPAIGN },
+    });
+    fireEvent.change(screen.getByLabelText(/Quem confirmou/), {
+      target: { value: "Maria Souza, técnica" },
+    });
+    await submit();
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    const [pgrId, gesId, input] = mockSave.mock.calls[0];
+    expect([pgrId, gesId]).toEqual([PGR, GES]);
+    expect(input).toMatchObject({
+      listeningMethod: "campaign",
+      campaignId: CAMPAIGN,
+      confirmedBy: "Maria Souza, técnica",
+      confirmedOn: "2026-06-01",
+    });
+    expect(input).not.toHaveProperty("recordedBy");
+    expect(mockPush).toHaveBeenCalledWith(RETURN_TO);
+  });
+
+  it("mostra o erro do servidor junto do campo e não navega", async () => {
+    mockSave.mockResolvedValue({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        message: "Dados inválidos.",
+        fields: { campaignId: "Escolha uma campanha da unidade de trabalho deste GES." },
+      },
+    });
+    renderForm();
+    await submit();
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("registro existente mostra quem registrou e quando, e permite remover", async () => {
+    mockRemove.mockResolvedValue({ ok: true, data: { gesId: GES } });
+    renderForm({ record });
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Registrado por user_1 em 11/03/2026.",
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Remover registro" }));
+    });
+    expect(mockRemove).toHaveBeenCalledWith(PGR, GES);
+  });
+
+  it("sem registro não mostra o bloco 'Registrado por'", () => {
+    renderForm();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Remover registro" })).toBeNull();
+  });
+});
+
+describe("formulários da dispensa do PGR", () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it("declaração só oferece ME e EPP e envia os campos do formulário", async () => {
+    mockDeclare.mockResolvedValue({ ok: true, data: {} });
+    const { container } = render(<DeclarePgrExemptionForm companyId={PGR} />);
+    const size = screen.getByLabelText(/Porte/);
+    expect(
+      Array.from(size.querySelectorAll("option"))
+        .map((o) => o.value)
+        .filter(Boolean),
+    ).toEqual(["me", "epp"]);
+    fireEvent.change(size, { target: { value: "epp" } });
+    fireEvent.change(screen.getByLabelText(/Evidência do porte/), {
+      target: { value: "Simples Nacional" },
+    });
+    fireEvent.change(screen.getByLabelText(/Data da declaração das informações digitais/), {
+      target: { value: "2026-03-01" },
+    });
+    const form = container.querySelector("form");
+    await act(async () => {
+      if (form) fireEvent.submit(form);
+    });
+    expect(mockDeclare).toHaveBeenCalledWith(PGR, {
+      companySize: "epp",
+      sizeEvidence: "Simples Nacional",
+      digitalDeclarationOn: "2026-03-01",
+      digitalDeclarationReference: "",
+    });
+  });
+
+  it("revogação envia o motivo", async () => {
+    mockRevoke.mockResolvedValue({ ok: true, data: {} });
+    const { container } = render(<RevokePgrExemptionForm companyId={PGR} />);
+    fireEvent.change(screen.getByLabelText(/Motivo/), {
+      target: { value: "A empresa passou ao grau de risco 3." },
+    });
+    const form = container.querySelector("form");
+    await act(async () => {
+      if (form) fireEvent.submit(form);
+    });
+    expect(mockRevoke).toHaveBeenCalledWith(PGR, {
+      reason: "A empresa passou ao grau de risco 3.",
+    });
+  });
+});
+
+describe("telas novas só usam os componentes de _ui", () => {
+  const dirs = [
+    "src/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial",
+    "src/app/(protected)/companies/[id]/pgr-exemption",
+  ];
+
+  it.each(dirs)("%s não tem campo nativo", (dir) => {
+    const root = path.join(process.cwd(), dir);
+    const sources = readdirSync(root).filter((file) => file.endsWith(".tsx"));
+    expect(sources.length).toBeGreaterThan(0);
+    for (const file of sources) {
+      const source = readFileSync(path.join(root, file), "utf8");
+      expect(source).not.toMatch(/<(input|select|textarea)[\s>]/);
+    }
+  });
+
+  it("textos das telas não dizem que a norma obriga uma escuta específica", () => {
+    const root = path.join(
+      process.cwd(),
+      "src/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial",
+    );
+    for (const file of readdirSync(root).filter((f) => f.endsWith(".tsx"))) {
+      const source = readFileSync(path.join(root, file), "utf8");
+      expect(source).not.toMatch(/norma (exige|obriga)|obrigat[óo]ri[ao] (por norma|pela NR)/i);
+    }
+  });
+});

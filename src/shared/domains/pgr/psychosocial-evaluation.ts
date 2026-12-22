@@ -108,13 +108,33 @@ export type PsychosocialEvaluationStatus = "identified" | "not_identified" | "mi
 
 export const PSYCHOSOCIAL_AGENT_TYPE = "psychosocial";
 
+type PsychosocialEvaluationCompleteness = {
+  justification: string;
+  listeningMethod: PsychosocialListeningMethod;
+  listeningDescription: string | null;
+  campaignId: string | null;
+  confirmedBy: string;
+  confirmedOn: string;
+};
+
+export function isPsychosocialEvaluationComplete(
+  record: PsychosocialEvaluationCompleteness,
+): boolean {
+  if (record.justification.trim().length < PSYCHOSOCIAL_JUSTIFICATION_MIN) return false;
+  if (record.confirmedBy.trim() === "" || record.confirmedOn === "") return false;
+  if (record.listeningMethod === "campaign") return record.campaignId !== null;
+  if (record.listeningMethod === "other")
+    return (record.listeningDescription ?? "").trim() !== "";
+  return true;
+}
+
 export function psychosocialEvaluationStatus(
   ges: { risks: readonly { agentType: string }[] },
-  record: object | null,
+  record: PsychosocialEvaluationCompleteness | null,
 ): PsychosocialEvaluationStatus {
   if (ges.risks.some((risk) => risk.agentType === PSYCHOSOCIAL_AGENT_TYPE))
     return "identified";
-  return record ? "not_identified" : "missing";
+  return record && isPsychosocialEvaluationComplete(record) ? "not_identified" : "missing";
 }
 
 const brDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;

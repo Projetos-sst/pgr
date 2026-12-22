@@ -2379,7 +2379,7 @@
               }
             },
             {
-              "name": "PUT /pgr/:id/ges/:gesId/psychosocial-evaluation (campanha da unidade → 201/200)",
+              "name": "PUT /pgr/:id/ges/:gesId/psychosocial-evaluation (campanha da unidade → 200)",
               "request": {
                 "method": "PUT",
                 "header": [
@@ -2396,7 +2396,7 @@
                   "mode": "raw",
                   "raw": "{\n  \"justification\": \"Campanha com os trabalhadores do setor; nenhum fator psicossocial foi identificado no inventário.\",\n  \"listeningMethod\": \"campaign\",\n  \"campaignId\": \"{{psychoCampaignId}}\",\n  \"confirmedBy\": \"Ana Fictícia, técnica de segurança\",\n  \"confirmedOn\": \"2026-07-14\"\n}"
                 },
-                "description": "Cria (201) ou substitui (200) o registro \"não identificado\". Campanha de outra unidade de trabalho do GES → 422 no campo campaignId. PGR aprovado, assinado ou publicado → 409 ALREADY_SIGNED. recordedBy vem da sessão, nunca do corpo."
+                "description": "Cria ou substitui o registro \"não identificado\"; responde 200 nos dois casos. Campanha de outra unidade de trabalho do GES → 422 no campo campaignId. PGR aprovado, assinado ou publicado → 409 ALREADY_SIGNED. recordedBy vem da sessão, nunca do corpo."
               }
             },
             {

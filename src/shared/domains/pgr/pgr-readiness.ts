@@ -4,6 +4,11 @@ import { classify, type ClassificationBand } from "./methodology";
 import { isValidCnpj } from "./cnpj";
 import { isNr09EligibleAgent } from "./nr09";
 import { unitCatalogNotice } from "./risk-agent-catalog";
+import { PGR_EXEMPTION_READINESS_MESSAGE } from "./pgr-exemption";
+import { psychosocialEvaluationStatus } from "./psychosocial-evaluation";
+
+export const PSYCHOSOCIAL_EVALUATION_MISSING_MESSAGE =
+  "Faça a avaliação psicossocial deste GES: registre os fatores no inventário ou confirme que não foram identificados.";
 
 function unitNotices(data: PgrConsolidated, docsBack: string) {
   return data.ges.flatMap((group) =>
@@ -35,7 +40,7 @@ export function checkPgrReadiness(
   extras: PgrDocxExtras,
   bands: ClassificationBand[],
   /** Empresa do PGR, para levar as pendências de cadastro da empresa ao cadastro dela. */
-  links: { companyId?: string | null } = {},
+  links: { companyId?: string | null; exemptionDeclared?: boolean } = {},
 ) {
   const issues: PgrReadinessIssue[] = [];
   const add = (
@@ -103,6 +108,15 @@ export function checkPgrReadiness(
         group.name,
         href,
         "warning",
+      );
+    if (psychosocialEvaluationStatus(group, group.psychosocialEvaluation ?? null) === "missing")
+      add(
+        "psychosocial_evaluation_missing",
+        PSYCHOSOCIAL_EVALUATION_MISSING_MESSAGE,
+        group.name,
+        `/pgr/${data.pgr.id}/ges/${group.id}/psychosocial?returnTo=${docsBack}`,
+        "blocking",
+        "Avaliar fatores psicossociais",
       );
     for (const risk of group.risks) {
       const rHref = `/risks/${risk.id}/edit?returnTo=${docsBack}`;
@@ -190,6 +204,15 @@ export function checkPgrReadiness(
       );
   for (const { notice, context, href } of unitNotices(data, docsBack))
     add("unit_outside_catalog", notice, context, href, "warning");
+  if (links.exemptionDeclared)
+    add(
+      "pgr_exemption_declared",
+      PGR_EXEMPTION_READINESS_MESSAGE,
+      "Dispensa do PGR",
+      links.companyId ? `/companies/${links.companyId}#pgr-exemption` : main,
+      "warning",
+      "Ver dispensa do PGR",
+    );
   return {
     ready: !issues.some((i) => i.severity === "blocking"),
     issues,

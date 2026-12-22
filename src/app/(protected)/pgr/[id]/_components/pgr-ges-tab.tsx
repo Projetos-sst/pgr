@@ -9,6 +9,11 @@ import {
   removeGesFromPgrAction,
 } from "@/shared/server/actions/pgr/pgr-ges";
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
+import type { ConsolidatedGes } from "@/shared/domains/pgr/pgr-consolidated";
+import {
+  psychosocialEvaluationStatus,
+  psychosocialEvaluationStatusLabel,
+} from "@/shared/domains/pgr/psychosocial-evaluation";
 import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 
 import { EmptyState, Table } from "../../../_ui/list";
@@ -22,16 +27,41 @@ import { withReturnTo } from "../../../_ui/return-to";
 import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
 import { GesCopiedNotice } from "../../../ges/_components/ges-copied-notice";
 
+function PsychosocialStatusLink({
+  group,
+  href,
+}: {
+  group: ConsolidatedGes | undefined;
+  href: string;
+}) {
+  if (!group) return null;
+  const record = group.psychosocialEvaluation ?? null;
+  const status = psychosocialEvaluationStatus(group, record);
+  return (
+    <p className="mt-1.5 text-xs font-normal">
+      <span className={status === "missing" ? "text-danger" : "text-text-subtle"}>
+        {psychosocialEvaluationStatusLabel(status, record)}
+      </span>
+      {" · "}
+      <Link href={href} className="text-primary underline">
+        Avaliar fatores psicossociais
+      </Link>
+    </p>
+  );
+}
+
 export function PgrGesTab({
   pgrId,
   companyId,
   links,
+  consolidatedGes,
   companyGesCount,
   readOnly = false,
 }: {
   pgrId: string;
   companyId: string;
   links: PgrGesLinkItem[];
+  consolidatedGes?: ConsolidatedGes[];
   companyGesCount?: number;
   readOnly?: boolean;
 }) {
@@ -206,6 +236,13 @@ export function PgrGesTab({
                     {link.gesName}
                   </Link>
                 </div>
+                <PsychosocialStatusLink
+                  group={consolidatedGes?.find((g) => g.id === link.gesId)}
+                  href={withReturnTo(
+                    `/pgr/${encodeURIComponent(pgrId)}/ges/${encodeURIComponent(link.gesId)}/psychosocial`,
+                    gesTabHref,
+                  )}
+                />
               </td>
               {!readOnly ? (
                 <td className="px-6 py-3.5">

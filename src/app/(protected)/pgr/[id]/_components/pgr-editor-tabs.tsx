@@ -668,6 +668,7 @@ export function PgrEditorTabs({
               pgrId={pgrId}
               companyId={pgr.companyId}
               links={gesLinks}
+              consolidatedGes={consolidated?.ges}
               companyGesCount={companyGesCount}
               readOnly={isLocked}
             />

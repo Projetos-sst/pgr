@@ -40,6 +40,14 @@ const mockCanWriteHealth = jest.fn(() => true);
 jest.mock("@/shared/server/platform/capabilities", () => ({
   loadEffectiveCapabilities: jest.fn(async () => ({ can: () => mockCanWriteHealth() })),
 }));
+jest.mock("@/shared/server/actions/pgr/pgr-exemption", () => ({
+  getPgrExemptionAction: jest.fn(async () => ({
+    ok: false,
+    error: { code: "FORBIDDEN", message: "Serviço não habilitado." },
+  })),
+  declarePgrExemptionAction: jest.fn(),
+  revokePgrExemptionAction: jest.fn(),
+}));
 // O hub reusa `companyTrailHref` de `/getting-started`, cujo módulo importa a conferência do PGR.
 jest.mock("@/shared/server/actions/pgr/pgr-readiness", () => ({
   getPgrReadinessAction: jest.fn(),

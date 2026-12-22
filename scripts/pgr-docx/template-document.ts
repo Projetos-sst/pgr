@@ -1647,6 +1647,7 @@ function inventory(kit: Kit) {
       [1700, WIDTH - 1700],
       BORDERS.rows,
     ),
+    body([kit.dy("psychosocial")], { keepNext: true }),
     subheading([kit.fx(INVENTORY_BLOCKS[3])]),
     ...riskCard(kit),
     control(kit, "^risks"),

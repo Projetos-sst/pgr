@@ -54,7 +54,7 @@ export const PGR_DOCX_COVERAGE: readonly PgrDocxCoverageBlock[] = [
   {
     area: "inventory",
     block: "Caracterização do GES",
-    tags: ["#ges", "processDescription", "construction.buildingType"],
+    tags: ["#ges", "processDescription", "construction.buildingType", "psychosocial"],
   },
   {
     area: "inventory",

@@ -16,6 +16,7 @@ import {
   type PlanCoverageSummary,
   type RiskPlanCoverage,
 } from "./plan-coverage";
+import type { PsychosocialEvaluationRecord } from "./psychosocial-evaluation";
 import { riskClassificationLabel, type RiskClassification } from "./risk-assessment";
 import {
   riskAgentTypeLabel,
@@ -214,6 +215,7 @@ export type ConsolidatedGes = {
   id: string;
   name: string;
   risks: ConsolidatedRisk[]; // [] = "GES sem riscos"; ordenados por risk_level desc, sem avaliação por último
+  psychosocialEvaluation?: PsychosocialEvaluationRecord;
 };
 
 /**

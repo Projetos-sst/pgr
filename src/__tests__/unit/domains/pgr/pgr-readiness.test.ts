@@ -35,7 +35,25 @@ const data: PgrConsolidated = {
       address,
     },
   },
-  ges: [{ id: "ges", name: "Ambiente", risks: [] }],
+  ges: [
+    {
+      id: "ges",
+      name: "Ambiente",
+      risks: [],
+      psychosocialEvaluation: {
+        outcome: "not_identified",
+        justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
+        listeningMethod: "meeting",
+        listeningDescription: null,
+        campaignId: null,
+        campaignName: null,
+        confirmedBy: "Maria Souza, técnica de segurança",
+        confirmedOn: "2026-03-10",
+        recordedBy: "user_1",
+        recordedAt: "2026-03-10T12:00:00.000Z",
+      },
+    },
+  ],
 };
 const extras: PgrDocxExtras = {
   company: { phone: null, logoPath: null },

@@ -22,7 +22,13 @@ export const PGR_EXEMPTION_READINESS_MESSAGE =
 export const PGR_EXEMPTION_SIZES = ["me", "epp"] as const;
 export type PgrExemptionSize = (typeof PGR_EXEMPTION_SIZES)[number];
 
-export const PGR_EXEMPTION_BLOCKING_AGENTS = ["physical", "chemical", "biological"] as const;
+export const PGR_EXEMPTION_BLOCKING_AGENTS = [
+  "physical",
+  "chemical",
+  "biological",
+] as const;
+
+const BLOCKING_AGENTS: ReadonlySet<string> = new Set(PGR_EXEMPTION_BLOCKING_AGENTS);
 
 const AGENT_LABELS: Record<string, string> = {
   physical: "físico",
@@ -83,7 +89,12 @@ export function pgrExemptionExposureCondition(
 ): ExemptionCondition {
   const label = "Nenhuma exposição a agentes físicos, químicos e biológicos";
   if (exposures === null)
-    return { key: "exposures", label, state: "inventário de riscos não apurado", met: false };
+    return {
+      key: "exposures",
+      label,
+      state: "inventário de riscos não apurado",
+      met: false,
+    };
   if (exposures.length === 0)
     return {
       key: "exposures",
@@ -92,9 +103,7 @@ export function pgrExemptionExposureCondition(
       met: false,
     };
   for (const g of exposures) {
-    const blocking = g.agentTypes.find((a) =>
-      (PGR_EXEMPTION_BLOCKING_AGENTS as readonly string[]).includes(a),
-    );
+    const blocking = g.agentTypes.find((a) => BLOCKING_AGENTS.has(a));
     if (blocking)
       return {
         key: "exposures",
