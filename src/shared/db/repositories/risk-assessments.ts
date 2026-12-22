@@ -2,8 +2,10 @@ import "server-only";
 
 import { and, desc, eq, sql } from "drizzle-orm";
 
-import type {
-  RiskAssessmentListItem,
+import {
+  immediateActionErrors,
+  normalizeImmediateAction,
+  type RiskAssessmentListItem,
   RiskAssessmentWriteValues,
   RiskClassification,
 } from "@/shared/domains/pgr/risk-assessment";
@@ -37,7 +39,14 @@ function toColumns(values: RiskAssessmentWriteValues) {
     measuredUnit: values.measuredUnit ?? null,
     toleranceLimitValue: values.toleranceLimitValue ?? null,
     nr09Conclusion: values.nr09Conclusion ?? null,
+    ...normalizeImmediateAction(values, values.result),
   };
+}
+
+function assertImmediateAction(values: RiskAssessmentWriteValues): void {
+  const errors = immediateActionErrors(values, values.result);
+  const [message] = Object.values(errors);
+  if (message) throw new ValidationError(message, errors);
 }
 
 /** Ordena o histórico: mais recente por data de avaliação, desempate por criação. */
@@ -115,6 +124,9 @@ export async function listRiskAssessments(
         measuredUnit: riskAssessments.measuredUnit,
         toleranceLimitValue: riskAssessments.toleranceLimitValue,
         nr09Conclusion: riskAssessments.nr09Conclusion,
+        activityInProgress: riskAssessments.activityInProgress,
+        immediateAction: riskAssessments.immediateAction,
+        immediateActionDescription: riskAssessments.immediateActionDescription,
       })
       .from(riskAssessments)
       .where(where)
@@ -174,6 +186,7 @@ export async function createRiskAssessment(
     withOrg(orgId, async (tx) => {
       const agentType = await assertRiskInTenant(tx, orgId, riskId);
       assertNr09Eligible(agentType, values);
+      assertImmediateAction(values);
       const [row] = await tx
         .insert(riskAssessments)
         .values({ orgId, riskId, ...toColumns(values) })
@@ -190,6 +203,7 @@ export async function updateRiskAssessment(
 ): Promise<RiskAssessment | null> {
   return auditedTenantWrite(orgId, "risk_assessments.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      assertImmediateAction(values);
       if (hasNr09Fields(values)) {
         const [current] = await tx
           .select({ agentType: risks.agentType })

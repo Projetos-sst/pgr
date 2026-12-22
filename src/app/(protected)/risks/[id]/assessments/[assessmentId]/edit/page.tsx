@@ -62,6 +62,9 @@ export default async function EditRiskAssessmentPage({
           measuredUnit: assessment.measuredUnit,
           toleranceLimitValue: assessment.toleranceLimitValue,
           nr09Conclusion: assessment.nr09Conclusion,
+          activityInProgress: assessment.activityInProgress,
+          immediateAction: assessment.immediateAction,
+          immediateActionDescription: assessment.immediateActionDescription,
         }}
         nr09Eligible={nr09Eligible}
         returnTo={returnTo}

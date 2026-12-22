@@ -2,6 +2,7 @@ import {
   isMeasureMissingRequiredPlanFields,
   isModeratePlusClassification,
 } from "@/shared/domains/pgr/control-measure";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
 import { RISK_CLASSIFICATION_ORDER } from "@/shared/domains/pgr/methodology";
 import {
   deriveRiskPlanCoverage,
@@ -50,6 +51,18 @@ describe("isMeasureMissingRequiredPlanFields — regra única", () => {
 
   it("moderado+ com os dois campos → completo", () => {
     expect(isMeasureMissingRequiredPlanFields(measure(), "substantial")).toBe(false);
+  });
+
+  it("intolerável com o prazo de hoje (0 dias) conta como preenchido", () => {
+    const today = "2026-03-10";
+    const deadline = suggestMeasureDeadline("intolerable", today);
+    expect(deadline).toBe(today);
+    expect(
+      isMeasureMissingRequiredPlanFields(
+        measure({ actionDeadline: deadline }),
+        "intolerable",
+      ),
+    ).toBe(false);
   });
 
   it("medida não aplicável nunca exige os campos", () => {

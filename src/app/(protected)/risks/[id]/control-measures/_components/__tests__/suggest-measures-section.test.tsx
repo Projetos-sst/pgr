@@ -22,11 +22,12 @@ const RISK_ID = "11111111-1111-1111-1111-1111111111d1";
 const mockedSuggest = jest.mocked(suggestControlMeasures);
 const mockedAccept = jest.mocked(acceptSuggestedControlMeasures);
 
-function okSuggestions(requiresResponsibleAndDeadline = false) {
+function okSuggestions(requiresResponsibleAndDeadline = false, suggestedDeadline = null) {
   mockedSuggest.mockResolvedValue({
     ok: true,
     data: {
       requiresResponsibleAndDeadline,
+      suggestedDeadline,
       suggestions: [
         {
           controlLevel: "collective_protection",
@@ -111,6 +112,7 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
       ok: true,
       data: {
         requiresResponsibleAndDeadline: false,
+        suggestedDeadline: null,
         suggestions: [
           { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
           { controlLevel: "ppe", actionWhat: "Fornecer abafador", actionHow: "Entregar" },
@@ -179,10 +181,57 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
           justification: "Controle coletivo antes do EPI",
           actionResponsible: "",
           actionDeadline: "",
+          deadlineJustification: "",
         },
       ],
     });
     expect(await screen.findByText(/1 medida\(s\) salva\(s\)/)).toBeInTheDocument();
+  });
+
+  it("já traz o prazo padrão e só pede justificativa quando a pessoa troca", async () => {
+    mockedSuggest.mockResolvedValue({
+      ok: true,
+      data: {
+        requiresResponsibleAndDeadline: true,
+        suggestedDeadline: "2026-04-09",
+        suggestions: [
+          { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
+        ],
+      },
+    });
+    mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
+    const user = userEvent.setup();
+    render(<SuggestMeasuresSection riskId={RISK_ID} />);
+
+    const first = await generate(user);
+    expect(within(first).getByLabelText(/Prazo/)).toHaveValue("2026-04-09");
+    expect(
+      within(first).queryByLabelText(/Justificativa da troca do prazo/),
+    ).not.toBeInTheDocument();
+
+    await user.type(within(first).getByLabelText(/Responsável/), "SESMT");
+    fireEvent.change(within(first).getByLabelText(/Prazo/), {
+      target: { value: "2026-05-20" },
+    });
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    expect(mockedAccept).not.toHaveBeenCalled();
+    expect(
+      within(first).getByText("Informe a justificativa da troca do prazo sugerido."),
+    ).toBeInTheDocument();
+
+    await user.type(
+      within(first).getByLabelText(/Justificativa da troca do prazo/),
+      "Parada programada",
+    );
+    await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar e salvar" }));
+    await waitFor(() => expect(mockedAccept).toHaveBeenCalledTimes(1));
+    expect(mockedAccept.mock.calls[0]?.[1].suggestions[0]).toEqual(
+      expect.objectContaining({
+        actionDeadline: "2026-05-20",
+        deadlineJustification: "Parada programada",
+      }),
+    );
   });
 
   it("risco moderado+: cobra responsável e prazo no cartão antes de pedir confirmação", async () => {

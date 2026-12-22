@@ -2913,6 +2913,36 @@
           }
         },
         {
+          "name": "POST /risks/:riskId/assessments (422 intolerável sem providência imediata)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/assessments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "assessments"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"criterion\": \"qualitative\",\n  \"probability\": 5,\n  \"severity\": 5,\n  \"uncertaintyDegree\": 0,\n  \"assessedAt\": \"2026-07-08\"\n}"
+            },
+            "description": "Resultado intolerável sem `immediateAction`/`immediateActionDescription` → VALIDATION 422 (mesma regra em Server Action e REST)."
+          }
+        },
+        {
           "name": "POST /risks/:riskId/assessments (422 validação)",
           "request": {
             "method": "POST",
@@ -3022,8 +3052,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"criterion\": \"quantitative\",\n  \"probability\": 5,\n  \"severity\": 5,\n  \"uncertaintyDegree\": 1,\n  \"assessedAt\": \"2026-07-08\"\n}"
-            }
+              "raw": "{\n  \"criterion\": \"quantitative\",\n  \"probability\": 5,\n  \"severity\": 5,\n  \"uncertaintyDegree\": 1,\n  \"assessedAt\": \"2026-07-08\",\n  \"immediateAction\": \"activity_stopped\",\n  \"immediateActionDescription\": \"Atividade paralisada até a instalação do enclausuramento\"\n}"
+            },
+            "description": "Risco intolerável (5×5) exige providência imediata: `immediateAction` (`activity_stopped` ou `provisional_measure`) e `immediateActionDescription`. Sem elas → VALIDATION 422."
           }
         },
         {
@@ -3427,7 +3458,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\"\n}"
+              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\",\n  \"deadlineJustification\": \"Fornecedor homologado só consegue executar em setembro\"\n}"
             }
           }
         },
@@ -3456,7 +3487,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"controlLevel\": \"substitution\",\n  \"applicable\": true,\n  \"actionWhat\": \"Trocar o disco da serra por modelo de menor emissão sonora\",\n  \"actionHow\": \"Compra e instalação pela manutenção\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-12-15\"\n}"
+              "raw": "{\n  \"controlLevel\": \"substitution\",\n  \"applicable\": true,\n  \"actionWhat\": \"Trocar o disco da serra por modelo de menor emissão sonora\",\n  \"actionHow\": \"Compra e instalação pela manutenção\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-12-15\",\n  \"deadlineJustification\": \"Prazo combinado com a manutenção (troca do prazo padrão)\"\n}"
             }
           }
         },
@@ -3599,7 +3630,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\"\n}"
+              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\",\n  \"deadlineJustification\": \"Fornecedor homologado só consegue executar em setembro\"\n}"
             }
           }
         },

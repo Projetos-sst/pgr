@@ -116,6 +116,9 @@ function assessmentRow(riskId: string): RiskAssessment {
     measuredUnit: null,
     toleranceLimitValue: null,
     nr09Conclusion: null,
+    activityInProgress: null,
+    immediateAction: null,
+    immediateActionDescription: null,
     assessedAt: "2026-11-20",
     createdAt: new Date("2026-11-20T10:00:00Z"),
     updatedAt: new Date("2026-11-20T10:00:00Z"),
@@ -176,6 +179,7 @@ beforeEach(() => {
     ok: true,
     data: {
       requiresResponsibleAndDeadline: false,
+      suggestedDeadline: null,
       suggestions: [
         { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
       ],

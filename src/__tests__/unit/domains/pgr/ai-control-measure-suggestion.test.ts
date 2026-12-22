@@ -200,7 +200,16 @@ describe("por quê (actionWhy) preenchido pela IA", () => {
       justification: "",
       actionResponsible: "",
       actionDeadline: "",
+      deadlineJustification: "",
     });
+  });
+
+  it("já traz o prazo padrão da classificação no rascunho", () => {
+    const draft = toControlMeasureDraft(
+      { controlLevel: "ppe", actionWhat: "Fornecer", actionHow: "Entregar" },
+      "2026-04-09",
+    );
+    expect(draft.actionDeadline).toBe("2026-04-09");
   });
 });
 
@@ -225,6 +234,24 @@ describe("controlMeasureDraftErrors", () => {
       false,
     );
     expect(Object.keys(errors).sort()).toEqual(["actionHow", "actionWhat"]);
+  });
+
+  it("pede justificativa só quando o prazo difere da sugestão", () => {
+    const suggested = "2026-04-09";
+    const withSuggestion = { ...draft, actionDeadline: suggested };
+    expect(controlMeasureDraftErrors(withSuggestion, false, suggested)).toEqual({});
+
+    const changed = { ...draft, actionDeadline: "2026-05-01" };
+    expect(controlMeasureDraftErrors(changed, false, suggested)).toEqual({
+      deadlineJustification: "Informe a justificativa da troca do prazo sugerido.",
+    });
+    expect(
+      controlMeasureDraftErrors(
+        { ...changed, deadlineJustification: "Parada programada" },
+        false,
+        suggested,
+      ),
+    ).toEqual({});
   });
 });
 

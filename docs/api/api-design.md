@@ -2904,6 +2904,25 @@ Regras (422 quando violadas — a aplicação valida e o banco também tem CHECK
 A **conclusão é informada pelo profissional**: o servidor nunca a deriva nem a sobrescreve. A tela
 sugere um valor quando há medição e limite comparáveis, e quem confirma é o usuário.
 
+### Providência imediata (intolerável e substancial)
+
+Campos **opcionais** do mesmo corpo (create, PUT e a resposta): `activityInProgress` (boolean, só
+respondido para risco **substancial**), `immediateAction` (`activity_stopped` = paralisação da atividade |
+`provisional_measure` = medida provisória) e `immediateActionDescription` (texto; espaços nas pontas são
+removidos e vazio vira `null`). A regra é aplicada **no repositório** (`createRiskAssessment` /
+`updateRiskAssessment`), logo a mesma validação vale para a Server Action, o `POST` e o `PUT`
+(`/api/v1/risk-assessments/{id}`), depois de calcular o resultado.
+
+| Resultado da avaliação           | Exigência                                                                                                                              |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `intolerable`                    | `immediateAction` e `immediateActionDescription` obrigatórios.                                                                         |
+| `substantial`                    | `activityInProgress` respondido. Com `true`: `immediateAction = provisional_measure` e descrição obrigatórios. Com `false`: nada mais. |
+| `moderate`/`tolerable`/`trivial` | Nenhuma. Os três campos são gravados como `null` (mesmo que venham preenchidos).                                                       |
+
+Violação → `422 VALIDATION` com mensagem clara, por exemplo "Risco intolerável: registre a paralisação da
+atividade ou uma medida provisória antes de salvar." ou "Risco substancial com atividade em andamento:
+registre uma medida provisória." Nada é gravado parcialmente.
+
 ---
 
 ## Avaliação ergonômica (NR-17) — `actions/pgr/ergonomic-evaluations.ts`
@@ -2999,6 +3018,35 @@ O 5W2H do PGR é **completo** desde a migration `0050_measure_why_cost`: o quê 
 (`actionResponsible`), como (`actionHow`) e quanto (`actionCost`). Nenhum deles é obrigatório
 retroativamente — medida antiga sem motivo/custo aparece como "não informado" no PDF. O módulo
 `action_plans` (ponte #51) **não** alimenta o PGR.
+
+### Prazo padrão por classificação e justificativa da troca
+
+O **prazo sugerido** é um padrão do sistema (não é prazo fixado por norma), calculado no servidor com
+a data de hoje em America/Sao_Paulo: `intolerable` = hoje (0 dias), `substantial` = 30 dias,
+`moderate` = 90 dias, `tolerable` e `trivial` = sem prazo. `POST /risks/{id}/control-measure-fill` e o
+aceite de sugestões da IA usam a mesma regra. Para `tolerable` há um prazo **de revisão** de 180 dias,
+só informativo (não é gravado).
+
+Campos novos da medida (corpo do create e do PUT, e na resposta): `deadlineJustification` (texto;
+espaços nas pontas removidos, vazio vira `null`), `deadlineChangedBy` e `deadlineChangedAt`. Os dois
+últimos são **somente de saída**: quem grava é o servidor (autor da sessão e instante da troca), nunca
+o corpo da requisição.
+
+Regra de justificativa:
+
+- **Criação**: se houver prazo sugerido e o `actionDeadline` enviado (não vazio) for diferente dele,
+  `deadlineJustification` é obrigatório.
+- **Edição**: se o `actionDeadline` enviado for diferente do já salvo, `deadlineJustification` é
+  obrigatório. Sem prazo salvo, vale a regra da criação.
+- Prazo enviado vazio **nunca** exige justificativa.
+- Troca com justificativa grava `deadlineJustification`, `deadlineChangedBy` e `deadlineChangedAt`.
+  Uma edição que mantém o prazo preserva os três campos. Uma mudança que não exige justificativa
+  (por exemplo, voltar ao prazo sugerido) limpa os três.
+- Falta de justificativa → `422 VALIDATION` com "Informe a justificativa da troca do prazo sugerido."
+
+A regra fica no repositório `createControlMeasure` / `updateControlMeasure`, então vale para a Server
+Action, o REST (`/api/v1/risks/{id}/control-measures` e `/api/v1/control-measures/{id}`) e o aceite de
+sugestões da IA.
 
 ---
 

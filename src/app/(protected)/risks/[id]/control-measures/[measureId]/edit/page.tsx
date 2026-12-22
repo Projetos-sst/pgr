@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
+import { todayInSaoPaulo } from "@/shared/dates";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
 import { riskClassificationSchema } from "@/shared/domains/pgr/methodology";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 import { getControlMeasureAction } from "@/shared/server/actions/pgr/control-measures";
@@ -59,6 +61,7 @@ export default async function EditControlMeasurePage({
         lockLevel
         returnTo={returnTo}
         riskClassification={riskClassification}
+        suggestedDeadline={suggestMeasureDeadline(riskClassification, todayInSaoPaulo())}
         initial={{
           controlLevel: measure.controlLevel,
           applicable: measure.applicable,
@@ -73,6 +76,8 @@ export default async function EditControlMeasurePage({
           actionResponsible: measure.actionResponsible,
           actionDeadline: measure.actionDeadline,
           actionCost: measure.actionCost,
+          deadlineJustification: measure.deadlineJustification,
+          deadlineChangedAt: measure.deadlineChangedAt,
         }}
       />
     </div>

@@ -67,6 +67,9 @@ const sourceMeasure: ControlMeasure = {
   actionResponsible: "Maria",
   actionDeadline: "2026-06-30",
   actionCost: "15000",
+  deadlineJustification: "Parada programada",
+  deadlineChangedBy: "user_1",
+  deadlineChangedAt: new Date("2025-01-15T00:00:00Z"),
   createdAt: new Date("2025-01-01T00:00:00Z"),
   updatedAt: new Date("2025-02-01T00:00:00Z"),
 };
@@ -291,6 +294,9 @@ describe("buildCopiedMeasure", () => {
     expect(copy).not.toHaveProperty("actionResponsible");
     expect(copy).not.toHaveProperty("actionDeadline");
     expect(copy).not.toHaveProperty("actionCost");
+    expect(copy).not.toHaveProperty("deadlineJustification");
+    expect(copy).not.toHaveProperty("deadlineChangedBy");
+    expect(copy).not.toHaveProperty("deadlineChangedAt");
     expect(copy).not.toHaveProperty("id");
   });
 });

@@ -114,6 +114,11 @@ export const controlMeasureInputSchema = z
     actionMeasurement: optionalString,
     actionResponsible: optionalString,
     actionDeadline: optionalIsoDate,
+    deadlineJustification: z
+      .string()
+      .trim()
+      .nullish()
+      .transform((value) => (value ? value : null)),
     // "Quanto" do 5W2H (#47): custo estimado em BRL, decimal opcional em string
     // (coluna `numeric`, mesmo padrão de `concentrationIntensity`).
     actionCost: optionalDecimalField(
@@ -203,6 +208,9 @@ export type ControlMeasureListItem = {
   actionResponsible: string | null;
   actionDeadline: string | null;
   actionCost: string | null;
+  deadlineJustification: string | null;
+  deadlineChangedBy: string | null;
+  deadlineChangedAt: Date | null;
   createdAt: Date;
 };
 

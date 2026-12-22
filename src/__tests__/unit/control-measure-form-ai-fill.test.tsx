@@ -135,14 +135,11 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
     await clickFill();
 
     expect(field(/Prazo para execução/)).toHaveValue("2026-03-20");
-    expect(
-      screen.getByText(
-        /Prazo sugerido pela classificação do risco \(moderado: 90 dias a partir de hoje\)/,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText("Prazo padrão do sistema: 90 dias.")).toBeInTheDocument();
 
     fireEvent.change(field(/Prazo para execução/), { target: { value: "2026-04-01" } });
     expect(field(/Prazo para execução/)).toHaveValue("2026-04-01");
+    expect(screen.queryByLabelText(/Justificativa da troca do prazo/)).toBeNull();
   });
 
   it("não troca um prazo já preenchido", async () => {
@@ -204,7 +201,9 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
     await clickFill();
 
     expect(field(/Prazo para execução/)).toHaveValue("");
-    expect(screen.getByText(/risco trivial só pede manter/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Risco trivial: sem prazo. O risco continua no inventário."),
+    ).toBeInTheDocument();
   });
 
   it("não pede confirmação quando só o prazo veio da regra de classificação", async () => {
@@ -214,9 +213,10 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
       error: { code: "VALIDATION", message: "Teste" },
     });
     const { container } = renderForm({
-      riskClassification: "tolerable",
+      riskClassification: "substantial",
       initial: {
         controlLevel: "collective_protection",
+        actionResponsible: "SESMT",
         actionWhat: "a",
         actionWhy: "b",
         actionHow: "c",

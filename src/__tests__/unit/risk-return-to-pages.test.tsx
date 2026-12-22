@@ -77,6 +77,9 @@ const MEASURE_ROW: ControlMeasureListItem = {
   actionResponsible: null,
   actionDeadline: null,
   actionCost: null,
+  deadlineJustification: null,
+  deadlineChangedBy: null,
+  deadlineChangedAt: null,
   createdAt: new Date("2026-11-01T12:00:00Z"),
 };
 

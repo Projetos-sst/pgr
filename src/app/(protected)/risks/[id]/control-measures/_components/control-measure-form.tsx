@@ -28,7 +28,12 @@ import {
   measureStatusLabel,
   type ControlMeasureInput,
 } from "@/shared/domains/pgr/control-measure";
-import { measureDeadlineDays } from "@/shared/domains/pgr/control-measure-deadline";
+import {
+  deadlineHint,
+  deadlineNeedsJustification,
+  measureDeadlineDays,
+} from "@/shared/domains/pgr/control-measure-deadline";
+import { dateInSaoPaulo, formatCivilDate } from "@/shared/dates";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import {
   riskClassificationLabel,
@@ -137,7 +142,18 @@ export type ControlMeasureFormInitial = {
   actionResponsible?: string | null;
   actionDeadline?: string | null;
   actionCost?: string | null;
+  deadlineJustification?: string | null;
+  deadlineChangedAt?: Date | string | null;
 };
+
+const DEADLINE_JUSTIFICATION_REQUIRED =
+  "Informe a justificativa da troca do prazo sugerido.";
+
+function changedOnLabel(changedAt: Date | string | null | undefined): string | null {
+  if (!changedAt) return null;
+  const civil = dateInSaoPaulo(changedAt);
+  return civil ? formatCivilDate(civil, "br") : null;
+}
 
 export function ControlMeasureForm({
   riskId,
@@ -146,6 +162,7 @@ export function ControlMeasureForm({
   companyId = null,
   lockLevel = false,
   riskClassification = null,
+  suggestedDeadline = null,
   returnTo = null,
 }: {
   riskId: string;
@@ -156,6 +173,7 @@ export function ControlMeasureForm({
   lockLevel?: boolean;
   /** Classificação vigente do risco (`null` = sem avaliação) — define se prazo/responsável são exigidos. */
   riskClassification?: RiskClassification | null;
+  suggestedDeadline?: string | null;
   /** Caminho interno já validado (`safeReturnTo`) de quem pediu a medida (ex.: o PGR). */
   returnTo?: string | null;
 }) {
@@ -179,7 +197,10 @@ export function ControlMeasureForm({
     actionMeasurement: initial.actionMeasurement ?? "",
     monitoring: initial.monitoring ?? "",
   });
-  const [deadline, setDeadline] = useState(initial.actionDeadline ?? "");
+  const [deadline, setDeadline] = useState(
+    initial.actionDeadline ?? (measureId ? "" : (suggestedDeadline ?? "")),
+  );
+  const [deadlineJustification, setDeadlineJustification] = useState("");
   const [aiFilled, setAiFilled] = useState<ReadonlySet<ControlMeasureFillField>>(
     new Set(),
   );
@@ -207,6 +228,15 @@ export function ControlMeasureForm({
     deadlineFromAiRef.current = next;
     setDeadlineFromAi(next);
   }
+
+  const hasDeadlineRule = measureDeadlineDays(riskClassification) !== null;
+  const justificationNeeded = deadlineNeedsJustification({
+    submitted: deadline,
+    suggested: deadlineFromAi ? deadline : suggestedDeadline,
+    stored: initial.actionDeadline ?? null,
+    isUpdate: Boolean(measureId),
+  });
+  const changedOn = measureId ? changedOnLabel(initial.deadlineChangedAt) : null;
 
   // #42: mesma regra do repositório, avaliada antes do submit. O servidor continua a autoridade.
   const requiresOwnership =
@@ -251,8 +281,7 @@ export function ControlMeasureForm({
 
   function hasRoomToFill(): boolean {
     const deadlineOpen =
-      deadlineDays !== null &&
-      (deadlineRef.current.trim() === "" || deadlineFromAiRef.current);
+      hasDeadlineRule && (deadlineRef.current.trim() === "" || deadlineFromAiRef.current);
     return (
       deadlineOpen ||
       CONTROL_MEASURE_FILL_FIELDS.some(
@@ -324,7 +353,6 @@ export function ControlMeasureForm({
     filledFor !== null &&
     aiFilled.size > 0 &&
     (filledFor.level !== controlLevel || filledFor.status !== status);
-  const deadlineDays = measureDeadlineDays(riskClassification);
 
   function aiBadge(field: ControlMeasureFillField) {
     return aiFilled.has(field) ? <AiFilledBadge className="mt-1.5" /> : null;
@@ -360,8 +388,14 @@ export function ControlMeasureForm({
       actionMeasurement: plan.actionMeasurement,
       actionResponsible: responsible,
       actionDeadline: deadline,
+      deadlineJustification: justificationNeeded ? deadlineJustification : "",
       actionCost: str("actionCost"),
     };
+    if (justificationNeeded && deadlineJustification.trim() === "") {
+      setFormError(null);
+      setErrors({ deadlineJustification: DEADLINE_JUSTIFICATION_REQUIRED });
+      return;
+    }
     const ownership = {
       applicable,
       actionResponsible: responsible,
@@ -538,12 +572,9 @@ export function ControlMeasureForm({
             required={requiresOwnership}
             error={errors.actionDeadline}
           />
-          {deadlineFromAi && riskClassification ? (
+          {deadlineHint(riskClassification) ? (
             <p className="text-text-subtle mt-1.5 text-xs">
-              Prazo sugerido pela classificação do risco (
-              {riskClassificationLabel(riskClassification).toLowerCase()}
-              {deadlineDays ? `: ${deadlineDays} dias a partir de hoje` : ""}). Você pode
-              alterar.
+              {deadlineHint(riskClassification)}
             </p>
           ) : null}
           {filledOnce && !deadline && riskClassification === null ? (
@@ -551,12 +582,24 @@ export function ControlMeasureForm({
               Prazo não sugerido: o risco ainda não tem avaliação.
             </p>
           ) : null}
-          {filledOnce && !deadline && riskClassification === "trivial" ? (
+          {changedOn ? (
             <p className="text-text-subtle mt-1.5 text-xs">
-              Prazo não sugerido: risco trivial só pede manter as medidas atuais.
+              Prazo alterado em {changedOn}
+              {initial.deadlineJustification ? `: ${initial.deadlineJustification}` : ""}
             </p>
           ) : null}
         </div>
+        {justificationNeeded ? (
+          <TextAreaField
+            label="Justificativa da troca do prazo"
+            name="deadlineJustification"
+            required
+            rows={2}
+            value={deadlineJustification}
+            onChange={setDeadlineJustification}
+            error={errors.deadlineJustification}
+          />
+        ) : null}
         <TextField
           label="Custo estimado (R$)"
           name="actionCost"
