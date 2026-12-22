@@ -141,7 +141,7 @@ describe("RiskForm — código do agente pela Tabela 24 do eSocial", () => {
     await user.clear(screen.getByLabelText(/Perigo/));
     await user.type(screen.getByLabelText(/Perigo/), "Gases e vapores");
     expect(
-      screen.getByText("Escolha o agente específico da Tabela 24 no código."),
+      screen.getByText(/Busque no código o agente específico pelo nome/),
     ).toBeInTheDocument();
   });
 
@@ -196,6 +196,59 @@ describe("RiskForm — código do agente pela Tabela 24 do eSocial", () => {
     await user.clear(codeField());
     expect(await openCodeOptions(user)).toContainEqual(
       expect.stringContaining("Código salvo: LEGADO-1 (fora da Tabela 24 vigente)"),
+    );
+  });
+
+  it("código vindo do perigo diz de onde veio", async () => {
+    const user = userEvent.setup();
+    render(<RiskForm companies={[]} />);
+
+    await user.selectOptions(screen.getByLabelText(/Grupo do agente/), "physical");
+    await user.type(screen.getByLabelText(/Perigo/), "Calor");
+
+    expect(screen.getByText("Preenchido pelo perigo.")).toBeInTheDocument();
+  });
+
+  it("código antigo avisa e oferece o código do catálogo pronto", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <RiskForm
+        companies={[]}
+        riskId="risk"
+        initial={{ agentType: "physical", hazard: "Calor", noxiousAgentCode: "LEGADO-1" }}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "Este código não está na Tabela 24 vigente. Escolha o código atual.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", {
+        name: /Usar 02.01.014 — Trabalhos com exposição ao calor/,
+      }),
+    );
+
+    expect(codeValue(container)).toBe("02.01.014");
+    expect(screen.queryByText(/não está na Tabela 24 vigente/)).toBeNull();
+  });
+
+  it("código antigo não aparece como opção em outro grupo", async () => {
+    const user = userEvent.setup();
+    render(
+      <RiskForm
+        companies={[]}
+        riskId="risk"
+        initial={{ agentType: "physical", hazard: "Frio", noxiousAgentCode: "LEGADO-1" }}
+      />,
+    );
+
+    await user.selectOptions(screen.getByLabelText(/Grupo do agente/), "chemical");
+    await user.clear(codeField());
+
+    expect(await openCodeOptions(user)).not.toContainEqual(
+      expect.stringContaining("LEGADO-1"),
     );
   });
 

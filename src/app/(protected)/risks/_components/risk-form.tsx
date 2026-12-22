@@ -20,7 +20,11 @@ import {
   unitOptionsFor,
   type EsocialGap,
 } from "@/shared/domains/pgr/risk-agent-catalog";
-import { searchTable24, table24EntriesFor } from "@/shared/domains/pgr/esocial-table24";
+import {
+  searchTable24,
+  table24EntriesFor,
+  table24Label,
+} from "@/shared/domains/pgr/esocial-table24";
 import { ESOCIAL_TABLE24_VERSION } from "@/shared/domains/pgr/esocial-table24-data";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
@@ -37,6 +41,7 @@ import { riskInputSchema } from "@/shared/domains/pgr/risk";
 import {
   CancelLink,
   FieldError,
+  FieldLabel,
   FormActions,
   FormError,
   FormSection,
@@ -52,6 +57,7 @@ import {
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
 import { riskAfterSave } from "../../_ui/after-save";
+import { Button } from "../../_ui/button";
 import { Combobox } from "../../_ui/combobox";
 
 const AGENT_TYPE_OPTIONS = riskAgentTypeSchema.options.map((v) => ({
@@ -65,8 +71,14 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
 
 const GAP_NOTICE: Record<EsocialGap, string> = {
   no_match: "Sem correspondência na Tabela 24 do eSocial: o risco fica sem código.",
-  broad: "Escolha o agente específico da Tabela 24 no código.",
+  broad:
+    "Este perigo reúne vários agentes da Tabela 24. Busque no código o agente específico pelo nome, por exemplo tolueno ou benzeno.",
 };
+
+const LEGACY_NOTICE =
+  "Este código não está na Tabela 24 vigente. Escolha o código atual.";
+
+const WARNING_CLASS = "mt-1 text-xs text-amber-800";
 
 const NO_TABLE_NOTICE =
   "Este grupo não usa a Tabela 24 do eSocial: o risco fica sem código.";
@@ -154,6 +166,13 @@ function RiskFormFields({
   const noTable = agentType !== "" && table24EntriesFor(agentType).length === 0;
   const gap = catalogEsocialGap(agentType, draft.hazard);
   const codeGapNotice = gap !== null && codeState.code === "" ? GAP_NOTICE[gap] : null;
+  const legacyForGroup = agentType === legacy.agentType ? legacy.code : "";
+  const showsLegacy =
+    codeState.code !== "" &&
+    codeState.code === legacyForGroup &&
+    !codeFitsGroup(agentType, codeState.code);
+  const catalogCode = catalogEsocialCode(agentType, draft.hazard);
+  const codeFromHazard = !codeState.picked && codeState.code !== "";
 
   function selectCompany(value: string) {
     setCompanyId(value);
@@ -368,6 +387,50 @@ function RiskFormFields({
           />
           {aiBadge("description")}
         </div>
+        <div className="sm:col-span-full">
+          {noTable && codeState.code === "" ? (
+            <>
+              <FieldLabel label="Código do agente (S-2240)" />
+              <p className="text-text-muted mt-1 text-xs">{NO_TABLE_NOTICE}</p>
+            </>
+          ) : (
+            <Combobox
+              label="Código do agente (S-2240)"
+              name="noxiousAgentCode"
+              value={codeState.code}
+              onChange={pickCode}
+              contextKey={agentType}
+              search={async (query) => ({
+                ok: true,
+                data: searchTable24(agentType, query, legacyForGroup),
+              })}
+              placeholder="Busque por código ou nome"
+              emptyMessage="Nenhum agente da Tabela 24 com esse texto."
+              debounceMs={0}
+              wrapOptions
+              error={errors.noxiousAgentCode}
+            />
+          )}
+          {codeFromHazard ? (
+            <p className="text-text-muted mt-1 text-xs">Preenchido pelo perigo.</p>
+          ) : null}
+          {codeGapNotice ? <p className={WARNING_CLASS}>{codeGapNotice}</p> : null}
+          {showsLegacy ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <p className={WARNING_CLASS}>{LEGACY_NOTICE}</p>
+              {catalogCode ? (
+                <Button
+                  variant="secondary"
+                  label={`Usar ${table24Label(catalogCode)}`}
+                  onClick={() => pickCode(catalogCode)}
+                />
+              ) : null}
+            </div>
+          ) : null}
+          {noTable ? null : (
+            <p className="text-text-subtle mt-1 text-[11px]">{`Fonte: ${ESOCIAL_TABLE24_VERSION}.`}</p>
+          )}
+        </div>
       </FormSection>
 
       <FormSection title="Fontes, propagação e lesões">
@@ -403,39 +466,7 @@ function RiskFormFields({
         </div>
       </FormSection>
 
-      <FormSection title="eSocial e medição de referência" columns={3}>
-        <div>
-          {noTable && codeState.code === "" ? (
-            <>
-              <span className="text-text block text-sm font-semibold">
-                Código do agente (S-2240)
-              </span>
-              <p className="text-text-muted mt-1 text-xs">{NO_TABLE_NOTICE}</p>
-            </>
-          ) : (
-            <Combobox
-              label="Código do agente (S-2240)"
-              name="noxiousAgentCode"
-              value={codeState.code}
-              onChange={pickCode}
-              contextKey={agentType}
-              search={async (query) => ({
-                ok: true,
-                data: searchTable24(agentType, query, legacy.code),
-              })}
-              placeholder="Busque pelo código ou pelo nome do agente"
-              emptyMessage="Nenhum agente da Tabela 24 com esse texto."
-              debounceMs={0}
-              error={errors.noxiousAgentCode}
-            />
-          )}
-          {codeGapNotice ? (
-            <p className="text-text-muted mt-1 text-xs">{codeGapNotice}</p>
-          ) : null}
-          {noTable ? null : (
-            <p className="text-text-muted mt-1 text-xs">{`Fonte: ${ESOCIAL_TABLE24_VERSION}.`}</p>
-          )}
-        </div>
+      <FormSection title="Medição de referência">
         <SelectField
           label="Unidade de medida"
           name="measurementUnit"
