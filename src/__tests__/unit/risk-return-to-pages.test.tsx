@@ -96,6 +96,8 @@ const RISK: Risk = {
   concentrationIntensity: null,
   createdAt: new Date("2026-11-01T12:00:00Z"),
   updatedAt: new Date("2026-11-01T12:00:00Z"),
+  deletedAt: null,
+  deletedBy: null,
 };
 
 beforeEach(() => {
@@ -437,6 +439,91 @@ describe("ConfirmDeleteButton compatível", () => {
       "data-highlight",
       "false",
     );
+  });
+
+  it("chave oculta não vira linha na lista", async () => {
+    render(
+      <ConfirmDeleteButton
+        id="x"
+        entityName="Item"
+        deleteAction={okDelete}
+        loadDependentsAction={async () => ({
+          ok: true,
+          data: { employees: 3, gesId: "ges-1" },
+        })}
+        dependentLabels={{ employees: "Funcionários" }}
+        hiddenDependentKeys={["gesId"]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Item" }));
+    expect(await screen.findByText("Funcionários: 3")).toBeInTheDocument();
+    expect(screen.queryByText(/gesId/)).toBeNull();
+    expect(screen.queryByText(/ges-1/)).toBeNull();
+  });
+
+  it("dependente bloqueante mostra a mensagem e a ação, sem o botão de confirmar", async () => {
+    render(
+      <ConfirmDeleteButton
+        id="x"
+        entityName="Item"
+        deleteAction={okDelete}
+        loadDependentsAction={async () => ({
+          ok: true,
+          data: { issuedPgrs: ["C · D"], gesId: "ges-1" },
+        })}
+        dependentLabels={{ issuedPgrs: "Em PGR emitido" }}
+        hiddenDependentKeys={["gesId"]}
+        blockingDependent={{
+          key: "issuedPgrs",
+          title: "Não dá para excluir",
+          message: "Não pode excluir agora.",
+          labels: { issuedPgrs: "Em PGR emitido" },
+          action: (dependents) => (
+            <button type="button">Seguir {dependents.gesId}</button>
+          ),
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Item" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText("Não pode excluir agora."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Não dá para excluir" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("C · D")).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Seguir ges-1" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByRole("button", { name: "Confirmar exclusão" }),
+    ).toBeNull();
+  });
+
+  it("dependente bloqueante vazio deixa confirmar como antes", async () => {
+    render(
+      <ConfirmDeleteButton
+        id="x"
+        entityName="Item"
+        deleteAction={okDelete}
+        loadDependentsAction={async () => ({
+          ok: true,
+          data: { issuedPgrs: [], pgrs: ["A · B"] },
+        })}
+        blockingDependent={{
+          key: "issuedPgrs",
+          title: "Não dá para excluir",
+          message: "Não pode excluir agora.",
+          labels: { issuedPgrs: "Em PGR emitido" },
+          action: () => <button type="button">Seguir</button>,
+        }}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Excluir Item" }));
+    await screen.findByText("A · B");
+    expect(screen.queryByText("Não pode excluir agora.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirmar exclusão" })).toBeEnabled();
   });
 
   it("depois de excluir avisa quem chamou com os vínculos carregados", async () => {

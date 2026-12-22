@@ -1,5 +1,6 @@
 "use client";
 
+import { StatusBadge } from "@/app/(protected)/_ui/status-badge";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
@@ -43,7 +44,7 @@ export function PgrGesTab({
   );
   const [pending, startTransition] = useTransition();
   const searchGes = useCallback<ComboboxSearch>(
-    (input) => searchGesOptionsAction({ ...input, companyId }),
+    (input) => searchGesOptionsAction({ ...input, companyId, purpose: "pgr" }),
     [companyId],
   );
 
@@ -205,6 +206,9 @@ export function PgrGesTab({
                   >
                     {link.gesName}
                   </Link>
+                  {link.isPreviousVersion ? (
+                    <StatusBadge tone="neutral" label="Versão anterior" />
+                  ) : null}
                 </div>
               </td>
               {!readOnly ? (

@@ -569,7 +569,7 @@ const dose = (label: string, on: string) => ({
   };
   const requirementsOf = async (gesId: string) =>
     (
-      await admin`select count(*)::int as n from occupational_immunization_requirements where ges_id = ${gesId}`
+      await admin`select count(*)::int as n from occupational_immunization_requirements where ges_id = ${gesId} and retired_at is null`
     )[0].n;
   const recordsOf = async (employeeId: string) =>
     (
@@ -598,7 +598,7 @@ const dose = (label: string, on: string) => ({
     expect(after.d).toBe(after.today);
   });
 
-  it("revisão P2: GES, unidade e empresa sem doses saem; o requisito cai junto", async () => {
+  it("revisão P2: GES sem doses sai e o requisito é retirado; unidade e empresa com inventário ficam", async () => {
     const g = await seedSet(1);
     expect(await countGesDependents("org_a", g.ges)).toMatchObject({
       immunizationRequirements: 1,
@@ -614,12 +614,16 @@ const dose = (label: string, on: string) => ({
       immunizationRecords: 0,
       healthRecordsMayBeHidden: 0,
     });
-    await expect(deleteWorkUnit("org_a", u.unit)).resolves.toBe(true);
-    expect(await requirementsOf(u.ges)).toBe(0);
+    await expect(deleteWorkUnit("org_a", u.unit)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
+    expect(await requirementsOf(u.ges)).toBe(1);
 
     const c = await seedSet(3);
-    await expect(deleteCompany("org_a", c.company)).resolves.toBe(true);
-    expect(await requirementsOf(c.ges)).toBe(0);
+    await expect(deleteCompany("org_a", c.company)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
+    expect(await requirementsOf(c.ges)).toBe(1);
   });
 
   it("revisão P2: com doses, GES, unidade e empresa → IN_USE citando registros de imunização", async () => {

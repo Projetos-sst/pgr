@@ -7,6 +7,7 @@ import type {
   PgrListItem,
   PgrRegistrationType,
 } from "@/shared/domains/pgr/pgr";
+import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
@@ -16,6 +17,7 @@ import { companies } from "../schema/companies";
 import { workUnits } from "../schema/work-units";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
+import { isPgrIssuedTx } from "./pgr-issued";
 
 export type ListPgrParams = PageParams & {
   companyId?: string;
@@ -185,9 +187,14 @@ export async function updatePgr(
   );
 }
 
+const PGR_ISSUED_DELETE_MESSAGE = "PGR emitido ou vigente não pode ser excluído.";
+
 export async function deletePgr(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      if (await isPgrIssuedTx(tx, orgId, id)) {
+        throw new AlreadySignedError(PGR_ISSUED_DELETE_MESSAGE);
+      }
       const rows = await tx
         .delete(pgr)
         .where(and(eq(pgr.orgId, orgId), eq(pgr.id, id)))

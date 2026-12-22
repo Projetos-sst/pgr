@@ -24,6 +24,7 @@ import { withOrg } from "../with-org";
 import { readFactGroup, type FactRead } from "./fact-group";
 import { countPendingReturnsTx } from "./epi-returns";
 import { pendingReaderTx, type PendingReader } from "./pending-items";
+import { lineageCount, withoutSuccessor } from "./ges-lineage";
 import {
   dashboardPendingFrom,
   dashboardPendingKeys,
@@ -51,8 +52,11 @@ async function computeCoreKpis(tx: Tx, orgId: string): Promise<DashboardKpis> {
       tx.select({ n: countExpr }).from(companies).where(eq(companies.orgId, orgId)),
       tx.select({ n: countExpr }).from(employees).where(eq(employees.orgId, orgId)),
       tx.select({ n: countExpr }).from(workUnits).where(eq(workUnits.orgId, orgId)),
-      tx.select({ n: countExpr }).from(ges).where(eq(ges.orgId, orgId)),
-      tx.select({ n: countExpr }).from(risks).where(eq(risks.orgId, orgId)),
+      tx.select({ n: lineageCount }).from(ges).where(eq(ges.orgId, orgId)),
+      tx
+        .select({ n: countExpr })
+        .from(risks)
+        .where(and(eq(risks.orgId, orgId), withoutSuccessor(risks.gesId))),
       tx.select({ n: countExpr }).from(pgr).where(eq(pgr.orgId, orgId)),
     ]);
 
@@ -250,7 +254,7 @@ export async function getDashboardSummary(
     const risksByAgent = await tx
       .select({ key: risks.agentType, count: countExpr })
       .from(risks)
-      .where(eq(risks.orgId, orgId))
+      .where(and(eq(risks.orgId, orgId), withoutSuccessor(risks.gesId)))
       .groupBy(risks.agentType);
 
     const plansByLevel = await tx

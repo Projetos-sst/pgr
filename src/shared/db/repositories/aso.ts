@@ -139,6 +139,7 @@ import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
 import { examinerNoteAtTx } from "./examiner-clinical-record";
+import { currentGesResolverTx } from "./ges-lineage";
 import {
   clinicalRecordStatus,
   examinerClinicalRecordProblem,
@@ -279,7 +280,7 @@ async function examFactsTx(
   ctx: TenantContext,
   exam: Awaited<ReturnType<typeof findExam>>,
 ): Promise<AsoExamFacts> {
-  const [employee] = await tx
+  const [assigned] = await tx
     .select({
       fullName: employees.fullName,
       cpf: employees.cpf,
@@ -299,7 +300,9 @@ async function examFactsTx(
     )
     .where(and(eq(employees.orgId, ctx.tenantId), eq(employees.id, exam.employeeId)))
     .limit(1);
-  if (!employee) throw new NotFoundError();
+  if (!assigned) throw new NotFoundError();
+  const current = await currentGesResolverTx(tx, ctx.tenantId, assigned.companyId);
+  const employee = { ...assigned, ...current(assigned.gesId, assigned.gesName) };
   const [company] = await tx
     .select({
       razaoSocial: companies.razaoSocial,

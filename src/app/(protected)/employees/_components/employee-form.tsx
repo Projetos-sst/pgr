@@ -179,7 +179,7 @@ function EmployeeFormFields({
     if (!companyId) return;
     let active = true;
     (async () => {
-      const result = await searchGesOptionsAction({ companyId });
+      const result = await searchGesOptionsAction({ companyId, purpose: "assignment" });
       if (!active) return;
       setEmptyGesFor(result.ok && result.data.items.length === 0 ? companyId : null);
     })();
@@ -367,7 +367,9 @@ function EmployeeFormFields({
           name="gesId"
           value={gesId}
           onChange={selectGes}
-          search={(query) => searchGesOptionsAction({ ...query, companyId })}
+          search={(query) =>
+            searchGesOptionsAction({ ...query, companyId, purpose: "assignment" })
+          }
           contextKey={`${companyId}:${reloadKey}`}
           disabled={!companyId}
           disabledReason="Escolha a empresa primeiro."

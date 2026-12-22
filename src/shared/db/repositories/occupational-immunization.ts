@@ -1,8 +1,9 @@
 import "server-only";
 
-import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, ne, sql } from "drizzle-orm";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
+import { alignToLineage } from "@/shared/domains/pgr/ges-lineage";
 import { ForbiddenError } from "@/shared/auth/errors";
 import {
   countPendenciesByGes,
@@ -42,6 +43,7 @@ import { auditedTenantWrite } from "./audited-write";
 import { actorTx } from "./clinical-records";
 import { assertCompanyModuleTx } from "./company-modules";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
+import { gesLineageKeyOf, sameGesLineage } from "./ges-lineage";
 
 /**
  * Imunização ocupacional (NOB-110, F6c2, lacuna 8; NR-7 7.3.2 l). Requisitos por GES do
@@ -327,7 +329,7 @@ async function employeeViewTx(
           and(
             eq(requirements.orgId, orgId),
             eq(requirements.companyId, employee.companyId),
-            eq(requirements.gesId, employee.gesId),
+            sameGesLineage(requirements.gesId, employee.gesId),
             eq(requirements.status, "active"),
           ),
         )
@@ -429,7 +431,7 @@ export async function recordImmunization(
               and(
                 eq(requirements.orgId, orgId),
                 eq(requirements.companyId, employee.companyId),
-                eq(requirements.gesId, employee.gesId),
+                sameGesLineage(requirements.gesId, employee.gesId),
                 eq(requirements.status, "active"),
               ),
             )
@@ -515,7 +517,10 @@ async function pendencyFactsTx(
   companyId: string | null,
 ): Promise<PendencyFacts> {
   const reqs = await tx
-    .select()
+    .select({
+      ...getTableColumns(requirements),
+      lineageKey: gesLineageKeyOf(requirements.gesId),
+    })
     .from(requirements)
     .where(
       and(
@@ -528,7 +533,12 @@ async function pendencyFactsTx(
   // Só quem conta, na própria consulta: não desligado, lotado num GES com requisito ATIVO da
   // MESMA empresa do trabalhador (o requisito aposentado e o GES de outra empresa ficam fora).
   const workers = await tx
-    .select({ id: employees.id, companyId: employees.companyId, gesId: employees.gesId })
+    .select({
+      id: employees.id,
+      companyId: employees.companyId,
+      gesId: employees.gesId,
+      lineageKey: gesLineageKeyOf(employees.gesId),
+    })
     .from(employees)
     .where(
       and(
@@ -537,7 +547,8 @@ async function pendencyFactsTx(
         sql`exists (
           select 1 from public.occupational_immunization_requirements r
           where r.org_id = ${orgId} and r.status = 'active'
-            and r.ges_id = ${employees.gesId} and r.company_id = ${employees.companyId}
+            and public.ges_lineage_key(r.ges_id) = public.ges_lineage_key(${employees.gesId})
+            and r.company_id = ${employees.companyId}
             ${companyId ? sql`and r.company_id = ${companyId}` : sql``}
         )`,
       ),
@@ -562,7 +573,14 @@ async function pendencyFactsTx(
         toFact(r),
       ]);
   }
-  return { workers, reqs, recordsByEmployee };
+  return {
+    workers: workers.map(({ lineageKey, ...w }) => ({
+      ...w,
+      gesId: alignToLineage(w.gesId, lineageKey, reqs),
+    })),
+    reqs,
+    recordsByEmployee,
+  };
 }
 
 function countFacts(facts: PendencyFacts, today: string) {

@@ -48,6 +48,8 @@ const sourceRisk: Risk = {
   concentrationIntensity: "88.5",
   createdAt: new Date("2025-01-01T00:00:00Z"),
   updatedAt: new Date("2025-02-01T00:00:00Z"),
+  deletedAt: null,
+  deletedBy: null,
 };
 
 const sourceMeasure: ControlMeasure = {

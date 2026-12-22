@@ -527,7 +527,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       await admin`select count(*)::int as n from employee_assignment_changes where employee_id=${employeeId}`
     )[0].n as number;
 
-  it("P1: empresa só PGR não ganha histórico; exclusões de GES, funcionário e empresa seguem", async () => {
+  it("P1: empresa só PGR não ganha histórico; GES e funcionário saem, a empresa com inventário fica", async () => {
     await seedReviewCompanies();
     const base = { companyId: COMPANY_P, fullName: "EXEMPLO P", cpf: "00000000091" };
     expect((await move(GES_P2, {}, base, EMP_P)).ok).toBe(true);
@@ -535,8 +535,9 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(await countHistory(EMP_P)).toBe(0);
     expect(await countHistory(EMP_P2)).toBe(0);
     expect(await deleteEmployee("org_a", EMP_P2)).toBe(true);
-    // Empresa só PGR com GES e funcionário: exclusão continua funcionando.
-    expect(await deleteCompany("org_a", COMPANY_P)).toBe(true);
+    await expect(deleteCompany("org_a", COMPANY_P)).rejects.toMatchObject({
+      code: "IN_USE",
+    });
   });
 
   it("P1: com Medicina, exclusão de GES ou função grava a troca (a avaliar) e guarda o funcionário", async () => {

@@ -96,6 +96,8 @@ function riskRow(id: string): Risk {
     concentrationIntensity: null,
     createdAt: new Date("2026-11-20T10:00:00Z"),
     updatedAt: new Date("2026-11-20T10:00:00Z"),
+    deletedAt: null,
+    deletedBy: null,
   };
 }
 

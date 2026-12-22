@@ -1,5 +1,6 @@
 import { ZodError } from "zod";
 
+import { GES_ALREADY_VERSIONED_MESSAGE } from "@/shared/domains/pgr/ges-lineage";
 import { AppError } from "@/shared/errors/app-error";
 
 import type { ActionError } from "./result";
@@ -45,8 +46,7 @@ function isUniqueViolationOf(error: unknown, constraint: string): boolean {
   return false;
 }
 
-/** Inscrições únicas por escritório: o campo do formulário recebe a mensagem. */
-const COMPANY_REGISTRATION_DUPLICATES = [
+const UNIQUE_FIELD_DUPLICATES = [
   {
     constraint: "uq_companies_org_id_cnpj",
     field: "cnpj",
@@ -56,6 +56,11 @@ const COMPANY_REGISTRATION_DUPLICATES = [
     constraint: "uq_companies_org_caepf",
     field: "caepf",
     message: "CAEPF já cadastrado neste escritório.",
+  },
+  {
+    constraint: "uq_ges_previous_version_live",
+    field: "version",
+    message: GES_ALREADY_VERSIONED_MESSAGE,
   },
 ] as const;
 
@@ -81,7 +86,7 @@ export function toActionError(error: unknown): ActionError | null {
 
   const pgCode = postgresErrorCode(error);
   if (pgCode === "23505")
-    for (const duplicate of COMPANY_REGISTRATION_DUPLICATES)
+    for (const duplicate of UNIQUE_FIELD_DUPLICATES)
       if (isUniqueViolationOf(error, duplicate.constraint))
         return {
           code: "DUPLICATE",

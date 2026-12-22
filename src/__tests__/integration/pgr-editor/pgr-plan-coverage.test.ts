@@ -178,7 +178,7 @@ async function measureRow(
     expect(risks.get(RISK_MODERATE)?.planCoverage).toBe("covered");
   });
 
-  it("exclusão do risco: sai do plano e as medidas caem em cascata (comportamento atual)", async () => {
+  it("exclusão do risco: sai do plano e as medidas ficam guardadas, ocultas junto com o risco", async () => {
     const deleted = await deleteRiskAction(RISK_MODERATE);
     expect(deleted.ok).toBe(true);
 
@@ -186,7 +186,11 @@ async function measureRow(
     expect(risks.has(RISK_MODERATE)).toBe(false);
     const [{ total }] = await admin<{ total: number }[]>`
       select count(*)::int as total from public.control_measures where risk_id = ${RISK_MODERATE}`;
-    expect(total).toBe(0);
+    expect(total).toBeGreaterThan(0);
+    const [{ hidden }] = await admin<{ hidden: number }[]>`
+      select count(*)::int as hidden from public.risks
+      where id = ${RISK_MODERATE} and deleted_at is not null`;
+    expect(hidden).toBe(1);
   });
 
   it("outro escritório não enxerga o plano (NOT_FOUND)", async () => {

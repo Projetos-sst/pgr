@@ -135,10 +135,18 @@ export const risks = pgTable(
     concentrationIntensity: numeric("concentration_intensity"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
   },
   (table) => [
     index("idx_risks_org_id").on(table.orgId),
     index("idx_risks_ges_id").on(table.gesId),
+    pgPolicy("risks_live", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: sql`${table.deletedAt} is null`,
+    }),
     pgPolicy("risks_module_access", {
       as: "restrictive",
       for: "all",
