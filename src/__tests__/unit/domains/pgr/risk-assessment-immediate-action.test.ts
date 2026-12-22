@@ -1,5 +1,6 @@
 import {
   immediateActionErrors,
+  immediateActionSummary,
   normalizeImmediateAction,
   riskAssessmentInputSchema,
 } from "@/shared/domains/pgr/risk-assessment";
@@ -7,8 +8,7 @@ import {
 describe("immediateActionErrors", () => {
   it("intolerável exige providência e descrição", () => {
     expect(immediateActionErrors({}, "intolerable")).toEqual({
-      immediateAction:
-        "Risco intolerável: registre a paralisação da atividade ou uma medida provisória antes de salvar.",
+      immediateAction: "Escolha paralisação da atividade ou medida provisória.",
       immediateActionDescription: "Descreva a providência adotada.",
     });
   });
@@ -152,5 +152,16 @@ describe("riskAssessmentInputSchema — providência imediata", () => {
     expect(
       riskAssessmentInputSchema.safeParse({ ...base, immediateAction: "outra" }).success,
     ).toBe(false);
+  });
+});
+
+describe("immediateActionSummary", () => {
+  it("resume a exigência pela classificação", () => {
+    expect(immediateActionSummary("intolerable")).toBe(
+      "Risco intolerável: registre a paralisação da atividade ou uma medida provisória antes de salvar.",
+    );
+    expect(immediateActionSummary("substantial")).toBe(
+      "Risco substancial com atividade em andamento: registre uma medida provisória.",
+    );
   });
 });

@@ -4,6 +4,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 
 import {
   immediateActionErrors,
+  immediateActionSummary,
   normalizeImmediateAction,
   type RiskAssessmentListItem,
   RiskAssessmentWriteValues,
@@ -45,8 +46,8 @@ function toColumns(values: RiskAssessmentWriteValues) {
 
 function assertImmediateAction(values: RiskAssessmentWriteValues): void {
   const errors = immediateActionErrors(values, values.result);
-  const [message] = Object.values(errors);
-  if (message) throw new ValidationError(message, errors);
+  if (Object.keys(errors).length === 0) return;
+  throw new ValidationError(immediateActionSummary(values.result), errors);
 }
 
 /** Ordena o histórico: mais recente por data de avaliação, desempate por criação. */

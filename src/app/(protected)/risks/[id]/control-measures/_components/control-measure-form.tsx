@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition, type FormEvent } from "react";
+import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 
 import {
   AiFillButton,
@@ -54,6 +54,7 @@ import {
   TextField,
 } from "../../../../_ui/form";
 import { controlMeasureAfterSave } from "../../../../_ui/after-save";
+import { TextButton } from "../../../../_ui/text-button";
 import { ResponsibleField } from "./responsible-field";
 
 const CONTROL_LEVEL_OPTIONS = controlLevelSchema.options.map((v) => ({
@@ -237,6 +238,25 @@ export function ControlMeasureForm({
     isUpdate: Boolean(measureId),
   });
   const changedOn = measureId ? changedOnLabel(initial.deadlineChangedAt) : null;
+  const suggestedLabel =
+    applicable && suggestedDeadline ? formatCivilDate(suggestedDeadline, "br") : null;
+  const baseDeadlineHint = deadlineHint(riskClassification);
+  const systemDeadlineHint =
+    baseDeadlineHint && suggestedLabel
+      ? `${baseDeadlineHint} Data sugerida: ${suggestedLabel}.`
+      : baseDeadlineHint;
+  const canRestoreSuggested =
+    suggestedLabel !== null && !deadlineFromAi && deadline !== suggestedDeadline;
+  const justificationLabel =
+    deadline && suggestedLabel && !measureId
+      ? `Por que trocar ${suggestedLabel} por ${formatCivilDate(deadline, "br")}?`
+      : "Justificativa da troca ou da remoção do prazo";
+  const deadlineHintId = useId();
+  const deadlineChangedId = useId();
+  const deadlineDescribedBy =
+    [systemDeadlineHint ? deadlineHintId : "", changedOn ? deadlineChangedId : ""]
+      .filter(Boolean)
+      .join(" ") || undefined;
 
   // #42: mesma regra do repositório, avaliada antes do submit. O servidor continua a autoridade.
   const requiresOwnership =
@@ -571,11 +591,18 @@ export function ControlMeasureForm({
             onChange={editDeadline}
             required={requiresOwnership}
             error={errors.actionDeadline}
+            describedBy={deadlineDescribedBy}
           />
-          {deadlineHint(riskClassification) ? (
-            <p className="text-text-subtle mt-1.5 text-xs">
-              {deadlineHint(riskClassification)}
+          {systemDeadlineHint ? (
+            <p id={deadlineHintId} className="text-text-subtle mt-1.5 text-xs">
+              {systemDeadlineHint}
             </p>
+          ) : null}
+          {canRestoreSuggested && suggestedDeadline ? (
+            <TextButton
+              label="Usar prazo padrão"
+              onClick={() => editDeadline(suggestedDeadline)}
+            />
           ) : null}
           {filledOnce && !deadline && riskClassification === null ? (
             <p className="text-text-subtle mt-1.5 text-xs">
@@ -583,7 +610,7 @@ export function ControlMeasureForm({
             </p>
           ) : null}
           {changedOn ? (
-            <p className="text-text-subtle mt-1.5 text-xs">
+            <p id={deadlineChangedId} className="text-text-subtle mt-1.5 text-xs">
               Prazo alterado em {changedOn}
               {initial.deadlineJustification ? `: ${initial.deadlineJustification}` : ""}
             </p>
@@ -591,7 +618,7 @@ export function ControlMeasureForm({
         </div>
         {justificationNeeded ? (
           <TextAreaField
-            label="Justificativa da troca ou da remoção do prazo"
+            label={justificationLabel}
             name="deadlineJustification"
             required
             rows={2}

@@ -14,6 +14,7 @@ import { render, screen } from "@testing-library/react";
 
 import type {
   ConsolidatedAssessment,
+  ConsolidatedMeasure,
   ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
 
@@ -76,5 +77,59 @@ describe("RiskDetailPanel — revisão do risco tolerável", () => {
       />,
     );
     expect(screen.queryByText(/Revisar o risco até/)).toBeNull();
+  });
+});
+
+describe("RiskDetailPanel — providência imediata e prazo da medida", () => {
+  it("mostra a providência registrada na avaliação intolerável", () => {
+    render(
+      <RiskDetailPanel
+        risk={riskWith({
+          ...ASSESSMENT,
+          result: "intolerable",
+          riskLevel: 25,
+          immediateAction: "activity_stopped",
+          immediateActionDescription: "Corte interrompido",
+        })}
+        pgrId="p1"
+        readOnly={false}
+      />,
+    );
+    expect(
+      screen.getByText("Providência imediata: Paralisação da atividade"),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Corte interrompido/)).toBeInTheDocument();
+  });
+});
+
+const MEASURE: ConsolidatedMeasure = {
+  id: "m1",
+  controlLevel: "administrative",
+  applicable: true,
+  status: null,
+  justification: null,
+  monitoring: null,
+  actionWhat: "Rodízio da equipe",
+  actionWhy: null,
+  actionHow: null,
+  actionTracking: null,
+  actionMeasurement: null,
+  actionResponsible: null,
+  actionDeadline: "2027-03-31",
+  actionCost: null,
+  state: "planned",
+};
+
+describe("RiskDetailPanel — prazo da medida", () => {
+  it("mostra o prazo em dd/mm/aaaa (antes saía 2027-03-31)", () => {
+    render(
+      <RiskDetailPanel
+        risk={{ ...riskWith(ASSESSMENT), measures: [MEASURE] }}
+        pgrId="p1"
+        readOnly={false}
+      />,
+    );
+    expect(screen.getByText("31/03/2027")).toBeInTheDocument();
+    expect(screen.queryByText("2027-03-31")).toBeNull();
   });
 });

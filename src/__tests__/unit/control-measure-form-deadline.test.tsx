@@ -29,7 +29,8 @@ jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
 const RISK_ID = "r0000000-0000-4000-8000-000000000001";
 const MEASURE_ID = "m0000000-0000-4000-8000-000000000001";
 const DEADLINE_LABEL = /Prazo para execução/;
-const JUSTIFICATION_LABEL = /Justificativa da troca ou da remoção do prazo/;
+const JUSTIFICATION_LABEL =
+  /Justificativa da troca ou da remoção do prazo|Por que trocar/;
 
 const mockedCreate = jest.mocked(createControlMeasureAction);
 const mockedUpdate = jest.mocked(updateControlMeasureAction);
@@ -67,7 +68,9 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
     );
 
     expect(screen.getByLabelText(DEADLINE_LABEL)).toHaveValue("2026-04-09");
-    expect(screen.getByText("Prazo padrão do sistema: 30 dias.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Prazo padrão do sistema: 30 dias. Data sugerida: 09/04/2026."),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText(JUSTIFICATION_LABEL)).toBeNull();
   });
 
@@ -83,7 +86,9 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
 
     expect(screen.getByLabelText(DEADLINE_LABEL)).toHaveValue("2026-03-10");
     expect(
-      screen.getByText("Risco intolerável: ação imediata (prazo padrão do sistema)."),
+      screen.getByText(
+        "Risco intolerável: ação imediata (prazo padrão do sistema). Data sugerida: 10/03/2026.",
+      ),
     ).toBeInTheDocument();
   });
 
@@ -194,6 +199,30 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
 
     await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
     expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("mostra a data sugerida e volta a ela com Usar prazo padrão", () => {
+    render(
+      <ControlMeasureForm
+        riskId={RISK_ID}
+        initial={BASE_INITIAL}
+        riskClassification="substantial"
+        suggestedDeadline="2026-04-09"
+      />,
+    );
+    expect(screen.getByText(/Data sugerida: 09\/04\/2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Usar prazo padrão" })).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(DEADLINE_LABEL), {
+      target: { value: "2026-05-20" },
+    });
+    expect(
+      screen.getByLabelText(/^Por que trocar 09\/04\/2026 por 20\/05\/2026\?/),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Usar prazo padrão" }));
+    expect(screen.getByLabelText(DEADLINE_LABEL)).toHaveValue("2026-04-09");
+    expect(screen.queryByLabelText(JUSTIFICATION_LABEL)).toBeNull();
   });
 
   it("medida nova não aplicável sem prazo não pede justificativa", () => {

@@ -214,6 +214,7 @@ export const SUBSTANTIAL_PROVISIONAL_MESSAGE =
   "Risco substancial com atividade em andamento: registre uma medida provisória.";
 const ACTIVITY_ANSWER_MESSAGE = "Informe se a atividade já está em andamento.";
 const DESCRIPTION_MESSAGE = "Descreva a providência adotada.";
+const CHOOSE_ACTION_MESSAGE = "Escolha paralisação da atividade ou medida provisória.";
 
 function hasDescription(values: ImmediateActionValues): boolean {
   return Boolean(values.immediateActionDescription?.trim());
@@ -224,7 +225,7 @@ function intolerableErrors(
 ): Partial<Record<ImmediateActionField, string>> {
   const errors: Partial<Record<ImmediateActionField, string>> = {};
   if (!values.immediateAction) {
-    errors.immediateAction = INTOLERABLE_IMMEDIATE_ACTION_MESSAGE;
+    errors.immediateAction = CHOOSE_ACTION_MESSAGE;
   }
   if (!hasDescription(values)) errors.immediateActionDescription = DESCRIPTION_MESSAGE;
   return errors;
@@ -253,6 +254,12 @@ export function immediateActionErrors(
   if (result === "intolerable") return intolerableErrors(values);
   if (result === "substantial") return substantialErrors(values);
   return {};
+}
+
+export function immediateActionSummary(result: RiskClassification | null): string {
+  return result === "intolerable"
+    ? INTOLERABLE_IMMEDIATE_ACTION_MESSAGE
+    : SUBSTANTIAL_PROVISIONAL_MESSAGE;
 }
 
 export function normalizeImmediateAction(

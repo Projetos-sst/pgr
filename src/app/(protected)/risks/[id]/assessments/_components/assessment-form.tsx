@@ -127,9 +127,10 @@ const IMMEDIATE_ACTION_OPTIONS = riskImmediateActionSchema.options.map((value) =
   label: RISK_IMMEDIATE_ACTION_LABELS[value],
 }));
 
-const PROVISIONAL_OPTIONS = IMMEDIATE_ACTION_OPTIONS.filter(
-  (option) => option.value === "provisional_measure",
-);
+const DESCRIPTION_LABELS: Record<string, string> = {
+  activity_stopped: "Descreva a paralisação",
+  provisional_measure: "Descreva a medida provisória",
+};
 
 function activityAnswer(value: boolean | null | undefined): string {
   if (value === true) return "yes";
@@ -248,10 +249,13 @@ export function AssessmentForm({
   const askActivity = result === "substantial";
   const showImmediate =
     result === "intolerable" || (askActivity && activityInProgress === "yes");
-  const immediateOptions = askActivity ? PROVISIONAL_OPTIONS : IMMEDIATE_ACTION_OPTIONS;
-  const immediateChoice = immediateOptions.some((o) => o.value === immediateAction)
-    ? immediateAction
-    : "";
+  const immediateChoice = askActivity
+    ? "provisional_measure"
+    : IMMEDIATE_ACTION_OPTIONS.some((o) => o.value === immediateAction)
+      ? immediateAction
+      : "";
+  const descriptionLabel =
+    DESCRIPTION_LABELS[immediateChoice] ?? "Descreva a providência";
 
   function editField(field: FilledAssessmentField, setter: (value: string) => void) {
     return (value: string) => {
@@ -615,18 +619,24 @@ export function AssessmentForm({
                   ? "Atividade em andamento: registre a medida provisória adotada até a medida definitiva."
                   : "Risco intolerável: registre a paralisação da atividade ou uma medida provisória antes de salvar."}
               </p>
-              <SelectField
-                label="Providência"
-                name="immediateAction"
-                required
-                value={immediateChoice}
-                onChange={setImmediateAction}
-                options={immediateOptions}
-                emptyLabel="— selecione —"
-                error={errors.immediateAction}
-              />
+              {askActivity ? (
+                <p className="text-text text-[13px] font-semibold sm:col-span-full">
+                  Providência: medida provisória
+                </p>
+              ) : (
+                <SelectField
+                  label="Providência"
+                  name="immediateAction"
+                  required
+                  value={immediateChoice}
+                  onChange={setImmediateAction}
+                  options={IMMEDIATE_ACTION_OPTIONS}
+                  emptyLabel="— selecione —"
+                  error={errors.immediateAction}
+                />
+              )}
               <TextAreaField
-                label="Descreva a providência"
+                label={descriptionLabel}
                 name="immediateActionDescription"
                 required
                 rows={3}

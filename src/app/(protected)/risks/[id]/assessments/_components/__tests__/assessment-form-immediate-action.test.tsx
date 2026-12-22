@@ -111,7 +111,7 @@ describe("AssessmentForm — providência imediata", () => {
     expect(
       (
         await screen.findAllByText(
-          "Risco intolerável: registre a paralisação da atividade ou uma medida provisória antes de salvar.",
+          "Escolha paralisação da atividade ou medida provisória.",
         )
       ).length,
     ).toBeGreaterThan(0);
@@ -126,7 +126,7 @@ describe("AssessmentForm — providência imediata", () => {
     await classify(user, "5", "5");
 
     await user.selectOptions(screen.getByLabelText(/^Providência/), "activity_stopped");
-    await user.type(screen.getByLabelText(/Descreva a providência/), "Parada geral");
+    await user.type(screen.getByLabelText(/Descreva a paralisação/), "Parada geral");
     await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
 
     await waitFor(() => expect(mockedCreate).toHaveBeenCalledTimes(1));
@@ -175,7 +175,7 @@ describe("AssessmentForm — providência imediata", () => {
     );
   });
 
-  it("substancial com Sim oferece só a medida provisória e exige a descrição", async () => {
+  it("substancial com Sim fixa a medida provisória (sem escolha de uma opção só) e exige a descrição", async () => {
     const user = userEvent.setup();
     renderForm();
     await classify(user, "4", "4");
@@ -184,8 +184,8 @@ describe("AssessmentForm — providência imediata", () => {
       screen.getByLabelText(/A atividade já está em andamento/),
       "yes",
     );
-    const select = screen.getByLabelText(/^Providência/);
-    expect(select.querySelectorAll("option[value]:not([value=''])")).toHaveLength(1);
+    expect(screen.queryByLabelText(/^Providência/)).toBeNull();
+    expect(screen.getByText("Providência: medida provisória")).toBeInTheDocument();
     expect(
       screen.getByText(
         "Atividade em andamento: registre a medida provisória adotada até a medida definitiva.",
@@ -195,9 +195,8 @@ describe("AssessmentForm — providência imediata", () => {
     await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
     expect(mockedCreate).not.toHaveBeenCalled();
 
-    await user.selectOptions(select, "provisional_measure");
     await user.type(
-      screen.getByLabelText(/Descreva a providência/),
+      screen.getByLabelText(/Descreva a medida provisória/),
       "Isolamento da área",
     );
     await user.click(screen.getByRole("button", { name: "Criar avaliação" }));
@@ -222,6 +221,6 @@ describe("AssessmentForm — providência imediata", () => {
     });
 
     expect(screen.getByLabelText(/^Providência/)).toHaveValue("activity_stopped");
-    expect(screen.getByLabelText(/Descreva a providência/)).toHaveValue("Parada geral");
+    expect(screen.getByLabelText(/Descreva a paralisação/)).toHaveValue("Parada geral");
   });
 });
