@@ -12,13 +12,9 @@ import {
   type SignatureRequest,
 } from "../schema/signatures";
 import { auditedTenantWrite } from "./audited-write";
-import {
-  freezeExposedSnapshotsIfIssuedTx,
-  releaseExposedSnapshotsIfNotIssuedTx,
-} from "./pgr-ges-exposed-snapshots";
+import { syncExposedSnapshotsForTargetTx } from "./pgr-ges-exposed-snapshots";
 
 const AUDIT_OP = "signatures.write_rejected";
-const PGR_TARGET_TYPE = "pgr";
 
 export type CreateRequestInput = {
   targetType: string;
@@ -45,8 +41,7 @@ export async function createRequest(
           expiresAt: input.expiresAt,
         })
         .returning({ id: signatureRequests.id });
-      if (input.targetType === PGR_TARGET_TYPE && input.targetId)
-        await releaseExposedSnapshotsIfNotIssuedTx(tx, orgId, input.targetId);
+      await syncExposedSnapshotsForTargetTx(tx, orgId, input);
       return row;
     }),
   );
@@ -233,9 +228,7 @@ export async function consumeAndCapture(
         signerName: input.signerName,
         method: input.method,
       });
-      const [target] = consumed;
-      if (target.targetType === PGR_TARGET_TYPE && target.targetId)
-        await freezeExposedSnapshotsIfIssuedTx(tx, orgId, target.targetId);
+      await syncExposedSnapshotsForTargetTx(tx, orgId, consumed[0]);
       return true;
     }),
   );

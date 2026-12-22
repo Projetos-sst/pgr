@@ -78,12 +78,14 @@ export async function searchGesOptionsAction(
 
 export async function getGesAction(
   id: string,
-): Promise<ActionResult<{ ges: Ges; exposedWorkers: number } & GesExposedWorkersDto>> {
+): Promise<
+  ActionResult<{ ges: Ges; exposedWorkers: number; exposed: GesExposedWorkersDto }>
+> {
   return officeAction("pgr.ges.get", async ({ tenantId }) => {
     const found = await gesRepo.getGesById(tenantId, id);
     if (!found) throw new NotFoundError();
-    const exposed = await gesRepo.countExposedWorkersByGes(tenantId, id);
-    return { ges: found, exposedWorkers: exposed.effective, ...exposed };
+    const exposed = await gesRepo.getGesExposedWorkers(tenantId, id);
+    return { ges: found, exposedWorkers: exposed.effective, exposed };
   });
 }
 

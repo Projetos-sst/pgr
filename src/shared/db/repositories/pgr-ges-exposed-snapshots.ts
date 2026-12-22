@@ -11,15 +11,17 @@ import type { TenantTransaction } from "../with-org";
 import { ges } from "../schema/ges";
 import { gesJobRoles } from "../schema/ges-job-roles";
 import { pgrGes, pgrGesExposedSnapshots } from "../schema/pgr";
-import { isPgrIssuedTx } from "./pgr-issued";
+import { isPgrIssuedTx, PGR_TARGET_TYPE } from "./pgr-issued";
 
-export type PgrGesExposed = EffectiveExposed & { reason: string | null };
+export type PgrGesExposed = { computed: number; effective: number };
+
+type LiveExposed = EffectiveExposed & { reason: string | null };
 
 async function liveExposedByGesTx(
   tx: TenantTransaction,
   orgId: string,
   pgrId: string,
-): Promise<Map<string, PgrGesExposed>> {
+): Promise<Map<string, LiveExposed>> {
   const rows = await tx
     .select({
       gesId: pgrGes.gesId,
@@ -52,31 +54,28 @@ async function snapshotExposedByGesTx(
   pgrId: string,
 ): Promise<Map<string, PgrGesExposed>> {
   const rows = await tx
-    .select()
+    .select({
+      gesId: pgrGesExposedSnapshots.gesId,
+      computed: pgrGesExposedSnapshots.computed,
+      effective: pgrGesExposedSnapshots.effective,
+    })
     .from(pgrGesExposedSnapshots)
     .where(
-      and(eq(pgrGesExposedSnapshots.orgId, orgId), eq(pgrGesExposedSnapshots.pgrId, pgrId)),
+      and(
+        eq(pgrGesExposedSnapshots.orgId, orgId),
+        eq(pgrGesExposedSnapshots.pgrId, pgrId),
+      ),
     );
   return new Map(
-    rows.map((row) => [
-      row.gesId,
-      {
-        computed: row.computed,
-        informed: row.informed,
-        effective: row.effective,
-        adjusted: row.informed !== null,
-        reason: row.reason,
-      },
-    ]),
+    rows.map((row) => [row.gesId, { computed: row.computed, effective: row.effective }]),
   );
 }
 
-export async function freezeExposedSnapshotsIfIssuedTx(
+async function freezeExposedSnapshotsTx(
   tx: TenantTransaction,
   orgId: string,
   pgrId: string,
 ): Promise<void> {
-  if (!(await isPgrIssuedTx(tx, orgId, pgrId))) return;
   const live = await liveExposedByGesTx(tx, orgId, pgrId);
   if (live.size === 0) return;
   await tx
@@ -95,42 +94,53 @@ export async function freezeExposedSnapshotsIfIssuedTx(
     .onConflictDoNothing();
 }
 
-export async function releaseExposedSnapshotsIfNotIssuedTx(
-  tx: TenantTransaction,
-  orgId: string,
-  pgrId: string,
-): Promise<void> {
-  if (await isPgrIssuedTx(tx, orgId, pgrId)) return;
-  await tx
-    .delete(pgrGesExposedSnapshots)
-    .where(
-      and(eq(pgrGesExposedSnapshots.orgId, orgId), eq(pgrGesExposedSnapshots.pgrId, pgrId)),
-    );
-}
-
 export async function syncExposedSnapshotsTx(
   tx: TenantTransaction,
   orgId: string,
   pgrId: string,
 ): Promise<void> {
-  await freezeExposedSnapshotsIfIssuedTx(tx, orgId, pgrId);
-  await releaseExposedSnapshotsIfNotIssuedTx(tx, orgId, pgrId);
+  if (await isPgrIssuedTx(tx, orgId, pgrId)) {
+    await freezeExposedSnapshotsTx(tx, orgId, pgrId);
+    return;
+  }
+  await tx
+    .delete(pgrGesExposedSnapshots)
+    .where(
+      and(
+        eq(pgrGesExposedSnapshots.orgId, orgId),
+        eq(pgrGesExposedSnapshots.pgrId, pgrId),
+      ),
+    );
+}
+
+export async function syncExposedSnapshotsForTargetTx(
+  tx: TenantTransaction,
+  orgId: string,
+  target: { targetType: string; targetId?: string | null },
+): Promise<void> {
+  if (target.targetType !== PGR_TARGET_TYPE || !target.targetId) return;
+  await syncExposedSnapshotsTx(tx, orgId, target.targetId);
 }
 
 export async function exposedByGesForPgrTx(
   tx: TenantTransaction,
   orgId: string,
   pgrId: string,
-): Promise<Map<string, number>> {
+): Promise<Map<string, PgrGesExposed>> {
   const live = await liveExposedByGesTx(tx, orgId, pgrId);
   if (!(await isPgrIssuedTx(tx, orgId, pgrId))) {
-    return new Map([...live].map(([gesId, value]) => [gesId, value.effective]));
+    return new Map(
+      [...live].map(([gesId, value]) => [
+        gesId,
+        { computed: value.computed, effective: value.effective },
+      ]),
+    );
   }
   const frozen = await snapshotExposedByGesTx(tx, orgId, pgrId);
   return new Map(
     [...live].map(([gesId, value]) => [
       gesId,
-      frozen.get(gesId)?.effective ?? value.computed,
+      frozen.get(gesId) ?? { computed: value.computed, effective: value.computed },
     ]),
   );
 }

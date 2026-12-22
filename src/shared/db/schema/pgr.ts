@@ -154,6 +154,13 @@ export const pgrGesExposedSnapshots = pgTable(
       table.pgrId,
       table.gesId,
     ),
+    pgPolicy("pgr_ges_exposed_snapshots_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+      withCheck: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+    }),
     pgPolicy("pgr_ges_exposed_snapshots_isolation", {
       for: "all",
       to: appRuntimeRole,
@@ -216,5 +223,5 @@ export type PgrGes = InferSelectModel<typeof pgrGes>;
 export type NewPgrGes = InferInsertModel<typeof pgrGes>;
 export type PgrGesExposedSnapshot = InferSelectModel<typeof pgrGesExposedSnapshots>;
 export type NewPgrGesExposedSnapshot = InferInsertModel<typeof pgrGesExposedSnapshots>;
-export type PgrRevision =InferSelectModel<typeof pgrRevisions>;
+export type PgrRevision = InferSelectModel<typeof pgrRevisions>;
 export type NewPgrRevision = InferInsertModel<typeof pgrRevisions>;

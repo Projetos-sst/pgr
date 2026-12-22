@@ -3,10 +3,7 @@ import { z } from "zod";
 import { normalizeMeasurementDecimal, optionalDecimalField } from "./decimal";
 import { optionalString, requiredString, requiredUuid } from "./form-fields";
 import { workerCountSchema } from "./validation";
-import {
-  resolveEffectiveExposed,
-  resolveExposedTotal,
-} from "./exposed-workers";
+import { resolveEffectiveExposed, resolveExposedTotal } from "./exposed-workers";
 
 export type { Ges } from "@/shared/db/schema/ges";
 

@@ -49,6 +49,10 @@ const GES: Ges = {
   previousVersionId: null,
   lineageId: null,
   versionNumber: 1,
+  exposedWorkersInformed: null,
+  exposedWorkersReason: null,
+  exposedWorkersInformedBy: null,
+  exposedWorkersInformedAt: null,
 };
 
 const COMPANIES = [
@@ -318,11 +322,39 @@ describe("GesForm — nº de trabalhadores expostos", () => {
     expect(
       screen.getByText(/Soma das funções vinculadas a este GES\./),
     ).toHaveTextContent(
-      "Soma das funções vinculadas a este GES. Para mudar, altere a quantidade em Funções vinculadas.",
+      "Soma das funções vinculadas a este GES. Para mudar, altere a quantidade em Funções vinculadas ou ajuste em Número de expostos.",
     );
     expect(screen.getByRole("link", { name: "Funções vinculadas" })).toHaveAttribute(
       "href",
       "#funcoes",
+    );
+    expect(screen.getByRole("link", { name: "Número de expostos" })).toHaveAttribute(
+      "href",
+      "#expostos",
+    );
+  });
+
+  it("com ajuste mostra o número informado e leva ao ajuste, não às funções", async () => {
+    await act(async () => {
+      render(
+        <GesForm
+          companies={COMPANIES}
+          ges={GES}
+          exposedWorkers={12}
+          exposedComputed={3}
+        />,
+      );
+    });
+
+    const field = screen.getByLabelText("Nº de trabalhadores expostos");
+    expect(field).toHaveValue("12");
+    expect(field).toHaveAccessibleDescription(
+      /^Número informado no ajuste \(a soma das funções dá 3\)/,
+    );
+    expect(screen.queryByRole("link", { name: "Funções vinculadas" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Número de expostos" })).toHaveAttribute(
+      "href",
+      "#expostos",
     );
   });
 

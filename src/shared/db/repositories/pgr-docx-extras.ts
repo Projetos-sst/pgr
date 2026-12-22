@@ -12,7 +12,16 @@ import { jobRoles } from "../schema/job-roles";
 import { pgr, pgrGes, pgrRevisions } from "../schema/pgr";
 import { jobRoleRequiredTrainings, trainingCatalog } from "../schema/trainings";
 import { machineInstallations } from "../schema/machine-installations";
-import { exposedByGesForPgrTx } from "./pgr-ges-exposed-snapshots";
+import { exposedByGesForPgrTx, type PgrGesExposed } from "./pgr-ges-exposed-snapshots";
+
+function exposedDifferingFromRoles(
+  exposed: PgrGesExposed | undefined,
+  rolesTotal: number,
+): { exposed?: PgrGesExposed } {
+  if (!exposed) return {};
+  if (exposed.effective === rolesTotal && exposed.computed === rolesTotal) return {};
+  return { exposed };
+}
 
 /**
  * O que o PGR em DOCX precisa ALÉM da visão consolidada (`getPgrConsolidated`): a
@@ -146,22 +155,26 @@ export async function getPgrDocxExtras(
       company: { phone: head.phone, logoPath: head.logoPath },
       revisions,
       ges: Object.fromEntries(
-        gesRows.map(({ id, ...characterization }) => [
-          id,
-          {
-            ...characterization,
-            exposedEffective: exposedByGes.get(id) ?? null,
-            jobRoles: roleRows
-              .filter((role) => role.gesId === id)
-              .map((role) => ({
+        gesRows.map(({ id, ...characterization }) => {
+          const roles = roleRows.filter((role) => role.gesId === id);
+          return [
+            id,
+            {
+              ...characterization,
+              ...exposedDifferingFromRoles(
+                exposedByGes.get(id),
+                roles.reduce((sum, role) => sum + role.workerCount, 0),
+              ),
+              jobRoles: roles.map((role) => ({
                 id: role.jobRoleId,
                 title: role.title,
                 description: role.description,
                 workSchedule: role.workSchedule ?? role.roleWorkSchedule,
                 workerCount: role.workerCount,
               })),
-          },
-        ]),
+            },
+          ];
+        }),
       ),
       requiredTrainings: trainingRows.map((row) => ({
         jobRoleId: row.jobRoleId,

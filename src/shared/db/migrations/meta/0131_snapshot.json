@@ -1,5 +1,5 @@
 {
-  "id": "67d873c6-1744-4a00-b2ff-ceac6ff51b85",
+  "id": "6fcc661a-96ad-4f0f-af6e-fc7b8b637501",
   "prevId": "2e019a71-223b-4118-a72b-5aef78b0fbb4",
   "version": "7",
   "dialect": "postgresql",
@@ -34807,6 +34807,16 @@
         }
       },
       "policies": {
+        "pgr_ges_exposed_snapshots_module_access": {
+          "name": "pgr_ges_exposed_snapshots_module_access",
+          "as": "RESTRICTIVE",
+          "for": "ALL",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "exists (select 1 from public.pgr parent where parent.id = \"pgr_ges_exposed_snapshots\".\"pgr_id\" and parent.org_id = \"pgr_ges_exposed_snapshots\".\"org_id\")",
+          "withCheck": "exists (select 1 from public.pgr parent where parent.id = \"pgr_ges_exposed_snapshots\".\"pgr_id\" and parent.org_id = \"pgr_ges_exposed_snapshots\".\"org_id\")"
+        },
         "pgr_ges_exposed_snapshots_isolation": {
           "name": "pgr_ges_exposed_snapshots_isolation",
           "as": "PERMISSIVE",

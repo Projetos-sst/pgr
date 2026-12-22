@@ -128,11 +128,15 @@ export function ManageFunctions({
         <h2 className="text-text text-lg font-semibold">Funções vinculadas</h2>
         {linkedState.status === "ok" ? (
           <span className="text-text-muted text-sm">
-            Trabalhadores expostos: <strong>{exposedWorkers}</strong>
-            {informedExposed === null ? null : (
-              <span className="ml-2">
-                (calculado; informado: <strong>{informedExposed}</strong>)
-              </span>
+            {informedExposed === null ? (
+              <>
+                Trabalhadores expostos: <strong>{exposedWorkers}</strong>
+              </>
+            ) : (
+              <>
+                Soma das funções: <strong>{exposedWorkers}</strong> · informado no ajuste:{" "}
+                <strong>{informedExposed}</strong>
+              </>
             )}
           </span>
         ) : null}

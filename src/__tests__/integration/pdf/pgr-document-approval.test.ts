@@ -301,6 +301,23 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
     expect(await status()).toBe("approved");
   });
 
+  it("records the informed exposed workers on approval and keeps the approval current", async () => {
+    await admin`update ges set exposed_workers_informed = 12,
+      exposed_workers_reason = 'Turnos alternados fictícios', exposed_workers_informed_by = 'owner',
+      exposed_workers_informed_at = now() where id = ${I.gesA}`;
+    await reviewed();
+    expect(await status()).toBe("approved");
+    expect(
+      await admin`select computed, effective from pgr_ges_exposed_snapshots where pgr_id = ${I.pgrA}`,
+    ).toEqual([{ computed: 3, effective: 12 }]);
+    await admin`update ges set exposed_workers_informed = 40 where id = ${I.gesA}`;
+    const generated = await issuePgrDocument(author, I.pgrA, await issueOptions());
+    expect(generated.issue).toMatchObject({ kind: "issued" });
+    expect(
+      await admin`select effective from pgr_ges_exposed_snapshots where pgr_id = ${I.pgrA}`,
+    ).toEqual([{ effective: 12 }]);
+  });
+
   it("makes the approval stale when the data changes and keeps the old opinion", async () => {
     const first = await reviewed();
     await admin`update risks set description='Alteração relevante' where id=${I.riskA}`;

@@ -11,11 +11,9 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import { getPgrDocxExtras } from "@/shared/db/repositories/pgr-docx-extras";
-import {
-  exposedByGesForPgrTx,
-  freezeExposedSnapshotsIfIssuedTx,
-  releaseExposedSnapshotsIfNotIssuedTx,
-} from "@/shared/db/repositories/pgr-ges-exposed-snapshots";
+import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
+import { exposedByGesForPgrTx } from "@/shared/db/repositories/pgr-ges-exposed-snapshots";
+import { pgrSnapshotHash } from "@/shared/server/pgr/pgr-readiness-core";
 import { createRequest, signManually } from "@/shared/db/repositories/signature-requests";
 import { withOrg } from "@/shared/db/with-org";
 import {
@@ -24,7 +22,12 @@ import {
 } from "@/shared/server/actions/pgr/ges";
 import { publishPgrAction } from "@/shared/server/actions/pgr/pgr";
 
-import { adminClient, appRuntimeClient, applyMigrations, withOrgTx } from "../_helpers/db";
+import {
+  adminClient,
+  appRuntimeClient,
+  applyMigrations,
+  withOrgTx,
+} from "../_helpers/db";
 import { seedPgrBase, PGR_IDS } from "../_helpers/pgr-seed";
 
 const APP_RUNTIME_URL = process.env.INTEGRATION_APP_RUNTIME_URL;
@@ -60,146 +63,124 @@ const REASON = "Turnos alternados e terceiros";
       select computed, informed, effective from public.pgr_ges_exposed_snapshots
        where pgr_id = ${PGR_IDS.pgrA} and ges_id = ${PGR_IDS.gesA}`;
 
-  const liveExposed = () =>
-    withOrg("org_a", (tx) => exposedByGesForPgrTx(tx, "org_a", PGR_IDS.pgrA));
-
-  const freeze = () =>
-    withOrg("org_a", (tx) =>
-      freezeExposedSnapshotsIfIssuedTx(tx, "org_a", PGR_IDS.pgrA),
-    );
-
-  const release = () =>
-    withOrg("org_a", (tx) =>
-      releaseExposedSnapshotsIfNotIssuedTx(tx, "org_a", PGR_IDS.pgrA),
-    );
+  const liveExposed = async () =>
+    (await withOrg("org_a", (tx) => exposedByGesForPgrTx(tx, "org_a", PGR_IDS.pgrA))).get(
+      PGR_IDS.gesA,
+    )?.effective;
 
   const changeStaffing = (count: number) =>
     admin`update public.ges_job_roles set worker_count = ${count} where id = ${PGR_IDS.gesJobRoleA}`;
 
-  const markPublished = () =>
-    admin`update public.pgr set published_at = now() where id = ${PGR_IDS.pgrA}`;
-
-  const markUnpublished = () =>
-    admin`update public.pgr set published_at = null where id = ${PGR_IDS.pgrA}`;
-
-  it("PGR editável não grava snapshot e segue o efetivo ao vivo", async () => {
-    await freeze();
-    expect(await snapshotRows()).toHaveLength(0);
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(3);
-
-    await changeStaffing(8);
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(8);
-
-    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 20, reason: REASON });
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(20);
-  });
-
-  it("publicar grava o snapshot e mudar quadro ou ajuste depois não muda o número", async () => {
-    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 12, reason: REASON });
-
-    const published = await publishPgrAction(PGR_IDS.pgrA);
-    expect(published.ok).toBe(true);
-
-    expect(await snapshotRows()).toEqual([{ computed: 3, informed: 12, effective: 12 }]);
-
-    await changeStaffing(9);
-    await clearGesExposedWorkersAction(PGR_IDS.gesA);
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(12);
-  });
-
-  it("congelar de novo não reescreve o número (idempotente)", async () => {
-    await markPublished();
-    await freeze();
-    await changeStaffing(9);
-
-    await freeze();
-
-    expect(await snapshotRows()).toEqual([{ computed: 3, informed: null, effective: 3 }]);
-  });
-
-  it("PGR emitido antes desta mudança, sem snapshot, usa o calculado ao vivo", async () => {
-    await markPublished();
-
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(3);
-    expect(await snapshotRows()).toHaveLength(0);
-  });
-
-  it("emitir, cancelar, mudar o quadro e reemitir grava o número novo", async () => {
-    await markPublished();
-    await freeze();
-    expect(await snapshotRows()).toEqual([{ computed: 3, informed: null, effective: 3 }]);
-
-    await markUnpublished();
-    await release();
-    expect(await snapshotRows()).toHaveLength(0);
-
-    await changeStaffing(8);
-    await markPublished();
-    await freeze();
-
-    expect(await snapshotRows()).toEqual([{ computed: 8, informed: null, effective: 8 }]);
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(8);
-  });
-
-  it("liberar não apaga o snapshot enquanto o PGR continua emitido", async () => {
-    await markPublished();
-    await freeze();
-
-    await release();
-
-    expect(await snapshotRows()).toHaveLength(1);
-  });
-
-  it("emitir, mudar e reaprovar (novo freeze) não muda o número", async () => {
-    await markPublished();
-    await freeze();
-    await changeStaffing(9);
-
-    await freeze();
-    await freeze();
-
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(3);
-  });
-
-  it("PGR cancelado volta a ler o ao vivo mesmo com snapshot remanescente", async () => {
-    await markPublished();
-    await freeze();
-    await markUnpublished();
-    await changeStaffing(8);
-
-    expect((await liveExposed()).get(PGR_IDS.gesA)).toBe(8);
-  });
-
-  it("o DOCX de PGR emitido regenera com o mesmo número depois do ajuste mudar", async () => {
-    await markPublished();
-    await freeze();
-    const first = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
-
-    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 50, reason: REASON });
-    const second = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
-
-    expect(first?.ges[PGR_IDS.gesA].exposedEffective).toBe(3);
-    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
-
-    await changeStaffing(9);
-    const third = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
-    expect(third?.ges[PGR_IDS.gesA].exposedEffective).toBe(3);
-  });
-
-  it("assinar o PGR (captura manual) grava o snapshot", async () => {
+  let requestSeq = 0;
+  const requestSignature = async () => {
+    requestSeq += 1;
     const { id } = await createRequest("org_a", {
       targetType: "pgr",
       targetId: PGR_IDS.pgrA,
-      tokenHash: "hash-sintetico-expostos",
+      tokenHash: `hash-sintetico-expostos-${requestSeq}`,
       payload: {},
       expiresAt: new Date(Date.now() + 3_600_000),
     });
+    return id;
+  };
+  const sign = async () => {
+    const signed = await signManually("org_a", {
+      requestId: await requestSignature(),
+      signerName: "Assinante Fictício",
+    });
+    expect(signed).toBe(true);
+  };
+
+  const sourceHash = async () => {
+    const snapshot = await getPgrGenerationSnapshot("org_a", PGR_IDS.pgrA);
+    expect(snapshot).not.toBeNull();
+    return snapshot ? pgrSnapshotHash(snapshot) : "";
+  };
+
+  it("PGR editável não grava snapshot e segue o efetivo ao vivo", async () => {
+    await requestSignature();
+    expect(await snapshotRows()).toHaveLength(0);
+    expect(await liveExposed()).toBe(3);
+
+    await changeStaffing(8);
+    expect(await liveExposed()).toBe(8);
+
+    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 20, reason: REASON });
+    expect(await liveExposed()).toBe(20);
+  });
+
+  it("assinar grava o número e mudar quadro ou ajuste depois não muda", async () => {
+    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 12, reason: REASON });
+
+    await sign();
+
+    expect(await snapshotRows()).toEqual([{ computed: 3, informed: 12, effective: 12 }]);
+    await changeStaffing(9);
+    await clearGesExposedWorkersAction(PGR_IDS.gesA);
+    expect(await liveExposed()).toBe(12);
+  });
+
+  it("publicar depois de assinar mantém o número gravado na assinatura", async () => {
+    await sign();
+    await changeStaffing(9);
+
+    const published = await publishPgrAction(PGR_IDS.pgrA);
+
+    expect(published.ok).toBe(true);
+    expect(await snapshotRows()).toEqual([{ computed: 3, informed: null, effective: 3 }]);
+    expect(await liveExposed()).toBe(3);
+  });
+
+  it("nova solicitação de assinatura libera o número e a nova assinatura grava o quadro novo", async () => {
+    await sign();
+    await requestSignature();
     expect(await snapshotRows()).toHaveLength(0);
 
-    const signed = await signManually("org_a", { requestId: id, signerName: "Fulano Fictício" });
+    await changeStaffing(8);
+    expect(await liveExposed()).toBe(8);
+    await sign();
 
-    expect(signed).toBe(true);
-    expect(await snapshotRows()).toEqual([{ computed: 3, informed: null, effective: 3 }]);
+    expect(await snapshotRows()).toEqual([{ computed: 8, informed: null, effective: 8 }]);
+  });
+
+  it("PGR emitido antes desta mudança, sem snapshot, usa o calculado ao vivo", async () => {
+    await admin`update public.pgr set published_at = now() where id = ${PGR_IDS.pgrA}`;
+    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 40, reason: REASON });
+
+    expect(await liveExposed()).toBe(3);
+    expect(await snapshotRows()).toHaveLength(0);
+  });
+
+  it("sem ajuste o DOCX e o hash de aprovação ficam como antes, inclusive depois de assinar", async () => {
+    const before = await sourceHash();
+    const extras = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
+    expect(extras?.ges[PGR_IDS.gesA]).not.toHaveProperty("exposed");
+
+    await sign();
+
+    expect(await sourceHash()).toBe(before);
+  });
+
+  it("com ajuste, assinar não muda o hash de aprovação que o revisor viu", async () => {
+    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 12, reason: REASON });
+    const before = await sourceHash();
+
+    await sign();
+
+    expect(await sourceHash()).toBe(before);
+  });
+
+  it("o DOCX de PGR emitido mantém o número gravado depois do ajuste e do quadro mudarem", async () => {
+    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 12, reason: REASON });
+    await sign();
+    const first = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
+
+    await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 50, reason: REASON });
+    await changeStaffing(9);
+    const second = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
+
+    expect(first?.ges[PGR_IDS.gesA].exposed).toEqual({ computed: 3, effective: 12 });
+    expect(second?.ges[PGR_IDS.gesA].exposed).toEqual({ computed: 3, effective: 12 });
   });
 
   it("DOCX de PGR editável usa o efetivo ao vivo", async () => {
@@ -207,7 +188,7 @@ const REASON = "Turnos alternados e terceiros";
 
     const extras = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
 
-    expect(extras?.ges[PGR_IDS.gesA].exposedEffective).toBe(50);
+    expect(extras?.ges[PGR_IDS.gesA].exposed).toEqual({ computed: 3, effective: 50 });
   });
 
   describe("isolamento da tabela", () => {
@@ -225,7 +206,8 @@ const REASON = "Turnos alternados e terceiros";
       const seenByA = await withOrgTx(
         runtime,
         "org_a",
-        (tx) => tx<{ org_id: string }[]>`select org_id from public.pgr_ges_exposed_snapshots`,
+        (tx) =>
+          tx<{ org_id: string }[]>`select org_id from public.pgr_ges_exposed_snapshots`,
       );
       const withoutTenant = await runtime<
         { org_id: string }[]

@@ -19,7 +19,7 @@ import { workUnits } from "../schema/work-units";
 import { listApprovalEventsByPgrsTx } from "./pgr-document-approvals";
 import { getLatestRequestsByTargetsTx } from "./signature-requests";
 
-const PGR_TARGET_TYPE = "pgr";
+export const PGR_TARGET_TYPE = "pgr";
 
 export type GesPgrs = { issued: PgrRef[]; drafts: PgrRef[] };
 

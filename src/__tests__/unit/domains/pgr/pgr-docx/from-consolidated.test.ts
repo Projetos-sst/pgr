@@ -724,41 +724,55 @@ describe("várias medidas no mesmo nível NR-01", () => {
   });
 
   describe("ajuste informado do número de expostos", () => {
-    const withExposed = (exposedEffective: number | null) => ({
-      ...extras,
-      ges: { g1: { ...extras.ges.g1, exposedEffective } },
-    });
-    const build = (exposedEffective: number | null) =>
-      buildPgrDocxContent(data, withExposed(exposedEffective), {
-        emittedAt: "02/10/2026 09:30",
-      });
+    const build = (exposed?: { computed: number; effective: number }) =>
+      buildPgrDocxContent(
+        data,
+        { ...extras, ges: { g1: { ...extras.ges.g1, ...(exposed ? { exposed } : {}) } } },
+        { emittedAt: "02/10/2026 09:30" },
+      );
+    const rows = (content: ReturnType<typeof build>) =>
+      content.jobRoles.map((role) => [role.name, role.employeeCount]);
 
-    it("sem ajuste a saída é idêntica à de sempre", () => {
-      expect(build(null)).toEqual(content);
-    });
-
-    it("efetivo igual à soma das funções não acrescenta linha", () => {
-      expect(build(10)).toEqual(content);
+    it("sem número próprio a saída é idêntica à de sempre", () => {
+      expect(build()).toEqual(content);
     });
 
-    it("efetivo maior: a linha de ajuste fecha o quadro com o total", () => {
-      const adjusted = build(15);
-      expect(adjusted.jobRoles.map((role) => [role.name, role.employeeCount])).toEqual([
+    it("informado maior: a linha de ajuste fecha o quadro com o total", () => {
+      const adjusted = build({ computed: 10, effective: 15 });
+      expect(rows(adjusted)).toEqual([
         ["PEDREIRO", "6"],
         ["SERVENTE", "4"],
         ["Ajuste informado nos GES", "5"],
       ]);
       expect(adjusted.jobRolesTotal).toBe("15");
-      expect(adjusted.cipa.employeeCount).toBe("15");
+      expect(adjusted.cipa?.employeeCount).toBe("15");
     });
 
-    it("efetivo menor gera diferença negativa", () => {
-      const adjusted = build(7);
+    it("informado menor: a linha de ajuste desconta do total", () => {
+      const adjusted = build({ computed: 10, effective: 7 });
       expect(adjusted.jobRoles.at(-1)).toMatchObject({
         name: "Ajuste informado nos GES",
         employeeCount: "-3",
       });
       expect(adjusted.jobRolesTotal).toBe("7");
+    });
+
+    it("PGR emitido sem ajuste: quadro que mudou depois não vira linha de ajuste e o total fica o gravado", () => {
+      const issued = build({ computed: 8, effective: 8 });
+      expect(rows(issued)).toEqual([
+        ["PEDREIRO", "6"],
+        ["SERVENTE", "4"],
+      ]);
+      expect(issued.jobRolesTotal).toBe("8");
+    });
+
+    it("PGR emitido com ajuste: a linha mostra só o ajuste gravado, não a mudança do quadro", () => {
+      const issued = build({ computed: 8, effective: 12 });
+      expect(issued.jobRoles.at(-1)).toMatchObject({
+        name: "Ajuste informado nos GES",
+        employeeCount: "4",
+      });
+      expect(issued.jobRolesTotal).toBe("12");
     });
   });
 

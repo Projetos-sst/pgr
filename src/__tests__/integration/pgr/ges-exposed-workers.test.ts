@@ -136,7 +136,7 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
         at: null,
       });
       const ges = await getGesAction(PGR_IDS.gesA);
-      expect(ges.ok && ges.data).toMatchObject({ effective: 3, adjusted: false });
+      expect(ges.ok && ges.data.exposed).toMatchObject({ effective: 3, adjusted: false });
     });
 
     it("GES de outro escritório e inexistente dão NOT_FOUND", async () => {
@@ -179,7 +179,6 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
         message: GES_ALREADY_VERSIONED_MESSAGE,
       });
     });
-
   });
 
   describe("REST /api/v1/ges/[id]/exposed-workers", () => {
@@ -260,13 +259,13 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
   describe("consumidores do efetivo", () => {
     it("listGes e GET /ges/[id] devolvem o efetivo; sem ajuste, o calculado", async () => {
       const plain = await listGes("org_a", {});
-      expect(plain.rows.find((r) => r.id === PGR_IDS.gesA)?.exposed).toBe(3);
+      expect(plain.rows.find((r) => r.id === PGR_IDS.gesA)?.exposedWorkers).toBe(3);
       expect(plain.totalWorkers).toBe(3);
 
       await setGesExposedWorkersAction(PGR_IDS.gesA, { informed: 12, reason: REASON });
 
       const list = await listGes("org_a", {});
-      expect(list.rows.find((r) => r.id === PGR_IDS.gesA)?.exposed).toBe(12);
+      expect(list.rows.find((r) => r.id === PGR_IDS.gesA)?.exposedWorkers).toBe(12);
       expect(list.totalWorkers).toBe(12);
 
       const res = await REST_GET_GES(
@@ -302,7 +301,12 @@ const ctx = (id: string) => ({ params: Promise.resolve({ id }) });
 
       expect(copied.ok).toBe(true);
       const id = copied.ok ? copied.data.id : "";
-      expect(await gesRow(id)).toEqual({ informed: null, reason: null, by: null, at: null });
+      expect(await gesRow(id)).toEqual({
+        informed: null,
+        reason: null,
+        by: null,
+        at: null,
+      });
     });
 
     it("createGesVersion leva o ajuste como está", async () => {

@@ -137,7 +137,7 @@ export async function listGes(
 
     const [{ totalWorkers }] = await tx
       .select({
-        totalWorkers: sql<number>`coalesce(sum(coalesce(${ges.exposedWorkersInformed}, (select coalesce(sum(r.worker_count), 0) from public.ges_job_roles r where r.ges_id = ${ges.id} and r.org_id = ${orgId}))), 0)::int`,
+        totalWorkers: sql<number>`coalesce(sum(coalesce(${ges.exposedWorkersInformed}, (select coalesce(sum(r.worker_count), 0) from public.ges_job_roles r where r.ges_id = "ges"."id" and r.org_id = ${orgId}))), 0)::int`,
       })
       .from(ges)
       .where(and(where, sql`not ${gesHasSuccessor}`));
@@ -345,13 +345,6 @@ async function exposedWorkersDtoTx(
   });
 }
 
-export async function countExposedWorkersByGes(
-  orgId: string,
-  gesId: string,
-): Promise<GesExposedWorkersDto> {
-  return withOrg(orgId, (tx) => exposedWorkersDtoTx(tx, orgId, gesId));
-}
-
 export async function getGesExposedWorkers(
   orgId: string,
   gesId: string,
@@ -411,11 +404,17 @@ async function loadGesForAdjustmentTx(tx: TenantTransaction, orgId: string, id: 
   return row;
 }
 
-export async function setGesExposedWorkers(
+type ExposedAdjustmentColumns = {
+  exposedWorkersInformed: number | null;
+  exposedWorkersReason: string | null;
+  exposedWorkersInformedBy: string | null;
+  exposedWorkersInformedAt: SQL | null;
+};
+
+function writeExposedAdjustment(
   orgId: string,
   id: string,
-  input: GesExposedWorkersValues,
-  userId: string,
+  values: ExposedAdjustmentColumns,
 ): Promise<GesExposedWorkersDto> {
   return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
     withOrg(orgId, async (tx) => {
@@ -423,36 +422,35 @@ export async function setGesExposedWorkers(
       if (found.hasSuccessor) throw new ValidationError(GES_ALREADY_VERSIONED_MESSAGE);
       await tx
         .update(ges)
-        .set({
-          exposedWorkersInformed: input.informed,
-          exposedWorkersReason: input.reason,
-          exposedWorkersInformedBy: userId,
-          exposedWorkersInformedAt: sql`now()`,
-        })
+        .set(values)
         .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
       return exposedWorkersDtoTx(tx, orgId, id);
     }),
   );
 }
 
-export async function clearGesExposedWorkers(
+export function setGesExposedWorkers(
+  orgId: string,
+  id: string,
+  input: GesExposedWorkersValues,
+  userId: string,
+): Promise<GesExposedWorkersDto> {
+  return writeExposedAdjustment(orgId, id, {
+    exposedWorkersInformed: input.informed,
+    exposedWorkersReason: input.reason,
+    exposedWorkersInformedBy: userId,
+    exposedWorkersInformedAt: sql`now()`,
+  });
+}
+
+export function clearGesExposedWorkers(
   orgId: string,
   id: string,
 ): Promise<GesExposedWorkersDto> {
-  return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
-    withOrg(orgId, async (tx) => {
-      const found = await loadGesForAdjustmentTx(tx, orgId, id);
-      if (found.hasSuccessor) throw new ValidationError(GES_ALREADY_VERSIONED_MESSAGE);
-      await tx
-        .update(ges)
-        .set({
-          exposedWorkersInformed: null,
-          exposedWorkersReason: null,
-          exposedWorkersInformedBy: null,
-          exposedWorkersInformedAt: null,
-        })
-        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
-      return exposedWorkersDtoTx(tx, orgId, id);
-    }),
-  );
+  return writeExposedAdjustment(orgId, id, {
+    exposedWorkersInformed: null,
+    exposedWorkersReason: null,
+    exposedWorkersInformedBy: null,
+    exposedWorkersInformedAt: null,
+  });
 }

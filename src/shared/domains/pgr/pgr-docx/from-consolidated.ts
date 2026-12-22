@@ -55,7 +55,7 @@ export type PgrDocxGesExtras = {
   lighting: string | null;
   ventilation: string | null;
   otherCharacteristics: string | null;
-  exposedEffective?: number | null;
+  exposed?: { computed: number; effective: number };
   jobRoles: {
     id: string;
     title: string;
@@ -400,13 +400,19 @@ function aggregateJobRoles(extras: PgrDocxExtras, gesIds: string[]) {
 
 const EXPOSED_ADJUSTMENT_LABEL = "Ajuste informado nos GES";
 
-function exposedAdjustment(extras: PgrDocxExtras, gesIds: string[]): number {
-  return gesIds.reduce((sum, gesId) => {
-    const entry = extras.ges[gesId];
-    if (entry?.exposedEffective == null) return sum;
-    const calculated = entry.jobRoles.reduce((acc, role) => acc + role.workerCount, 0);
-    return sum + entry.exposedEffective - calculated;
-  }, 0);
+function exposedTotals(extras: PgrDocxExtras, gesIds: string[]) {
+  return gesIds.reduce(
+    (acc, gesId) => {
+      const entry = extras.ges[gesId];
+      if (!entry?.exposed) return acc;
+      const rolesTotal = entry.jobRoles.reduce((sum, role) => sum + role.workerCount, 0);
+      return {
+        shift: acc.shift + entry.exposed.effective - rolesTotal,
+        adjustment: acc.adjustment + entry.exposed.effective - entry.exposed.computed,
+      };
+    },
+    { shift: 0, adjustment: 0 },
+  );
 }
 
 function buildTrainingMatrix(
@@ -455,11 +461,11 @@ export function buildPgrDocxContent(
     data.ges.map((ges) => ges.id),
   );
   const rolesTotal = jobRoles.reduce((sum, role) => sum + role.count, 0);
-  const adjustment = exposedAdjustment(
+  const { shift, adjustment } = exposedTotals(
     extras,
     data.ges.map((ges) => ges.id),
   );
-  const total = rolesTotal + adjustment;
+  const total = rolesTotal + shift;
   const adjustmentRows =
     adjustment === 0
       ? []

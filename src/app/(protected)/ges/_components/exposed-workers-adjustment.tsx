@@ -26,11 +26,11 @@ const WHEN_FORMAT = new Intl.DateTimeFormat("pt-BR", {
 export function ExposedWorkersAdjustment({
   gesId,
   adjustment,
-  readOnly = false,
+  viewerId,
 }: {
   gesId: string;
   adjustment: GesExposedWorkersDto;
-  readOnly?: boolean;
+  viewerId: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -100,7 +100,9 @@ export function ExposedWorkersAdjustment({
             {adjustment.reason}
           </p>
           <p className="text-text-subtle text-xs">
-            Por {adjustment.informedBy}
+            {adjustment.informedBy === viewerId
+              ? "Por você"
+              : "Por outra pessoa da equipe"}
             {adjustment.informedAt
               ? ` em ${WHEN_FORMAT.format(new Date(adjustment.informedAt))}`
               : ""}
@@ -108,23 +110,21 @@ export function ExposedWorkersAdjustment({
         </div>
       ) : null}
       <FormError message={open ? null : error} />
-      {readOnly ? null : (
-        <div className="flex flex-wrap gap-2">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          label="Ajustar número"
+          variant="secondary"
+          onClick={() => setOpen(true)}
+        />
+        {adjustment.adjusted ? (
           <Button
-            label="Ajustar número"
+            label="Voltar ao calculado"
             variant="secondary"
-            onClick={() => setOpen(true)}
+            onClick={clear}
+            disabled={pending}
           />
-          {adjustment.adjusted ? (
-            <Button
-              label="Voltar ao calculado"
-              variant="secondary"
-              onClick={clear}
-              disabled={pending}
-            />
-          ) : null}
-        </div>
-      )}
+        ) : null}
+      </div>
       <ConfirmModal
         open={open}
         title="Ajustar número de expostos"

@@ -47,7 +47,9 @@ beforeEach(() => {
 
 describe("ExposedWorkersAdjustment", () => {
   it("sem ajuste mostra o calculado, sem selo e sem voltar ao calculado", () => {
-    render(<ExposedWorkersAdjustment gesId={GES_ID} adjustment={PLAIN} />);
+    render(
+      <ExposedWorkersAdjustment gesId={GES_ID} adjustment={PLAIN} viewerId="user_fake" />,
+    );
 
     expect(screen.queryByText("Ajustado")).toBeNull();
     expect(screen.queryByRole("button", { name: "Voltar ao calculado" })).toBeNull();
@@ -55,20 +57,44 @@ describe("ExposedWorkersAdjustment", () => {
   });
 
   it("com ajuste mostra selo, justificativa e quem", () => {
-    render(<ExposedWorkersAdjustment gesId={GES_ID} adjustment={ADJUSTED} />);
+    render(
+      <ExposedWorkersAdjustment
+        gesId={GES_ID}
+        adjustment={ADJUSTED}
+        viewerId="user_fake"
+      />,
+    );
 
     expect(screen.getByText("Ajustado")).toBeInTheDocument();
     expect(screen.getByText(/Turnos alternados e terceiros/)).toBeInTheDocument();
-    expect(screen.getByText(/Por user_fake/)).toBeInTheDocument();
+    expect(screen.getByText(/Por você/)).toBeInTheDocument();
+    expect(screen.queryByText(/user_fake/)).toBeNull();
     expect(
       screen.getByRole("button", { name: "Voltar ao calculado" }),
     ).toBeInTheDocument();
   });
 
+  it("ajuste de outra pessoa não mostra o identificador interno de quem ajustou", () => {
+    render(
+      <ExposedWorkersAdjustment
+        gesId={GES_ID}
+        adjustment={ADJUSTED}
+        viewerId="user_outro"
+      />,
+    );
+
+    expect(screen.getByText(/Por outra pessoa da equipe/)).toBeInTheDocument();
+    expect(screen.queryByText(/user_fake/)).toBeNull();
+  });
+
   it("o diálogo envia valor e justificativa à ação", async () => {
     const user = userEvent.setup();
-    jest.mocked(setGesExposedWorkersAction).mockResolvedValue({ ok: true, data: ADJUSTED });
-    render(<ExposedWorkersAdjustment gesId={GES_ID} adjustment={PLAIN} />);
+    jest
+      .mocked(setGesExposedWorkersAction)
+      .mockResolvedValue({ ok: true, data: ADJUSTED });
+    render(
+      <ExposedWorkersAdjustment gesId={GES_ID} adjustment={PLAIN} viewerId="user_fake" />,
+    );
 
     await user.click(screen.getByRole("button", { name: "Ajustar número" }));
     const dialog = screen.getByRole("dialog");
@@ -92,9 +118,14 @@ describe("ExposedWorkersAdjustment", () => {
     const user = userEvent.setup();
     jest.mocked(setGesExposedWorkersAction).mockResolvedValue({
       ok: false,
-      error: { code: "VALIDATION", message: "Justificativa deve ter ao menos 10 caracteres" },
+      error: {
+        code: "VALIDATION",
+        message: "Justificativa deve ter ao menos 10 caracteres",
+      },
     });
-    render(<ExposedWorkersAdjustment gesId={GES_ID} adjustment={PLAIN} />);
+    render(
+      <ExposedWorkersAdjustment gesId={GES_ID} adjustment={PLAIN} viewerId="user_fake" />,
+    );
 
     await user.click(screen.getByRole("button", { name: "Ajustar número" }));
     await user.click(screen.getByRole("button", { name: "Salvar ajuste" }));
@@ -105,8 +136,16 @@ describe("ExposedWorkersAdjustment", () => {
 
   it("voltar ao calculado chama a ação e atualiza a tela", async () => {
     const user = userEvent.setup();
-    jest.mocked(clearGesExposedWorkersAction).mockResolvedValue({ ok: true, data: PLAIN });
-    render(<ExposedWorkersAdjustment gesId={GES_ID} adjustment={ADJUSTED} />);
+    jest
+      .mocked(clearGesExposedWorkersAction)
+      .mockResolvedValue({ ok: true, data: PLAIN });
+    render(
+      <ExposedWorkersAdjustment
+        gesId={GES_ID}
+        adjustment={ADJUSTED}
+        viewerId="user_fake"
+      />,
+    );
 
     await user.click(screen.getByRole("button", { name: "Voltar ao calculado" }));
 
