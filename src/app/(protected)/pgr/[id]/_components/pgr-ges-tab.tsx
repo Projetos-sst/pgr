@@ -34,7 +34,7 @@ const PSYCHOSOCIAL_LINK_LABELS = {
   identified: "Ver riscos psicossociais",
 } as const;
 
-function PsychosocialStatusLink({
+export function PsychosocialStatusLink({
   group,
   href,
   readOnly,

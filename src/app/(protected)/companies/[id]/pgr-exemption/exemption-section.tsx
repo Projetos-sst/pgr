@@ -4,6 +4,7 @@ import {
   COMPANY_SIZE_LABELS,
   brDate,
   type ExemptionCondition,
+  type ExemptionConditionKey,
 } from "@/shared/domains/exemption/exemption-common";
 import type { PgrExemptionScreen } from "@/shared/server/pgr/pgr-exemption-core";
 import type { ActionResult } from "@/shared/server/result";
@@ -11,7 +12,10 @@ import type { ActionResult } from "@/shared/server/result";
 import { StatusBadge } from "../../../_ui/status-badge";
 import { DeclarePgrExemptionForm, RevokePgrExemptionForm } from "./exemption-forms";
 
-const DECLARED_KEYS: ReadonlySet<string> = new Set(["size", "digital_declaration"]);
+const DECLARED_KEYS: ReadonlySet<ExemptionConditionKey> = new Set([
+  "size",
+  "digital_declaration",
+]);
 
 function conditionBadge(c: ExemptionCondition) {
   if (c.met) return <StatusBadge tone="green" label="Atendida" />;

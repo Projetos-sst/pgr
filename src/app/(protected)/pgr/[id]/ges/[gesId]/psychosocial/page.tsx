@@ -47,7 +47,7 @@ export default async function PsychosocialEvaluationPage({
       </div>
     );
   }
-  const { gesName, risks, record, campaigns, locked, recordedByName } = screen.data;
+  const { gesName, risks, record, campaigns, locked } = screen.data;
   const hasRisks = risks.length > 0;
   const asking = !hasRisks && !locked && !record;
   const newRiskHref = withReturnTo(`/ges/${gesId}/edit#riscos`, here);
@@ -135,7 +135,7 @@ export default async function PsychosocialEvaluationPage({
       </section>
       {locked ? (
         record ? (
-          <PsychosocialRecordSummary record={record} recordedByName={recordedByName} />
+          <PsychosocialRecordSummary record={record} />
         ) : (
           <p role="status" className="text-text-muted text-sm">
             Nenhuma avaliação registrada antes da assinatura.
@@ -144,7 +144,7 @@ export default async function PsychosocialEvaluationPage({
       ) : null}
       {!locked && hasRisks && record ? (
         <div className="flex flex-col gap-3">
-          <PsychosocialRecordSummary record={record} recordedByName={recordedByName} />
+          <PsychosocialRecordSummary record={record} />
           <p className="text-text-muted max-w-prose text-sm">
             Este registro contradiz os riscos do inventário. Exclua o registro para manter
             o PGR coerente.
@@ -161,7 +161,6 @@ export default async function PsychosocialEvaluationPage({
           gesId={gesId}
           returnTo={returnTo}
           record={record}
-          recordedByName={recordedByName}
           campaigns={campaigns}
           newCampaignHref="/psychosocial/campaigns/new"
         />

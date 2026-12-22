@@ -7,10 +7,6 @@ import * as core from "@/shared/server/pgr/pgr-exemption-core";
 
 const path = (companyId: string) => `/companies/${companyId}`;
 
-export async function getPgrExemptionAction(companyId: string) {
-  return officeAction("pgr.exemption.get", (ctx) => core.getPgrExemption(ctx, companyId));
-}
-
 export async function getPgrExemptionScreenAction(companyId: string) {
   return officeAction("pgr.exemption.screen", (ctx) =>
     core.getPgrExemptionScreen(ctx, companyId),

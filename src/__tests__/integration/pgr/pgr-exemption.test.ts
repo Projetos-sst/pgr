@@ -5,6 +5,10 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/shared/server/platform/member-names", () => ({
+  REMOVED_MEMBER_LABEL: "usuário removido da equipe",
+  memberNamesById: jest.fn(async () => new Map([["owner", "Pessoa Fictícia"]])),
+}));
 jest.mock("@/shared/auth/require-office-staff", () => ({
   OFFICE_STAFF_ROLES: new Set(["owner", "collaborator"]),
   requireOfficeStaff: jest.fn(),
@@ -16,7 +20,7 @@ import { POST as REVOKE } from "@/app/api/v1/companies/[id]/pgr-exemption/revoca
 import { GET as HISTORY } from "@/app/api/v1/companies/[id]/pgr-exemption/history/route";
 import {
   declarePgrExemptionAction,
-  getPgrExemptionAction,
+  getPgrExemptionScreenAction,
   listPgrExemptionHistoryAction,
   revokePgrExemptionAction,
 } from "@/shared/server/actions/pgr/pgr-exemption";
@@ -223,9 +227,12 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       ok: true,
       data: { kind: "declared", declaredBy: "owner" },
     });
-    expect(await getPgrExemptionAction(I.companyA)).toMatchObject({
+    expect(await getPgrExemptionScreenAction(I.companyA)).toMatchObject({
       ok: true,
-      data: { status: "in_force" },
+      data: {
+        status: "in_force",
+        history: [{ declaredBy: "owner", declaredByName: "Pessoa Fictícia" }],
+      },
     });
     expect(
       await revokePgrExemptionAction(I.companyA, {

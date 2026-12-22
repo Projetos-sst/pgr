@@ -11,6 +11,7 @@ import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import {
   psychosocialEvaluationInputSchema,
   type PsychosocialEvaluationRecord,
+  type PsychosocialEvaluationScreenRecord,
 } from "@/shared/domains/pgr/psychosocial-evaluation";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 
@@ -44,16 +45,23 @@ export async function getPgrPsychosocialScreen(
     pgr,
     gesUuid.parse(gesId),
   );
-  const [locked, recordedByName] = await Promise.all([
+  const [locked, record] = await Promise.all([
     isPgrLocked(ctx.tenantId, pgr),
-    screen.record ? memberName(ctx.tenantId, screen.record.recordedBy) : null,
+    withRecordedByName(ctx.tenantId, screen.record),
   ]);
-  return { ...screen, locked, recordedByName };
+  return { ...screen, record, locked };
 }
 
-async function memberName(orgId: string, userId: string): Promise<string> {
+async function withRecordedByName(
+  orgId: string,
+  record: PsychosocialEvaluationRecord | null,
+): Promise<PsychosocialEvaluationScreenRecord | null> {
+  if (!record) return null;
   const names = await memberNamesById(orgId);
-  return names.get(userId) ?? REMOVED_MEMBER_LABEL;
+  return {
+    ...record,
+    recordedByName: names.get(record.recordedBy) ?? REMOVED_MEMBER_LABEL,
+  };
 }
 
 export async function savePgrPsychosocialEvaluation(

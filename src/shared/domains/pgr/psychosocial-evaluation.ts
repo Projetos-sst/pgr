@@ -127,6 +127,10 @@ export function isPsychosocialEvaluationComplete(
   return true;
 }
 
+export type PsychosocialEvaluationScreenRecord = PsychosocialEvaluationRecord & {
+  recordedByName: string;
+};
+
 export function psychosocialEvaluationStatus(
   ges: { risks: readonly { agentType: string }[] },
   record: PsychosocialEvaluationCompleteness | null,

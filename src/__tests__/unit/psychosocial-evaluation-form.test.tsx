@@ -34,14 +34,15 @@ import {
   PsychosocialEvaluationForm,
   PsychosocialRecordSummary,
 } from "@/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial/psychosocial-evaluation-form";
-import type { PsychosocialEvaluationRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
+import type { PsychosocialEvaluationScreenRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
 
 const PGR = "11111111-1111-4111-8111-111111111111";
 const GES = "11111111-1111-4111-8111-1111111111a2";
 const CAMPAIGN = "11111111-1111-4111-8111-1111111111e9";
 const RETURN_TO = "/pgr/abc?tab=documents";
 
-const record: PsychosocialEvaluationRecord = {
+const record: PsychosocialEvaluationScreenRecord = {
+  recordedByName: "Pessoa Fictícia",
   outcome: "not_identified",
   justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
   listeningMethod: "meeting",
@@ -56,7 +57,7 @@ const record: PsychosocialEvaluationRecord = {
 
 function renderForm(
   overrides: Partial<{
-    record: PsychosocialEvaluationRecord | null;
+    record: PsychosocialEvaluationScreenRecord | null;
     campaigns: { id: string; name: string }[];
   }> = {},
 ) {
@@ -66,7 +67,6 @@ function renderForm(
       gesId={GES}
       returnTo={RETURN_TO}
       record={overrides.record ?? null}
-      recordedByName={overrides.record ? "Pessoa Fictícia" : null}
       campaigns={overrides.campaigns ?? [{ id: CAMPAIGN, name: "Clima 2026" }]}
       newCampaignHref="/psychosocial/campaigns/new"
     />,
@@ -202,9 +202,7 @@ describe("formulário da avaliação psicossocial", () => {
   });
 
   it("resumo do registro mostra a justificativa, sem formulário e sem remover", () => {
-    render(
-      <PsychosocialRecordSummary record={record} recordedByName="Pessoa Fictícia" />,
-    );
+    render(<PsychosocialRecordSummary record={record} />);
     expect(screen.getByText(record.justification)).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();

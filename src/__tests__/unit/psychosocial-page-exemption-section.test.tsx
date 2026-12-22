@@ -22,14 +22,15 @@ jest.mock("@/shared/server/actions/pgr/pgr-exemption", () => ({
 import { PgrExemptionSection } from "@/app/(protected)/companies/[id]/pgr-exemption/exemption-section";
 import PsychosocialEvaluationPage from "@/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial/page";
 import type { ExemptionCondition } from "@/shared/domains/exemption/exemption-common";
-import type { PsychosocialEvaluationRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
+import type { PsychosocialEvaluationScreenRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
 import type { PgrExemptionScreen } from "@/shared/server/pgr/pgr-exemption-core";
 
 const PGR = "11111111-1111-4111-8111-111111111111";
 const GES = "11111111-1111-4111-8111-1111111111a2";
 const COMPANY = "11111111-1111-4111-8111-1111111111c1";
 
-const record: PsychosocialEvaluationRecord = {
+const record: PsychosocialEvaluationScreenRecord = {
+  recordedByName: "Pessoa Fictícia",
   outcome: "not_identified",
   justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
   listeningMethod: "meeting",
@@ -44,7 +45,7 @@ const record: PsychosocialEvaluationRecord = {
 
 type ScreenData = {
   risks: { id: string; description: string }[];
-  record: PsychosocialEvaluationRecord | null;
+  record: PsychosocialEvaluationScreenRecord | null;
   locked: boolean;
 };
 
@@ -56,7 +57,6 @@ async function renderPage(data: ScreenData) {
       gesName: "GES Fictício",
       status: "missing",
       campaigns: [],
-      recordedByName: data.record ? "Pessoa Fictícia" : null,
       ...data,
     },
   });

@@ -10,7 +10,7 @@ import {
   PSYCHOSOCIAL_LISTENING_METHODS,
   PSYCHOSOCIAL_LISTENING_METHOD_LABELS,
   psychosocialListeningDetail,
-  type PsychosocialEvaluationRecord,
+  type PsychosocialEvaluationScreenRecord,
 } from "@/shared/domains/pgr/psychosocial-evaluation";
 import {
   removePsychosocialEvaluationAction,
@@ -47,11 +47,8 @@ const METHOD_OPTIONS = PSYCHOSOCIAL_LISTENING_METHODS.map((value) => ({
   label: PSYCHOSOCIAL_LISTENING_METHOD_LABELS[value],
 }));
 
-function recordedLine(
-  record: PsychosocialEvaluationRecord,
-  recordedByName: string | null,
-) {
-  return `Registrado por ${recordedByName ?? "usuário removido da equipe"} em ${brDate(record.recordedAt.slice(0, 10))}.`;
+function recordedLine(record: PsychosocialEvaluationScreenRecord) {
+  return `Registrado por ${record.recordedByName} em ${brDate(record.recordedAt.slice(0, 10))}.`;
 }
 
 export function RemovePsychosocialRecordButton({
@@ -81,17 +78,15 @@ export function RemovePsychosocialRecordButton({
 
 export function PsychosocialRecordSummary({
   record,
-  recordedByName,
 }: {
-  record: PsychosocialEvaluationRecord;
-  recordedByName: string | null;
+  record: PsychosocialEvaluationScreenRecord;
 }) {
   return (
     <section className="glass-card flex flex-col gap-2 rounded-[20px] p-5 sm:p-6">
       <h2 className="text-text text-base font-extrabold tracking-tight">
         Fatores psicossociais não identificados
       </h2>
-      <p className="text-text-muted text-sm">{recordedLine(record, recordedByName)}</p>
+      <p className="text-text-muted text-sm">{recordedLine(record)}</p>
       <p className="text-text max-w-prose text-sm">{record.justification}</p>
       <p className="text-text-muted text-xs">
         Escuta: {psychosocialListeningDetail(record)}. Confirmado por {record.confirmedBy}{" "}
@@ -106,15 +101,13 @@ export function PsychosocialEvaluationForm({
   gesId,
   returnTo,
   record,
-  recordedByName,
   campaigns,
   newCampaignHref,
 }: {
   pgrId: string;
   gesId: string;
   returnTo: string;
-  record: PsychosocialEvaluationRecord | null;
-  recordedByName: string | null;
+  record: PsychosocialEvaluationScreenRecord | null;
   campaigns: { id: string; name: string }[];
   newCampaignHref: string;
 }) {
@@ -156,7 +149,7 @@ export function PsychosocialEvaluationForm({
         title="Fatores psicossociais não identificados"
         description={
           record
-            ? recordedLine(record, recordedByName)
+            ? recordedLine(record)
             : "Use só depois de ouvir os trabalhadores deste GES e registre como a escuta foi feita."
         }
         columns={1}
