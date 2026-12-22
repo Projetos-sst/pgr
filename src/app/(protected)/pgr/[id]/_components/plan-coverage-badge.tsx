@@ -1,7 +1,7 @@
 import {
-  planCoverageLabel,
+  riskPlanStateLabel,
   type MeasureState,
-  type RiskPlanCoverage,
+  type RiskPlanState,
 } from "@/shared/domains/pgr/pgr-consolidated";
 
 export const STATE_CLASS: Record<MeasureState, string> = {
@@ -10,19 +10,21 @@ export const STATE_CLASS: Record<MeasureState, string> = {
   overdue: "bg-red-500/15 text-red-700",
 };
 
-export const COVERAGE_CLASS: Record<RiskPlanCoverage, string> = {
+export const COVERAGE_CLASS: Record<RiskPlanState, string> = {
   not_assessed: "bg-black/5 text-text-muted",
   no_measure: "bg-red-500/12 text-red-700",
   incomplete: "bg-amber-500/15 text-amber-800",
   covered: "bg-emerald-500/15 text-emerald-700",
+  monitoring_only: "bg-black/5 text-text-muted",
+  no_action_required: "bg-black/5 text-text-muted",
 };
 
-export function PlanCoverageBadge({ coverage }: { coverage: RiskPlanCoverage }) {
+export function PlanCoverageBadge({ state }: { state: RiskPlanState }) {
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[coverage]}`}
+      className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[state]}`}
     >
-      {planCoverageLabel(coverage)}
+      {riskPlanStateLabel(state)}
     </span>
   );
 }

@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import postgres from "postgres";
 import { drizzle } from "drizzle-orm/postgres-js";
 import { migrate } from "drizzle-orm/postgres-js/migrator";
-import { seedPgrBase } from "../_helpers/pgr-seed";
+import { PGR_IDS, seedPgrBase } from "../_helpers/pgr-seed";
 import { seedMedicine } from "../_helpers/medicine-seed";
 import { ACCESS_IDS, seedAccessScopeFixtures } from "../_helpers/access-scope-seed";
 
@@ -196,6 +196,11 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
             // NOB-110 (F6c1, 0120): inscrição da empresa (CNPJ ou CAEPF); legado fica `cnpj`, sem
             // CAEPF nem CPF do empregador (nada é presumido). Conferido à parte abaixo.
             companies: ["registration_type", "caepf", "employer_cpf"],
+            risk_assessments: [
+              "activity_in_progress",
+              "immediate_action",
+              "immediate_action_description",
+            ],
           };
           const read = async () => {
             const records: Record<string, unknown> = {};
@@ -219,6 +224,9 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           expect(await read()).toEqual(before);
           expect(
             await db`select count(*)::int as n from companies where registration_type <> 'cnpj' or caepf is not null or employer_cpf is not null`,
+          ).toEqual([{ n: 0 }]);
+          expect(
+            await db`select count(*)::int as n from risk_assessments where activity_in_progress is not null or immediate_action is not null or immediate_action_description is not null`,
           ).toEqual([{ n: 0 }]);
           expect(
             await db`select count(*)::int as n from medical_risk_sources where document_date is not null or prepared_by is not null or review_due_on is not null`,
@@ -547,6 +555,56 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         )
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
+      }
+    }, 120_000);
+
+    it("upgrades to the deadline-per-classification migration keeping the signed PCMSO digest", async () => {
+      const target = journal.entries.find((e) =>
+        e.tag.endsWith("_prazo_por_classificacao"),
+      );
+      expect(target).toBeDefined();
+      const upTo = target?.idx ?? 0;
+      const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-prazo-"));
+      try {
+        fs.mkdirSync(path.join(baseline, "meta"));
+        const entries = journal.entries.filter((e) => e.idx < upTo);
+        fs.writeFileSync(
+          path.join(baseline, "meta/_journal.json"),
+          JSON.stringify({ ...journal, entries }),
+        );
+        for (const entry of entries)
+          fs.copyFileSync(
+            path.join(folder, `${entry.tag}.sql`),
+            path.join(baseline, `${entry.tag}.sql`),
+          );
+        await isolated(async (db) => {
+          await migrate(drizzle(db), { migrationsFolder: baseline });
+          await seedPgrBase(db);
+          await db`insert into medical_risk_sources (org_id,company_id,kind,title,version,reference,fingerprint,registered_by,origin_pgr_id)
+            values ('org_a',${PGR_IDS.companyA},'internal','PGR fictício','1','Referência fictícia','fixture-prazo','fixture',${PGR_IDS.pgrA})`;
+          const digest = async () =>
+            (
+              await db<
+                { d: string }[]
+              >`select public.medical_risk_basis_digest('org_a', ${PGR_IDS.companyA}) as d`
+            )[0]?.d;
+          const before = await digest();
+          await migrate(drizzle(db), { migrationsFolder: folder });
+          expect(await digest()).toBe(before);
+          await db`update risk_assessments set activity_in_progress = true, immediate_action = 'activity_stopped'
+            where id = ${PGR_IDS.riskAssessmentA}`;
+          expect(await digest()).not.toBe(before);
+        });
+      } finally {
+        const resolved = path.resolve(baseline);
+        const insideTmp =
+          resolved.startsWith(path.resolve(os.tmpdir()) + path.sep) &&
+          path.basename(resolved).startsWith("pgr-prazo-");
+        expect(insideTmp).toBe(true);
+        fs.rmSync(insideTmp ? resolved : path.join(os.tmpdir(), "pgr-prazo-missing"), {
+          recursive: true,
+          force: true,
+        });
       }
     }, 120_000);
   },

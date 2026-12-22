@@ -172,16 +172,25 @@ describe("summarizePlanCoverage e rótulos", () => {
   it("conta por cobertura com zero-fill", () => {
     expect(
       summarizePlanCoverage([
-        { planCoverage: "covered" },
-        { planCoverage: "covered" },
-        { planCoverage: "incomplete" },
+        { planCoverage: "covered", result: "moderate" },
+        { planCoverage: "covered", result: "moderate" },
+        { planCoverage: "incomplete", result: "substantial" },
       ]),
-    ).toEqual({ not_assessed: 0, no_measure: 0, incomplete: 1, covered: 2 });
+    ).toEqual({
+      not_assessed: 0,
+      no_measure: 0,
+      incomplete: 1,
+      covered: 2,
+      monitoring_only: 0,
+      no_action_required: 0,
+    });
     expect(summarizePlanCoverage([])).toEqual({
       not_assessed: 0,
       no_measure: 0,
       incomplete: 0,
       covered: 0,
+      monitoring_only: 0,
+      no_action_required: 0,
     });
   });
 

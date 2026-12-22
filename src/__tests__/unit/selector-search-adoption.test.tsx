@@ -173,7 +173,11 @@ describe("G-14 / J1 — GES e unidade de obra no contexto da empresa", () => {
     expect(ges).toBeEnabled();
     await user.click(ges);
     await screen.findByRole("option", { name: "GES Alfa", hidden: true });
-    expect(searchGesOptionsAction).toHaveBeenLastCalledWith({ q: "", companyId: A.id });
+    expect(searchGesOptionsAction).toHaveBeenLastCalledWith({
+      q: "",
+      companyId: A.id,
+      purpose: "assignment",
+    });
 
     // Outra empresa: a escolha anterior não vale; a busca pede a empresa nova.
     await chooseCompany(/^Empresa/, B.id);
@@ -184,7 +188,11 @@ describe("G-14 / J1 — GES e unidade de obra no contexto da empresa", () => {
         selector: '[role="status"]',
       }),
     ).toBeInTheDocument();
-    expect(searchGesOptionsAction).toHaveBeenLastCalledWith({ q: "", companyId: B.id });
+    expect(searchGesOptionsAction).toHaveBeenLastCalledWith({
+      q: "",
+      companyId: B.id,
+      purpose: "assignment",
+    });
   });
 
   it("GES em edição: a unidade escolhida mostra o rótulo (resolvido por id no contexto)", async () => {

@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   riskAgentTypeLabel,
-  planCoverageLabel,
+  riskPlanState,
+  riskPlanStateLabel,
   summarizePlanCoverage,
-  RISK_PLAN_COVERAGES,
+  RISK_PLAN_STATES,
   type ConsolidatedGes,
   type ConsolidatedRisk,
   type PgrConsolidated,
@@ -146,7 +147,7 @@ function RiskRow({
         </RiskCell>
         <RiskCell label="Plano">
           <div>
-            <PlanCoverageBadge coverage={risk.planCoverage} />
+            <PlanCoverageBadge state={riskPlanState(risk.planCoverage, risk.result)} />
           </div>
         </RiskCell>
         <div className="col-span-2 flex justify-end @4xl:col-span-1">
@@ -354,13 +355,13 @@ export function PgrConsolidatedTab({
               aria-label="Cobertura do plano de ação"
             >
               <span className="text-text-subtle text-xs font-medium">Plano de ação:</span>
-              {RISK_PLAN_COVERAGES.map((coverage) => (
+              {RISK_PLAN_STATES.map((state) => (
                 <span
-                  key={coverage}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[coverage]}`}
+                  key={state}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[state]}`}
                 >
-                  {planCoverageLabel(coverage)}
-                  <span className="font-mono">{coverageSummary[coverage]}</span>
+                  {riskPlanStateLabel(state)}
+                  <span className="font-mono">{coverageSummary[state]}</span>
                 </span>
               ))}
             </div>

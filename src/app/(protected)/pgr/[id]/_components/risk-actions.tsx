@@ -3,6 +3,7 @@ import Link from "next/link";
 import {
   controlLevelLabel,
   isNr09EligibleAgent,
+  riskPlanState,
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
 } from "@/shared/domains/pgr/pgr-consolidated";
@@ -44,17 +45,18 @@ export function coverageFixLink(
   pgrId: string,
 ): { href: string; label: string } | null {
   const returnTo = inventoryReturnTo(pgrId, risk.id);
-  switch (risk.planCoverage) {
+  const newMeasureHref = withReturnTo(`/risks/${risk.id}/control-measures/new`, returnTo);
+  switch (riskPlanState(risk.planCoverage, risk.result)) {
     case "not_assessed":
       return {
         href: withReturnTo(`/risks/${risk.id}/assessments/new`, returnTo),
         label: "Avaliar risco",
       };
     case "no_measure":
-      return {
-        href: withReturnTo(`/risks/${risk.id}/control-measures/new`, returnTo),
-        label: "Cadastrar medida",
-      };
+      return { href: newMeasureHref, label: "Cadastrar medida" };
+    case "monitoring_only":
+    case "no_action_required":
+      return { href: newMeasureHref, label: "Cadastrar medida (opcional)" };
     case "incomplete":
       return {
         href: withReturnTo(`/risks/${risk.id}/control-measures`, returnTo),

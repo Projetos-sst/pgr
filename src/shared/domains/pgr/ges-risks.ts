@@ -9,6 +9,7 @@ export type GesRiskItem = {
   description: string;
   riskLevel: number | null;
   result: RiskClassification | null;
+  assessedAt?: string | null;
   coverage: RiskPlanCoverage;
 };
 

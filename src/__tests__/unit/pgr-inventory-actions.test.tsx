@@ -155,12 +155,26 @@ describe("inventário — ações do risco", () => {
   it.each(PENDING_CASES)(
     "pendência %s abre a barra com a correção como primeira ação",
     (coverage, label, path) => {
-      renderExpanded(riskWith({ planCoverage: coverage }), false);
+      renderExpanded(riskWith({ planCoverage: coverage, result: "moderate" }), false);
       const bar = screen.getByRole("group", { name: "Ações do risco" });
       const first = within(bar).getAllByRole("link")[0];
       expect(first).toHaveAccessibleName(label);
       expect(first).toHaveAttribute("href", `${path}?returnTo=${RETURN_TO}`);
       expect(screen.getAllByRole("link", { name: new RegExp(label) })).toHaveLength(1);
+    },
+  );
+
+  it.each(["tolerable", "trivial"] as const)(
+    "risco %s sem medida oferece cadastrar medida como opcional",
+    (result) => {
+      renderExpanded(riskWith({ planCoverage: "no_measure", result }), false);
+      const bar = screen.getByRole("group", { name: "Ações do risco" });
+      const first = within(bar).getAllByRole("link")[0];
+      expect(first).toHaveAccessibleName("Cadastrar medida (opcional)");
+      expect(first).toHaveAttribute(
+        "href",
+        `/risks/${RISK_ID}/control-measures/new?returnTo=${RETURN_TO}`,
+      );
     },
   );
 

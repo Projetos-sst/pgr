@@ -750,3 +750,31 @@ describe("data de revisão do risco tolerável no PDF", () => {
     );
   });
 });
+
+describe("estado do plano de risco tolerável ou trivial sem medida no PDF", () => {
+  const semMedida = (result: "tolerable" | "trivial" | "moderate"): PgrConsolidated => ({
+    ...data,
+    ges: [
+      {
+        id: "g1",
+        name: "ESTRUTURA",
+        risks: [{ ...noise, result, measures: [], planCoverage: "no_measure" }],
+      },
+    ],
+  });
+
+  it("PGR em elaboração mostra o estado neutro", () => {
+    const options = { generatedAt: "02/10/2026 09:30", neutralPlanStates: true };
+    expect(buildPgrHtml(semMedida("tolerable"), options)).toContain("Só acompanhamento");
+    expect(buildPgrHtml(semMedida("trivial"), options)).toContain("Sem ação exigida");
+    expect(buildPgrHtml(semMedida("moderate"), options)).toContain("Sem medida");
+  });
+
+  it("PGR aprovado, assinado ou publicado gera o mesmo texto de antes", () => {
+    const html = buildPgrHtml(semMedida("tolerable"), {
+      generatedAt: "02/10/2026 09:30",
+    });
+    expect(html).toContain("Sem medida");
+    expect(html).not.toContain("Só acompanhamento");
+  });
+});
