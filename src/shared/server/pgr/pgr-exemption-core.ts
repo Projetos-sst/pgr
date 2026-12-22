@@ -53,10 +53,11 @@ export async function getPgrExemptionScreen(
   ctx: TenantContext,
   companyId: string,
 ): Promise<PgrExemptionScreen> {
-  const [view, names] = await Promise.all([
-    getPgrExemption(ctx, companyId),
-    memberNamesById(ctx.tenantId),
-  ]);
+  const view = await getPgrExemption(ctx, companyId);
+  const names =
+    view.history.length > 0
+      ? await memberNamesById(ctx.tenantId)
+      : new Map<string, string>();
   const history = view.history.map((e) => ({
     ...e,
     declaredByName: names.get(e.declaredBy) ?? REMOVED_MEMBER_LABEL,

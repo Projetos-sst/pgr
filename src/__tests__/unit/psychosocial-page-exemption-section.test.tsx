@@ -2,9 +2,7 @@ import { render, screen } from "@testing-library/react";
 
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
-  notFound: () => {
-    throw new Error("NEXT_NOT_FOUND");
-  },
+  notFound: jest.fn(),
 }));
 jest.mock("@/shared/auth/page-guards", () => ({
   requireOfficeStaffPage: jest.fn(async () => undefined),

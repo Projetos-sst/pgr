@@ -321,7 +321,8 @@ const params = (id: string, gesId: string) => ({
   describe("Conferência e consolidada", () => {
     const issueCodes = async () => {
       const readiness = await getPgrReadinessAction(I.pgrA);
-      if (!readiness.ok) throw new Error("conferência indisponível");
+      expect(readiness.ok).toBe(true);
+      if (!readiness.ok) return;
       return readiness.data.issues.map((i) => i.code);
     };
 
@@ -359,13 +360,15 @@ const params = (id: string, gesId: string) => ({
 
     it("a consolidada só ganha a chave do GES quando existe registro", async () => {
       const before = await getPgrConsolidatedAction(I.pgrA);
-      if (!before.ok) throw new Error("consolidada indisponível");
+      expect(before.ok).toBe(true);
+      if (!before.ok) return;
       expect("psychosocialEvaluation" in before.data.ges[0]).toBe(false);
       const hashBefore = JSON.stringify(before.data);
 
       await savePsychosocialEvaluationAction(I.pgrA, I.gesA, BODY);
       const withRecord = await getPgrConsolidatedAction(I.pgrA);
-      if (!withRecord.ok) throw new Error("consolidada indisponível");
+      expect(withRecord.ok).toBe(true);
+      if (!withRecord.ok) return;
       expect(withRecord.data.ges[0].psychosocialEvaluation).toMatchObject({
         outcome: "not_identified",
         recordedBy: "session-user-a",
@@ -373,7 +376,8 @@ const params = (id: string, gesId: string) => ({
 
       await removePsychosocialEvaluationAction(I.pgrA, I.gesA);
       const after = await getPgrConsolidatedAction(I.pgrA);
-      if (!after.ok) throw new Error("consolidada indisponível");
+      expect(after.ok).toBe(true);
+      if (!after.ok) return;
       expect(JSON.stringify(after.data)).toBe(hashBefore);
     });
   });

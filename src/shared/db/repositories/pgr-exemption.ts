@@ -13,7 +13,7 @@ import type {
 import { withOrg, type TenantTransaction } from "../with-org";
 import { ges } from "../schema/ges";
 import {
-  companyPgrExemptionDeclarations as events,
+  companyPgrExemptionDeclarations,
   type CompanyPgrExemptionDeclaration,
 } from "../schema/pgr-exemption";
 import { risks } from "../schema/risks";
@@ -50,9 +50,17 @@ export function toPgrExemptionEvent(
 async function listEventsTx(tx: TenantTransaction, orgId: string, companyId: string) {
   const rows = await tx
     .select()
-    .from(events)
-    .where(and(eq(events.orgId, orgId), eq(events.companyId, companyId)))
-    .orderBy(asc(events.declaredAt), asc(events.id));
+    .from(companyPgrExemptionDeclarations)
+    .where(
+      and(
+        eq(companyPgrExemptionDeclarations.orgId, orgId),
+        eq(companyPgrExemptionDeclarations.companyId, companyId),
+      ),
+    )
+    .orderBy(
+      asc(companyPgrExemptionDeclarations.declaredAt),
+      asc(companyPgrExemptionDeclarations.id),
+    );
   return rows.map(toPgrExemptionEvent);
 }
 
@@ -73,9 +81,17 @@ export async function listLastPgrExemptionEvent(
   return withOrg(orgId, async (tx) => {
     const [row] = await tx
       .select()
-      .from(events)
-      .where(and(eq(events.orgId, orgId), eq(events.companyId, companyId)))
-      .orderBy(sql`${events.declaredAt} desc`, sql`${events.id} desc`)
+      .from(companyPgrExemptionDeclarations)
+      .where(
+        and(
+          eq(companyPgrExemptionDeclarations.orgId, orgId),
+          eq(companyPgrExemptionDeclarations.companyId, companyId),
+        ),
+      )
+      .orderBy(
+        sql`${companyPgrExemptionDeclarations.declaredAt} desc`,
+        sql`${companyPgrExemptionDeclarations.id} desc`,
+      )
       .limit(1);
     return row ? toPgrExemptionEvent(row) : null;
   });
@@ -122,7 +138,7 @@ export async function insertPgrExemptionDeclaration(
     exemptionActorTx(ctx, async (tx) => {
       await assertCompanyTx(tx, ctx.tenantId, companyId);
       const [row] = await tx
-        .insert(events)
+        .insert(companyPgrExemptionDeclarations)
         .values({
           orgId: ctx.tenantId,
           companyId,
@@ -150,7 +166,7 @@ export async function insertPgrExemptionRevocation(
     exemptionActorTx(ctx, async (tx) => {
       await assertCompanyTx(tx, ctx.tenantId, companyId);
       const [row] = await tx
-        .insert(events)
+        .insert(companyPgrExemptionDeclarations)
         .values({
           orgId: ctx.tenantId,
           companyId,

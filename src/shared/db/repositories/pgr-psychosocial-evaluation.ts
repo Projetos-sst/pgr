@@ -16,7 +16,7 @@ import { withOrg, type TenantTransaction } from "../with-org";
 import { ges } from "../schema/ges";
 import { pgrGes } from "../schema/pgr";
 import {
-  pgrGesPsychosocialEvaluations as evaluations,
+  pgrGesPsychosocialEvaluations,
   type PgrGesPsychosocialEvaluation,
 } from "../schema/pgr-psychosocial-evaluation";
 import { psychosocialCampaigns } from "../schema/psychosocial";
@@ -141,8 +141,13 @@ export async function listPsychosocialRecordsByPgrTx(
 ): Promise<Map<string, PsychosocialEvaluationRecord>> {
   const rows = await tx
     .select()
-    .from(evaluations)
-    .where(and(eq(evaluations.orgId, orgId), eq(evaluations.pgrId, pgrId)));
+    .from(pgrGesPsychosocialEvaluations)
+    .where(
+      and(
+        eq(pgrGesPsychosocialEvaluations.orgId, orgId),
+        eq(pgrGesPsychosocialEvaluations.pgrId, pgrId),
+      ),
+    );
   const campaignIds = rows.flatMap((r) => (r.campaignId ? [r.campaignId] : []));
   const names = await campaignNamesTx(tx, orgId, campaignIds);
   return new Map(
@@ -282,10 +287,14 @@ export async function upsertPsychosocialEvaluation(
         recordedAt: new Date(),
       };
       await tx
-        .insert(evaluations)
+        .insert(pgrGesPsychosocialEvaluations)
         .values({ orgId, pgrId, gesId, ...content })
         .onConflictDoUpdate({
-          target: [evaluations.orgId, evaluations.pgrId, evaluations.gesId],
+          target: [
+            pgrGesPsychosocialEvaluations.orgId,
+            pgrGesPsychosocialEvaluations.pgrId,
+            pgrGesPsychosocialEvaluations.gesId,
+          ],
           set: content,
         });
       const records = await listPsychosocialRecordsByPgrTx(tx, orgId, pgrId);
@@ -305,15 +314,15 @@ export async function deletePsychosocialEvaluation(
     withOrg(orgId, async (tx) => {
       await assertGesInPgrTx(tx, orgId, pgrId, gesId);
       const rows = await tx
-        .delete(evaluations)
+        .delete(pgrGesPsychosocialEvaluations)
         .where(
           and(
-            eq(evaluations.orgId, orgId),
-            eq(evaluations.pgrId, pgrId),
-            eq(evaluations.gesId, gesId),
+            eq(pgrGesPsychosocialEvaluations.orgId, orgId),
+            eq(pgrGesPsychosocialEvaluations.pgrId, pgrId),
+            eq(pgrGesPsychosocialEvaluations.gesId, gesId),
           ),
         )
-        .returning({ id: evaluations.id });
+        .returning({ id: pgrGesPsychosocialEvaluations.id });
       return rows.length > 0;
     }),
   );

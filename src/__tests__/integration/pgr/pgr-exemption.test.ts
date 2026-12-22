@@ -248,8 +248,8 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
   describe("Conferência do PGR", () => {
     const readiness = async () => {
       const result = await getPgrReadinessAction(I.pgrA);
-      if (!result.ok) throw new Error("conferência indisponível");
-      return result.data;
+      expect(result.ok).toBe(true);
+      return result.ok ? result.data : { issues: [], blockingCount: -1 };
     };
 
     it("com a dispensa vigente há só um aviso; a pendência psicossocial continua bloqueando", async () => {
