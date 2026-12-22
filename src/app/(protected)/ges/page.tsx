@@ -1,3 +1,4 @@
+import { StatusBadge } from "@/app/(protected)/_ui/status-badge";
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
@@ -126,6 +127,9 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
                     <span className="flex items-center gap-3">
                       <AvatarBadge name={row.name} />
                       <span className="text-text font-semibold">{row.name}</span>
+                      {row.isPreviousVersion ? (
+                        <StatusBadge tone="neutral" label="Versão anterior" />
+                      ) : null}
                     </span>
                   </Cell>
                   <Cell className="text-text-muted">{row.processDescription ?? "—"}</Cell>

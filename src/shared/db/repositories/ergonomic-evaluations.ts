@@ -185,12 +185,76 @@ export async function getCurrentErgonomicEvaluation(
         and(
           eq(ergonomicEvaluations.orgId, orgId),
           eq(ergonomicEvaluations.riskId, riskId),
+          eq(ergonomicEvaluations.pendingValidation, false),
         ),
       )
       .orderBy(...ORDER)
       .limit(1);
     return row ?? null;
   });
+}
+
+export async function getPendingOnlyErgonomicRiskIdsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  riskIds: string[],
+): Promise<Set<string>> {
+  if (riskIds.length === 0) return new Set();
+  const rows = await tx
+    .select({
+      riskId: ergonomicEvaluations.riskId,
+      pending: sql<number>`count(*) filter (where ${ergonomicEvaluations.pendingValidation})::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(ergonomicEvaluations)
+    .where(
+      and(
+        eq(ergonomicEvaluations.orgId, orgId),
+        inArray(ergonomicEvaluations.riskId, riskIds),
+      ),
+    )
+    .groupBy(ergonomicEvaluations.riskId);
+  return new Set(
+    rows
+      .filter((row) => row.pending > 0 && row.pending === row.total)
+      .map((r) => r.riskId),
+  );
+}
+
+export async function confirmErgonomicEvaluation(
+  orgId: string,
+  id: string,
+  actorUserId: string,
+): Promise<ErgonomicEvaluation | null> {
+  return auditedTenantWrite(orgId, AUDIT_OP, () =>
+    withOrg(orgId, async (tx) => {
+      const [updated] = await tx
+        .update(ergonomicEvaluations)
+        .set({
+          pendingValidation: false,
+          validatedAt: new Date(),
+          validatedBy: actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(ergonomicEvaluations.orgId, orgId),
+            eq(ergonomicEvaluations.id, id),
+            eq(ergonomicEvaluations.pendingValidation, true),
+          ),
+        )
+        .returning();
+      if (updated) return updated;
+      const [current] = await tx
+        .select()
+        .from(ergonomicEvaluations)
+        .where(
+          and(eq(ergonomicEvaluations.orgId, orgId), eq(ergonomicEvaluations.id, id)),
+        )
+        .limit(1);
+      return current ?? null;
+    }),
+  );
 }
 
 /**
@@ -211,6 +275,7 @@ export async function getCurrentErgonomicEvaluationsByRiskTx(
       and(
         eq(ergonomicEvaluations.orgId, orgId),
         inArray(ergonomicEvaluations.riskId, riskIds),
+        eq(ergonomicEvaluations.pendingValidation, false),
       ),
     )
     .orderBy(ergonomicEvaluations.riskId, ...ORDER);

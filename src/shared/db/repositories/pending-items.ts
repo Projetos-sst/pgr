@@ -248,7 +248,8 @@ export const PENDING_ROW_QUERIES: Record<PendingProviderKey, PendingRowSource> =
     // (sem isso `countFacts` não tem o que contar). A regra de doses e reforços fica na função.
     candidate: (p) => sql`exists (
       select 1 from public.occupational_immunization_requirements r
-      join public.employees e on e.org_id = ${p.orgId} and e.ges_id = r.ges_id
+      join public.employees e on e.org_id = ${p.orgId}
+        and public.ges_lineage_key(e.ges_id) = public.ges_lineage_key(r.ges_id)
         and e.company_id = r.company_id and e.status <> 'dismissed'
       where r.org_id = ${p.orgId} and r.status = 'active'
     )`,

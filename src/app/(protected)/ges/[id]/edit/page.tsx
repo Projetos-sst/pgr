@@ -13,6 +13,7 @@ import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
 import { GesCopiedNotice } from "../../_components/ges-copied-notice";
+import { GesVersionNotice } from "../../_components/ges-version-notice";
 import { GesEditDirtyProvider, GesFormWithDirty } from "../_components/ges-edit-dirty";
 import { ManageFunctions } from "../_components/manage-functions";
 import {
@@ -43,6 +44,8 @@ export default async function EditGesPage({
     riskPage?: string | string[];
     copied?: string;
     skippedEpis?: string;
+    version?: string;
+    replacedInPgrs?: string;
     returnTo?: string;
   }>;
 }) {
@@ -86,6 +89,9 @@ export default async function EditGesPage({
         action={<DeleteGes id={gesRow.id} redirectTo={returnTo ?? "/ges"} hasLabel />}
       />
       {sp.copied === "1" ? <GesCopiedNotice skippedEpis={sp.skippedEpis} /> : null}
+      {sp.version === "1" ? (
+        <GesVersionNotice replacedInPgrs={sp.replacedInPgrs} />
+      ) : null}
       {/* GES recém-criado pela Trilha: a próxima etapa é associar as funções, logo abaixo. */}
       <OnboardingTip stepKey="ges" show={sp.onboarding === "1"} />
       <OptionsLoadError results={[["as empresas", companiesResult]]} />

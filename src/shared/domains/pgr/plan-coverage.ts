@@ -2,6 +2,7 @@ import {
   isMeasureMissingRequiredPlanFields,
   type ControlMeasureStatus,
 } from "./control-measure";
+import { formatCivilDate } from "@/shared/dates";
 import type { RiskClassification } from "./methodology";
 
 /**
@@ -72,18 +73,66 @@ export function deriveRiskPlanCoverage(risk: {
   return "covered";
 }
 
-export type PlanCoverageSummary = Record<RiskPlanCoverage, number>;
+export type RiskPlanState = RiskPlanCoverage | "monitoring_only" | "no_action_required";
 
-/** Contagem por cobertura (zero-fill em todas as chaves). */
+export const RISK_PLAN_STATES = [
+  "not_assessed",
+  "no_measure",
+  "incomplete",
+  "covered",
+  "monitoring_only",
+  "no_action_required",
+] as const satisfies readonly RiskPlanState[];
+
+export function riskPlanState(
+  coverage: RiskPlanCoverage,
+  result: RiskClassification | null,
+): RiskPlanState {
+  if (coverage !== "no_measure") return coverage;
+  if (result === "tolerable") return "monitoring_only";
+  if (result === "trivial") return "no_action_required";
+  return coverage;
+}
+
+const STATE_LABELS: Record<RiskPlanState, string> = {
+  ...COVERAGE_LABELS,
+  monitoring_only: "Só acompanhamento",
+  no_action_required: "Sem ação exigida",
+};
+
+export function riskPlanStateLabel(state: RiskPlanState): string {
+  return STATE_LABELS[state];
+}
+
+export function riskPlanStateGuidance(
+  state: RiskPlanState,
+  reviewDate: string | null,
+): string {
+  if (state === "monitoring_only") {
+    const base = "Não exige controle novo.";
+    return reviewDate === null
+      ? base
+      : `${base} Revise o risco até ${formatCivilDate(reviewDate, "br")}.`;
+  }
+  if (state === "no_action_required") {
+    return "Fica registrado no inventário, sem medida nem prazo de revisão.";
+  }
+  return COVERAGE_GUIDANCE[state];
+}
+
+export type PlanCoverageSummary = Record<RiskPlanState, number>;
+
 export function summarizePlanCoverage(
-  risks: { planCoverage: RiskPlanCoverage }[],
+  risks: { planCoverage: RiskPlanCoverage; result: RiskClassification | null }[],
 ): PlanCoverageSummary {
   const summary: PlanCoverageSummary = {
     not_assessed: 0,
     no_measure: 0,
     incomplete: 0,
     covered: 0,
+    monitoring_only: 0,
+    no_action_required: 0,
   };
-  for (const risk of risks) summary[risk.planCoverage] += 1;
+  for (const risk of risks) summary[riskPlanState(risk.planCoverage, risk.result)] += 1;
   return summary;
 }

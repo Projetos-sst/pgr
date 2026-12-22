@@ -15,6 +15,17 @@ describe("gesRiskLinks", () => {
     });
   });
 
+  it("avaliação copiada pendente: o próximo passo é confirmar a copiada, não criar outra", () => {
+    expect(gesRiskLinks("risk-1", BACK, "not_assessed", true)).toEqual({
+      detail: DETAIL,
+      edit: EDIT,
+      next: {
+        label: "Confirmar avaliação",
+        href: `/risks/risk-1/assessments${RETURN_QUERY}`,
+      },
+    });
+  });
+
   it("sem medida: o próximo passo é cadastrar medida", () => {
     expect(gesRiskLinks("risk-1", BACK, "no_measure")).toEqual({
       detail: DETAIL,
@@ -42,6 +53,20 @@ describe("gesRiskLinks", () => {
       detail: DETAIL,
       edit: EDIT,
       next: null,
+    });
+  });
+
+  it("tolerável ou trivial sem medida: cadastrar medida é opcional, como no inventário do PGR", () => {
+    const href = `/risks/risk-1/control-measures/new${RETURN_QUERY}`;
+    for (const result of ["tolerable", "trivial"] as const) {
+      expect(gesRiskLinks("risk-1", BACK, "no_measure", false, result).next).toEqual({
+        label: "Cadastrar medida (opcional)",
+        href,
+      });
+    }
+    expect(gesRiskLinks("risk-1", BACK, "no_measure", false, "moderate").next).toEqual({
+      label: "Cadastrar medida",
+      href,
     });
   });
 

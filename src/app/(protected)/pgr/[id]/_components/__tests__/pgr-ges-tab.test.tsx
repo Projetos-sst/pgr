@@ -27,6 +27,7 @@ const LINKS: PgrGesLinkItem[] = [
     id: "l1",
     gesId: "g1",
     gesName: "Soldagem Fictícia",
+    isPreviousVersion: false,
     createdAt: new Date("2026-01-01T00:00:00Z"),
   },
 ];
@@ -94,6 +95,19 @@ describe("PgrGesTab", () => {
       `/ges/new?companyId=${COMPANY_ID}&pgrId=${PGR_ID}`,
     );
     expect(create).not.toHaveClass("btn-primary");
+  });
+
+  it("vínculo com GES substituído mostra Versão anterior só nele", () => {
+    renderTab({
+      links: [
+        { ...LINKS[0], isPreviousVersion: true },
+        { ...LINKS[0], id: "l2", gesId: "g2", gesName: "Pintura Fictícia" },
+      ],
+    });
+
+    expect(screen.getAllByText("Versão anterior")).toHaveLength(1);
+    const row = screen.getByRole("link", { name: "Soldagem Fictícia" }).closest("div");
+    expect(row).toHaveTextContent("Versão anterior");
   });
 
   it("lista os vínculos com Desvincular quando editável", () => {

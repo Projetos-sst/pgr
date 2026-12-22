@@ -1,5 +1,6 @@
 "use client";
 
+import { SCOPE_WITH_INVENTORY_MESSAGE } from "@/shared/domains/pgr/ges";
 import {
   deleteWorkUnitAction,
   getWorkUnitDependentsAction,
@@ -29,6 +30,13 @@ export function DeleteWorkUnit({
       dependentNotices={{
         healthRecordsMayBeHidden:
           "Medicina desligada nesta empresa: podem existir registros de saúde (imunização) que não aparecem aqui.",
+      }}
+      blockingDependent={{
+        key: "ges",
+        title: "Esta unidade de obra não pode ser excluída",
+        message: SCOPE_WITH_INVENTORY_MESSAGE,
+        labels: { ges: "GES no inventário" },
+        action: () => null,
       }}
       redirectTo={redirectTo}
       hasLabel={variant === "text"}

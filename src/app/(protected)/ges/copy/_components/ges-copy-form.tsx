@@ -193,13 +193,23 @@ export function GesCopyForm({
             </p>
             <p className="text-text">
               Vai na cópia: {plural(preview.riskCount, "risco", "riscos")},{" "}
-              {plural(preview.measureCount, "medida", "medidas")},{" "}
-              {plural(preview.epiCount, "EPI", "EPIs")} e{" "}
-              {plural(preview.nr17Count, "avaliação NR-17", "avaliações NR-17")}.
+              {plural(
+                preview.pendingAssessmentCount,
+                "avaliação de risco",
+                "avaliações de risco",
+              )}
+              , {plural(preview.nr17Count, "avaliação NR-17", "avaliações NR-17")},{" "}
+              {plural(preview.measureCount, "medida", "medidas")} e{" "}
+              {plural(preview.epiCount, "EPI", "EPIs")}.
             </p>
+            {preview.pendingAssessmentCount + preview.nr17Count > 0 ? (
+              <p className="text-text-muted">
+                As avaliações chegam pendentes de validação: só contam no PGR depois que
+                você confirmar cada uma no novo GES.
+              </p>
+            ) : null}
             <p className="text-text-muted">
-              Os riscos chegam sem avaliação e as medidas sem responsável e prazo, para
-              você revisar no novo local.
+              Medições quantitativas não vão, e as medidas chegam sem responsável e prazo.
             </p>
             {preview.skippedEpiCount > 0 ? (
               <p className="text-amber-800">

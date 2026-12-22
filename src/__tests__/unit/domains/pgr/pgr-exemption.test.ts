@@ -43,28 +43,31 @@ describe("dispensa do PGR (NR-01 1.8.4)", () => {
       sizeEvidence: "Enquadramento",
       digitalDeclarationOn: "2026-03-01",
     };
-    expect(pgrExemptionDeclareSchema.safeParse({ ...base, companySize: "me" }).success).toBe(
-      true,
-    );
-    expect(pgrExemptionDeclareSchema.safeParse({ ...base, companySize: "epp" }).success).toBe(
-      true,
-    );
-    expect(pgrExemptionDeclareSchema.safeParse({ ...base, companySize: "mei" }).success).toBe(
-      false,
-    );
+    expect(
+      pgrExemptionDeclareSchema.safeParse({ ...base, companySize: "me" }).success,
+    ).toBe(true);
+    expect(
+      pgrExemptionDeclareSchema.safeParse({ ...base, companySize: "epp" }).success,
+    ).toBe(true);
+    expect(
+      pgrExemptionDeclareSchema.safeParse({ ...base, companySize: "mei" }).success,
+    ).toBe(false);
   });
 
   it("revogação exige motivo", () => {
     expect(pgrExemptionRevokeSchema.safeParse({ reason: "curto" }).success).toBe(false);
     expect(
-      pgrExemptionRevokeSchema.safeParse({ reason: "Motivo suficientemente longo." }).success,
+      pgrExemptionRevokeSchema.safeParse({ reason: "Motivo suficientemente longo." })
+        .success,
     ).toBe(true);
   });
 
   it("psicossocial, ergonômico e acidente não impedem; físico, químico e biológico sim", () => {
     expect(pgrExemptionExposureCondition(clean).met).toBe(true);
     for (const agent of ["physical", "chemical", "biological"]) {
-      const condition = pgrExemptionExposureCondition([{ ges: "GES A", agentTypes: [agent] }]);
+      const condition = pgrExemptionExposureCondition([
+        { ges: "GES A", agentTypes: [agent] },
+      ]);
       expect(condition.met).toBe(false);
       expect(condition.state).toContain("GES A");
     }

@@ -48,6 +48,8 @@ const sourceRisk: Risk = {
   concentrationIntensity: "88.5",
   createdAt: new Date("2025-01-01T00:00:00Z"),
   updatedAt: new Date("2025-02-01T00:00:00Z"),
+  deletedAt: null,
+  deletedBy: null,
 };
 
 const sourceMeasure: ControlMeasure = {
@@ -67,6 +69,9 @@ const sourceMeasure: ControlMeasure = {
   actionResponsible: "Maria",
   actionDeadline: "2026-06-30",
   actionCost: "15000",
+  deadlineJustification: "Parada programada",
+  deadlineChangedBy: "user_1",
+  deadlineChangedAt: new Date("2025-01-15T00:00:00Z"),
   createdAt: new Date("2025-01-01T00:00:00Z"),
   updatedAt: new Date("2025-02-01T00:00:00Z"),
 };
@@ -92,6 +97,9 @@ const sourceNr17: ErgonomicEvaluation = {
   assessedAt: "2025-03-01",
   notes: "Reavaliar em seis meses",
   psychosocialCampaignId: "campaign-1",
+  pendingValidation: false,
+  validatedAt: null,
+  validatedBy: null,
   createdAt: new Date("2025-03-01T00:00:00Z"),
   updatedAt: new Date("2025-03-01T00:00:00Z"),
 };
@@ -291,6 +299,9 @@ describe("buildCopiedMeasure", () => {
     expect(copy).not.toHaveProperty("actionResponsible");
     expect(copy).not.toHaveProperty("actionDeadline");
     expect(copy).not.toHaveProperty("actionCost");
+    expect(copy).not.toHaveProperty("deadlineJustification");
+    expect(copy).not.toHaveProperty("deadlineChangedBy");
+    expect(copy).not.toHaveProperty("deadlineChangedAt");
     expect(copy).not.toHaveProperty("id");
   });
 });
@@ -315,6 +326,7 @@ describe("buildCopiedNr17", () => {
       physicalEnvironmentNotes: "Iluminação ok",
       method: "RULA",
       notes: "Reavaliar em seis meses",
+      pendingValidation: true,
     });
   });
 

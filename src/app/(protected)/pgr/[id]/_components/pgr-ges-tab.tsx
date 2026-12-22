@@ -1,5 +1,6 @@
 "use client";
 
+import { StatusBadge } from "@/app/(protected)/_ui/status-badge";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
@@ -22,7 +23,6 @@ import { Button } from "../../../_ui/button";
 import { ConfirmModal } from "../../../_ui/confirm-modal";
 import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
 import { rowActionDangerClass } from "../../../_ui/row-actions";
-import { StatusBadge } from "../../../_ui/status-badge";
 import { ToolbarButton } from "../../../_ui/data-list";
 import { withReturnTo } from "../../../_ui/return-to";
 import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
@@ -84,7 +84,7 @@ export function PgrGesTab({
   );
   const [pending, startTransition] = useTransition();
   const searchGes = useCallback<ComboboxSearch>(
-    (input) => searchGesOptionsAction({ ...input, companyId }),
+    (input) => searchGesOptionsAction({ ...input, companyId, purpose: "pgr" }),
     [companyId],
   );
 
@@ -246,6 +246,9 @@ export function PgrGesTab({
                   >
                     {link.gesName}
                   </Link>
+                  {link.isPreviousVersion ? (
+                    <StatusBadge tone="neutral" label="Versão anterior" />
+                  ) : null}
                 </div>
                 <PsychosocialStatusLink
                   readOnly={readOnly}

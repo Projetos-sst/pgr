@@ -16,7 +16,8 @@ export function GET(req: NextRequest, { params }: Ctx) {
 export function POST(req: NextRequest, { params }: Ctx) {
   return restHandler(
     req,
-    async (ctx) => core.declarePgrExemption(ctx, (await params).id, await readJsonBody(req)),
+    async (ctx) =>
+      core.declarePgrExemption(ctx, (await params).id, await readJsonBody(req)),
     { status: 201 },
   );
 }

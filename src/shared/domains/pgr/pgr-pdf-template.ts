@@ -1,3 +1,4 @@
+import { measureReviewText } from "./control-measure-deadline";
 import { pgrRegistrationTypeLabel } from "./pgr";
 import {
   psychosocialDocumentLine,
@@ -10,7 +11,8 @@ import {
   riskClassificationLabel,
   riskAgentTypeLabel,
   exposureTimeLabel,
-  planCoverageLabel,
+  riskPlanState,
+  riskPlanStateLabel,
   sortConsolidatedRisks,
   formatMeasurement,
   hasNr09Measurement,
@@ -72,6 +74,7 @@ export type PgrPdfOptions = {
   formHeader?: PgrFormHeader | null;
   /** Data de geração (YYYY-MM-DD). */
   generatedAt: string;
+  neutralPlanStates?: boolean;
 };
 
 /**
@@ -287,7 +290,9 @@ function assessmentLine(risk: ConsolidatedRisk): string {
   if (!risk.assessment) return `<span class="muted">Sem avaliação</span>`;
   const a = risk.assessment;
   const result = a.result ? riskClassificationLabel(a.result) : "—";
-  return `Prob. ${a.probability} × Sev. ${a.severity} = Nível <strong>${a.riskLevel}</strong> (${escapeHtml(result)})`;
+  const review = measureReviewText(a.result, a.assessedAt);
+  const line = `Prob. ${a.probability} × Sev. ${a.severity} = Nível <strong>${a.riskLevel}</strong> (${escapeHtml(result)})`;
+  return review ? `${line}<br><span class="muted">${escapeHtml(review)}</span>` : line;
 }
 
 /** Código eSocial + unidade + concentração de referência, já no consolidado (#47). */
@@ -310,7 +315,14 @@ function riskEpisCell(risk: ConsolidatedRisk): string {
   );
 }
 
-function riskInventoryBlock(risks: ConsolidatedRisk[]): string {
+function planStateCell(risk: ConsolidatedRisk, neutral: boolean): string {
+  const state = neutral
+    ? riskPlanState(risk.planCoverage, risk.result)
+    : risk.planCoverage;
+  return escapeHtml(riskPlanStateLabel(state));
+}
+
+function riskInventoryBlock(risks: ConsolidatedRisk[], neutral: boolean): string {
   if (risks.length === 0) return `<p class="muted">GES sem riscos.</p>`;
   const rows = risks
     .map(
@@ -322,7 +334,7 @@ function riskInventoryBlock(risks: ConsolidatedRisk[]): string {
         <td>${assessmentLine(r)}</td>
         <td>${riskReferenceCell(r)}</td>
         <td>${riskEpisCell(r)}</td>
-        <td>${escapeHtml(planCoverageLabel(r.planCoverage))}</td>
+        <td>${planStateCell(r, neutral)}</td>
       </tr>`,
     )
     .join("");
@@ -579,7 +591,10 @@ function controlHierarchyBlock(risks: ConsolidatedRisk[]): string {
 
 function psychosocialBlock(ges: ConsolidatedGes): string {
   const record = ges.psychosocialEvaluation ?? null;
-  const line = psychosocialDocumentLine(psychosocialEvaluationStatus(ges, record), record);
+  const line = psychosocialDocumentLine(
+    psychosocialEvaluationStatus(ges, record),
+    record,
+  );
   return line ? `<p class="psychosocial">${escapeHtml(line)}</p>` : "";
 }
 
@@ -601,7 +616,7 @@ function sectionBlock(
   key: PgrPdfSectionKey,
   index: number,
   data: PgrConsolidated,
-  generatedAt: string,
+  options: PgrPdfOptions,
 ): string {
   const title = `${index}. ${SECTION_LABELS[key]}`;
   if (key === "identification") {
@@ -612,13 +627,18 @@ function sectionBlock(
   }
   const body =
     key === "risks"
-      ? perGesBlock(data, (risks, ges) => psychosocialBlock(ges) + riskInventoryBlock(risks))
+      ? perGesBlock(
+          data,
+          (risks, ges) =>
+            psychosocialBlock(ges) +
+            riskInventoryBlock(risks, options.neutralPlanStates === true),
+        )
       : key === "nr09"
         ? perGesBlock(data, (risks) => nr09Block(risks))
         : key === "nr17"
           ? perGesBlock(data, (risks) => nr17Block(risks))
           : key === "epiRelation"
-            ? epiRelationBlock(data, generatedAt)
+            ? epiRelationBlock(data, options.generatedAt)
             : key === "actionPlan"
               ? perGesBlock(data, (risks, ges) => actionPlanBlock(risks, ges.name))
               : perGesBlock(data, (risks) => controlHierarchyBlock(risks));
@@ -636,7 +656,7 @@ export function buildPgrHtml(data: PgrConsolidated, options: PgrPdfOptions): str
   const sections = resolveSections(options.sections);
   const header = options.formHeader ? formHeaderBlock(options.formHeader) : "";
   const body = activeSections(sections)
-    .map((key, i) => sectionBlock(key, i + 1, data, options.generatedAt))
+    .map((key, i) => sectionBlock(key, i + 1, data, options))
     .join("");
 
   return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">

@@ -48,6 +48,44 @@ describe("GesPage", () => {
     expect(row).toHaveAttribute("href", `/ges/copy?from=${GES_ID}`);
   });
 
+  it("marca o GES substituído por uma versão nova como Versão anterior", async () => {
+    jest.mocked(listGesAction).mockResolvedValue({
+      ok: true,
+      data: {
+        rows: [
+          toGesListItem(
+            {
+              id: GES_ID,
+              name: "Soldagem Fictícia",
+              processDescription: null,
+              isPreviousVersion: true,
+            },
+            { total: 4 },
+          ),
+          toGesListItem(
+            {
+              id: "44444444-4444-4444-8444-444444444444",
+              name: "Pintura Fictícia",
+              processDescription: null,
+            },
+            { total: 2 },
+          ),
+        ],
+        total: 2,
+        totalWorkers: 6,
+      },
+    });
+    await renderPage();
+
+    expect(screen.getAllByText("Versão anterior")).toHaveLength(1);
+    expect(screen.getByText("Soldagem Fictícia").closest("span.flex")).toHaveTextContent(
+      "Versão anterior",
+    );
+    expect(
+      screen.getByText("Pintura Fictícia").closest("span.flex"),
+    ).not.toHaveTextContent("Versão anterior");
+  });
+
   it("no vazio oferece criar e copiar", async () => {
     jest.mocked(listGesAction).mockResolvedValue({
       ok: true,

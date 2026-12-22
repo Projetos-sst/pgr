@@ -20,6 +20,8 @@ import {
   updateControlMeasureAction,
 } from "@/shared/server/actions/pgr/control-measures";
 import type { ControlMeasureInput } from "@/shared/domains/pgr/control-measure";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
+import { todayInSaoPaulo } from "@/shared/dates";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS } from "../_helpers/pgr-seed";
@@ -106,7 +108,7 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
           actionWhat: "Treinar equipe",
           actionHow: "Curso NR-01",
           actionResponsible: "Ana Lima",
-          actionDeadline: "2026-10-01",
+          actionDeadline: suggestMeasureDeadline("moderate", todayInSaoPaulo()),
         }),
       );
       expect(created.ok).toBe(true);
@@ -175,7 +177,7 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
           actionWhat: "Enclausuramento",
           actionHow: "Projeto acústico",
           actionResponsible: "Maria Souza",
-          actionDeadline: "2026-09-30",
+          actionDeadline: suggestMeasureDeadline("substantial", todayInSaoPaulo()),
         }),
       );
       expect(updated.ok).toBe(true);

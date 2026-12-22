@@ -145,5 +145,20 @@ function measurementInput(assessedAt: string): RiskAssessmentInput {
       expect(Number(risk?.assessment?.toleranceLimitValue)).toBe(85);
       expect(risk?.assessment?.nr09Conclusion).toBe("above_limit");
     });
+
+    it("avaliação sem providência imediata não ganha chaves novas (hash de PGR aprovado não muda)", async () => {
+      await createRiskAssessmentAction(PGR_IDS.riskA, qualitativeInput(QUALITATIVE_DATE));
+
+      const consolidated = await getPgrConsolidatedAction(PGR_IDS.pgrA);
+      expect(consolidated.ok).toBe(true);
+      if (!consolidated.ok) return;
+
+      const risk = consolidated.data.ges
+        .flatMap((ges) => ges.risks)
+        .find((item) => item.id === PGR_IDS.riskA);
+      expect(risk?.assessment).toBeTruthy();
+      expect(risk?.assessment).not.toHaveProperty("immediateAction");
+      expect(risk?.assessment).not.toHaveProperty("immediateActionDescription");
+    });
   },
 );

@@ -57,7 +57,13 @@ export async function fetchRiskControlContext(
     const [assessment] = await tx
       .select({ result: riskAssessments.result, riskLevel: riskAssessments.riskLevel })
       .from(riskAssessments)
-      .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.riskId, riskId)))
+      .where(
+        and(
+          eq(riskAssessments.orgId, orgId),
+          eq(riskAssessments.riskId, riskId),
+          eq(riskAssessments.pendingValidation, false),
+        ),
+      )
       .orderBy(desc(riskAssessments.assessedAt), desc(riskAssessments.createdAt))
       .limit(1);
 

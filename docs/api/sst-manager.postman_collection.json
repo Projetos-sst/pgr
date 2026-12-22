@@ -1400,6 +1400,27 @@
           }
         },
         {
+          "name": "POST /ges/{id}/versions (nova versao do GES, 201; troca so nos PGRs em rascunho; GES ja versionado -> 409 DUPLICATE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/versions",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "versions"]
+            }
+          }
+        },
+        {
           "name": "GET /ges (list + totalWorkers)",
           "request": {
             "method": "GET",
@@ -3155,6 +3176,35 @@
           }
         },
         {
+          "name": "POST /risks/:riskId/assessments (substancial com atividade em andamento, 201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/assessments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "assessments"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"criterion\": \"qualitative\",\n  \"probability\": 4,\n  \"severity\": 4,\n  \"uncertaintyDegree\": 0,\n  \"assessedAt\": \"2026-12-22\",\n  \"activityInProgress\": true,\n  \"immediateAction\": \"provisional_measure\",\n  \"immediateActionDescription\": \"Isolamento da área e rodízio da equipe até a proteção coletiva.\"\n}"
+            }
+          }
+        },
+        {
           "name": "POST /risks/:riskId/assessments (422 NR-09 sem critério quantitativo)",
           "request": {
             "method": "POST",
@@ -3212,6 +3262,36 @@
               "raw": "{\n  \"criterion\": \"quantitative\",\n  \"probability\": 3,\n  \"severity\": 3,\n  \"uncertaintyDegree\": 0,\n  \"toleranceLimit\": \"85 dB(A) / NEN 8h\",\n  \"assessedAt\": \"2026-07-08\",\n  \"evaluationMethod\": \"NHO-01 (ruído)\",\n  \"measuredValue\": \"87.5\",\n  \"toleranceLimitValue\": \"85\",\n  \"nr09Conclusion\": \"above_limit\"\n}"
             },
             "description": "Valor medido sem unidade quantitativa → VALIDATION 422."
+          }
+        },
+        {
+          "name": "POST /risks/:riskId/assessments (422 intolerável sem providência imediata)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/assessments",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "assessments"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"criterion\": \"qualitative\",\n  \"probability\": 5,\n  \"severity\": 5,\n  \"uncertaintyDegree\": 0,\n  \"assessedAt\": \"2026-07-08\"\n}"
+            },
+            "description": "Resultado intolerável sem `immediateAction`/`immediateActionDescription` → VALIDATION 422 (mesma regra em Server Action e REST)."
           }
         },
         {
@@ -3279,6 +3359,57 @@
           }
         },
         {
+          "name": "POST /risk-assessments/:id/confirm (200, confirma cópia pendente)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risk-assessments/{{riskAssessmentId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risk-assessments", "{{riskAssessmentId}}", "confirm"]
+            },
+            "description": "Grava validatedAt/validatedBy do usuário da sessão. Repetir é idempotente. Inexistente ou de outro escritório → 404."
+          }
+        },
+        {
+          "name": "POST /risk-assessments/:id/confirm (404 inexistente/cross-tenant)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risk-assessments/99999999-9999-9999-9999-999999999999/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risk-assessments", "99999999-9999-9999-9999-999999999999", "confirm"]
+            }
+          }
+        },
+        {
           "name": "GET /risk-assessments/:id",
           "request": {
             "method": "GET",
@@ -3324,8 +3455,9 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"criterion\": \"quantitative\",\n  \"probability\": 5,\n  \"severity\": 5,\n  \"uncertaintyDegree\": 1,\n  \"assessedAt\": \"2026-07-08\"\n}"
-            }
+              "raw": "{\n  \"criterion\": \"quantitative\",\n  \"probability\": 5,\n  \"severity\": 5,\n  \"uncertaintyDegree\": 1,\n  \"assessedAt\": \"2026-07-08\",\n  \"immediateAction\": \"activity_stopped\",\n  \"immediateActionDescription\": \"Atividade paralisada até a instalação do enclausuramento\"\n}"
+            },
+            "description": "Risco intolerável (5×5) exige providência imediata: `immediateAction` (`activity_stopped` ou `provisional_measure`) e `immediateActionDescription`. Sem elas → VALIDATION 422."
           }
         },
         {
@@ -3553,6 +3685,57 @@
           }
         },
         {
+          "name": "POST /ergonomic-evaluations/:id/confirm (200, confirma cópia pendente)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/{{ergonomicEvaluationId}}/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ergonomic-evaluations", "{{ergonomicEvaluationId}}", "confirm"]
+            },
+            "description": "Grava validatedAt/validatedBy do usuário da sessão. Repetir é idempotente. Inexistente ou de outro escritório → 404."
+          }
+        },
+        {
+          "name": "POST /ergonomic-evaluations/:id/confirm (404 inexistente/cross-tenant)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/99999999-9999-9999-9999-999999999999/confirm",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ergonomic-evaluations", "99999999-9999-9999-9999-999999999999", "confirm"]
+            }
+          }
+        },
+        {
           "name": "GET /ergonomic-evaluations/:id",
           "request": {
             "method": "GET",
@@ -3729,7 +3912,36 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\"\n}"
+              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\",\n  \"deadlineJustification\": \"Fornecedor homologado só consegue executar em setembro\"\n}"
+            }
+          }
+        },
+        {
+          "name": "POST /risks/:riskId/control-measures (prazo trocado sem justificativa, 422)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/risks/{{riskId}}/control-measures",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "risks", "{{riskId}}", "control-measures"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2031-05-20\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\"\n}"
             }
           }
         },
@@ -3758,7 +3970,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"controlLevel\": \"substitution\",\n  \"applicable\": true,\n  \"actionWhat\": \"Trocar o disco da serra por modelo de menor emissão sonora\",\n  \"actionHow\": \"Compra e instalação pela manutenção\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-12-15\"\n}"
+              "raw": "{\n  \"controlLevel\": \"substitution\",\n  \"applicable\": true,\n  \"actionWhat\": \"Trocar o disco da serra por modelo de menor emissão sonora\",\n  \"actionHow\": \"Compra e instalação pela manutenção\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-12-15\",\n  \"deadlineJustification\": \"Prazo combinado com a manutenção (troca do prazo padrão)\"\n}"
             }
           }
         },
@@ -3901,7 +4113,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\"\n}"
+              "raw": "{\n  \"controlLevel\": \"collective_protection\",\n  \"applicable\": true,\n  \"actionWhat\": \"Enclausuramento acústico da prensa\",\n  \"actionHow\": \"Projeto acústico + execução por fornecedor homologado\",\n  \"actionTracking\": \"Checklist mensal de manutenção\",\n  \"actionMeasurement\": \"Nova dosimetria (< 85 dB(A))\",\n  \"actionResponsible\": \"Maria Souza (Eng. Segurança)\",\n  \"actionDeadline\": \"2026-09-30\",\n  \"actionWhy\": \"Exposição acima do limite medido na avaliação NR-09\",\n  \"actionCost\": \"15000.00\",\n  \"deadlineJustification\": \"Fornecedor homologado só consegue executar em setembro\"\n}"
             }
           }
         },
@@ -13457,7 +13669,7 @@
             ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"suggestions\": [\n    {\n      \"controlLevel\": \"engineering\",\n      \"actionWhat\": \"Enclausurar a fonte de ruido\",\n      \"actionWhy\": \"Reduzir o ruido na fonte, antes de depender do EPI\",\n      \"actionHow\": \"Instalar cabine acustica na esmerilhadeira e verificar a atenuacao com dosimetria\",\n      \"monitoring\": \"Dosimetria semestral\",\n      \"justification\": \"Controle de engenharia precede o EPI na hierarquia da NR-01\",\n      \"actionResponsible\": \"SESMT\",\n      \"actionDeadline\": \"2026-12-31\"\n    }\n  ]\n}",
+              "raw": "{\n  \"suggestions\": [\n    {\n      \"controlLevel\": \"engineering\",\n      \"actionWhat\": \"Enclausurar a fonte de ruido\",\n      \"actionWhy\": \"Reduzir o ruido na fonte, antes de depender do EPI\",\n      \"actionHow\": \"Instalar cabine acustica na esmerilhadeira e verificar a atenuacao com dosimetria\",\n      \"monitoring\": \"Dosimetria semestral\",\n      \"justification\": \"Controle de engenharia precede o EPI na hierarquia da NR-01\",\n      \"actionResponsible\": \"SESMT\",\n      \"actionDeadline\": \"2026-12-31\",\n      \"deadlineJustification\": \"Prazo combinado com a parada programada da linha\"\n    }\n  ]\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -14447,7 +14659,12 @@
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
-              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
               "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": 1,\n    \"controlsOverdue\": 0,\n    \"episLowStock\": 2,\n    \"episPendingReturn\": 0,\n    \"trainingsExpired\": 1,\n    \"trainingsDueSoon\": 3,\n    \"episCaExpired\": 0,\n    \"episCaDueSoon\": 1\n  },\n  \"pendingUnverified\": false,\n  \"_nota\": \"pending.* = mesmos provedores de GET /pending-items (mesmo plano da sessão); null = fora do acesso da sessão\"\n}"
             },
             {
@@ -14455,7 +14672,12 @@
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
-              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
               "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": null,\n    \"controlsOverdue\": null,\n    \"episLowStock\": null,\n    \"episPendingReturn\": null,\n    \"trainingsExpired\": null,\n    \"trainingsDueSoon\": null,\n    \"episCaExpired\": null,\n    \"episCaDueSoon\": null\n  },\n  \"pendingUnverified\": false,\n  \"_nota\": \"Colaborador só da Saúde (x-dev-role: collaborator): sem a área de Segurança, nenhuma pendência é contada para ele -> null (antes recebia os números da Segurança do escritório).\"\n}"
             },
             {
@@ -14463,7 +14685,12 @@
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
-              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
               "body": "{\n  \"kpis\": {\n    \"companies\": 2,\n    \"employees\": 14,\n    \"workUnits\": 3,\n    \"ges\": 4,\n    \"risks\": 9,\n    \"pgrs\": 2\n  },\n  \"pending\": {\n    \"pgrsExpired\": null,\n    \"controlsOverdue\": null,\n    \"episLowStock\": null,\n    \"episPendingReturn\": null,\n    \"trainingsExpired\": null,\n    \"trainingsDueSoon\": null,\n    \"episCaExpired\": null,\n    \"episCaDueSoon\": null\n  },\n  \"pendingUnverified\": true,\n  \"_nota\": \"As áreas do colaborador não puderam ser lidas: pendências null e pendingUnverified true (a UI avisa; nunca 'tudo em dia').\"\n}"
             }
           ]
@@ -16954,7 +17181,12 @@
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
-              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
               "body": "{\n  \"rows\": [\n    {\n      \"id\": \"{{serviceOrderId}}\",\n      \"number\": 12,\n      \"title\": \"OS manutencao prensa\",\n      \"osType\": \"admissional\",\n      \"osTypeLabel\": \"Admissional\",\n      \"status\": \"open\",\n      \"statusLabel\": \"Aberta\",\n      \"openedAt\": \"2026-07-15\",\n      \"dueDate\": null,\n      \"closedAt\": null,\n      \"daysOpen\": 3,\n      \"employeeName\": \"Funcionario Ficticio\",\n      \"companyName\": \"Empresa Ficticia LTDA\",\n      \"signatureState\": \"pending\",\n      \"signatureLabel\": \"Enviada\",\n      \"lifecycleState\": {\n        \"state\": \"awaiting_signature\",\n        \"reason\": null,\n        \"label\": \"Aguardando assinatura\"\n      },\n      \"itemCount\": 1\n    }\n  ],\n  \"total\": 1\n}"
             }
           ]
@@ -17014,7 +17246,12 @@
               "status": "OK",
               "code": 200,
               "_postman_previewlanguage": "json",
-              "header": [{ "key": "Content-Type", "value": "application/json" }],
+              "header": [
+                {
+                  "key": "Content-Type",
+                  "value": "application/json"
+                }
+              ],
               "body": "{\n  \"order\": {\n    \"id\": \"{{serviceOrderId}}\",\n    \"number\": 12,\n    \"title\": \"OS manutencao prensa\",\n    \"status\": \"open\"\n  },\n  \"statusLabel\": \"Aberta\",\n  \"daysOpen\": 3,\n  \"employee\": {\n    \"id\": \"{{employeeId}}\",\n    \"fullName\": \"Funcionario Ficticio\"\n  },\n  \"items\": [\n    {\n      \"description\": \"Trocar protetor auricular\"\n    }\n  ],\n  \"lifecycleState\": {\n    \"state\": \"draft\",\n    \"reason\": null,\n    \"label\": \"Rascunho\"\n  }\n}"
             }
           ]

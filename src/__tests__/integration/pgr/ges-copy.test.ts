@@ -235,12 +235,25 @@ function validInput(overrides: Row = {}) {
     expect(posture).toMatchObject({ agent_type: "ergonomic", hazard: "Postura" });
     expect(noise?.id).not.toBe(PGR_IDS.riskA);
 
-    expect(
-      await countOf(
-        `select count(*)::int as c from public.risk_assessments ra
-           join public.risks r on r.id = ra.risk_id where r.ges_id = '${id}'`,
-      ),
-    ).toBe(0);
+    const copiedAssessments = await rows(
+      `select ra.pending_validation, ra.validated_by, ra.measured_value, r.description
+         from public.risk_assessments ra join public.risks r on r.id = ra.risk_id
+        where r.ges_id = '${id}' order by r.description`,
+    );
+    expect(copiedAssessments).toEqual([
+      {
+        pending_validation: true,
+        validated_by: null,
+        measured_value: null,
+        description: "Postura inadequada",
+      },
+      {
+        pending_validation: true,
+        validated_by: null,
+        measured_value: null,
+        description: "Ruído contínuo",
+      },
+    ]);
 
     const measures = await rows(
       `select cm.*, r.description as risk_description from public.control_measures cm
@@ -284,6 +297,7 @@ function validInput(overrides: Row = {}) {
       notes: "Obs NR17",
       responsible: null,
       psychosocial_campaign_id: null,
+      pending_validation: true,
     });
     expect(String(nr17[0].assessed_at)).not.toContain("2020-02-02");
 
@@ -554,6 +568,7 @@ function validInput(overrides: Row = {}) {
       epiCount: 2,
       skippedEpiCount: 1,
       nr17Count: 1,
+      pendingAssessmentCount: 2,
     });
     const byTitle = new Map(res.data.jobRoles.map((r) => [r.title, r]));
     expect(byTitle.get("Pedreiro")).toMatchObject({

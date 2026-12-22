@@ -12,7 +12,8 @@ type Ctx = { params: Promise<{ id: string }> };
 export function POST(req: NextRequest, { params }: Ctx) {
   return restHandler(
     req,
-    async (ctx) => core.revokePgrExemption(ctx, (await params).id, await readJsonBody(req)),
+    async (ctx) =>
+      core.revokePgrExemption(ctx, (await params).id, await readJsonBody(req)),
     { status: 201 },
   );
 }

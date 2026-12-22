@@ -20,5 +20,6 @@ export type PgrGesLinkItem = {
   id: string;
   gesId: string;
   gesName: string;
+  isPreviousVersion: boolean;
   createdAt: Date;
 };

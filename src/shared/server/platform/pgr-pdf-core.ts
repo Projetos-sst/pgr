@@ -7,7 +7,11 @@ import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
 import { slugifyFileName } from "@/shared/integrations/storage/documents-storage";
 import { todayInSaoPaulo } from "@/shared/dates";
 import { assertPgrEmissionAllowed } from "@/shared/server/commercial/emission-gate";
-import { assertPgrApprovalCurrent } from "@/shared/server/pgr/document-approval-core";
+import {
+  assertPgrApprovalCurrent,
+  currentPgrApprovalState,
+} from "@/shared/server/pgr/document-approval-core";
+import { isPgrLocked } from "@/shared/server/pgr/pgr-lock";
 
 export type GeneratedReport = { fileName: string; pdf: Buffer };
 
@@ -43,8 +47,13 @@ export async function generatePgrPdf(
   await assertPgrApprovalCurrent(orgId, pgrId);
   await assertPgrEmissionAllowed({ orgId, pgrId });
 
+  const [locked, approval] = await Promise.all([
+    isPgrLocked(orgId, pgrId),
+    currentPgrApprovalState(orgId, pgrId),
+  ]);
   const generatedAt = todayInSaoPaulo();
-  const html = buildPgrHtml(data, { ...options, generatedAt });
+  const neutralPlanStates = !locked && approval?.status !== "approved";
+  const html = buildPgrHtml(data, { ...options, generatedAt, neutralPlanStates });
   const pdf = await htmlToPdf(html);
   return { fileName: buildPgrPdfFileName(data, generatedAt), pdf };
 }

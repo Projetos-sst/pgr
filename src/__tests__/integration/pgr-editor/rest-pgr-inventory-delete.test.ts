@@ -51,11 +51,15 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
     await seedPgrBase(admin);
   });
 
-  it("DELETE risco pelo PGR → 204 e o risco some", async () => {
+  it("DELETE risco pelo PGR → 204 e o risco some do inventário, guardado com a data de exclusão", async () => {
     const res = await RISK_DELETE(req("DELETE"), deleteCtx(PGR_IDS.pgrA, PGR_IDS.riskA));
     expect(res.status).toBe(204);
-    const rows = await admin`select id from public.risks where id = ${PGR_IDS.riskA}`;
-    expect(rows).toHaveLength(0);
+    const live = await admin`
+      select id from public.risks where id = ${PGR_IDS.riskA} and deleted_at is null`;
+    expect(live).toHaveLength(0);
+    const kept = await admin`
+      select id from public.risks where id = ${PGR_IDS.riskA} and deleted_at is not null`;
+    expect(kept).toHaveLength(1);
   });
 
   it("DELETE com PGR assinado → 409", async () => {
@@ -83,7 +87,8 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
       controlMeasures: 1,
       activeActionPlans: 0,
       pgrs: ["A Ltda · WU A"],
-      lockedPgrs: [],
+      issuedPgrs: [],
+      gesId: PGR_IDS.gesA,
     });
   });
 

@@ -31,6 +31,7 @@ import {
 import { withOrg } from "../with-org";
 import { readFactGroup, type FactTx } from "./fact-group";
 import { readMedicineFacts } from "./success-trail-medicine";
+import { notReplaced, replacedGesIdsTx } from "./ges-lineage";
 
 /**
  * Fatos da Trilha por empresa (F8 · P4, §3.2 e §3.5) — só leitura, só contagens e estado.
@@ -134,6 +135,7 @@ async function readRegistry(tx: FactTx, orgId: string, ids: string[]) {
     tx,
     "registry",
     async (sp) => {
+      const current = notReplaced(ges.id, await replacedGesIdsTx(sp, orgId));
       const [units, groups, groupsWithRoles, people] = await Promise.all([
         sp
           .select({ companyId: workUnits.companyId, n: countExpr })
@@ -143,7 +145,7 @@ async function readRegistry(tx: FactTx, orgId: string, ids: string[]) {
         sp
           .select({ companyId: ges.companyId, n: countExpr })
           .from(ges)
-          .where(and(eq(ges.orgId, orgId), inArray(ges.companyId, ids)))
+          .where(and(eq(ges.orgId, orgId), inArray(ges.companyId, ids), current))
           .groupBy(ges.companyId),
         sp
           .select({
@@ -155,7 +157,7 @@ async function readRegistry(tx: FactTx, orgId: string, ids: string[]) {
             gesJobRoles,
             and(eq(gesJobRoles.gesId, ges.id), eq(gesJobRoles.orgId, orgId)),
           )
-          .where(and(eq(ges.orgId, orgId), inArray(ges.companyId, ids)))
+          .where(and(eq(ges.orgId, orgId), inArray(ges.companyId, ids), current))
           .groupBy(ges.companyId),
         sp
           .select({ companyId: employees.companyId, n: countExpr })
@@ -179,12 +181,13 @@ async function readRisks(tx: FactTx, orgId: string, ids: string[]) {
     tx,
     "risks",
     async (sp) => {
+      const current = notReplaced(ges.id, await replacedGesIdsTx(sp, orgId));
       const [riskRows, measureRows] = await Promise.all([
         sp
           .select({ companyId: ges.companyId, n: countExpr })
           .from(risks)
           .innerJoin(ges, and(eq(ges.id, risks.gesId), eq(ges.orgId, orgId)))
-          .where(and(eq(risks.orgId, orgId), inArray(ges.companyId, ids)))
+          .where(and(eq(risks.orgId, orgId), inArray(ges.companyId, ids), current))
           .groupBy(ges.companyId),
         sp
           .select({ companyId: ges.companyId, n: countExpr })
@@ -194,7 +197,9 @@ async function readRisks(tx: FactTx, orgId: string, ids: string[]) {
             and(eq(risks.id, controlMeasures.riskId), eq(risks.orgId, orgId)),
           )
           .innerJoin(ges, and(eq(ges.id, risks.gesId), eq(ges.orgId, orgId)))
-          .where(and(eq(controlMeasures.orgId, orgId), inArray(ges.companyId, ids)))
+          .where(
+            and(eq(controlMeasures.orgId, orgId), inArray(ges.companyId, ids), current),
+          )
           .groupBy(ges.companyId),
       ]);
       const byCompany = new Map<string, Counts>();

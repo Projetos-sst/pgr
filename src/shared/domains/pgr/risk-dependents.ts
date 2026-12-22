@@ -1,13 +1,13 @@
 import { formatCivilDate } from "@/shared/dates";
 
-export type OtherPgr = {
+export type PgrRef = {
+  id: string;
   company: string;
   workUnit: string | null;
   issuedAt: string | null;
-  locked: boolean;
 };
 
-export function otherPgrLabel(other: OtherPgr): string {
+export function otherPgrLabel(other: PgrRef): string {
   const parts = [
     other.company,
     other.workUnit,
@@ -16,12 +16,5 @@ export function otherPgrLabel(other: OtherPgr): string {
   return parts.join(" · ");
 }
 
-export function splitOtherPgrs(others: OtherPgr[]): {
-  pgrs: string[];
-  lockedPgrs: string[];
-} {
-  return {
-    pgrs: others.filter((other) => !other.locked).map(otherPgrLabel),
-    lockedPgrs: others.filter((other) => other.locked).map(otherPgrLabel),
-  };
-}
+export const RISK_IN_ISSUED_PGR_MESSAGE =
+  "Este risco é de um GES que está em PGR emitido ou vigente. Crie uma nova versão do GES: ela entra no lugar dele só nos PGRs em rascunho, e os emitidos continuam como estão.";

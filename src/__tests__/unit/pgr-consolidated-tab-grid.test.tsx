@@ -13,6 +13,9 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }),
 }));
 
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  createGesVersionAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
   removeGesFromPgrAction: jest.fn(),
 }));

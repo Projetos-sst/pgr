@@ -3,13 +3,17 @@ import "server-only";
 import { and, asc, eq } from "drizzle-orm";
 
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
+import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
+import { ValidationError } from "@/shared/errors/validation-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { pgrGes, type PgrGes } from "../schema/pgr";
 import { ges } from "../schema/ges";
 import { pgrGesPsychosocialEvaluations } from "../schema/pgr-psychosocial-evaluation";
 import { auditedTenantWrite } from "./audited-write";
+import { gesHasSuccessor } from "./ges-lineage";
+import { isPgrIssuedTx } from "./pgr-issued";
 
 const AUDIT_OP = "pgr.pgr_ges.write_rejected";
 
@@ -20,12 +24,19 @@ async function assertGesInTenant(
   gesId: string,
 ): Promise<void> {
   const [row] = await tx
-    .select({ id: ges.id })
+    .select({ id: ges.id, isPreviousVersion: gesHasSuccessor })
     .from(ges)
     .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
     .limit(1);
   if (!row) throw new ReferenceNotFoundError("ges");
+  if (row.isPreviousVersion)
+    throw new ValidationError(PREVIOUS_VERSION_MESSAGE, {
+      gesId: PREVIOUS_VERSION_MESSAGE,
+    });
 }
+
+const PREVIOUS_VERSION_MESSAGE =
+  "Este GES tem uma versão nova. Vincule a versão nova ao PGR.";
 
 /** GES vinculados ao PGR (id do vínculo + nome do GES), ordenados por nome. */
 export async function listPgrGes(
@@ -38,6 +49,7 @@ export async function listPgrGes(
         id: pgrGes.id,
         gesId: pgrGes.gesId,
         gesName: ges.name,
+        isPreviousVersion: gesHasSuccessor,
         createdAt: pgrGes.createdAt,
       })
       .from(pgrGes)
@@ -62,6 +74,9 @@ export async function addGesToPgr(
   );
 }
 
+const ISSUED_PGR_UNLINK_MESSAGE =
+  "PGR aprovado, emitido ou publicado não perde GES. Registre uma nova revisão do documento.";
+
 /** Remove (físico) apenas o vínculo — o GES e seus riscos permanecem. `false` ⇒ NOT_FOUND. */
 export async function removeGesFromPgr(
   orgId: string,
@@ -70,6 +85,8 @@ export async function removeGesFromPgr(
 ): Promise<boolean> {
   return auditedTenantWrite(orgId, AUDIT_OP, () =>
     withOrg(orgId, async (tx) => {
+      if (await isPgrIssuedTx(tx, orgId, pgrId))
+        throw new AlreadySignedError(ISSUED_PGR_UNLINK_MESSAGE);
       const rows = await tx
         .delete(pgrGes)
         .where(

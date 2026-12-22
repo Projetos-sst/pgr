@@ -7,6 +7,9 @@ import {
   index,
   pgPolicy,
   unique,
+  integer,
+  foreignKey,
+  uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
 
@@ -27,10 +30,10 @@ export const ges = pgTable(
       .references(() => orgs.id, { onDelete: "cascade" }),
     companyId: uuid("company_id")
       .notNull()
-      .references(() => companies.id, { onDelete: "cascade" }),
+      .references(() => companies.id, { onDelete: "restrict" }),
     workUnitId: uuid("work_unit_id")
       .notNull()
-      .references(() => workUnits.id, { onDelete: "cascade" }),
+      .references(() => workUnits.id, { onDelete: "restrict" }),
     name: text("name").notNull(),
     processDescription: text("process_description"),
     constructionType: text("construction_type"),
@@ -42,8 +45,28 @@ export const ges = pgTable(
     otherCharacteristics: text("other_characteristics"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
+    previousVersionId: uuid("previous_version_id"),
+    lineageId: uuid("lineage_id"),
+    versionNumber: integer("version_number").notNull().default(1),
   },
   (table) => [
+    foreignKey({
+      name: "fk_ges_previous_version",
+      columns: [table.previousVersionId],
+      foreignColumns: [table.id],
+    }).onDelete("restrict"),
+    uniqueIndex("uq_ges_previous_version_live")
+      .on(table.previousVersionId)
+      .where(sql`${table.deletedAt} is null and ${table.previousVersionId} is not null`),
+    index("idx_ges_lineage_id").on(table.lineageId),
+    pgPolicy("ges_live", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: sql`${table.deletedAt} is null`,
+    }),
     pgPolicy("ges_actor_scope", {
       as: "restrictive",
       for: "all",

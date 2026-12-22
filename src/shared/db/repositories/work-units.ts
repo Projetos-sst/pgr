@@ -33,6 +33,8 @@ import { workUnits, type WorkUnit } from "../schema/work-units";
 import { companies } from "../schema/companies";
 import { ges } from "../schema/ges";
 import { auditedTenantWrite } from "./audited-write";
+import { isGesInventoryFkViolation, SCOPE_WITH_INVENTORY_MESSAGE } from "./ges";
+import { assertScopeWithoutIssuedPgrTx } from "./pgr-issued";
 import {
   assertWorkUnitWithoutImmunizationRecordsTx,
   isRestrictFkViolation,
@@ -221,6 +223,7 @@ export async function deleteWorkUnit(orgId: string, id: string): Promise<boolean
       return await withOrg(orgId, async (tx) => {
         // NOB-110 (F6c2): registros de imunização dos lotados nos GES da unidade barram.
         await assertWorkUnitWithoutImmunizationRecordsTx(tx, orgId, id);
+        await assertScopeWithoutIssuedPgrTx(tx, orgId, { workUnitId: id });
         const rows = await tx
           .delete(workUnits)
           .where(and(eq(workUnits.orgId, orgId), eq(workUnits.id, id)))
@@ -228,8 +231,8 @@ export async function deleteWorkUnit(orgId: string, id: string): Promise<boolean
         return rows.length > 0;
       });
     } catch (error) {
-      // FK RESTRICT na cadeia (ex.: máquina instalada) → em uso (409), não "referência
-      // inexistente" (422).
+      if (isGesInventoryFkViolation(error))
+        throw new EntityInUseError(SCOPE_WITH_INVENTORY_MESSAGE);
       if (isRestrictFkViolation(error))
         throw new EntityInUseError(
           "A unidade tem registros vinculados que impedem a exclusão.",

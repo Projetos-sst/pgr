@@ -48,6 +48,10 @@ import {
   uncertaintyDegreeLabel,
   probabilityLabel,
   severityLabel,
+  immediateActionErrors,
+  riskImmediateActionSchema,
+  RISK_IMMEDIATE_ACTION_LABELS,
+  type RiskImmediateAction,
   type RiskAssessmentInput,
   type ClassificationBand,
 } from "@/shared/domains/pgr/risk-assessment";
@@ -65,6 +69,7 @@ import {
   FormSection,
   SelectField,
   SubmitButton,
+  TextAreaField,
   TextField,
 } from "../../../../_ui/form";
 
@@ -108,7 +113,43 @@ export type AssessmentFormInitial = {
   measuredUnit?: string | null;
   toleranceLimitValue?: string | null;
   nr09Conclusion?: string | null;
+  activityInProgress?: boolean | null;
+  immediateAction?: string | null;
+  immediateActionDescription?: string | null;
 };
+
+const ACTIVITY_OPTIONS = [
+  { value: "yes", label: "Sim" },
+  { value: "no", label: "Não" },
+];
+
+const IMMEDIATE_ACTION_OPTIONS = riskImmediateActionSchema.options.map((value) => ({
+  value,
+  label: RISK_IMMEDIATE_ACTION_LABELS[value],
+}));
+
+const DESCRIPTION_LABELS: Record<RiskImmediateAction, string> = {
+  activity_stopped: "Descreva a paralisação",
+  provisional_measure: "Descreva a medida provisória",
+};
+
+function immediateActionChoice(
+  askActivity: boolean,
+  selected: string,
+): RiskImmediateAction | "" {
+  if (askActivity) return "provisional_measure";
+  return riskImmediateActionSchema.safeParse(selected).data ?? "";
+}
+
+function activityAnswer(value: boolean | null | undefined): string {
+  if (value === true) return "yes";
+  return value === false ? "no" : "";
+}
+
+function activityValue(answer: string): boolean | null {
+  if (answer === "yes") return true;
+  return answer === "no" ? false : null;
+}
 
 export function AssessmentForm({
   riskId,
@@ -167,6 +208,14 @@ export function AssessmentForm({
   );
   const [nr09Conclusion, setNr09Conclusion] = useState(initial.nr09Conclusion ?? "");
 
+  const [activityInProgress, setActivityInProgress] = useState(
+    activityAnswer(initial.activityInProgress),
+  );
+  const [immediateAction, setImmediateAction] = useState(initial.immediateAction ?? "");
+  const [immediateDescription, setImmediateDescription] = useState(
+    initial.immediateActionDescription ?? "",
+  );
+
   const showNr09 = criterion === "quantitative" && nr09Eligible;
   const offerMeasurement = criterion === "qualitative" && nr09Eligible;
 
@@ -204,6 +253,15 @@ export function AssessmentForm({
     const riskLevel = computeRiskLevel(p, s);
     return { riskLevel, result: classify(riskLevel, bands) };
   }, [probability, severity, bands]);
+
+  const result = preview?.result ?? null;
+  const askActivity = result === "substantial";
+  const showImmediate =
+    result === "intolerable" || (askActivity && activityInProgress === "yes");
+  const immediateChoice = immediateActionChoice(askActivity, immediateAction);
+  const descriptionLabel = immediateChoice
+    ? DESCRIPTION_LABELS[immediateChoice]
+    : "Descreva a providência";
 
   function editField(field: FilledAssessmentField, setter: (value: string) => void) {
     return (value: string) => {
@@ -270,6 +328,11 @@ export function AssessmentForm({
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const fd = new FormData(event.currentTarget);
+    const immediate = {
+      activityInProgress: askActivity ? activityValue(activityInProgress) : null,
+      immediateAction: showImmediate ? immediateChoice : "",
+      immediateActionDescription: showImmediate ? immediateDescription : "",
+    };
     const input: RiskAssessmentInput = {
       criterion: criterion as RiskAssessmentInput["criterion"],
       probability,
@@ -283,7 +346,16 @@ export function AssessmentForm({
       toleranceLimitValue: showNr09 ? toleranceLimitValue : "",
       nr09Conclusion: showNr09 ? nr09Conclusion : "",
       assessedAt: String(fd.get("assessedAt") ?? ""),
+      activityInProgress: immediate.activityInProgress,
+      immediateAction: immediate.immediateAction,
+      immediateActionDescription: immediate.immediateActionDescription,
     };
+    const immediateErrors = immediateActionErrors(immediate, result);
+    if (Object.keys(immediateErrors).length > 0) {
+      setErrors(immediateErrors);
+      setFormError(null);
+      return;
+    }
     if (aiFilled.size > 0) {
       setPendingInput(input);
       return;
@@ -531,6 +603,57 @@ export function AssessmentForm({
           ) : null}
         </div>
       </section>
+
+      {askActivity || showImmediate ? (
+        <FormSection title="Providência imediata">
+          {askActivity ? (
+            <SelectField
+              label="A atividade já está em andamento?"
+              name="activityInProgress"
+              required
+              value={activityInProgress}
+              onChange={setActivityInProgress}
+              options={ACTIVITY_OPTIONS}
+              emptyLabel="— selecione —"
+              error={errors.activityInProgress}
+            />
+          ) : null}
+          {showImmediate ? (
+            <>
+              <p className="text-text-muted text-[13px] sm:col-span-full">
+                {askActivity
+                  ? "Atividade em andamento: registre a medida provisória adotada até a medida definitiva."
+                  : "Risco intolerável: registre a paralisação da atividade ou uma medida provisória antes de salvar."}
+              </p>
+              {askActivity ? (
+                <p className="text-text text-[13px] font-semibold sm:col-span-full">
+                  Providência: medida provisória
+                </p>
+              ) : (
+                <SelectField
+                  label="Providência"
+                  name="immediateAction"
+                  required
+                  value={immediateChoice}
+                  onChange={setImmediateAction}
+                  options={IMMEDIATE_ACTION_OPTIONS}
+                  emptyLabel="— selecione —"
+                  error={errors.immediateAction}
+                />
+              )}
+              <TextAreaField
+                label={descriptionLabel}
+                name="immediateActionDescription"
+                required
+                rows={3}
+                value={immediateDescription}
+                onChange={setImmediateDescription}
+                error={errors.immediateActionDescription}
+              />
+            </>
+          ) : null}
+        </FormSection>
+      ) : null}
 
       <FieldError message={errors._} />
       <FormActions>

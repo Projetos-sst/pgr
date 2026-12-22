@@ -1,8 +1,9 @@
-import type { PgrConsolidated } from "./pgr-consolidated";
+import type { ConsolidatedRisk, PgrConsolidated } from "./pgr-consolidated";
 import type { PgrDocxExtras } from "./pgr-docx/from-consolidated";
 import { classify, type ClassificationBand } from "./methodology";
 import { isValidCnpj } from "./cnpj";
 import { isNr09EligibleAgent } from "./nr09";
+import { riskPlanState } from "./plan-coverage";
 import { unitCatalogNotice } from "./risk-agent-catalog";
 import { PGR_EXEMPTION_READINESS_MESSAGE } from "./pgr-exemption";
 import { psychosocialEvaluationStatus } from "./psychosocial-evaluation";
@@ -35,6 +36,25 @@ export type PgrReadinessIssue = {
   linkLabel: string;
 };
 /** Software consistency checks, not legal requirements or a technical opinion. */
+function planIssues(
+  risk: ConsolidatedRisk,
+  context: string,
+  docsBack: string,
+): PgrReadinessIssue[] {
+  const state = riskPlanState(risk.planCoverage, risk.result);
+  if (state !== "no_measure" && state !== "incomplete") return [];
+  return [
+    {
+      code: "plan_incomplete",
+      message: "Confira as medidas e os campos pendentes do plano de ação.",
+      context,
+      href: `/risks/${risk.id}/control-measures?returnTo=${docsBack}`,
+      severity: "blocking",
+      linkLabel: state === "no_measure" ? "Cadastrar medidas" : "Completar medidas",
+    },
+  ];
+}
+
 export function checkPgrReadiness(
   data: PgrConsolidated,
   extras: PgrDocxExtras,
@@ -109,7 +129,10 @@ export function checkPgrReadiness(
         href,
         "warning",
       );
-    if (psychosocialEvaluationStatus(group, group.psychosocialEvaluation ?? null) === "missing")
+    if (
+      psychosocialEvaluationStatus(group, group.psychosocialEvaluation ?? null) ===
+      "missing"
+    )
       add(
         "psychosocial_evaluation_missing",
         PSYCHOSOCIAL_EVALUATION_MISSING_MESSAGE,
@@ -128,7 +151,27 @@ export function checkPgrReadiness(
           context,
           rHref,
         );
+      if (risk.ergonomicPending)
+        add(
+          "ergonomic_pending_validation",
+          "A avaliação ergonômica (NR-17) foi copiada de outro GES. Confira e confirme para ela contar no PGR.",
+          context,
+          `/risks/${risk.id}/ergonomic-evaluations?returnTo=${docsBack}`,
+          "blocking",
+          "Revisar e confirmar avaliação NR-17",
+        );
       const assessment = risk.assessment;
+      if (risk.pendingAssessment) {
+        add(
+          "assessment_pending_validation",
+          "A avaliação do risco foi copiada de outro GES. Confira os valores e confirme para ela contar no PGR.",
+          context,
+          `/risks/${risk.id}/assessments?returnTo=${docsBack}`,
+          "blocking",
+          "Revisar e confirmar avaliação",
+        );
+        continue;
+      }
       if (!assessment) {
         add(
           "assessment_missing",
@@ -182,15 +225,7 @@ export function checkPgrReadiness(
           "blocking",
           "Revisar avaliação",
         );
-      if (risk.planCoverage === "no_measure" || risk.planCoverage === "incomplete")
-        add(
-          "plan_incomplete",
-          "Confira as medidas e os campos pendentes do plano de ação.",
-          context,
-          `/risks/${risk.id}/control-measures?returnTo=${docsBack}`,
-          "blocking",
-          risk.planCoverage === "no_measure" ? "Cadastrar medidas" : "Completar medidas",
-        );
+      issues.push(...planIssues(risk, context, docsBack));
     }
   }
   for (const machine of extras.machines ?? [])

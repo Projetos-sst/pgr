@@ -54,6 +54,8 @@ import {
   type GeneratePgrDocxOptions,
 } from "@/shared/server/platform/pgr-docx-core";
 import { getPgrReadiness } from "@/shared/server/pgr/pgr-readiness-core";
+import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
 import { deleteDocument } from "@/shared/db/repositories/documents";
 import { extractDocxText } from "@/shared/integrations/docx/template-engine";
 import {
@@ -321,6 +323,42 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
     expect(await status()).toBe("approved");
     const kinds = (await getDocumentApproval(owner, I.pgrA)).history.map((e) => e.kind);
     expect(kinds.filter((kind) => kind === "approved")).toHaveLength(2);
+  });
+
+  it("keeps an approved PGR approved when a tolerable or trivial risk has no measure", async () => {
+    for (const result of ["tolerable", "trivial"]) {
+      await admin`delete from control_measures where risk_id = ${I.riskA}`;
+      await admin`update risk_assessments set result = ${result} where id = ${I.riskAssessmentA}`;
+      const readiness = await getPgrReadiness("org_a", I.pgrA);
+      expect(readiness.issues.map((issue) => issue.code)).not.toContain(
+        "plan_incomplete",
+      );
+      const snapshot = await getPgrGenerationSnapshot("org_a", I.pgrA);
+      const risk = snapshot?.consolidated.ges
+        .flatMap((group) => group.risks)
+        .find((r) => r.id === I.riskA);
+      expect(risk?.planCoverage).toBe("no_measure");
+      if (result === "tolerable") await reviewed();
+      else await approve();
+      expect(await status()).toBe("approved");
+      expect(await version()).toBe(readiness.sourceSha256);
+    }
+  });
+
+  it("prints the neutral plan state only while the PGR is still being drafted", async () => {
+    await admin`delete from control_measures where risk_id = ${I.riskA}`;
+    await admin`update risk_assessments set result = 'tolerable' where id = ${I.riskAssessmentA}`;
+    const printed = async () => {
+      expect((await LEGACY_PDF(request(asOwner, undefined, "GET"), params)).status).toBe(
+        200,
+      );
+      return String(jest.mocked(htmlToPdf).mock.calls.at(-1)?.[0]);
+    };
+    expect(await printed()).toContain("Só acompanhamento");
+    await reviewed();
+    const approved = await printed();
+    expect(approved).toContain("Sem medida");
+    expect(approved).not.toContain("Só acompanhamento");
   });
 
   it("drops the opinion on reassignment and on revocation", async () => {

@@ -14,6 +14,7 @@ import { gesJobRoles } from "../schema/ges-job-roles";
 import { jobRoles } from "../schema/job-roles";
 import { workUnits } from "../schema/work-units";
 import { assertCompanyModuleTx } from "./company-modules";
+import { effectiveGesId, effectiveGesMapTx, isEffectiveGes } from "./ges-lineage";
 
 /**
  * Estrutura da empresa para o PCMSO definitivo (conteúdo v7): unidades, GES (com a unidade),
@@ -80,6 +81,7 @@ export async function loadPcmsoStructureSources(
     const staff = await tx
       .select({
         status: employees.status,
+        gesId: employees.gesId,
         gesName: ges.name,
         jobRoleTitle: jobRoles.title,
         workUnitName: workUnits.name,
@@ -102,19 +104,26 @@ export async function loadPcmsoStructureSources(
         ),
       )
       .orderBy(asc(employees.id));
+    const effective = await effectiveGesMapTx(tx, ctx.tenantId, companyId);
+    const nameById = new Map(groups.map((g) => [g.id, g.name]));
     return {
       workUnits: units.map((unit) => ({ ...unit, type: unit.type ?? null })),
-      ges: groups.map((g) => ({ ...g, workUnitName: g.workUnitName ?? null })),
-      gesJobRoles: links.map((link) => ({
-        gesId: link.gesId,
-        jobRoleId: link.jobRoleId,
-        jobRoleTitle: link.jobRoleTitle,
-        workerCount: link.workerCount,
-        workSchedule: link.linkSchedule?.trim() || link.roleSchedule?.trim() || null,
-      })),
+      ges: groups
+        .filter((g) => isEffectiveGes(effective, g.id))
+        .map((g) => ({ ...g, workUnitName: g.workUnitName ?? null })),
+      gesJobRoles: links
+        .filter((link) => isEffectiveGes(effective, link.gesId))
+        .map((link) => ({
+          gesId: link.gesId,
+          jobRoleId: link.jobRoleId,
+          jobRoleTitle: link.jobRoleTitle,
+          workerCount: link.workerCount,
+          workSchedule: link.linkSchedule?.trim() || link.roleSchedule?.trim() || null,
+        })),
       employees: staff.map((e) => ({
         status: e.status === "on_leave" ? ("on_leave" as const) : ("active" as const),
-        gesName: e.gesName ?? null,
+        gesName:
+          nameById.get(effectiveGesId(effective, e.gesId) ?? "") ?? e.gesName ?? null,
         jobRoleTitle: e.jobRoleTitle ?? null,
         workUnitName: e.workUnitName ?? null,
       })),

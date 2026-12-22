@@ -135,8 +135,8 @@ function IncompleteMeasuresBlock({
     <section className="glass-panel flex flex-col gap-3 rounded-2xl p-4">
       <h3 className="text-text text-sm font-bold">Medidas que faltam completar</h3>
       <p className="text-text-muted text-xs">
-        A IA pgr-e não preenche responsável e prazo. Complete estas medidas aqui e use a
-        IA só para medidas novas.
+        A IA pgr-e não preenche o responsável; o prazo vem do padrão do sistema. Complete
+        estas medidas aqui e use a IA só para medidas novas.
       </p>
       <ul className="flex flex-col gap-2">
         {measures.map((measure) => (
