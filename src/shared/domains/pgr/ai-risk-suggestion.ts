@@ -345,8 +345,8 @@ export function parseModelSuggestions(raw: unknown): SuggestedRisk[] {
 
 /**
  * Mapeia uma sugestão aceita para um **rascunho** de risco (`RiskValues`): só os
- * campos da IA + o GES-alvo; avaliação 5×5, controles e campos eSocial ficam
- * vazios para o usuário completar. Reusa `riskInputSchema` como validação final.
+ * campos da IA + o GES-alvo; avaliação 5×5 e controles ficam vazios para o
+ * usuário completar. Reusa `riskInputSchema` como validação final.
  */
 export function toRiskValuesFromSuggestion(gesId: string, s: SuggestedRisk): RiskValues {
   return riskInputSchema.parse({

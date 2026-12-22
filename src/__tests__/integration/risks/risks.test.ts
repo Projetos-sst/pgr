@@ -21,6 +21,8 @@ import {
   updateRiskAction,
   deleteRiskAction,
 } from "@/shared/server/actions/pgr/risks";
+import { createRisks } from "@/shared/db/repositories/risks";
+import { ValidationError } from "@/shared/errors/validation-error";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -239,6 +241,32 @@ function createInput(overrides: Partial<RiskInput> = {}): RiskInput {
       noxiousAgentCode: "02.01.001",
     });
     expect(!result.ok && result.error.code).toBe("VALIDATION");
+  });
+
+  it("create aceita 09.01.001 (ausência de agente nocivo) em grupo sem agente na Tabela 24", async () => {
+    const result = await createRiskAction(
+      createInput({ agentType: "ergonomic", noxiousAgentCode: "09.01.001" }),
+    );
+    expect(result.ok && result.data.noxiousAgentCode).toBe("09.01.001");
+  });
+
+  it("create aceita 09.01.001 em grupo com agentes na Tabela 24", async () => {
+    const result = await createRiskAction(createInput({ noxiousAgentCode: "09.01.001" }));
+    expect(result.ok && result.data.noxiousAgentCode).toBe("09.01.001");
+  });
+
+  it("lote com um código fora do grupo recusa tudo e não grava nenhum risco", async () => {
+    const before =
+      await admin`select count(*)::int as n from risks where org_id = 'org_a'`;
+    await expect(
+      createRisks("org_a", [
+        createInput({ description: "Válido", noxiousAgentCode: "02.01.001" }),
+        createInput({ description: "Inválido", noxiousAgentCode: "01.18.001" }),
+      ]),
+    ).rejects.toBeInstanceOf(ValidationError);
+    const after =
+      await admin`select count(*)::int as n from risks where org_id = 'org_a'`;
+    expect(after[0].n).toBe(before[0].n);
   });
 
   it("update trocando para código válido do grupo passa", async () => {

@@ -1,11 +1,15 @@
 import {
+  hasTable24Agents,
   searchTable24,
+  table24CodeError,
   table24Entry,
   table24EntriesFor,
   table24Label,
   isTable24Code,
 } from "@/shared/domains/pgr/esocial-table24";
 import { ESOCIAL_TABLE24 } from "@/shared/domains/pgr/esocial-table24-data";
+
+const GENERAL = ["04.01.001", "04.01.002", "05.01.001", "09.01.001"];
 
 describe("table24Entry / isTable24Code", () => {
   it("finds an official code with its exact name", () => {
@@ -24,9 +28,11 @@ describe("table24Entry / isTable24Code", () => {
 
 describe("table24EntriesFor", () => {
   it("maps physical to 02, chemical to 01 and biological to 03", () => {
-    const physical = table24EntriesFor("physical");
-    const chemical = table24EntriesFor("chemical");
-    const biological = table24EntriesFor("biological");
+    const agentsOnly = (agentType: string) =>
+      table24EntriesFor(agentType).filter((entry) => !GENERAL.includes(entry.code));
+    const physical = agentsOnly("physical");
+    const chemical = agentsOnly("chemical");
+    const biological = agentsOnly("biological");
     expect(physical.length).toBeGreaterThan(0);
     expect(physical.every((entry) => entry.code.startsWith("02."))).toBe(true);
     expect(chemical.length).toBeGreaterThan(0);
@@ -45,10 +51,23 @@ describe("table24EntriesFor", () => {
       table24EntriesFor("chemical").length +
       table24EntriesFor("physical").length +
       table24EntriesFor("biological").length;
-    expect(grouped).toBe(total);
+    expect(grouped).toBe(total + 3 * GENERAL.length);
   });
 
-  it("returns an empty list for groups outside the table", () => {
+  it("offers the general situation codes (04, 05, 09) in every group", () => {
+    for (const agentType of [
+      "physical",
+      "ergonomic",
+      "accident",
+      "mechanical",
+      "psychosocial",
+    ]) {
+      const codes = table24EntriesFor(agentType).map((entry) => entry.code);
+      expect(codes).toEqual(expect.arrayContaining(GENERAL));
+    }
+  });
+
+  it("groups outside the table get only the general codes", () => {
     for (const agentType of [
       "ergonomic",
       "accident",
@@ -56,8 +75,15 @@ describe("table24EntriesFor", () => {
       "psychosocial",
       "x",
     ]) {
-      expect(table24EntriesFor(agentType)).toEqual([]);
+      expect(table24EntriesFor(agentType).map((entry) => entry.code)).toEqual(GENERAL);
+      expect(hasTable24Agents(agentType)).toBe(false);
     }
+    expect(hasTable24Agents("chemical")).toBe(true);
+  });
+
+  it("accepts 09.01.001 (no noxious agent) in any group", () => {
+    expect(table24CodeError("ergonomic", "09.01.001")).toBeNull();
+    expect(table24CodeError("chemical", "09.01.001")).toBeNull();
   });
 });
 
@@ -94,7 +120,10 @@ describe("searchTable24", () => {
     expect(
       searchTable24("physical", { q: "", id: "LEGADO-1" }, "LEGADO-1").items,
     ).toEqual([
-      { value: "LEGADO-1", label: "Código salvo: LEGADO-1 (fora da Tabela 24 vigente)" },
+      {
+        value: "LEGADO-1",
+        label: "Código salvo: LEGADO-1 (fora da Tabela 24 para este grupo)",
+      },
     ]);
   });
 });

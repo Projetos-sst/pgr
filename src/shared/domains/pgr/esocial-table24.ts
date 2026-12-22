@@ -1,19 +1,26 @@
 import { ESOCIAL_TABLE24, type Table24Entry } from "./esocial-table24-data";
 
-const GROUP_PREFIX: Record<string, string> = {
+const GROUP_PREFIX: Partial<Record<string, string>> = {
   chemical: "01.",
   physical: "02.",
   biological: "03.",
 };
 
+const ANY_GROUP_PREFIXES = ["04.", "05.", "09."];
+
 export function table24Entry(code: string): Table24Entry | null {
   return ESOCIAL_TABLE24.find((entry) => entry.code === code) ?? null;
 }
 
+export function hasTable24Agents(agentType: string): boolean {
+  return GROUP_PREFIX[agentType] !== undefined;
+}
+
 export function table24EntriesFor(agentType: string): readonly Table24Entry[] {
-  const prefix = GROUP_PREFIX[agentType];
-  if (prefix === undefined) return [];
-  return ESOCIAL_TABLE24.filter((entry) => entry.code.startsWith(prefix));
+  const prefixes = [GROUP_PREFIX[agentType] ?? "", ...ANY_GROUP_PREFIXES].filter(Boolean);
+  return ESOCIAL_TABLE24.filter((entry) =>
+    prefixes.some((prefix) => entry.code.startsWith(prefix)),
+  );
 }
 
 export function isTable24Code(code: string): boolean {
@@ -49,7 +56,10 @@ export const TABLE24_SEARCH_LIMIT = 20;
 export type Table24Option = { value: string; label: string };
 
 function legacyOption(code: string): Table24Option {
-  return { value: code, label: `Código salvo: ${code} (fora da Tabela 24 vigente)` };
+  return {
+    value: code,
+    label: `Código salvo: ${code} (fora da Tabela 24 para este grupo)`,
+  };
 }
 
 function searchKey(value: string): string {

@@ -444,7 +444,7 @@ export function Combobox({
                     </span>
                     <span className="min-w-0">
                       <span
-                        className={`block font-semibold ${wrapOptions ? "whitespace-normal" : "truncate"}`}
+                        className={`block font-semibold ${wrapOptions ? "" : "truncate"}`}
                       >
                         {item.label}
                       </span>

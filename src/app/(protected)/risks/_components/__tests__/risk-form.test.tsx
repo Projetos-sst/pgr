@@ -167,14 +167,44 @@ describe("RiskForm — código do agente pela Tabela 24 do eSocial", () => {
     expect(codeValue(container)).toBe("");
   });
 
-  it("grupo sem Tabela 24 explica que fica sem código", async () => {
+  it("grupo sem agente na Tabela 24 explica e oferece só os códigos gerais, como 09.01.001", async () => {
     const user = userEvent.setup();
     render(<RiskForm companies={[]} />);
 
     await user.selectOptions(screen.getByLabelText(/Grupo do agente/), "ergonomic");
 
-    expect(screen.queryByRole("combobox", { name: /Código do agente/ })).toBeNull();
-    expect(screen.getByText(/não usa a Tabela 24 do eSocial/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/não tem agente na Tabela 24 do eSocial/),
+    ).toBeInTheDocument();
+    const options = await openCodeOptions(user);
+    expect(options).toContainEqual(expect.stringContaining("09.01.001"));
+    expect(options).toHaveLength(4);
+  });
+
+  it("duplicar risco com código antigo não oferece o código como salvo", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <RiskForm
+        companies={[]}
+        initial={{ agentType: "physical", hazard: "Frio", noxiousAgentCode: "LEGADO-1" }}
+      />,
+    );
+
+    expect(codeValue(container)).toBe("");
+    expect(await openCodeOptions(user)).not.toContainEqual(
+      expect.stringContaining("LEGADO-1"),
+    );
+  });
+
+  it("duplicar risco com código válido do grupo mantém o código", () => {
+    const { container } = render(
+      <RiskForm
+        companies={[]}
+        initial={{ agentType: "physical", hazard: "Frio", noxiousAgentCode: "02.01.014" }}
+      />,
+    );
+
+    expect(codeValue(container)).toBe("02.01.014");
   });
 
   it("preserva o código antigo fora da Tabela 24 ao editar", async () => {
@@ -190,12 +220,14 @@ describe("RiskForm — código do agente pela Tabela 24 do eSocial", () => {
     expect(codeValue(container)).toBe("LEGADO-1");
     await waitFor(() =>
       expect(codeField()).toHaveValue(
-        "Código salvo: LEGADO-1 (fora da Tabela 24 vigente)",
+        "Código salvo: LEGADO-1 (fora da Tabela 24 para este grupo)",
       ),
     );
     await user.clear(codeField());
     expect(await openCodeOptions(user)).toContainEqual(
-      expect.stringContaining("Código salvo: LEGADO-1 (fora da Tabela 24 vigente)"),
+      expect.stringContaining(
+        "Código salvo: LEGADO-1 (fora da Tabela 24 para este grupo)",
+      ),
     );
   });
 
@@ -220,18 +252,12 @@ describe("RiskForm — código do agente pela Tabela 24 do eSocial", () => {
     );
 
     expect(
-      screen.getByText(
-        "Este código não está na Tabela 24 vigente. Escolha o código atual.",
-      ),
+      screen.getByText(/Este código não está na Tabela 24 do eSocial para este grupo/),
     ).toBeInTheDocument();
-    await user.click(
-      screen.getByRole("button", {
-        name: /Usar 02.01.014 — Trabalhos com exposição ao calor/,
-      }),
-    );
+    await user.click(screen.getByRole("button", { name: "Usar 02.01.014" }));
 
     expect(codeValue(container)).toBe("02.01.014");
-    expect(screen.queryByText(/não está na Tabela 24 vigente/)).toBeNull();
+    expect(screen.queryByText(/não está na Tabela 24 do eSocial/)).toBeNull();
   });
 
   it("código antigo não aparece como opção em outro grupo", async () => {
