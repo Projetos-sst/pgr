@@ -243,7 +243,7 @@ describe("controlMeasureDraftErrors", () => {
 
     const changed = { ...draft, actionDeadline: "2026-05-01" };
     expect(controlMeasureDraftErrors(changed, false, suggested)).toEqual({
-      deadlineJustification: "Informe a justificativa da troca do prazo sugerido.",
+      deadlineJustification: "Informe a justificativa da troca ou da remoção do prazo.",
     });
     expect(
       controlMeasureDraftErrors(

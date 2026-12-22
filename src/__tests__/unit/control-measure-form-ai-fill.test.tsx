@@ -139,7 +139,9 @@ describe("formulário de medida — Preencher com IA pgr-e", () => {
 
     fireEvent.change(field(/Prazo para execução/), { target: { value: "2026-04-01" } });
     expect(field(/Prazo para execução/)).toHaveValue("2026-04-01");
-    expect(screen.queryByLabelText(/Justificativa da troca do prazo/)).toBeNull();
+    expect(
+      screen.queryByLabelText(/Justificativa da troca ou da remoção do prazo/),
+    ).toBeNull();
   });
 
   it("não troca um prazo já preenchido", async () => {

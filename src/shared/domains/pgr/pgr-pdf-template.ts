@@ -1,3 +1,4 @@
+import { measureReviewText } from "./control-measure-deadline";
 import { pgrRegistrationTypeLabel } from "./pgr";
 import {
   controlLevelLabel,
@@ -283,7 +284,9 @@ function assessmentLine(risk: ConsolidatedRisk): string {
   if (!risk.assessment) return `<span class="muted">Sem avaliação</span>`;
   const a = risk.assessment;
   const result = a.result ? riskClassificationLabel(a.result) : "—";
-  return `Prob. ${a.probability} × Sev. ${a.severity} = Nível <strong>${a.riskLevel}</strong> (${escapeHtml(result)})`;
+  const review = measureReviewText(a.result, a.assessedAt);
+  const line = `Prob. ${a.probability} × Sev. ${a.severity} = Nível <strong>${a.riskLevel}</strong> (${escapeHtml(result)})`;
+  return review ? `${line}<br><span class="muted">${escapeHtml(review)}</span>` : line;
 }
 
 /** Código eSocial + unidade + concentração de referência, já no consolidado (#47). */

@@ -1,3 +1,4 @@
+import { formatCivilDate } from "@/shared/dates";
 import type { RiskClassification } from "./methodology";
 
 const MEASURE_DEADLINE_DAYS: Record<RiskClassification, number | null> = {
@@ -53,6 +54,26 @@ export function suggestMeasureDeadline(
   return new Date(base + days * DAY_MS).toISOString().slice(0, 10);
 }
 
+export function measureReviewDate(
+  classification: RiskClassification | null,
+  assessedAt: string | null | undefined,
+): string | null {
+  const days = measureReviewDays(classification);
+  if (days === null || !assessedAt) return null;
+  const base = new Date(`${assessedAt.slice(0, 10)}T00:00:00Z`).getTime();
+  if (Number.isNaN(base)) return null;
+  return new Date(base + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+export function measureReviewText(
+  classification: RiskClassification | null,
+  assessedAt: string | null | undefined,
+): string | null {
+  const date = measureReviewDate(classification, assessedAt);
+  if (!date) return null;
+  return `Revisar o risco até ${formatCivilDate(date, "br")} (180 dias da avaliação, sem ação obrigatória).`;
+}
+
 type DeadlineJustificationInput = {
   submitted: string | null | undefined;
   suggested: string | null | undefined;
@@ -66,7 +87,7 @@ export function deadlineNeedsJustification({
   stored,
   isUpdate,
 }: DeadlineJustificationInput): boolean {
-  if (!submitted) return false;
+  if (!submitted) return isUpdate ? Boolean(stored) : Boolean(suggested);
   if (isUpdate && stored) return submitted !== stored;
   return Boolean(suggested) && submitted !== suggested;
 }

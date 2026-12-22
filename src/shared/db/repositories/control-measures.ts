@@ -80,9 +80,12 @@ function resolveDeadlineAudit(
   });
   if (!needs) return CLEARED_DEADLINE_AUDIT;
   if (!values.deadlineJustification) {
-    throw new ValidationError("Informe a justificativa da troca do prazo sugerido.", {
-      deadlineJustification: "Informe a justificativa da troca do prazo sugerido.",
-    });
+    throw new ValidationError(
+      "Informe a justificativa da troca ou da remoção do prazo.",
+      {
+        deadlineJustification: "Informe a justificativa da troca ou da remoção do prazo.",
+      },
+    );
   }
   return {
     deadlineJustification: values.deadlineJustification,

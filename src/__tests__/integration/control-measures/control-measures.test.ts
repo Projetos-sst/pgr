@@ -415,6 +415,7 @@ function createInput(overrides: Partial<ControlMeasureInput> = {}): ControlMeasu
         controlLevel: "ppe",
         applicable: true,
         actionHow: "Como sem o quê",
+        deadlineJustification: null,
       };
       const row = await createControlMeasure("org_a", PGR_IDS.riskA, values);
 

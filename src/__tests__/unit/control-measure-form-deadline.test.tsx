@@ -29,7 +29,7 @@ jest.mock("@/shared/server/actions/pgr/ai-control-measures", () => ({
 const RISK_ID = "r0000000-0000-4000-8000-000000000001";
 const MEASURE_ID = "m0000000-0000-4000-8000-000000000001";
 const DEADLINE_LABEL = /Prazo para execução/;
-const JUSTIFICATION_LABEL = /Justificativa da troca do prazo/;
+const JUSTIFICATION_LABEL = /Justificativa da troca ou da remoção do prazo/;
 
 const mockedCreate = jest.mocked(createControlMeasureAction);
 const mockedUpdate = jest.mocked(updateControlMeasureAction);
@@ -124,8 +124,11 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
     await user.click(screen.getByRole("button", { name: "Criar medida" }));
     expect(mockedCreate).not.toHaveBeenCalled();
     expect(
-      (await screen.findAllByText("Informe a justificativa da troca do prazo sugerido."))
-        .length,
+      (
+        await screen.findAllByText(
+          "Informe a justificativa da troca ou da remoção do prazo.",
+        )
+      ).length,
     ).toBeGreaterThan(0);
 
     await user.type(screen.getByLabelText(JUSTIFICATION_LABEL), "Parada programada");
@@ -191,5 +194,29 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
 
     await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
     expect(mockedUpdate).not.toHaveBeenCalled();
+  });
+
+  it("apagar um prazo já salvo pede justificativa (antes salvava sem registro)", async () => {
+    const user = userEvent.setup();
+    render(
+      <ControlMeasureForm
+        riskId={RISK_ID}
+        measureId={MEASURE_ID}
+        lockLevel
+        initial={{ ...BASE_INITIAL, applicable: false, actionDeadline: "2026-05-20" }}
+        riskClassification="tolerable"
+        suggestedDeadline={null}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(DEADLINE_LABEL), { target: { value: "" } });
+    expect(screen.getByLabelText(JUSTIFICATION_LABEL)).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+    expect(mockedUpdate).not.toHaveBeenCalled();
+    expect(
+      screen.getAllByText("Informe a justificativa da troca ou da remoção do prazo.")
+        .length,
+    ).toBeGreaterThan(0);
   });
 });

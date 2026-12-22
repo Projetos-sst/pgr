@@ -147,7 +147,7 @@ export type ControlMeasureFormInitial = {
 };
 
 const DEADLINE_JUSTIFICATION_REQUIRED =
-  "Informe a justificativa da troca do prazo sugerido.";
+  "Informe a justificativa da troca ou da remoção do prazo.";
 
 function changedOnLabel(changedAt: Date | string | null | undefined): string | null {
   if (!changedAt) return null;
@@ -591,7 +591,7 @@ export function ControlMeasureForm({
         </div>
         {justificationNeeded ? (
           <TextAreaField
-            label="Justificativa da troca do prazo"
+            label="Justificativa da troca ou da remoção do prazo"
             name="deadlineJustification"
             required
             rows={2}

@@ -1,3 +1,4 @@
+import { measureReviewText } from "../control-measure-deadline";
 import { formatCnpj } from "../companies";
 import type { ClassificationBand } from "../methodology";
 import {
@@ -216,6 +217,8 @@ function mapRisk(
           : assessment.uncertaintyDegree === 1
             ? need.uncertain
             : need.certain;
+      const review = measureReviewText(assessment.result, assessment.assessedAt);
+      if (review) controlNeed = `${controlNeed} ${review}`;
     }
   }
 

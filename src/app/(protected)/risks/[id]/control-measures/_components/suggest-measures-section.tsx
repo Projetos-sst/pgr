@@ -450,7 +450,7 @@ function MeasureCardFields({
         />
         {needsJustification ? (
           <TextAreaField
-            label="Justificativa da troca do prazo"
+            label="Justificativa da troca ou da remoção do prazo"
             name={`${prefix}-deadlineJustification`}
             required
             rows={2}

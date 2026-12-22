@@ -1,7 +1,9 @@
 import {
   deadlineHint,
   deadlineNeedsJustification,
+  measureReviewDate,
   measureReviewDays,
+  measureReviewText,
   suggestMeasureDeadline,
 } from "@/shared/domains/pgr/control-measure-deadline";
 
@@ -73,13 +75,30 @@ describe("deadlineNeedsJustification", () => {
     expect(deadlineNeedsJustification({ ...base, submitted: "2026-05-01" })).toBe(true);
   });
 
-  it("criação: não exige quando igual à sugestão, vazio ou sem sugestão", () => {
+  it("criação: não exige quando igual à sugestão ou sem sugestão", () => {
     expect(deadlineNeedsJustification({ ...base, submitted: "2026-04-09" })).toBe(false);
-    expect(deadlineNeedsJustification({ ...base, submitted: "" })).toBe(false);
-    expect(deadlineNeedsJustification({ ...base, submitted: null })).toBe(false);
     expect(
       deadlineNeedsJustification({ ...base, suggested: null, submitted: "2026-05-01" }),
     ).toBe(false);
+    expect(deadlineNeedsJustification({ ...base, suggested: null, submitted: "" })).toBe(
+      false,
+    );
+  });
+
+  it("criação: apagar o prazo sugerido também exige justificativa", () => {
+    expect(deadlineNeedsJustification({ ...base, submitted: "" })).toBe(true);
+    expect(deadlineNeedsJustification({ ...base, submitted: null })).toBe(true);
+  });
+
+  it("edição: apagar o prazo salvo exige justificativa", () => {
+    const update = { ...base, isUpdate: true, stored: "2026-05-01" };
+    expect(deadlineNeedsJustification({ ...update, submitted: "" })).toBe(true);
+    expect(deadlineNeedsJustification({ ...update, submitted: null })).toBe(true);
+  });
+
+  it("edição sem prazo salvo e sem prazo enviado não exige (nada foi apagado)", () => {
+    const update = { ...base, isUpdate: true };
+    expect(deadlineNeedsJustification({ ...update, submitted: "" })).toBe(false);
   });
 
   it("edição: compara com o prazo salvo", () => {
@@ -96,5 +115,27 @@ describe("deadlineNeedsJustification", () => {
     expect(deadlineNeedsJustification({ ...update, submitted: "2026-04-09" })).toBe(
       false,
     );
+  });
+});
+
+describe("measureReviewDate", () => {
+  it("tolerável: revisão em 180 dias contados da avaliação", () => {
+    expect(measureReviewDate("tolerable", "2026-03-10")).toBe("2026-09-06");
+  });
+
+  it("demais classificações e avaliação sem data não têm data de revisão", () => {
+    expect(measureReviewDate("moderate", "2026-03-10")).toBeNull();
+    expect(measureReviewDate("trivial", "2026-03-10")).toBeNull();
+    expect(measureReviewDate("tolerable", null)).toBeNull();
+    expect(measureReviewDate(null, "2026-03-10")).toBeNull();
+  });
+});
+
+describe("measureReviewText", () => {
+  it("mostra a data de revisão do tolerável como data, sem prazo de ação", () => {
+    expect(measureReviewText("tolerable", "2026-03-10")).toBe(
+      "Revisar o risco até 06/09/2026 (180 dias da avaliação, sem ação obrigatória).",
+    );
+    expect(measureReviewText("substantial", "2026-03-10")).toBeNull();
   });
 });

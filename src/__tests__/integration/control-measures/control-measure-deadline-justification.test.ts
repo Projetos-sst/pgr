@@ -189,6 +189,36 @@ type AuditRow = {
       expect(row.deadline_justification).toBe("Novo cronograma");
     });
 
+    it("edição que apaga o prazo salvo sem justificativa → VALIDATION; com ela grava o registro", async () => {
+      await setClassification("tolerable");
+      const created = await createControlMeasureAction(
+        PGR_IDS.riskA,
+        input({ applicable: false, actionDeadline: OTHER_DEADLINE }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+
+      const missing = await updateControlMeasureAction(
+        PGR_IDS.riskA,
+        created.data.id,
+        input({ applicable: false }),
+      );
+      expect(!missing.ok && missing.error.code).toBe("VALIDATION");
+      expect((await auditOf(created.data.id)).action_deadline).toBe(OTHER_DEADLINE);
+
+      const cleared = await updateControlMeasureAction(
+        PGR_IDS.riskA,
+        created.data.id,
+        input({ applicable: false, deadlineJustification: "Medida descartada" }),
+      );
+      expect(cleared.ok).toBe(true);
+      const row = await auditOf(created.data.id);
+      expect(row.action_deadline).toBeNull();
+      expect(row.deadline_justification).toBe("Medida descartada");
+      expect(row.deadline_changed_by).toBe("u");
+      expect(row.deadline_changed_at).not.toBeNull();
+    });
+
     it("edição de medida sem prazo salvo aplica a regra da criação", async () => {
       await setClassification("moderate");
       const missing = await updateControlMeasureAction(

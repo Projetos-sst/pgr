@@ -321,7 +321,7 @@ export const REQUIRED_PLAN_MESSAGE =
   "Risco moderado ou superior: informe responsável e prazo nesta medida.";
 
 export const DEADLINE_JUSTIFICATION_MESSAGE =
-  "Informe a justificativa da troca do prazo sugerido.";
+  "Informe a justificativa da troca ou da remoção do prazo.";
 
 export function controlMeasureDraftErrors(
   draft: ControlMeasureDraft,

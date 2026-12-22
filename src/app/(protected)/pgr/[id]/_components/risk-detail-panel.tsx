@@ -22,6 +22,7 @@ import {
   riskClassificationSchema,
 } from "@/shared/domains/pgr/methodology";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
+import { measureReviewText } from "@/shared/domains/pgr/control-measure-deadline";
 
 import { MeasureStatusBadge } from "../../../risks/[id]/control-measures/_components/measure-status-badge";
 import { PlanCoverageBadge, STATE_CLASS } from "./plan-coverage-badge";
@@ -240,6 +241,7 @@ export function RiskDetailPanel({
 }) {
   const shown = detailItems(risk).filter(([, v]) => v && v !== "");
   const classification = riskClassificationSchema.safeParse(risk.result).data ?? null;
+  const reviewText = measureReviewText(classification, risk.assessment?.assessedAt);
   const measurement = measurementLink(risk, pgrId, readOnly);
 
   return (
@@ -281,6 +283,9 @@ export function RiskDetailPanel({
           <p className="text-text-subtle text-xs">
             {riskClassificationGuidance(classification)}
           </p>
+          {reviewText ? (
+            <p className="text-text text-xs font-medium">{reviewText}</p>
+          ) : null}
         </div>
       ) : null}
 

@@ -206,7 +206,7 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     const first = await generate(user);
     expect(within(first).getByLabelText(/Prazo/)).toHaveValue("2026-04-09");
     expect(
-      within(first).queryByLabelText(/Justificativa da troca do prazo/),
+      within(first).queryByLabelText(/Justificativa da troca ou da remoção do prazo/),
     ).not.toBeInTheDocument();
 
     await user.type(within(first).getByLabelText(/Responsável/), "SESMT");
@@ -216,11 +216,11 @@ describe("SuggestMeasuresSection — preenchimento de medidas pela IA", () => {
     await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
     expect(mockedAccept).not.toHaveBeenCalled();
     expect(
-      within(first).getByText("Informe a justificativa da troca do prazo sugerido."),
+      within(first).getByText("Informe a justificativa da troca ou da remoção do prazo."),
     ).toBeInTheDocument();
 
     await user.type(
-      within(first).getByLabelText(/Justificativa da troca do prazo/),
+      within(first).getByLabelText(/Justificativa da troca ou da remoção do prazo/),
       "Parada programada",
     );
     await user.click(screen.getByRole("button", { name: "Salvar medidas" }));
