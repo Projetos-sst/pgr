@@ -7,13 +7,14 @@ import {
   loadPsychosocialEvaluationScreen,
   upsertPsychosocialEvaluation,
 } from "@/shared/db/repositories/pgr-psychosocial-evaluation";
-import { listMembershipsByOrg } from "@/shared/db/repositories/org-memberships";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import {
   psychosocialEvaluationInputSchema,
   type PsychosocialEvaluationRecord,
 } from "@/shared/domains/pgr/psychosocial-evaluation";
 import { NotFoundError } from "@/shared/errors/not-found-error";
+
+import { REMOVED_MEMBER_LABEL, memberNamesById } from "../platform/member-names";
 
 import { assertPgrEditable, isPgrLocked } from "./pgr-lock";
 
@@ -51,10 +52,8 @@ export async function getPgrPsychosocialScreen(
 }
 
 async function memberName(orgId: string, userId: string): Promise<string> {
-  const { rows } = await listMembershipsByOrg(orgId, { pageSize: 1000 });
-  const member = rows.find((row) => row.userId === userId);
-  const name = [member?.firstName, member?.lastName].filter(Boolean).join(" ").trim();
-  return name || member?.email || "usuário removido da equipe";
+  const names = await memberNamesById(orgId);
+  return names.get(userId) ?? REMOVED_MEMBER_LABEL;
 }
 
 export async function savePgrPsychosocialEvaluation(

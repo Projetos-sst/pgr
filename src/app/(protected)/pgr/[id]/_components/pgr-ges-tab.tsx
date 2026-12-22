@@ -22,29 +22,40 @@ import { Button } from "../../../_ui/button";
 import { ConfirmModal } from "../../../_ui/confirm-modal";
 import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
 import { rowActionDangerClass } from "../../../_ui/row-actions";
+import { StatusBadge } from "../../../_ui/status-badge";
 import { ToolbarButton } from "../../../_ui/data-list";
 import { withReturnTo } from "../../../_ui/return-to";
 import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
 import { GesCopiedNotice } from "../../../ges/_components/ges-copied-notice";
 
+const PSYCHOSOCIAL_LINK_LABELS = {
+  missing: "Avaliar fatores psicossociais",
+  not_identified: "Ver avaliação",
+  identified: "Ver riscos psicossociais",
+} as const;
+
 function PsychosocialStatusLink({
   group,
   href,
+  readOnly,
 }: {
   group: ConsolidatedGes | undefined;
   href: string;
+  readOnly: boolean;
 }) {
   if (!group) return null;
   const record = group.psychosocialEvaluation ?? null;
   const status = psychosocialEvaluationStatus(group, record);
+  const linkLabel = readOnly ? "Ver avaliação" : PSYCHOSOCIAL_LINK_LABELS[status];
   return (
-    <p className="mt-1.5 text-xs font-normal">
-      <span className={status === "missing" ? "text-danger" : "text-text-subtle"}>
-        {psychosocialEvaluationStatusLabel(status, record)}
-      </span>
-      {" · "}
+    <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-normal">
+      <StatusBadge
+        tone={status === "missing" ? "amber" : "green"}
+        label={psychosocialEvaluationStatusLabel(status, record)}
+        wrap
+      />
       <Link href={href} className="text-primary underline">
-        Avaliar fatores psicossociais
+        {linkLabel}
       </Link>
     </p>
   );
@@ -237,6 +248,7 @@ export function PgrGesTab({
                   </Link>
                 </div>
                 <PsychosocialStatusLink
+                  readOnly={readOnly}
                   group={consolidatedGes?.find((g) => g.id === link.gesId)}
                   href={withReturnTo(
                     `/pgr/${encodeURIComponent(pgrId)}/ges/${encodeURIComponent(link.gesId)}/psychosocial`,

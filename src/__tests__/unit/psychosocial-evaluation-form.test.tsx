@@ -31,8 +31,8 @@ import {
   RevokePgrExemptionForm,
 } from "@/app/(protected)/companies/[id]/pgr-exemption/exemption-forms";
 import {
-  LockedPsychosocialEvaluation,
   PsychosocialEvaluationForm,
+  PsychosocialRecordSummary,
 } from "@/app/(protected)/pgr/[id]/ges/[gesId]/psychosocial/psychosocial-evaluation-form";
 import type { PsychosocialEvaluationRecord } from "@/shared/domains/pgr/psychosocial-evaluation";
 
@@ -68,7 +68,7 @@ function renderForm(
       record={overrides.record ?? null}
       recordedByName={overrides.record ? "Pessoa Fictícia" : null}
       campaigns={overrides.campaigns ?? [{ id: CAMPAIGN, name: "Clima 2026" }]}
-      today="2026-06-01"
+      newCampaignHref="/psychosocial/campaigns/new"
     />,
   );
 }
@@ -82,7 +82,7 @@ const submit = async () => {
 describe("formulário da avaliação psicossocial", () => {
   beforeEach(() => jest.clearAllMocks());
 
-  it("oferece as 5 formas de escuta e a data de hoje por padrão", () => {
+  it("oferece as 5 formas de escuta e não presume a data da confirmação", () => {
     renderForm();
     const method = screen.getByLabelText(/Forma de escuta/);
     expect(Array.from(method.querySelectorAll("option")).map((o) => o.value)).toEqual([
@@ -93,7 +93,7 @@ describe("formulário da avaliação psicossocial", () => {
       "questionnaire",
       "other",
     ]);
-    expect(screen.getByLabelText(/Data da confirmação/)).toHaveValue("2026-06-01");
+    expect(screen.getByLabelText(/Data da confirmação/)).toHaveValue("");
   });
 
   it("campanha só aparece com a forma 'campanha'; descrição só com 'outra'", () => {
@@ -110,15 +110,23 @@ describe("formulário da avaliação psicossocial", () => {
     expect(screen.getByLabelText(/Descrição da escuta/)).toBeInTheDocument();
   });
 
-  it("sem campanha na unidade, oferece o link para criar uma", () => {
+  it("sem campanha na unidade, oferece criar uma em nova aba sem perder o preenchido", () => {
     renderForm({ campaigns: [] });
     fireEvent.change(screen.getByLabelText(/Forma de escuta/), {
       target: { value: "campaign" },
     });
-    expect(screen.getByRole("link", { name: "Criar campanha" })).toHaveAttribute(
-      "href",
-      "/psychosocial/campaigns/new",
+    const link = screen.getByRole("link", { name: "Criar campanha (abre em nova aba)" });
+    expect(link).toHaveAttribute("href", "/psychosocial/campaigns/new");
+    expect(link).toHaveAttribute("target", "_blank");
+  });
+
+  it("pede a forma de escuta antes da justificativa", () => {
+    const { container } = renderForm();
+    const names = Array.from(container.querySelectorAll("[name]")).map((el) =>
+      el.getAttribute("name"),
     );
+    expect(names.indexOf("listeningMethod")).toBeLessThan(names.indexOf("justification"));
+    expect(screen.getByText(/mínimo de 20 caracteres/)).toBeInTheDocument();
   });
 
   it("salva sem enviar autoria e volta para o returnTo", async () => {
@@ -135,6 +143,9 @@ describe("formulário da avaliação psicossocial", () => {
     });
     fireEvent.change(screen.getByLabelText(/Quem confirmou/), {
       target: { value: "Pessoa Fictícia, técnica" },
+    });
+    fireEvent.change(screen.getByLabelText(/Data da confirmação/), {
+      target: { value: "2026-06-01" },
     });
     await submit();
     expect(mockSave).toHaveBeenCalledTimes(1);
@@ -165,11 +176,11 @@ describe("formulário da avaliação psicossocial", () => {
   });
 
   it("registro existente mostra o nome de quem registrou, nunca o id da sessão", () => {
-    renderForm({ record });
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Registrado por Pessoa Fictícia em 11/03/2026.",
-    );
-    expect(screen.getByRole("status")).not.toHaveTextContent("user_1");
+    const { container } = renderForm({ record });
+    expect(
+      screen.getByText("Registrado por Pessoa Fictícia em 11/03/2026."),
+    ).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("user_1");
   });
 
   it("remover o registro pede confirmação antes de apagar", async () => {
@@ -185,25 +196,23 @@ describe("formulário da avaliação psicossocial", () => {
     expect(mockRemove).not.toHaveBeenCalled();
     const dialog = screen.getByRole("dialog");
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Remover registro" }));
+      fireEvent.click(within(dialog).getByRole("button", { name: "Excluir registro" }));
     });
     expect(mockRemove).toHaveBeenCalledWith(PGR, GES);
   });
 
-  it("PGR travado mostra o registro sem formulário e sem remover", () => {
+  it("resumo do registro mostra a justificativa, sem formulário e sem remover", () => {
     render(
-      <LockedPsychosocialEvaluation record={record} recordedByName="Pessoa Fictícia" />,
+      <PsychosocialRecordSummary record={record} recordedByName="Pessoa Fictícia" />,
     );
-    expect(screen.getAllByRole("status")[0]).toHaveTextContent(
-      "PGR assinado ou publicado",
-    );
+    expect(screen.getByText(record.justification)).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
   });
 
   it("sem registro não mostra o bloco 'Registrado por'", () => {
     renderForm();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByText(/Registrado por/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Excluir o registro/ })).toBeNull();
   });
 });

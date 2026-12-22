@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { createInArea } from "@/shared/domains/platform/capabilities";
 import { loadEffectiveCapabilities } from "@/shared/server/platform/capabilities";
-import { getPgrExemptionAction } from "@/shared/server/actions/pgr/pgr-exemption";
+import { getPgrExemptionScreenAction } from "@/shared/server/actions/pgr/pgr-exemption";
 import { loadCompanyTrail } from "@/shared/server/platform/onboarding-progress";
 
 import { PageHeader } from "../../../_ui/list";
@@ -38,7 +38,7 @@ export default async function CompanyHubPage({
   const [trail, caps, pgrExemption] = await Promise.all([
     loadCompanyTrail(id),
     loadEffectiveCapabilities(session, [writeHealth]),
-    getPgrExemptionAction(id),
+    getPgrExemptionScreenAction(id),
   ]);
   if (
     !trail.ok &&

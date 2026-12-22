@@ -94,6 +94,28 @@ async function assertCampaignTx(
     );
 }
 
+async function assertNoPsychosocialRiskTx(
+  tx: TenantTransaction,
+  orgId: string,
+  gesId: string,
+) {
+  const [risk] = await tx
+    .select({ id: risks.id })
+    .from(risks)
+    .where(
+      and(
+        eq(risks.orgId, orgId),
+        eq(risks.gesId, gesId),
+        eq(risks.agentType, PSYCHOSOCIAL_AGENT_TYPE),
+      ),
+    )
+    .limit(1);
+  if (risk)
+    throw new ValidationError(
+      "Este GES já tem risco psicossocial no inventário: não dá para registrar fatores psicossociais não identificados.",
+    );
+}
+
 async function campaignNamesTx(
   tx: TenantTransaction,
   orgId: string,
@@ -239,6 +261,7 @@ export async function upsertPsychosocialEvaluation(
   return auditedTenantWrite(orgId, AUDIT_OP, () =>
     withOrg(orgId, async (tx) => {
       const target = await assertGesInPgrTx(tx, orgId, pgrId, gesId);
+      await assertNoPsychosocialRiskTx(tx, orgId, gesId);
       if (values.campaignId)
         await assertCampaignTx(tx, orgId, values.campaignId, target.workUnitId);
       const campaignId =

@@ -120,6 +120,15 @@ const params = (id: string, gesId: string) => ({
       select recorded_by, campaign_id, listening_method::text from public.pgr_ges_psychosocial_evaluations`;
 
   describe("REST", () => {
+    it("PUT recusa não identificados (422) quando o GES já tem risco psicossocial no inventário", async () => {
+      await admin`update public.risks set agent_type = 'psychosocial' where id = ${I.riskA}`;
+      const res = await PUT(req(staffA, "PUT", BODY), params(I.pgrA, I.gesA));
+      expect(res.status).toBe(422);
+      expect(await rows()).toHaveLength(0);
+      const action = await savePsychosocialEvaluationAction(I.pgrA, I.gesA, BODY);
+      expect(action).toMatchObject({ ok: false, error: { code: "VALIDATION" } });
+    });
+
     it("PUT cria (200) e substitui (200) com um único registro; GET devolve; DELETE (204) apaga", async () => {
       const created = await PUT(req(staffA, "PUT", BODY), params(I.pgrA, I.gesA));
       expect(created.status).toBe(200);

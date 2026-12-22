@@ -11,6 +11,7 @@ import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   FormError,
   SelectField,
+  FormActions,
   SubmitButton,
   TextAreaField,
   TextField,
@@ -106,7 +107,9 @@ export function DeclareExemptionFormBase({
           isFullWidth
           error={feedback.fields.digitalDeclarationReference}
         />
-        <SubmitButton pending={pending} label="Registrar declaração" />
+        <FormActions>
+          <SubmitButton pending={pending} label="Registrar declaração" />
+        </FormActions>
       </form>
     </details>
   );
@@ -151,7 +154,9 @@ export function RevokeExemptionFormBase({
           maxLength={2000}
           error={feedback.fields.reason}
         />
-        <SubmitButton pending={pending} label="Revogar declaração" />
+        <FormActions>
+          <SubmitButton pending={pending} label="Revogar declaração" />
+        </FormActions>
       </form>
     </details>
   );

@@ -30,7 +30,11 @@ const enabled =
 
 const mockedGate = requireOfficeStaff as jest.MockedFunction<typeof requireOfficeStaff>;
 
-type Actor = { tenantId: string; userId: string; role: "owner" | "collaborator" | "client" };
+type Actor = {
+  tenantId: string;
+  userId: string;
+  role: "owner" | "collaborator" | "client";
+};
 const owner: Actor = { tenantId: "org_a", userId: "owner", role: "owner" };
 const staff: Actor = { tenantId: "org_a", userId: "staff", role: "collaborator" };
 const ownerB: Actor = { tenantId: "org_b", userId: "owner-b", role: "owner" };
@@ -90,7 +94,9 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     const before = await (await GET(req(staff), params(I.companyA))).json();
     expect(before.status).toBe("none");
     expect(before.reference).toBe("NR-01 1.8.4");
-    expect(before.conditions.map((c: { key: string; met: boolean }) => [c.key, c.met])).toEqual([
+    expect(
+      before.conditions.map((c: { key: string; met: boolean }) => [c.key, c.met]),
+    ).toEqual([
       ["size", false],
       ["risk_grade", true],
       ["digital_declaration", false],
@@ -113,7 +119,9 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
   it("revoga (201) e o histórico é só de inclusão, do mais novo ao mais antigo", async () => {
     await POST(req(owner, "POST", DECLARATION), params(I.companyA));
     const revoked = await REVOKE(
-      req(owner, "POST", { reason: "A empresa passou a ter atividade de grau de risco 3." }),
+      req(owner, "POST", {
+        reason: "A empresa passou a ter atividade de grau de risco 3.",
+      }),
       params(I.companyA),
     );
     expect(revoked.status).toBe(201);
@@ -150,8 +158,12 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect((await grade.json()).error.message).toContain("grau de risco 3");
     await admin`update companies set risk_grade = 2 where id = ${I.companyA}`;
     expect(
-      (await POST(req(owner, "POST", { ...DECLARATION, companySize: "mei" }), params(I.companyA)))
-        .status,
+      (
+        await POST(
+          req(owner, "POST", { ...DECLARATION, companySize: "mei" }),
+          params(I.companyA),
+        )
+      ).status,
     ).toBe(422);
     expect(
       (
@@ -173,13 +185,17 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
   });
 
   it("colaborador e cliente: 403 antes de conferir; leitura do colaborador liberada", async () => {
-    expect((await POST(req(staff, "POST", DECLARATION), params(I.companyA))).status).toBe(403);
+    expect((await POST(req(staff, "POST", DECLARATION), params(I.companyA))).status).toBe(
+      403,
+    );
     expect((await POST(req(staff, "POST", {}), params(I.companyA))).status).toBe(403);
     expect(
       (await REVOKE(req(staff, "POST", { reason: "curto" }), params(I.companyA))).status,
     ).toBe(403);
     const client: Actor = { ...owner, role: "client" };
-    expect((await POST(req(client, "POST", DECLARATION), params(I.companyA))).status).toBe(403);
+    expect(
+      (await POST(req(client, "POST", DECLARATION), params(I.companyA))).status,
+    ).toBe(403);
     expect((await GET(req(client), params(I.companyA))).status).toBe(403);
     expect((await GET(req(staff), params(I.companyA))).status).toBe(200);
     expect(await events()).toHaveLength(0);
@@ -188,10 +204,16 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
   it("isolamento entre tenants: 404 para a empresa de outro escritório", async () => {
     await POST(req(owner, "POST", DECLARATION), params(I.companyA));
     expect((await GET(req(ownerB), params(I.companyA))).status).toBe(404);
-    expect((await POST(req(ownerB, "POST", DECLARATION), params(I.companyA))).status).toBe(404);
     expect(
-      (await REVOKE(req(ownerB, "POST", { reason: "Tentativa fictícia longa." }), params(I.companyA)))
-        .status,
+      (await POST(req(ownerB, "POST", DECLARATION), params(I.companyA))).status,
+    ).toBe(404);
+    expect(
+      (
+        await REVOKE(
+          req(ownerB, "POST", { reason: "Tentativa fictícia longa." }),
+          params(I.companyA),
+        )
+      ).status,
     ).toBe(404);
     expect((await HISTORY(req(ownerB), params(I.companyA))).status).toBe(404);
   });
@@ -206,10 +228,15 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       data: { status: "in_force" },
     });
     expect(
-      await revokePgrExemptionAction(I.companyA, { reason: "Mudança fictícia de atividade." }),
+      await revokePgrExemptionAction(I.companyA, {
+        reason: "Mudança fictícia de atividade.",
+      }),
     ).toMatchObject({ ok: true, data: { kind: "revoked" } });
     const history = await listPgrExemptionHistoryAction(I.companyA);
-    expect(history.ok && history.data.map((e) => e.kind)).toEqual(["revoked", "declared"]);
+    expect(history.ok && history.data.map((e) => e.kind)).toEqual([
+      "revoked",
+      "declared",
+    ]);
 
     mockedGate.mockResolvedValue({ ...staff, plan: "free" });
     expect(await declarePgrExemptionAction(I.companyA, DECLARATION)).toMatchObject({
@@ -230,18 +257,24 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       expect(before.issues.map((i) => i.code)).not.toContain("pgr_exemption_declared");
       await declarePgrExemptionAction(I.companyA, DECLARATION);
       const after = await readiness();
-      expect(after.issues.find((i) => i.code === "pgr_exemption_declared")).toMatchObject({
-        severity: "warning",
-        message:
-          "A empresa declarou dispensa do PGR (NR-01 1.8.4). O PGR pode ser mantido e a avaliação psicossocial de cada GES continua obrigatória.",
-      });
-      expect(after.issues.map((i) => i.code)).toContain("psychosocial_evaluation_missing");
+      expect(after.issues.find((i) => i.code === "pgr_exemption_declared")).toMatchObject(
+        {
+          severity: "warning",
+          message:
+            "A empresa declarou dispensa do PGR (NR-01 1.8.4). O PGR pode ser mantido e a avaliação psicossocial de cada GES continua obrigatória.",
+        },
+      );
+      expect(after.issues.map((i) => i.code)).toContain(
+        "psychosocial_evaluation_missing",
+      );
       expect(after.blockingCount).toBe(before.blockingCount);
     });
 
     it("depois da revogação o aviso some", async () => {
       await declarePgrExemptionAction(I.companyA, DECLARATION);
-      await revokePgrExemptionAction(I.companyA, { reason: "Mudança fictícia de atividade." });
+      await revokePgrExemptionAction(I.companyA, {
+        reason: "Mudança fictícia de atividade.",
+      });
       expect((await readiness()).issues.map((i) => i.code)).not.toContain(
         "pgr_exemption_declared",
       );

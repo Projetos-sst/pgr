@@ -11,6 +11,12 @@ export async function getPgrExemptionAction(companyId: string) {
   return officeAction("pgr.exemption.get", (ctx) => core.getPgrExemption(ctx, companyId));
 }
 
+export async function getPgrExemptionScreenAction(companyId: string) {
+  return officeAction("pgr.exemption.screen", (ctx) =>
+    core.getPgrExemptionScreen(ctx, companyId),
+  );
+}
+
 export async function listPgrExemptionHistoryAction(companyId: string) {
   return officeAction("pgr.exemption.history", (ctx) =>
     core.listPgrExemptionHistory(ctx, companyId),

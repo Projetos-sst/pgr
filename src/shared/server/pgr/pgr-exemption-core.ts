@@ -22,6 +22,8 @@ import {
 } from "@/shared/domains/pgr/pgr-exemption";
 import { ValidationError } from "@/shared/errors/validation-error";
 
+import { REMOVED_MEMBER_LABEL, memberNamesById } from "../platform/member-names";
+
 const companyUuid = requiredUuid("Empresa inválida.");
 
 export type PgrExemptionView = PgrExemptionState & {
@@ -41,6 +43,25 @@ export async function getPgrExemption(
   ]);
   const state = pgrExemptionState({ events: history, riskGrade, exposures });
   return { ...state, history: [...history].reverse(), riskGrade };
+}
+
+export type PgrExemptionScreen = Omit<PgrExemptionView, "history"> & {
+  history: (PgrExemptionEvent & { declaredByName: string })[];
+};
+
+export async function getPgrExemptionScreen(
+  ctx: TenantContext,
+  companyId: string,
+): Promise<PgrExemptionScreen> {
+  const [view, names] = await Promise.all([
+    getPgrExemption(ctx, companyId),
+    memberNamesById(ctx.tenantId),
+  ]);
+  const history = view.history.map((e) => ({
+    ...e,
+    declaredByName: names.get(e.declaredBy) ?? REMOVED_MEMBER_LABEL,
+  }));
+  return { ...view, history };
 }
 
 export async function declarePgrExemption(

@@ -41,7 +41,7 @@ jest.mock("@/shared/server/platform/capabilities", () => ({
   loadEffectiveCapabilities: jest.fn(async () => ({ can: () => mockCanWriteHealth() })),
 }));
 jest.mock("@/shared/server/actions/pgr/pgr-exemption", () => ({
-  getPgrExemptionAction: jest.fn(async () => ({
+  getPgrExemptionScreenAction: jest.fn(async () => ({
     ok: false,
     error: { code: "FORBIDDEN", message: "Serviço não habilitado." },
   })),

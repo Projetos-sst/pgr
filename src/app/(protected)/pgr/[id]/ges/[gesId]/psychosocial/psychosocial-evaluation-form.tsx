@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 
 import { brDate } from "@/shared/domains/exemption/exemption-common";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
@@ -18,6 +18,7 @@ import {
 } from "@/shared/server/actions/pgr/psychosocial-evaluation";
 
 import { ConfirmDeleteButton } from "../../../../../_ui/confirm-delete-button";
+import { FieldHint } from "../../../../../_ui/field-hint";
 import {
   CancelLink,
   FormActions,
@@ -46,48 +47,57 @@ const METHOD_OPTIONS = PSYCHOSOCIAL_LISTENING_METHODS.map((value) => ({
   label: PSYCHOSOCIAL_LISTENING_METHOD_LABELS[value],
 }));
 
-const LOCKED_NOTICE =
-  "PGR assinado ou publicado: a avaliação psicossocial deste GES não pode ser alterada.";
+function recordedLine(
+  record: PsychosocialEvaluationRecord,
+  recordedByName: string | null,
+) {
+  return `Registrado por ${recordedByName ?? "usuário removido da equipe"} em ${brDate(record.recordedAt.slice(0, 10))}.`;
+}
 
-function RecordSummary({
-  record,
-  recordedByName,
-  children,
+export function RemovePsychosocialRecordButton({
+  pgrId,
+  gesId,
 }: {
-  record: PsychosocialEvaluationRecord;
-  recordedByName: string | null;
-  children?: ReactNode;
+  pgrId: string;
+  gesId: string;
 }) {
+  async function removeRecord(id: string) {
+    const result = await removePsychosocialEvaluationAction(pgrId, id);
+    return result.ok ? { ok: true as const, data: { id } } : result;
+  }
   return (
-    <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
-      <p role="status" className="text-text text-sm">
-        Fatores psicossociais não identificados. Registrado por{" "}
-        {recordedByName ?? "usuário removido da equipe"} em{" "}
-        {brDate(record.recordedAt.slice(0, 10))}.
-      </p>
-      <p className="text-text-subtle text-xs">
-        Escuta: {psychosocialListeningDetail(record)}. Confirmado por {record.confirmedBy}{" "}
-        em {brDate(record.confirmedOn)}.
-      </p>
-      {children}
-    </section>
+    <ConfirmDeleteButton
+      id={gesId}
+      entityName="o registro de fatores psicossociais não identificados"
+      description="A pendência da avaliação psicossocial volta a aparecer na Conferência deste PGR."
+      deleteAction={removeRecord}
+      hasLabel
+      compact
+      buttonLabel="Excluir registro"
+      confirmLabel="Excluir registro"
+    />
   );
 }
 
-export function LockedPsychosocialEvaluation({
+export function PsychosocialRecordSummary({
   record,
   recordedByName,
 }: {
-  record: PsychosocialEvaluationRecord | null;
+  record: PsychosocialEvaluationRecord;
   recordedByName: string | null;
 }) {
   return (
-    <div className="flex flex-col gap-5">
-      <p role="status" className="text-text-subtle text-sm">
-        {LOCKED_NOTICE}
+    <section className="glass-card flex flex-col gap-2 rounded-[20px] p-5 sm:p-6">
+      <h2 className="text-text text-base font-extrabold tracking-tight">
+        Fatores psicossociais não identificados
+      </h2>
+      <p className="text-text-muted text-sm">{recordedLine(record, recordedByName)}</p>
+      <p className="text-text max-w-prose text-sm">{record.justification}</p>
+      <p className="text-text-muted text-xs">
+        Escuta: {psychosocialListeningDetail(record)}. Confirmado por {record.confirmedBy}{" "}
+        em {brDate(record.confirmedOn)}.
       </p>
-      {record ? <RecordSummary record={record} recordedByName={recordedByName} /> : null}
-    </div>
+    </section>
   );
 }
 
@@ -98,7 +108,7 @@ export function PsychosocialEvaluationForm({
   record,
   recordedByName,
   campaigns,
-  today,
+  newCampaignHref,
 }: {
   pgrId: string;
   gesId: string;
@@ -106,7 +116,7 @@ export function PsychosocialEvaluationForm({
   record: PsychosocialEvaluationRecord | null;
   recordedByName: string | null;
   campaigns: { id: string; name: string }[];
-  today: string;
+  newCampaignHref: string;
 }) {
   const router = useRouter();
   const { pending, feedback, run } = useActionFeedback({ describe: describePath });
@@ -127,12 +137,12 @@ export function PsychosocialEvaluationForm({
         }),
       {
         slots: [
-          "justification",
           "listeningMethod",
-          "listeningDescription",
           "campaignId",
+          "listeningDescription",
           "confirmedBy",
           "confirmedOn",
+          "justification",
         ],
         onOk: () => router.push(returnTo),
         refresh: false,
@@ -140,43 +150,18 @@ export function PsychosocialEvaluationForm({
     );
   }
 
-  async function removeRecord(id: string) {
-    const result = await removePsychosocialEvaluationAction(pgrId, id);
-    return result.ok ? { ok: true as const, data: { id } } : result;
-  }
-
   return (
-    <form onSubmit={onSubmit} className="flex flex-col gap-5">
-      {record ? (
-        <RecordSummary record={record} recordedByName={recordedByName}>
-          <div>
-            <ConfirmDeleteButton
-              id={gesId}
-              entityName="o registro de fatores psicossociais não identificados"
-              description="A pendência da avaliação psicossocial volta a aparecer na Conferência deste PGR."
-              deleteAction={removeRecord}
-              hasLabel
-              compact
-              buttonLabel="Remover registro"
-              confirmLabel="Remover registro"
-            />
-          </div>
-        </RecordSummary>
-      ) : null}
+    <form id="nao-identificados" onSubmit={onSubmit} className="flex flex-col gap-5">
       <FormSection
         title="Fatores psicossociais não identificados"
-        description="Use só depois de ouvir os trabalhadores deste GES e registre como a escuta foi feita."
+        description={
+          record
+            ? recordedLine(record, recordedByName)
+            : "Use só depois de ouvir os trabalhadores deste GES e registre como a escuta foi feita."
+        }
         columns={1}
       >
         <FormError message={feedback.formError} details={feedback.details} />
-        <TextAreaField
-          label="Justificativa"
-          name="justification"
-          required
-          defaultValue={record?.justification}
-          error={feedback.fields.justification}
-          rows={4}
-        />
         <SelectField
           label="Forma de escuta"
           name="listeningMethod"
@@ -197,10 +182,15 @@ export function PsychosocialEvaluationForm({
               error={feedback.fields.campaignId}
             />
           ) : (
-            <p className="text-text-subtle text-sm">
+            <p className="text-text-muted text-sm">
               Não há campanha na unidade de trabalho deste GES.{" "}
-              <Link href="/psychosocial/campaigns/new" className="text-primary underline">
-                Criar campanha
+              <Link
+                href={newCampaignHref}
+                target="_blank"
+                rel="noopener"
+                className="text-primary underline"
+              >
+                Criar campanha (abre em nova aba)
               </Link>
             </p>
           )
@@ -224,15 +214,33 @@ export function PsychosocialEvaluationForm({
           error={feedback.fields.confirmedBy}
         />
         <TextField
-          label="Data da confirmação"
+          label="Data da confirmação com os trabalhadores"
           name="confirmedOn"
           type="date"
           required
-          defaultValue={record?.confirmedOn ?? today}
+          defaultValue={record?.confirmedOn}
           error={feedback.fields.confirmedOn}
         />
+        <div>
+          <TextAreaField
+            label="Justificativa"
+            name="justification"
+            required
+            defaultValue={record?.justification}
+            error={feedback.fields.justification}
+            rows={4}
+          />
+          <FieldHint>
+            mínimo de 20 caracteres. Diga o que os trabalhadores relataram.
+          </FieldHint>
+        </div>
       </FormSection>
       <FormActions>
+        {record ? (
+          <div className="mr-auto">
+            <RemovePsychosocialRecordButton pgrId={pgrId} gesId={gesId} />
+          </div>
+        ) : null}
         <CancelLink href={returnTo} />
         <SubmitButton pending={pending} label="Salvar avaliação" />
       </FormActions>
