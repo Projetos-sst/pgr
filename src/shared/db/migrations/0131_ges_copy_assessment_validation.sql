@@ -24,7 +24,7 @@ AS $$
           'updatedAt', p.updated_at,
           'revision', (select max(rv.revision_number) from public.pgr_revisions rv where rv.pgr_id = p.id and rv.org_id = p.org_id),
           'risks', (select coalesce(jsonb_agg(jsonb_build_array(
-                      to_jsonb(r) - 'org_id',
+                      to_jsonb(r) - 'org_id' - 'deleted_at' - 'deleted_by',
                       (select to_jsonb(a) - 'org_id' - 'pending_validation' - 'validated_at' - 'validated_by' from public.risk_assessments a
                         where a.risk_id = r.id and a.org_id = r.org_id and not a.pending_validation
                         order by a.assessed_at desc, a.id desc limit 1)
