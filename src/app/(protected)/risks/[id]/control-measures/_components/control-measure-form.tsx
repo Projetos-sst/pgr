@@ -232,7 +232,7 @@ export function ControlMeasureForm({
   const hasDeadlineRule = measureDeadlineDays(riskClassification) !== null;
   const justificationNeeded = deadlineNeedsJustification({
     submitted: deadline,
-    suggested: deadlineFromAi ? deadline : suggestedDeadline,
+    suggested: deadlineFromAi ? deadline : applicable ? suggestedDeadline : null,
     stored: initial.actionDeadline ?? null,
     isUpdate: Boolean(measureId),
   });

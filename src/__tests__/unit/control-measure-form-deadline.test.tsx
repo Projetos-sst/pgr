@@ -196,6 +196,19 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
     expect(mockedUpdate).not.toHaveBeenCalled();
   });
 
+  it("medida nova não aplicável sem prazo não pede justificativa", () => {
+    render(
+      <ControlMeasureForm
+        riskId={RISK_ID}
+        initial={{ ...BASE_INITIAL, applicable: false }}
+        riskClassification="intolerable"
+        suggestedDeadline="2026-03-10"
+      />,
+    );
+    fireEvent.change(screen.getByLabelText(DEADLINE_LABEL), { target: { value: "" } });
+    expect(screen.queryByLabelText(JUSTIFICATION_LABEL)).toBeNull();
+  });
+
   it("apagar um prazo já salvo pede justificativa (antes salvava sem registro)", async () => {
     const user = userEvent.setup();
     render(

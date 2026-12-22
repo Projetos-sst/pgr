@@ -74,7 +74,9 @@ function resolveDeadlineAudit(
   if (stored && submitted === stored.actionDeadline) return null;
   const needs = deadlineNeedsJustification({
     submitted,
-    suggested: suggestMeasureDeadline(classification, todayInSaoPaulo()),
+    suggested: values.applicable
+      ? suggestMeasureDeadline(classification, todayInSaoPaulo())
+      : null,
     stored: stored?.actionDeadline ?? null,
     isUpdate: stored !== null,
   });
