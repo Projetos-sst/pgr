@@ -12,11 +12,20 @@ import {
   planCoverageGuidance,
   planCoverageLabel,
   summarizePlanCoverage,
+  riskPlanState,
+  riskPlanStateLabel,
+  riskPlanStateGuidance,
+  RISK_PLAN_STATES,
   RISK_PLAN_COVERAGES,
   type PlanCoverageSummary,
   type RiskPlanCoverage,
+  type RiskPlanState,
 } from "./plan-coverage";
-import { riskClassificationLabel, type RiskClassification } from "./risk-assessment";
+import {
+  riskClassificationLabel,
+  type RiskClassification,
+  type RiskImmediateAction,
+} from "./risk-assessment";
 import {
   riskAgentTypeLabel,
   exposureTimeLabel,
@@ -66,6 +75,10 @@ export {
   planCoverageGuidance,
   planCoverageLabel,
   summarizePlanCoverage,
+  riskPlanState,
+  riskPlanStateLabel,
+  riskPlanStateGuidance,
+  RISK_PLAN_STATES,
   RISK_PLAN_COVERAGES,
   riskClassificationLabel,
   riskAgentTypeLabel,
@@ -94,6 +107,7 @@ export type {
   MeasureState,
   PlanCoverageSummary,
   RiskPlanCoverage,
+  RiskPlanState,
   RiskClassification,
   RiskAgentType,
   ExposureTime,
@@ -142,6 +156,8 @@ export type ConsolidatedAssessment = {
   measuredUnit: MeasurementUnit | null;
   toleranceLimitValue: string | null;
   nr09Conclusion: Nr09Conclusion | null;
+  immediateAction?: RiskImmediateAction | null;
+  immediateActionDescription?: string | null;
 };
 
 /**

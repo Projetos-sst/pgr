@@ -299,6 +299,9 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
         severity: 4,
         uncertaintyDegree: 0,
         assessedAt: "2026-07-08",
+        activityInProgress: false,
+        immediateAction: "provisional_measure",
+        immediateActionDescription: "Isolamento provisório da área",
       });
       expect(created.ok).toBe(true);
       const rows = await admin<{ id: string }[]>`

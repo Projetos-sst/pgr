@@ -22,6 +22,8 @@ import * as aiRepo from "@/shared/db/repositories/ai-risk-suggestion";
 import { fetchRiskControlContext } from "@/shared/db/repositories/ai-control-measures";
 import { createControlMeasure } from "@/shared/db/repositories/control-measures";
 import { isModeratePlusClassification } from "@/shared/domains/pgr/control-measure";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
+import { todayInSaoPaulo } from "@/shared/dates";
 
 export type SuggestControlMeasuresResult = {
   suggestions: SuggestedControlMeasure[];
@@ -31,6 +33,7 @@ export type SuggestControlMeasuresResult = {
    * em vez de deixar o usuário perder o lote num `VALIDATION` do servidor.
    */
   requiresResponsibleAndDeadline: boolean;
+  suggestedDeadline: string | null;
 };
 export type AcceptSuggestedMeasuresResult = { created: number };
 
@@ -59,6 +62,7 @@ export async function runSuggestControlMeasures(
   return {
     suggestions,
     requiresResponsibleAndDeadline: isModeratePlusClassification(context.classification),
+    suggestedDeadline: suggestMeasureDeadline(context.classification, todayInSaoPaulo()),
   };
 }
 

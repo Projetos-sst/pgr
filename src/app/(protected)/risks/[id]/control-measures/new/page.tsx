@@ -3,6 +3,8 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
+import { todayInSaoPaulo } from "@/shared/dates";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
 import { riskClassificationSchema } from "@/shared/domains/pgr/methodology";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 
@@ -53,6 +55,7 @@ export default async function NewControlMeasurePage({
         companyId={companyId}
         initial={{ applicable: false }}
         riskClassification={riskClassification}
+        suggestedDeadline={suggestMeasureDeadline(riskClassification, todayInSaoPaulo())}
         returnTo={returnTo}
       />
     </div>

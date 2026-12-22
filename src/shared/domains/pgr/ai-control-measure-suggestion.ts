@@ -6,6 +6,10 @@ import { riskClassificationLabel, type RiskClassification } from "./methodology"
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import { optionalIsoDate } from "./form-fields";
 import {
+  DEADLINE_JUSTIFICATION_MESSAGE,
+  deadlineNeedsJustification,
+} from "./control-measure-deadline";
+import {
   controlMeasureStatusSchema,
   isModeratePlusClassification,
   type ControlMeasureValues,
@@ -98,6 +102,7 @@ export type SuggestedControlMeasure = z.infer<typeof suggestedControlMeasureSche
 export const acceptedControlMeasureSchema = suggestedControlMeasureSchema.extend({
   actionResponsible: optionalText,
   actionDeadline: optionalIsoDate,
+  deadlineJustification: optionalText,
 });
 
 export type AcceptedControlMeasure = z.infer<typeof acceptedControlMeasureSchema>;
@@ -277,6 +282,7 @@ export function toControlMeasureValuesFromSuggestion(
     actionMeasurement: undefined,
     actionResponsible: s.actionResponsible,
     actionDeadline: s.actionDeadline,
+    deadlineJustification: s.deadlineJustification ?? null,
   };
 }
 
@@ -292,11 +298,15 @@ export type ControlMeasureDraft = {
   justification: string;
   actionResponsible: string;
   actionDeadline: string;
+  deadlineJustification: string;
 };
 
 export type ControlMeasureDraftField = keyof ControlMeasureDraft;
 
-export function toControlMeasureDraft(s: SuggestedControlMeasure): ControlMeasureDraft {
+export function toControlMeasureDraft(
+  s: SuggestedControlMeasure,
+  suggestedDeadline: string | null = null,
+): ControlMeasureDraft {
   return {
     controlLevel: s.controlLevel,
     actionWhat: s.actionWhat,
@@ -305,7 +315,8 @@ export function toControlMeasureDraft(s: SuggestedControlMeasure): ControlMeasur
     monitoring: s.monitoring ?? "",
     justification: s.justification ?? "",
     actionResponsible: "",
-    actionDeadline: "",
+    actionDeadline: suggestedDeadline ?? "",
+    deadlineJustification: "",
   };
 }
 
@@ -315,10 +326,20 @@ export const REQUIRED_PLAN_MESSAGE =
 export function controlMeasureDraftErrors(
   draft: ControlMeasureDraft,
   requiresResponsibleAndDeadline: boolean,
+  suggestedDeadline: string | null = null,
 ): Partial<Record<ControlMeasureDraftField, string>> {
   const errors: Partial<Record<ControlMeasureDraftField, string>> = {};
   if (draft.actionWhat.trim() === "") errors.actionWhat = "Informe o que será feito.";
   if (draft.actionHow.trim() === "") errors.actionHow = "Informe como será feito.";
+  const needsJustification = deadlineNeedsJustification({
+    submitted: draft.actionDeadline,
+    suggested: suggestedDeadline,
+    stored: null,
+    isUpdate: false,
+  });
+  if (needsJustification && draft.deadlineJustification.trim() === "") {
+    errors.deadlineJustification = DEADLINE_JUSTIFICATION_MESSAGE;
+  }
   if (!requiresResponsibleAndDeadline) return errors;
   if (draft.actionResponsible.trim() === "")
     errors.actionResponsible = REQUIRED_PLAN_MESSAGE;

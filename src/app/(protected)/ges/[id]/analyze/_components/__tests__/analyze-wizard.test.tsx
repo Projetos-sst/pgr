@@ -118,6 +118,9 @@ function assessmentRow(riskId: string): RiskAssessment {
     measuredUnit: null,
     toleranceLimitValue: null,
     nr09Conclusion: null,
+    activityInProgress: null,
+    immediateAction: null,
+    immediateActionDescription: null,
     assessedAt: "2026-11-20",
     pendingValidation: false,
     validatedAt: null,
@@ -181,6 +184,7 @@ beforeEach(() => {
     ok: true,
     data: {
       requiresResponsibleAndDeadline: false,
+      suggestedDeadline: null,
       suggestions: [
         { controlLevel: "ppe", actionWhat: "Fornecer protetor", actionHow: "Entregar" },
       ],
@@ -460,7 +464,9 @@ describe("AnalyzeWizard — medidas que faltam completar", () => {
     expect(screen.getByText("Falta responsável e prazo")).toBeInTheDocument();
     expect(screen.getByText("Falta prazo")).toBeInTheDocument();
     expect(
-      screen.getByText(/A IA pgr-e não preenche responsável e prazo/),
+      screen.getByText(
+        /A IA pgr-e não preenche o responsável; o prazo vem do padrão do sistema/,
+      ),
     ).toBeInTheDocument();
   });
 

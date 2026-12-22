@@ -134,10 +134,28 @@ function risk(): ConsolidatedRisk {
   };
 }
 it("detects the reference's 2x2 classification mismatch instead of encoding it", () => {
-  const r = run({ ...data, ges: [{ ...data.ges[0], risks: [risk()] }] });
+  const moderate = { ...risk(), result: "moderate" as const };
+  const r = run({ ...data, ges: [{ ...data.ges[0], risks: [moderate] }] });
   expect(r.issues.map((i) => i.code)).toEqual(
     expect.arrayContaining(["classification_changed", "plan_incomplete"]),
   );
+});
+it.each(["trivial", "tolerable"] as const)(
+  "risco %s sem medida não gera plan_incomplete",
+  (result) => {
+    const r = run({
+      ...data,
+      ges: [{ ...data.ges[0], risks: [{ ...risk(), result }] }],
+    });
+    expect(r.issues.map((i) => i.code)).not.toContain("plan_incomplete");
+  },
+);
+it("risco moderado sem medida gera plan_incomplete", () => {
+  const r = run({
+    ...data,
+    ges: [{ ...data.ges[0], risks: [{ ...risk(), result: "moderate" as const }] }],
+  });
+  expect(r.issues.map((i) => i.code)).toContain("plan_incomplete");
 });
 it("blocks missing assessments and incomplete quantitative readings", () => {
   const base = risk();
@@ -270,12 +288,14 @@ describe("pendências de avaliação e de plano levam à tela que resolve", () =
   it("risco sem medida nenhuma pede para cadastrar; com medida incompleta, para completar", () => {
     const labelOf = (r: ReturnType<typeof withRisk>) =>
       r.issues.find((i) => i.code === "plan_incomplete")?.linkLabel;
-    expect(labelOf(withRisk({ planCoverage: "no_measure" }))).toBe("Cadastrar medidas");
+    expect(labelOf(withRisk({ planCoverage: "no_measure", result: "moderate" }))).toBe(
+      "Cadastrar medidas",
+    );
     expect(labelOf(withRisk({ planCoverage: "incomplete" }))).toBe("Completar medidas");
   });
 
   it("plan_incomplete abre a lista de medidas do risco, não o formulário do risco", () => {
-    expect(hrefOf(withRisk({}), "plan_incomplete")).toBe(
+    expect(hrefOf(withRisk({ result: "moderate" }), "plan_incomplete")).toBe(
       `/risks/risk/control-measures?returnTo=${back}`,
     );
   });

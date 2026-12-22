@@ -17,6 +17,9 @@ const source: RiskAssessment = {
   measuredUnit: "db_a",
   toleranceLimitValue: "85",
   nr09Conclusion: "above_limit",
+  activityInProgress: true,
+  immediateAction: "provisional_measure",
+  immediateActionDescription: "Enclausuramento provisório da serra",
   assessedAt: "2025-03-01",
   pendingValidation: false,
   validatedAt: null,
@@ -62,6 +65,9 @@ describe("buildCopiedAssessment", () => {
       "result",
       "id",
       "assessedAt",
+      "activityInProgress",
+      "immediateAction",
+      "immediateActionDescription",
     ]) {
       expect(copy).not.toHaveProperty(key);
     }

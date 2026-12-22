@@ -1,3 +1,4 @@
+import { measureReviewText } from "../control-measure-deadline";
 import { formatCnpj } from "../companies";
 import type { ClassificationBand } from "../methodology";
 import {
@@ -210,12 +211,18 @@ function mapRisk(
     uncertainty = `${assessment.uncertaintyDegree} - ${uncertaintyDegreeLabel(assessment.uncertaintyDegree)}`;
     if (assessment.result) {
       const need = methodology.controlNeed[assessment.result];
-      controlNeed =
+      const needText =
         assessment.uncertaintyDegree >= 2
           ? need.highlyUncertain
           : assessment.uncertaintyDegree === 1
             ? need.uncertain
             : need.certain;
+      controlNeed = [
+        needText,
+        measureReviewText(assessment.result, assessment.assessedAt),
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
   }
 

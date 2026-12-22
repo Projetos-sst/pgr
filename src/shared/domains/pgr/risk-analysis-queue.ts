@@ -1,11 +1,16 @@
 import type { GesRiskItem } from "./ges-risks";
-import type { RiskPlanCoverage } from "./plan-coverage";
+import type { RiskClassification } from "./methodology";
+import { riskPlanState, type RiskPlanCoverage } from "./plan-coverage";
 
 export type RiskAnalysisStep = "analysis" | "measures";
 
-export function riskAnalysisStep(coverage: RiskPlanCoverage): RiskAnalysisStep | null {
-  if (coverage === "not_assessed") return "analysis";
-  if (coverage === "no_measure" || coverage === "incomplete") return "measures";
+export function riskAnalysisStep(
+  coverage: RiskPlanCoverage,
+  result: RiskClassification | null,
+): RiskAnalysisStep | null {
+  const state = riskPlanState(coverage, result);
+  if (state === "not_assessed") return "analysis";
+  if (state === "no_measure" || state === "incomplete") return "measures";
   return null;
 }
 
@@ -14,7 +19,7 @@ export type RiskAnalysisQueueItem = GesRiskItem & { step: RiskAnalysisStep };
 export function buildAnalysisQueue(items: GesRiskItem[]): RiskAnalysisQueueItem[] {
   const queue: RiskAnalysisQueueItem[] = [];
   for (const item of items) {
-    const step = riskAnalysisStep(item.coverage);
+    const step = riskAnalysisStep(item.coverage, item.result);
     if (step !== null) queue.push({ ...item, step });
   }
   return queue.reverse();

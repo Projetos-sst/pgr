@@ -77,6 +77,29 @@ const optionalNr09Conclusion = z.preprocess(
   nr09ConclusionSchema.optional(),
 );
 
+export const riskImmediateActionSchema = z.enum([
+  "activity_stopped",
+  "provisional_measure",
+]);
+
+export type RiskImmediateAction = z.infer<typeof riskImmediateActionSchema>;
+
+export const RISK_IMMEDIATE_ACTION_LABELS: Record<RiskImmediateAction, string> = {
+  activity_stopped: "Paralisação da atividade",
+  provisional_measure: "Medida provisória",
+};
+
+const optionalImmediateAction = z.preprocess(
+  (v) => (v === null || (typeof v === "string" && v.trim() === "") ? undefined : v),
+  riskImmediateActionSchema.optional(),
+);
+
+const optionalImmediateDescription = z
+  .string()
+  .trim()
+  .nullish()
+  .transform((value) => (value ? value : null));
+
 /**
  * Campos persistidos que o cliente informa. **Não** inclui `riskLevel`/`result`
  * (calculados no servidor), `riskId` (vem da rota) nem `orgId` (vem da sessão).
@@ -102,6 +125,9 @@ const riskAssessmentBaseObject = z.object({
     "Digite o limite de tolerância como número, por exemplo 85",
   ),
   nr09Conclusion: optionalNr09Conclusion,
+  activityInProgress: z.boolean().nullish(),
+  immediateAction: optionalImmediateAction,
+  immediateActionDescription: optionalImmediateDescription,
 });
 
 type RiskAssessmentBase = z.infer<typeof riskAssessmentBaseObject>;
@@ -171,6 +197,98 @@ export function deriveAssessmentResult(
   return { riskLevel, result: classify(riskLevel, bands) };
 }
 
+export type ImmediateActionValues = {
+  activityInProgress?: boolean | null;
+  immediateAction?: string | null;
+  immediateActionDescription?: string | null;
+};
+
+export type ImmediateActionField =
+  | "activityInProgress"
+  | "immediateAction"
+  | "immediateActionDescription";
+
+export const INTOLERABLE_IMMEDIATE_ACTION_MESSAGE =
+  "Risco intolerável: registre a paralisação da atividade ou uma medida provisória antes de salvar.";
+export const SUBSTANTIAL_PROVISIONAL_MESSAGE =
+  "Risco substancial com atividade em andamento: registre uma medida provisória.";
+const ACTIVITY_ANSWER_MESSAGE = "Informe se a atividade já está em andamento.";
+const DESCRIPTION_MESSAGE = "Descreva a providência adotada.";
+const CHOOSE_ACTION_MESSAGE = "Escolha paralisação da atividade ou medida provisória.";
+
+function hasDescription(values: ImmediateActionValues): boolean {
+  return Boolean(values.immediateActionDescription?.trim());
+}
+
+function intolerableErrors(
+  values: ImmediateActionValues,
+): Partial<Record<ImmediateActionField, string>> {
+  const errors: Partial<Record<ImmediateActionField, string>> = {};
+  if (!values.immediateAction) {
+    errors.immediateAction = CHOOSE_ACTION_MESSAGE;
+  }
+  if (!hasDescription(values)) errors.immediateActionDescription = DESCRIPTION_MESSAGE;
+  return errors;
+}
+
+function substantialErrors(
+  values: ImmediateActionValues,
+): Partial<Record<ImmediateActionField, string>> {
+  const errors: Partial<Record<ImmediateActionField, string>> = {};
+  if (values.activityInProgress === null || values.activityInProgress === undefined) {
+    errors.activityInProgress = ACTIVITY_ANSWER_MESSAGE;
+    return errors;
+  }
+  if (!values.activityInProgress) return errors;
+  if (values.immediateAction !== "provisional_measure") {
+    errors.immediateAction = SUBSTANTIAL_PROVISIONAL_MESSAGE;
+  }
+  if (!hasDescription(values)) errors.immediateActionDescription = DESCRIPTION_MESSAGE;
+  return errors;
+}
+
+export function immediateActionErrors(
+  values: ImmediateActionValues,
+  result: RiskClassification | null,
+): Partial<Record<ImmediateActionField, string>> {
+  if (result === "intolerable") return intolerableErrors(values);
+  if (result === "substantial") return substantialErrors(values);
+  return {};
+}
+
+export function immediateActionSummary(result: RiskClassification | null): string {
+  return result === "intolerable"
+    ? INTOLERABLE_IMMEDIATE_ACTION_MESSAGE
+    : SUBSTANTIAL_PROVISIONAL_MESSAGE;
+}
+
+export function normalizeImmediateAction(
+  values: ImmediateActionValues,
+  result: RiskClassification | null,
+): {
+  activityInProgress: boolean | null;
+  immediateAction: RiskImmediateAction | null;
+  immediateActionDescription: string | null;
+} {
+  const none = {
+    activityInProgress: null,
+    immediateAction: null,
+    immediateActionDescription: null,
+  };
+  const keep = {
+    activityInProgress: values.activityInProgress ?? null,
+    immediateAction:
+      riskImmediateActionSchema.safeParse(values.immediateAction).data ?? null,
+    immediateActionDescription: values.immediateActionDescription?.trim() || null,
+  };
+  if (result === "intolerable") return keep;
+  if (result === "substantial" && values.activityInProgress === true) return keep;
+  if (result === "substantial" && values.activityInProgress === false) {
+    return { ...none, activityInProgress: false };
+  }
+  return none;
+}
+
 // ---------------------------------------------------------------------------
 // Rótulos normativos pt-BR
 // ---------------------------------------------------------------------------
@@ -224,6 +342,9 @@ export type RiskAssessmentListItem = {
   measuredUnit: MeasurementUnit | null;
   toleranceLimitValue: string | null;
   nr09Conclusion: Nr09Conclusion | null;
+  activityInProgress: boolean | null;
+  immediateAction: RiskImmediateAction | null;
+  immediateActionDescription: string | null;
   pendingValidation: boolean;
   validatedAt: Date | null;
 };

@@ -87,6 +87,11 @@ export const nr09Conclusion = pgEnum("nr09_conclusion", [
   "not_applicable",
 ]);
 
+export const riskImmediateAction = pgEnum("risk_immediate_action", [
+  "activity_stopped",
+  "provisional_measure",
+]);
+
 export const controlLevel = pgEnum("control_level", [
   "elimination",
   "substitution",
@@ -197,6 +202,9 @@ export const riskAssessments = pgTable(
     measuredUnit: measurementUnit("measured_unit"),
     toleranceLimitValue: numeric("tolerance_limit_value"),
     nr09Conclusion: nr09Conclusion("nr09_conclusion"),
+    activityInProgress: boolean("activity_in_progress"),
+    immediateAction: riskImmediateAction("immediate_action"),
+    immediateActionDescription: text("immediate_action_description"),
     assessedAt: date("assessed_at").notNull().defaultNow(),
     pendingValidation: boolean("pending_validation").notNull().default(false),
     validatedAt: timestamp("validated_at", { withTimezone: true }),
@@ -277,6 +285,9 @@ export const controlMeasures = pgTable(
     actionResponsible: text("action_responsible"),
     actionDeadline: date("action_deadline"),
     actionCost: numeric("action_cost"),
+    deadlineJustification: text("deadline_justification"),
+    deadlineChangedBy: text("deadline_changed_by"),
+    deadlineChangedAt: timestamp("deadline_changed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -79,6 +79,7 @@ async function readGesRisks(
         riskId: riskAssessments.riskId,
         riskLevel: riskAssessments.riskLevel,
         result: riskAssessments.result,
+        assessedAt: riskAssessments.assessedAt,
       })
       .from(riskAssessments)
       .where(
@@ -125,6 +126,7 @@ async function readGesRisks(
         description: row.description,
         riskLevel: assessment?.riskLevel ?? null,
         result,
+        assessedAt: assessment?.assessedAt ?? null,
         coverage: deriveRiskPlanCoverage({
           result,
           measures: measuresByRisk.get(row.id) ?? [],

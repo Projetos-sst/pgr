@@ -4,6 +4,9 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import {
   deriveAssessmentResult,
+  immediateActionErrors,
+  immediateActionSummary,
+  normalizeImmediateAction,
   type RiskAssessmentListItem,
   type RiskAssessmentWriteValues,
   type RiskClassification,
@@ -39,7 +42,14 @@ function toColumns(values: RiskAssessmentWriteValues) {
     measuredUnit: values.measuredUnit ?? null,
     toleranceLimitValue: values.toleranceLimitValue ?? null,
     nr09Conclusion: values.nr09Conclusion ?? null,
+    ...normalizeImmediateAction(values, values.result),
   };
+}
+
+function assertImmediateAction(values: RiskAssessmentWriteValues): void {
+  const errors = immediateActionErrors(values, values.result);
+  if (Object.keys(errors).length === 0) return;
+  throw new ValidationError(immediateActionSummary(values.result), errors);
 }
 
 /** Ordena o histórico: mais recente por data de avaliação, desempate por criação. */
@@ -117,6 +127,9 @@ export async function listRiskAssessments(
         measuredUnit: riskAssessments.measuredUnit,
         toleranceLimitValue: riskAssessments.toleranceLimitValue,
         nr09Conclusion: riskAssessments.nr09Conclusion,
+        activityInProgress: riskAssessments.activityInProgress,
+        immediateAction: riskAssessments.immediateAction,
+        immediateActionDescription: riskAssessments.immediateActionDescription,
         pendingValidation: riskAssessments.pendingValidation,
         validatedAt: riskAssessments.validatedAt,
       })
@@ -213,10 +226,15 @@ export async function confirmRiskAssessment(
         .limit(1);
       if (!current?.pendingValidation) return current ?? null;
       const { classificationBands } = await getRiskMethodologyView(orgId, tx);
+      const derived = deriveAssessmentResult(current, classificationBands);
+      const errors = immediateActionErrors(current, derived.result);
+      if (Object.keys(errors).length > 0) {
+        throw new ValidationError(immediateActionSummary(derived.result), errors);
+      }
       const [updated] = await tx
         .update(riskAssessments)
         .set({
-          ...deriveAssessmentResult(current, classificationBands),
+          ...derived,
           pendingValidation: false,
           validatedAt: new Date(),
           validatedBy: actorUserId,
@@ -244,6 +262,7 @@ export async function createRiskAssessment(
     withOrg(orgId, async (tx) => {
       const agentType = await assertRiskInTenant(tx, orgId, riskId);
       assertNr09Eligible(agentType, values);
+      assertImmediateAction(values);
       const [row] = await tx
         .insert(riskAssessments)
         .values({ orgId, riskId, ...toColumns(values) })
@@ -260,6 +279,7 @@ export async function updateRiskAssessment(
 ): Promise<RiskAssessment | null> {
   return auditedTenantWrite(orgId, "risk_assessments.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      assertImmediateAction(values);
       if (hasNr09Fields(values)) {
         const [current] = await tx
           .select({ agentType: risks.agentType })

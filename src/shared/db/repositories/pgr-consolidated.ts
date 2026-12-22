@@ -23,6 +23,7 @@ import {
   type ConsolidatedErgonomicEvaluation,
 } from "@/shared/domains/pgr/pgr-consolidated";
 import { listErgonomicDimensions } from "@/shared/domains/pgr/ergonomics";
+import { riskImmediateActionSchema } from "@/shared/domains/pgr/risk-assessment";
 import type { EpiNeutralization } from "@/shared/domains/pgr/epi-risk";
 import type { PgrRegistrationType } from "@/shared/domains/pgr/pgr";
 
@@ -66,7 +67,18 @@ type CurrentAssessmentRow = {
   measured_unit: string | null;
   tolerance_limit_value: string | null;
   nr09_conclusion: string | null;
+  immediate_action: string | null;
+  immediate_action_description: string | null;
 };
+
+function immediateActionOf(row: CurrentAssessmentRow) {
+  const immediateAction = riskImmediateActionSchema.safeParse(row.immediate_action).data;
+  if (!immediateAction) return {};
+  return {
+    immediateAction,
+    immediateActionDescription: row.immediate_action_description,
+  };
+}
 
 /**
  * Visão consolidada read-only do PGR. Composição em **queries em lote** (sem N+1):
@@ -241,7 +253,8 @@ export async function getPgrConsolidated(
           risk_id, criterion, probability, severity, risk_level,
           uncertainty_degree, tolerance_limit, result, assessed_at,
           evaluation_method, measured_value, measured_unit,
-          tolerance_limit_value, nr09_conclusion
+          tolerance_limit_value, nr09_conclusion, immediate_action,
+          immediate_action_description
         from public.risk_assessments
         where org_id = ${orgId}
           and not pending_validation
@@ -266,6 +279,7 @@ export async function getPgrConsolidated(
           measuredUnit: row.measured_unit as MeasurementUnit | null,
           toleranceLimitValue: row.tolerance_limit_value,
           nr09Conclusion: row.nr09_conclusion as Nr09Conclusion | null,
+          ...immediateActionOf(row),
         });
       }
     }

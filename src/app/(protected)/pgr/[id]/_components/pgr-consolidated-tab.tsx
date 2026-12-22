@@ -4,9 +4,10 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import {
   riskAgentTypeLabel,
-  planCoverageLabel,
+  riskPlanState,
+  riskPlanStateLabel,
   summarizePlanCoverage,
-  RISK_PLAN_COVERAGES,
+  RISK_PLAN_STATES,
   type ConsolidatedGes,
   type ConsolidatedRisk,
   type PgrConsolidated,
@@ -63,7 +64,7 @@ function getRiskBadge(riskLevel: number | null, result: string | null) {
 }
 
 export const RISK_GRID_COLUMNS =
-  "@4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.7fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.2fr)_5.5rem]";
+  "@4xl:grid-cols-[minmax(0,1.1fr)_minmax(0,1.7fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.9fr)_minmax(0,0.95fr)_minmax(0,1.7fr)_5.5rem]";
 
 function RiskCell({
   label,
@@ -146,7 +147,10 @@ function RiskRow({
         </RiskCell>
         <RiskCell label="Plano">
           <div>
-            <PlanCoverageBadge coverage={risk.planCoverage} />
+            <PlanCoverageBadge
+              state={riskPlanState(risk.planCoverage, risk.result)}
+              pending={risk.pendingAssessment}
+            />
           </div>
         </RiskCell>
         <div className="col-span-2 flex justify-end @4xl:col-span-1">
@@ -354,13 +358,13 @@ export function PgrConsolidatedTab({
               aria-label="Cobertura do plano de ação"
             >
               <span className="text-text-subtle text-xs font-medium">Plano de ação:</span>
-              {RISK_PLAN_COVERAGES.map((coverage) => (
+              {RISK_PLAN_STATES.map((state) => (
                 <span
-                  key={coverage}
-                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[coverage]}`}
+                  key={state}
+                  className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold ${COVERAGE_CLASS[state]}`}
                 >
-                  {planCoverageLabel(coverage)}
-                  <span className="font-mono">{coverageSummary[coverage]}</span>
+                  {riskPlanStateLabel(state)}
+                  <span className="font-mono">{coverageSummary[state]}</span>
                 </span>
               ))}
             </div>
