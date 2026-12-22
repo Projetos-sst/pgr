@@ -148,7 +148,9 @@ describe("SuggestRisksSection — geração e seleção", () => {
     const user = userEvent.setup();
     renderSection();
 
-    await user.click(screen.getByRole("checkbox", { name: "Ruído" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }),
+    );
     await user.click(screen.getByRole("checkbox", { name: "Calor" }));
     await user.click(screen.getByRole("checkbox", { name: "Postura inadequada" }));
     await generate(user);
@@ -158,7 +160,7 @@ describe("SuggestRisksSection — geração e seleção", () => {
     }
     expect(mockedSuggest).toHaveBeenCalledWith(GES_ID, {
       selected: [
-        { agentType: "physical", hazard: "Ruído" },
+        { agentType: "physical", hazard: "Ruído contínuo ou intermitente" },
         { agentType: "physical", hazard: "Calor" },
         { agentType: "ergonomic", hazard: "Postura inadequada" },
       ],
@@ -618,7 +620,9 @@ describe("SuggestRisksSection — salvar", () => {
     mockedAccept.mockResolvedValue({ ok: true, data: { created: 1 } });
     const user = userEvent.setup();
     renderSection();
-    await user.click(screen.getByRole("checkbox", { name: "Ruído" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }),
+    );
     await user.click(screen.getByRole("checkbox", { name: "Calor" }));
     const dialog = await openGenerated(user, suggested([NOISE], [HEAT_SELECTED]));
 
@@ -636,7 +640,9 @@ describe("SuggestRisksSection — salvar", () => {
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Calor" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Ruído" })).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }),
+    ).not.toBeChecked();
     expect(mockRouter.refresh).toHaveBeenCalledTimes(1);
 
     const again = await openBlank(user);
@@ -832,7 +838,9 @@ describe("SuggestRisksSection — resumo e revisão", () => {
     expect(
       screen.getByText("Nenhum marcado: a IA escolhe pelo contexto do GES"),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("checkbox", { name: "Ruído" }));
+    await user.click(
+      screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }),
+    );
     expect(screen.getByText("1 marcado: a IA detalha só esse")).toBeInTheDocument();
     await user.click(screen.getByRole("checkbox", { name: "Calor" }));
     expect(screen.getByText("2 marcados: a IA detalha só esses")).toBeInTheDocument();
@@ -877,7 +885,9 @@ describe("SuggestRisksSection — resumo e revisão", () => {
     const user = userEvent.setup();
     const first = renderSection();
     const marked = await (async () => {
-      await user.click(screen.getByRole("checkbox", { name: "Ruído" }));
+      await user.click(
+        screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }),
+      );
       await user.click(screen.getByRole("checkbox", { name: "Calor" }));
       return openGenerated(user, suggested([NOISE, HEAT]));
     })();

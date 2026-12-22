@@ -211,7 +211,7 @@ export function FormSection({
   // o que já foi preenchido).
   return (
     <section
-      className="glass-card animate-fade-slide-up rounded-[20px] p-5 sm:p-6"
+      className="glass-card animate-fade-slide-up relative rounded-[20px] p-5 focus-within:z-20 sm:p-6"
       hidden={hidden}
     >
       <h2 className="text-primary font-mono text-[11px] tracking-[0.14em] uppercase">

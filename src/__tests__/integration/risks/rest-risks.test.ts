@@ -87,6 +87,45 @@ const validCreate = JSON.stringify({
     expect(res.status).toBe(201);
   });
 
+  it("POST com código da Tabela 24 do grupo → 201", async () => {
+    const body = JSON.stringify({
+      ...JSON.parse(validCreate),
+      noxiousAgentCode: "02.01.001",
+    });
+    const res = await POST(req({ method: "POST", body }));
+    expect(res.status).toBe(201);
+    expect((await res.json()).noxiousAgentCode).toBe("02.01.001");
+  });
+
+  it("POST com código fora da Tabela 24 do grupo → 422 VALIDATION em noxiousAgentCode", async () => {
+    const body = JSON.stringify({
+      ...JSON.parse(validCreate),
+      noxiousAgentCode: "01.01.001",
+    });
+    const res = await POST(req({ method: "POST", body }));
+    expect(res.status).toBe(422);
+    const json = await res.json();
+    expect(json.error.code).toBe("VALIDATION");
+    expect(json.error.fields.noxiousAgentCode).toBe(
+      "Código fora da Tabela 24 do eSocial para este grupo.",
+    );
+  });
+
+  it("PUT mantém código antigo fora da tabela e rejeita troca inválida", async () => {
+    await admin`update risks set noxious_agent_code = 'LEGADO-1' where id = ${PGR_IDS.riskA}`;
+    const put = (code: string) =>
+      PUT_ID(
+        req({
+          method: "PUT",
+          body: JSON.stringify({ ...JSON.parse(validCreate), noxiousAgentCode: code }),
+        }),
+        { params: Promise.resolve({ id: PGR_IDS.riskA }) },
+      );
+    expect((await put("LEGADO-1")).status).toBe(200);
+    expect((await put("01.01.001")).status).toBe(422);
+    expect((await put("02.01.014")).status).toBe(200);
+  });
+
   it("POST and PUT reject mismatched exposure context (422)", async () => {
     const body = JSON.stringify({
       ...JSON.parse(validCreate),
