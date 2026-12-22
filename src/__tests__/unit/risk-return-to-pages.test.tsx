@@ -475,7 +475,9 @@ describe("ConfirmDeleteButton compatível", () => {
         hiddenDependentKeys={["gesId"]}
         blockingDependent={{
           key: "issuedPgrs",
+          title: "Não dá para excluir",
           message: "Não pode excluir agora.",
+          labels: { issuedPgrs: "Em PGR emitido" },
           action: (dependents) => (
             <button type="button">Seguir {dependents.gesId}</button>
           ),
@@ -486,6 +488,9 @@ describe("ConfirmDeleteButton compatível", () => {
     const dialog = await screen.findByRole("dialog");
     expect(
       await within(dialog).findByText("Não pode excluir agora."),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Não dá para excluir" }),
     ).toBeInTheDocument();
     expect(within(dialog).getByText("C · D")).toBeInTheDocument();
     expect(
@@ -508,7 +513,9 @@ describe("ConfirmDeleteButton compatível", () => {
         })}
         blockingDependent={{
           key: "issuedPgrs",
+          title: "Não dá para excluir",
           message: "Não pode excluir agora.",
+          labels: { issuedPgrs: "Em PGR emitido" },
           action: () => <button type="button">Seguir</button>,
         }}
       />,

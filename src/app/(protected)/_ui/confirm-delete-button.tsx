@@ -18,10 +18,17 @@ type Dependents = Record<string, DependentValue>;
 type DependentsAction = (id: string) => Promise<ActionResult<Dependents>>;
 type BlockingDependent = {
   key: string;
+  title: string;
   message: string;
+  labels: Record<string, string>;
   action: (dependents: Dependents) => ReactNode;
 };
-type Blocking = { message: string; content: ReactNode };
+type Blocking = {
+  title: string;
+  message: string;
+  labels: Record<string, string>;
+  content: ReactNode;
+};
 
 export function stripTrailingPunctuation(text: string): string {
   return text.replace(/[.!?;:]+$/, "");
@@ -40,7 +47,9 @@ function resolveBlocking(
   const value = dependents[blockingDependent.key];
   if (value === undefined || !hasDependents(value)) return null;
   return {
+    title: blockingDependent.title,
     message: blockingDependent.message,
+    labels: blockingDependent.labels,
     content: blockingDependent.action(dependents),
   };
 }
@@ -76,6 +85,15 @@ function DependentItem({
       </ul>
     </li>
   );
+}
+
+function confirmButtonLabel(
+  pending: boolean,
+  loadingDependents: boolean,
+  confirmLabel: string,
+): string {
+  if (pending) return "Excluindo…";
+  return loadingDependents ? "Verificando…" : confirmLabel;
 }
 
 function labelledClass(hasLabel: boolean, compact: boolean): string {
@@ -159,12 +177,15 @@ export function ConfirmDeleteButton({
     });
   }
 
+  const blocking = resolveBlocking(blockingDependent, dependents);
   const dependentEntries = dependents
     ? Object.entries(dependents).filter(
-        ([key, value]) => !hiddenDependentKeys.includes(key) && hasDependents(value),
+        ([key, value]) =>
+          !hiddenDependentKeys.includes(key) &&
+          hasDependents(value) &&
+          (!blocking || key in blocking.labels),
       )
     : [];
-  const blocking = resolveBlocking(blockingDependent, dependents);
 
   return (
     <>
@@ -204,12 +225,12 @@ export function ConfirmDeleteButton({
               loadingDependents={loadingDependents}
               dependentEntries={dependentEntries}
               dependentsFailed={dependentsFailed}
-              dependentLabels={dependentLabels}
+              dependentLabels={blocking ? blocking.labels : dependentLabels}
               dependentNotices={dependentNotices}
               error={error}
               onConfirm={confirmDelete}
               confirmLabel={confirmLabel}
-              highlightedDependents={highlightedDependents}
+              highlightedDependents={blocking ? [] : highlightedDependents}
               dependentsLoaded={dependents !== null}
               blocking={blocking}
             />,
@@ -293,15 +314,27 @@ function Overlay({
           </div>
           <div>
             <h3 id={titleId} className="text-text text-base font-extrabold sm:text-lg">
-              Excluir {stripTrailingPunctuation(entityName)}?
+              {blocking
+                ? blocking.title
+                : `Excluir ${stripTrailingPunctuation(entityName)}?`}
             </h3>
-            <p
-              id={descriptionId}
-              className="text-text-subtle mt-1 text-xs leading-relaxed sm:text-sm"
-            >
-              {description ??
-                "Esta ação é permanente. Os registros vinculados são removidos em cascata."}
-            </p>
+            {blocking ? (
+              <p
+                id={descriptionId}
+                role="alert"
+                className="mt-1 text-xs leading-relaxed font-semibold text-red-700 sm:text-sm"
+              >
+                {blocking.message}
+              </p>
+            ) : (
+              <p
+                id={descriptionId}
+                className="text-text-subtle mt-1 text-xs leading-relaxed sm:text-sm"
+              >
+                {description ??
+                  "Esta ação é permanente. Os registros vinculados são removidos em cascata."}
+              </p>
+            )}
           </div>
         </div>
 
@@ -330,15 +363,9 @@ function Overlay({
           <p className="text-text-subtle px-1 text-xs">Nenhum registro vinculado.</p>
         ) : null}
 
-        {blocking ? (
-          <p role="alert" className="text-xs font-semibold text-red-700">
-            {blocking.message}
-          </p>
-        ) : null}
-
         {error ? <p className="text-xs font-semibold text-red-600">{error}</p> : null}
 
-        <div className="flex items-center justify-end gap-3 border-t border-black/5 pt-3">
+        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-black/5 pt-3">
           <button
             type="button"
             onClick={onClose}
@@ -353,10 +380,10 @@ function Overlay({
             <button
               type="button"
               onClick={onConfirm}
-              disabled={pending}
+              disabled={pending || loadingDependents}
               className="cursor-pointer rounded-[12px] bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md shadow-red-500/20 transition-all hover:bg-red-700 disabled:opacity-50 sm:text-sm"
             >
-              {pending ? "Excluindo…" : confirmLabel}
+              {confirmButtonLabel(pending, loadingDependents, confirmLabel)}
             </button>
           )}
         </div>

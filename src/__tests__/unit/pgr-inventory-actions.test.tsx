@@ -294,7 +294,7 @@ describe("inventário — excluir risco pelo documento", () => {
         assessments: 1,
         controlMeasures: 0,
         activeActionPlans: 0,
-        pgrs: [],
+        pgrs: ["Empresa Rascunho · Obra Norte"],
         issuedPgrs: ["Empresa Emitida · Obra Sul"],
         gesId: GES_ID,
       },
@@ -309,7 +309,18 @@ describe("inventário — excluir risco pelo documento", () => {
     expect(
       await within(dialog).findByText(/Este risco é de um GES que está em PGR emitido/),
     ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("heading", { name: "Este risco não pode ser excluído" }),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("alert")).toHaveTextContent(
+      /Crie uma nova versão do GES/,
+    );
     expect(within(dialog).getByText("Empresa Emitida · Obra Sul")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(/PGRs em rascunho que recebem a nova versão/),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Avaliações/)).toBeNull();
+    expect(within(dialog).queryByText(/O risco sai do inventário/)).toBeNull();
     expect(within(dialog).queryByRole("button", { name: "Excluir risco" })).toBeNull();
 
     await act(async () => {
@@ -350,9 +361,39 @@ describe("inventário — excluir risco pelo documento", () => {
       );
     });
     expect(
-      within(dialog).getByText("Sem permissão para criar a versão."),
+      within(dialog).getByText("Sem permissão para criar a versão. Tente de novo."),
     ).toBeInTheDocument();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("confirmar fica desabilitado enquanto as vinculações carregam, para não excluir antes do bloqueio", async () => {
+    let resolveDependents: (
+      value: Awaited<ReturnType<typeof getRiskDependentsAction>>,
+    ) => void = () => undefined;
+    jest.mocked(getRiskDependentsAction).mockReturnValue(
+      new Promise((resolve) => {
+        resolveDependents = resolve;
+      }),
+    );
+    renderExpanded(riskWith({}), false);
+    fireEvent.click(screen.getByRole("button", { name: /Excluir risco/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Verificando…" })).toBeDisabled();
+
+    await act(async () => {
+      resolveDependents({
+        ok: true,
+        data: {
+          assessments: 0,
+          controlMeasures: 0,
+          activeActionPlans: 0,
+          pgrs: [],
+          issuedPgrs: [],
+          gesId: GES_ID,
+        },
+      });
+    });
+    expect(within(dialog).getByRole("button", { name: "Excluir risco" })).toBeEnabled();
   });
 
   it("falha ao ler vinculações avisa, não impede a exclusão e o aviso usa os planos que o servidor cancelou", async () => {

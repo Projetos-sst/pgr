@@ -26,6 +26,11 @@ const HIDDEN_DEPENDENT_KEYS = ["gesId"];
 
 const HIGHLIGHTED_DEPENDENTS = ["issuedPgrs"];
 
+const BLOCKING_LABELS = {
+  issuedPgrs: "Em PGR emitido ou vigente",
+  pgrs: "PGRs em rascunho que recebem a nova versão",
+};
+
 const DESCRIPTION =
   "O risco sai do inventário e dos PGRs em rascunho, com as avaliações, medidas e EPIs dele. Ele fica guardado no histórico, com quem excluiu e quando. Os planos de ação ativos ligados a ele são cancelados.";
 
@@ -50,10 +55,13 @@ function CreateGesVersion({ gesId }: { gesId: string }) {
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <>
       {error ? (
-        <p role="alert" className="text-xs font-semibold text-red-600">
-          {error}
+        <p
+          role="alert"
+          className="order-first basis-full text-xs font-semibold text-red-600"
+        >
+          {error} Tente de novo.
         </p>
       ) : null}
       <Button
@@ -62,7 +70,7 @@ function CreateGesVersion({ gesId }: { gesId: string }) {
         pending={pending}
         onClick={create}
       />
-    </div>
+    </>
   );
 }
 
@@ -71,7 +79,7 @@ export function DeleteRisk({
   redirectTo,
   hasLabel,
   pgrId,
-  entityName = "Risco",
+  entityName = "risco",
   buttonLabel,
   compact,
   onDeleted,
@@ -108,7 +116,9 @@ export function DeleteRisk({
       hiddenDependentKeys={HIDDEN_DEPENDENT_KEYS}
       blockingDependent={{
         key: "issuedPgrs",
+        title: "Este risco não pode ser excluído",
         message: RISK_IN_ISSUED_PGR_MESSAGE,
+        labels: BLOCKING_LABELS,
         action: ({ gesId }) =>
           typeof gesId === "string" ? <CreateGesVersion gesId={gesId} /> : null,
       }}

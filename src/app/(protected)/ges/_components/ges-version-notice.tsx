@@ -6,12 +6,14 @@ function parseCount(value: string | undefined): number | null {
   return Number.isSafeInteger(parsed) ? parsed : null;
 }
 
+const NEXT_STEP = "Agora exclua o risco na lista de riscos desta versão.";
+
 function versionMessage(replaced: number | null): string {
   if (!replaced) {
-    return "Nova versão do GES criada. Nenhum PGR em rascunho usava a versão anterior; os PGRs emitidos continuam com ela.";
+    return `Nova versão do GES criada. Nenhum PGR em rascunho usava a versão anterior, e os PGRs emitidos continuam com ela. ${NEXT_STEP}`;
   }
   const drafts = replaced === 1 ? "1 PGR em rascunho" : `${replaced} PGRs em rascunho`;
-  return `Nova versão do GES criada. Ela entrou no lugar da anterior em ${drafts}; os PGRs emitidos continuam com a versão anterior.`;
+  return `Nova versão do GES criada e colocada no lugar da anterior em ${drafts}. Os PGRs emitidos continuam com a versão anterior. ${NEXT_STEP}`;
 }
 
 export function GesVersionNotice({ replacedInPgrs }: { replacedInPgrs?: string }) {
@@ -22,7 +24,7 @@ export function GesVersionNotice({ replacedInPgrs }: { replacedInPgrs?: string }
     >
       <p className="font-semibold">{versionMessage(parseCount(replacedInPgrs))}</p>
       <Link href="#riscos" className="self-start font-semibold underline">
-        Ir para os riscos
+        Ir para os riscos desta versão
       </Link>
     </div>
   );
