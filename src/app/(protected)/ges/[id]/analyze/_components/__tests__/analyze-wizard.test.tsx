@@ -459,7 +459,9 @@ describe("AnalyzeWizard — medidas que faltam completar", () => {
     expect(screen.getByText("Falta responsável e prazo")).toBeInTheDocument();
     expect(screen.getByText("Falta prazo")).toBeInTheDocument();
     expect(
-      screen.getByText(/A IA pgr-e não preenche responsável e prazo/),
+      screen.getByText(
+        /A IA pgr-e não preenche o responsável; o prazo vem do padrão do sistema/,
+      ),
     ).toBeInTheDocument();
   });
 

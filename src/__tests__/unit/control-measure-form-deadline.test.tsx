@@ -225,6 +225,22 @@ describe("ControlMeasureForm — prazo padrão e justificativa", () => {
     expect(screen.queryByLabelText(JUSTIFICATION_LABEL)).toBeNull();
   });
 
+  it("medida nova não aplicável não vem com prazo; marcar aplicável preenche o sugerido", () => {
+    render(
+      <ControlMeasureForm
+        riskId={RISK_ID}
+        initial={{ ...BASE_INITIAL, applicable: false }}
+        riskClassification="substantial"
+        suggestedDeadline="2026-04-09"
+      />,
+    );
+    expect(screen.getByLabelText(DEADLINE_LABEL)).toHaveValue("");
+    fireEvent.click(screen.getByLabelText("Medida aplicável a este risco"));
+    expect(screen.getByLabelText(DEADLINE_LABEL)).toHaveValue("2026-04-09");
+    fireEvent.click(screen.getByLabelText("Medida aplicável a este risco"));
+    expect(screen.getByLabelText(DEADLINE_LABEL)).toHaveValue("");
+  });
+
   it("medida nova não aplicável sem prazo não pede justificativa", () => {
     render(
       <ControlMeasureForm

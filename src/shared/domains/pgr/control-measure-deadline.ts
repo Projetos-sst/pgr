@@ -74,6 +74,9 @@ export function measureReviewText(
   return `Revisar o risco até ${formatCivilDate(date, "br")} (180 dias da avaliação, sem ação obrigatória).`;
 }
 
+export const DEADLINE_JUSTIFICATION_MESSAGE =
+  "Informe a justificativa da troca ou da remoção do prazo.";
+
 type DeadlineJustificationInput = {
   submitted: string | null | undefined;
   suggested: string | null | undefined;

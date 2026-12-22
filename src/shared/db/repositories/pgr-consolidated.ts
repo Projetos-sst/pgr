@@ -69,6 +69,15 @@ type CurrentAssessmentRow = {
   immediate_action_description: string | null;
 };
 
+function immediateActionOf(row: CurrentAssessmentRow) {
+  const immediateAction = riskImmediateActionSchema.safeParse(row.immediate_action).data;
+  if (!immediateAction) return {};
+  return {
+    immediateAction,
+    immediateActionDescription: row.immediate_action_description,
+  };
+}
+
 /**
  * Visão consolidada read-only do PGR. Composição em **queries em lote** (sem N+1):
  * PGR+empresa+obra → GES vinculados → riscos (`inArray`, detalhe + eSocial S-2240) → avaliação
@@ -267,9 +276,7 @@ export async function getPgrConsolidated(
           measuredUnit: row.measured_unit as MeasurementUnit | null,
           toleranceLimitValue: row.tolerance_limit_value,
           nr09Conclusion: row.nr09_conclusion as Nr09Conclusion | null,
-          immediateAction:
-            riskImmediateActionSchema.safeParse(row.immediate_action).data ?? null,
-          immediateActionDescription: row.immediate_action_description,
+          ...immediateActionOf(row),
         });
       }
     }

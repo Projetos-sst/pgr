@@ -51,6 +51,7 @@ import {
   immediateActionErrors,
   riskImmediateActionSchema,
   RISK_IMMEDIATE_ACTION_LABELS,
+  type RiskImmediateAction,
   type RiskAssessmentInput,
   type ClassificationBand,
 } from "@/shared/domains/pgr/risk-assessment";
@@ -127,10 +128,18 @@ const IMMEDIATE_ACTION_OPTIONS = riskImmediateActionSchema.options.map((value) =
   label: RISK_IMMEDIATE_ACTION_LABELS[value],
 }));
 
-const DESCRIPTION_LABELS: Record<string, string> = {
+const DESCRIPTION_LABELS: Record<RiskImmediateAction, string> = {
   activity_stopped: "Descreva a paralisação",
   provisional_measure: "Descreva a medida provisória",
 };
+
+function immediateActionChoice(
+  askActivity: boolean,
+  selected: string,
+): RiskImmediateAction | "" {
+  if (askActivity) return "provisional_measure";
+  return riskImmediateActionSchema.safeParse(selected).data ?? "";
+}
 
 function activityAnswer(value: boolean | null | undefined): string {
   if (value === true) return "yes";
@@ -249,13 +258,10 @@ export function AssessmentForm({
   const askActivity = result === "substantial";
   const showImmediate =
     result === "intolerable" || (askActivity && activityInProgress === "yes");
-  const immediateChoice = askActivity
-    ? "provisional_measure"
-    : IMMEDIATE_ACTION_OPTIONS.some((o) => o.value === immediateAction)
-      ? immediateAction
-      : "";
-  const descriptionLabel =
-    DESCRIPTION_LABELS[immediateChoice] ?? "Descreva a providência";
+  const immediateChoice = immediateActionChoice(askActivity, immediateAction);
+  const descriptionLabel = immediateChoice
+    ? DESCRIPTION_LABELS[immediateChoice]
+    : "Descreva a providência";
 
   function editField(field: FilledAssessmentField, setter: (value: string) => void) {
     return (value: string) => {

@@ -29,6 +29,7 @@ import {
   type ControlMeasureInput,
 } from "@/shared/domains/pgr/control-measure";
 import {
+  DEADLINE_JUSTIFICATION_MESSAGE,
   deadlineHint,
   deadlineNeedsJustification,
   measureDeadlineDays,
@@ -147,9 +148,6 @@ export type ControlMeasureFormInitial = {
   deadlineChangedAt?: Date | string | null;
 };
 
-const DEADLINE_JUSTIFICATION_REQUIRED =
-  "Informe a justificativa da troca ou da remoção do prazo.";
-
 function changedOnLabel(changedAt: Date | string | null | undefined): string | null {
   if (!changedAt) return null;
   const civil = dateInSaoPaulo(changedAt);
@@ -199,7 +197,8 @@ export function ControlMeasureForm({
     monitoring: initial.monitoring ?? "",
   });
   const [deadline, setDeadline] = useState(
-    initial.actionDeadline ?? (measureId ? "" : (suggestedDeadline ?? "")),
+    initial.actionDeadline ??
+      (measureId || !initial.applicable ? "" : (suggestedDeadline ?? "")),
   );
   const [deadlineJustification, setDeadlineJustification] = useState("");
   const [aiFilled, setAiFilled] = useState<ReadonlySet<ControlMeasureFillField>>(
@@ -292,6 +291,14 @@ export function ControlMeasureForm({
   function writeDeadline(value: string) {
     deadlineRef.current = value;
     setDeadline(value);
+  }
+
+  function toggleApplicable(next: boolean) {
+    touchedApplicableRef.current = true;
+    setApplicable(next);
+    if (measureId || !suggestedDeadline || deadlineFromAiRef.current) return;
+    if (next && deadlineRef.current === "") writeDeadline(suggestedDeadline);
+    if (!next && deadlineRef.current === suggestedDeadline) writeDeadline("");
   }
 
   function editDeadline(value: string) {
@@ -413,7 +420,7 @@ export function ControlMeasureForm({
     };
     if (justificationNeeded && deadlineJustification.trim() === "") {
       setFormError(null);
-      setErrors({ deadlineJustification: DEADLINE_JUSTIFICATION_REQUIRED });
+      setErrors({ deadlineJustification: DEADLINE_JUSTIFICATION_MESSAGE });
       return;
     }
     const ownership = {
@@ -529,10 +536,7 @@ export function ControlMeasureForm({
           <input
             type="checkbox"
             checked={applicable}
-            onChange={(e) => {
-              touchedApplicableRef.current = true;
-              setApplicable(e.target.checked);
-            }}
+            onChange={(e) => toggleApplicable(e.target.checked)}
             className="accent-primary h-4 w-4 shrink-0"
           />
           <span className="text-text-muted text-[13px] font-semibold">

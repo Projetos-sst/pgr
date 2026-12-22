@@ -5,7 +5,10 @@ import { aliasPreprocessor } from "./enum-aliases";
 import { riskClassificationLabel, type RiskClassification } from "./methodology";
 import { controlLevelSchema, controlLevelLabel, type ControlLevel } from "./risks";
 import { optionalIsoDate } from "./form-fields";
-import { deadlineNeedsJustification } from "./control-measure-deadline";
+import {
+  DEADLINE_JUSTIFICATION_MESSAGE,
+  deadlineNeedsJustification,
+} from "./control-measure-deadline";
 import {
   controlMeasureStatusSchema,
   isModeratePlusClassification,
@@ -319,9 +322,6 @@ export function toControlMeasureDraft(
 
 export const REQUIRED_PLAN_MESSAGE =
   "Risco moderado ou superior: informe responsável e prazo nesta medida.";
-
-export const DEADLINE_JUSTIFICATION_MESSAGE =
-  "Informe a justificativa da troca ou da remoção do prazo.";
 
 export function controlMeasureDraftErrors(
   draft: ControlMeasureDraft,

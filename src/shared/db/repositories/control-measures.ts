@@ -9,6 +9,7 @@ import {
   type ControlMeasureWriteValues,
 } from "@/shared/domains/pgr/control-measure";
 import {
+  DEADLINE_JUSTIFICATION_MESSAGE,
   deadlineNeedsJustification,
   suggestMeasureDeadline,
 } from "@/shared/domains/pgr/control-measure-deadline";
@@ -82,12 +83,9 @@ function resolveDeadlineAudit(
   });
   if (!needs) return CLEARED_DEADLINE_AUDIT;
   if (!values.deadlineJustification) {
-    throw new ValidationError(
-      "Informe a justificativa da troca ou da remoção do prazo.",
-      {
-        deadlineJustification: "Informe a justificativa da troca ou da remoção do prazo.",
-      },
-    );
+    throw new ValidationError(DEADLINE_JUSTIFICATION_MESSAGE, {
+      deadlineJustification: DEADLINE_JUSTIFICATION_MESSAGE,
+    });
   }
   return {
     deadlineJustification: values.deadlineJustification,
