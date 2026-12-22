@@ -121,9 +121,14 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
       await addSecondRisk();
       const del = await deleteRiskFromPgrAction(PGR_IDS.pgrA, PGR_IDS.riskA);
       expect(del.ok).toBe(true);
-      const rows = await admin<{ id: string }[]>`
-        select id from public.risks where org_id = 'org_a' order by id`;
-      expect(rows.map((r) => r.id)).toEqual([RISK_A2]);
+      const live = await admin<{ id: string }[]>`
+        select id from public.risks
+        where org_id = 'org_a' and deleted_at is null order by id`;
+      expect(live.map((r) => r.id)).toEqual([RISK_A2]);
+      const hidden = await admin<{ id: string }[]>`
+        select id from public.risks
+        where org_id = 'org_a' and deleted_at is not null`;
+      expect(hidden.map((r) => r.id)).toEqual([PGR_IDS.riskA]);
     });
 
     it("PGR assinado recusa excluir risco com ALREADY_SIGNED e nada é apagado", async () => {
@@ -176,7 +181,8 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
         controlMeasures: 1,
         activeActionPlans: 1,
         pgrs: ["A Ltda · WU A"],
-        lockedPgrs: [],
+        issuedPgrs: [],
+        gesId: PGR_IDS.gesA,
       });
     });
 
@@ -195,7 +201,7 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
       expect(all.ok && all.data.pgrs).toHaveLength(2);
     });
 
-    it("separa o outro PGR publicado na lista de travados, com a data de emissão", async () => {
+    it("separa o outro PGR publicado na lista de emitidos, com a data de emissão", async () => {
       await admin`
         insert into public.pgr (id, org_id, company_id, work_unit_id, issued_at, published_at)
         values (${PGR_IDS.pgrA2}, 'org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA}, '2026-11-01', now())`;
@@ -205,11 +211,12 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
       const fromA = await getRiskDependentsAction(PGR_IDS.riskA, PGR_IDS.pgrA);
       expect(fromA.ok && fromA.data).toMatchObject({
         pgrs: [],
-        lockedPgrs: ["A Ltda · WU A · emitido em 01/11/2026"],
+        issuedPgrs: ["A Ltda · WU A · emitido em 01/11/2026"],
+        gesId: PGR_IDS.gesA,
       });
     });
 
-    it("separa na lista de travados o outro PGR cuja última assinatura foi concluída", async () => {
+    it("separa na lista de emitidos o outro PGR cuja última assinatura foi concluída", async () => {
       await admin`
         insert into public.pgr (id, org_id, company_id, work_unit_id)
         values (${PGR_IDS.pgrA2}, 'org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA})`;
@@ -223,11 +230,12 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
       const fromA = await getRiskDependentsAction(PGR_IDS.riskA, PGR_IDS.pgrA);
       expect(fromA.ok && fromA.data).toMatchObject({
         pgrs: [],
-        lockedPgrs: ["A Ltda · WU A"],
+        issuedPgrs: ["A Ltda · WU A"],
+        gesId: PGR_IDS.gesA,
       });
     });
 
-    it("a lista de travados segue a trava do PGR: assinatura concluída seguida de pedido novo pendente não trava", async () => {
+    it("a lista de emitidos segue a trava do PGR: assinatura concluída seguida de pedido novo pendente não conta como emitido", async () => {
       await admin`
         insert into public.pgr (id, org_id, company_id, work_unit_id)
         values (${PGR_IDS.pgrA2}, 'org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA})`;
@@ -244,7 +252,8 @@ const GES_A2 = "11111111-1111-1111-1111-1111111111a9";
       const fromA = await getRiskDependentsAction(PGR_IDS.riskA, PGR_IDS.pgrA);
       expect(fromA.ok && fromA.data).toMatchObject({
         pgrs: ["A Ltda · WU A"],
-        lockedPgrs: [],
+        issuedPgrs: [],
+        gesId: PGR_IDS.gesA,
       });
     });
 

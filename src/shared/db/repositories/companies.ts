@@ -26,6 +26,8 @@ import { jobRoles } from "../schema/job-roles";
 import { employees } from "../schema/employees";
 import { serviceOrders } from "../schema/service-orders";
 import { auditedTenantWrite } from "./audited-write";
+import { isGesInventoryFkViolation, SCOPE_WITH_INVENTORY_MESSAGE } from "./ges";
+import { assertScopeWithoutIssuedPgrTx } from "./pgr-issued";
 import {
   isClinicalHistoryFkViolation,
   isImmunizationRecordFkViolation,
@@ -358,6 +360,7 @@ export async function deleteCompany(orgId: string, id: string): Promise<boolean>
   return auditedTenantWrite(orgId, "pgr.companies.write_rejected", async () => {
     try {
       return await withOrg(orgId, async (tx) => {
+        await assertScopeWithoutIssuedPgrTx(tx, orgId, { companyId: id });
         const rows = await tx
           .delete(companies)
           .where(and(eq(companies.orgId, orgId), eq(companies.id, id)))
@@ -373,6 +376,8 @@ export async function deleteCompany(orgId: string, id: string): Promise<boolean>
         throw new EntityInUseError(COMPANY_WITH_HEALTH_HISTORY_MESSAGE);
       if (isServiceOrderCompanyFkViolation(error))
         throw new EntityInUseError(COMPANY_WITH_SERVICE_ORDERS_MESSAGE);
+      if (isGesInventoryFkViolation(error))
+        throw new EntityInUseError(SCOPE_WITH_INVENTORY_MESSAGE);
       throw error;
     }
   });

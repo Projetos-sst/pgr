@@ -1,5 +1,5 @@
 {
-  "id": "608a9eeb-0881-4261-83de-6b731333cc38",
+  "id": "3b98669d-1c99-4c60-b37e-3ece460b5b10",
   "prevId": "a02ac12a-9852-42c7-ad87-bf563d03fc5c",
   "version": "7",
   "dialect": "postgresql",
@@ -16276,24 +16276,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "deadline_justification": {
-          "name": "deadline_justification",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deadline_changed_by": {
-          "name": "deadline_changed_by",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "deadline_changed_at": {
-          "name": "deadline_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -31230,25 +31212,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "activity_in_progress": {
-          "name": "activity_in_progress",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "immediate_action": {
-          "name": "immediate_action",
-          "type": "risk_immediate_action",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "immediate_action_description": {
-          "name": "immediate_action_description",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "assessed_at": {
           "name": "assessed_at",
           "type": "date",
@@ -31915,6 +31878,18 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "deleted_by": {
+          "name": "deleted_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -31980,6 +31955,15 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {
+        "risks_live": {
+          "name": "risks_live",
+          "as": "RESTRICTIVE",
+          "for": "SELECT",
+          "to": [
+            "app_runtime"
+          ],
+          "using": "\"risks\".\"deleted_at\" is null"
+        },
         "risks_module_access": {
           "name": "risks_module_access",
           "as": "RESTRICTIVE",
@@ -35179,14 +35163,6 @@
         "below_limit",
         "above_limit",
         "not_applicable"
-      ]
-    },
-    "public.risk_immediate_action": {
-      "name": "risk_immediate_action",
-      "schema": "public",
-      "values": [
-        "activity_stopped",
-        "provisional_measure"
       ]
     },
     "public.work_unit_status": {

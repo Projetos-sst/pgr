@@ -51,6 +51,7 @@ import { auditedTenantWrite } from "./audited-write";
 import { liveMedicalRiskBasisTx } from "./medical-risk-basis";
 import { lockMedicalRiskBasisTx } from "./medical-risk-sources";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
+import { effectiveGesId, effectiveGesMapTx } from "./ges-lineage";
 
 export type ExamPlanItemDetail = MedicalExamPlanItem & { clinicName: string | null };
 
@@ -267,9 +268,12 @@ async function exposureGroupGesId(
         eq(ges.companyId, plan.companyId),
         sql`lower(btrim(${ges.name})) = ${name}`,
       ),
-    )
-    .limit(2);
-  return fromCompany.length === 1 ? fromCompany[0].id : null;
+    );
+  const effective = await effectiveGesMapTx(tx, orgId, plan.companyId);
+  const current = [
+    ...new Set(fromCompany.map((row) => effectiveGesId(effective, row.id))),
+  ];
+  return current.length === 1 ? current[0] : null;
 }
 
 async function logEvent(

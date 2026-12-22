@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type { ApprovalEvent } from "@/shared/domains/pgr/document-approval";
 import { NotFoundError } from "@/shared/errors/not-found-error";
@@ -78,6 +78,32 @@ async function findPgr(
     .limit(1);
   const [head] = await (lock ? query.for("update") : query);
   return head ?? null;
+}
+
+export async function listApprovalEventsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  pgrId: string,
+): Promise<ApprovalEvent[]> {
+  return selectEvents(tx, orgId, pgrId);
+}
+
+export async function listApprovalEventsByPgrsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  pgrIds: readonly string[],
+): Promise<Map<string, ApprovalEvent[]>> {
+  const byPgr = new Map<string, ApprovalEvent[]>();
+  if (pgrIds.length === 0) return byPgr;
+  const rows = await tx
+    .select({ pgrId: approvals.pgrId, ...eventColumns })
+    .from(approvals)
+    .where(and(eq(approvals.orgId, orgId), inArray(approvals.pgrId, [...pgrIds])))
+    .orderBy(asc(approvals.seq));
+  for (const { pgrId, ...event } of rows) {
+    byPgr.set(pgrId, [...(byPgr.get(pgrId) ?? []), event]);
+  }
+  return byPgr;
 }
 
 export async function listApprovalEvents(

@@ -16,6 +16,7 @@ import {
   type JobRoleOption,
 } from "@/shared/domains/pgr/ges";
 import * as gesRepo from "@/shared/db/repositories/ges";
+import { createGesVersion } from "@/shared/db/repositories/ges-copy";
 import {
   gesOptionsQuerySchema,
   type GesOptionsInput,
@@ -120,6 +121,21 @@ export async function deleteGesAction(id: string): Promise<ActionResult<{ id: st
       if (!deleted) throw new NotFoundError();
       revalidatePath(BASE_PATH);
       return { id };
+    },
+    { audit: true },
+  );
+}
+
+export async function createGesVersionAction(
+  id: string,
+): Promise<ActionResult<{ id: string; replacedInPgrs: number }>> {
+  return officeAction(
+    "pgr.ges.version",
+    async ({ tenantId }) => {
+      const result = await createGesVersion(tenantId, id);
+      revalidatePath(BASE_PATH);
+      revalidatePath("/pgr");
+      return result;
     },
     { audit: true },
   );

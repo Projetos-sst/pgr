@@ -19,6 +19,9 @@ jest.mock("next/navigation", () => ({
   useSearchParams: () => mockSearch,
 }));
 jest.mock("@/shared/server/actions/pgr/pgr", () => ({ publishPgrAction: jest.fn() }));
+jest.mock("@/shared/server/actions/pgr/ges", () => ({
+  createGesVersionAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/pgr/pgr-ges", () => ({
   removeGesFromPgrAction: jest.fn(),
 }));
@@ -98,7 +101,15 @@ function editor(initialTab: ReturnType<typeof parsePgrEditorTab>, withGes: boole
       workUnitName={null}
       gesLinks={
         withGes
-          ? [{ id: "l1", gesId: "g1", gesName: "GES Fictício", createdAt: new Date() }]
+          ? [
+              {
+                id: "l1",
+                gesId: "g1",
+                gesName: "GES Fictício",
+                isPreviousVersion: false,
+                createdAt: new Date(),
+              },
+            ]
           : []
       }
       revisions={[]}

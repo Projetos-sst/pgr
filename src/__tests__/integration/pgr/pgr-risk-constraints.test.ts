@@ -119,7 +119,11 @@ const shouldRun = !!ADMIN_URL;
     });
 
     it("ON DELETE SET NULL: excluir a obra (work_unit) preserva o PGR e zera work_unit_id", async () => {
-      await admin`delete from public.work_units where id = ${I.workUnitA}`;
+      const [unit] = await admin<{ id: string }[]>`
+        insert into public.work_units (org_id, company_id, name, description)
+        values ('org_a', ${I.companyA}, 'Obra sem GES', 'desc') returning id`;
+      await admin`update public.pgr set work_unit_id = ${unit.id} where id = ${I.pgrA}`;
+      await admin`delete from public.work_units where id = ${unit.id}`;
       const [row] = await admin<{ id: string; work_unit_id: string | null }[]>`
         select id, work_unit_id from public.pgr where id = ${I.pgrA}`;
       expect(row).toBeDefined();

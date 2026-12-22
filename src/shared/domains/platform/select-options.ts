@@ -57,6 +57,7 @@ export const gesOptionsQuerySchema = z.object({
   ...baseQuery,
   companyId: optionalUuid,
   workUnitId: optionalUuid,
+  purpose: z.enum(["assignment", "pgr"]).optional(),
 });
 export const workUnitOptionsQuerySchema = z.object({
   ...baseQuery,
@@ -90,6 +91,7 @@ export type EmployeeOptionsInput = OptionsSearchInput & {
 export type GesOptionsInput = OptionsSearchInput & {
   companyId?: string;
   workUnitId?: string;
+  purpose?: "assignment" | "pgr";
 };
 export type WorkUnitOptionsInput = OptionsSearchInput & { companyId?: string };
 export type RiskOptionsInput = OptionsSearchInput & {

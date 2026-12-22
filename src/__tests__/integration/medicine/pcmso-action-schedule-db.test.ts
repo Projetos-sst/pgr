@@ -399,6 +399,8 @@ const FIVE_W = `'O quê (EXEMPLO)','Quem','Como','Onde','Por quê'`;
     it("excluir a empresa leva o cronograma junto (as FKs internas não travam a cascata)", async () => {
       await approvedCycle();
       await as("staff", (tx) => reschedule(tx, "2027-05-01", "2027-06-01"));
+      await admin`update company_modules set enabled = false where company_id = ${I.companyA} and module = 'medicine'`;
+      await admin`delete from ges where company_id = ${I.companyA}`;
       await admin`delete from companies where id = ${I.companyA}`;
       const [left] = await admin`select
       (select count(*) from pcmso_action_cycles)::int as cycles,

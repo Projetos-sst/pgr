@@ -5,6 +5,7 @@ import { alias } from "drizzle-orm/pg-core";
 
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { ForbiddenError } from "@/shared/auth/errors";
+import { lineageGesIds } from "@/shared/domains/pgr/ges-lineage";
 import {
   buildFatigueAggregates,
   checkinDateError,
@@ -54,6 +55,7 @@ import { auditedTenantWrite } from "./audited-write";
 import { actorClinicalMedicoIdsTx } from "./clinical-actor";
 import { assertCompanyModuleTx } from "./company-modules";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
+import { effectiveGesMapTx } from "./ges-lineage";
 import { assignmentInForceTodayTx } from "./pcmso-coordinator-in-force";
 
 /**
@@ -802,7 +804,13 @@ export async function getFatigueCheckinContext(ctx: TenantContext, companyId: st
           eq(employees.orgId, ctx.tenantId),
           eq(employees.companyId, companyId),
           program.scope === "ges"
-            ? inArray(employees.gesId, program.targetGesIds)
+            ? inArray(
+                employees.gesId,
+                lineageGesIds(
+                  await effectiveGesMapTx(tx, ctx.tenantId, companyId),
+                  program.targetGesIds,
+                ),
+              )
             : undefined,
           examinedBy,
         ),
@@ -844,9 +852,16 @@ export async function insertFatigueCheckin(
         throw new ValidationError(
           "O programa de fadiga está desligado: novos check-ins não são registrados.",
         );
+      const targetGesIds =
+        program.scope === "ges"
+          ? lineageGesIds(
+              await effectiveGesMapTx(tx, ctx.tenantId, companyId),
+              program.targetGesIds,
+            )
+          : [];
       if (
         program.scope === "ges" &&
-        (!employee.gesId || !program.targetGesIds.includes(employee.gesId))
+        (!employee.gesId || !targetGesIds.includes(employee.gesId))
       )
         throw new ValidationError("Trabalhador fora do público-alvo do programa.", {
           employeeId: "Fora do público-alvo (GES) do programa.",

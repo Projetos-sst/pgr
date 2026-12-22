@@ -216,9 +216,10 @@ const errorOf = (p: Promise<unknown>) =>
       ).toMatchObject({ code: "23503" });
     });
 
-    it("controle: empresa e funcionário sem registro de saúde continuam excluíveis", async () => {
+    it("controle: empresa sem inventário e funcionário sem registro de saúde continuam excluíveis", async () => {
       const result = await deleteEmployeeAction(I.employeeA);
       expect(result.ok).toBe(true);
+      await admin`delete from public.ges where company_id = ${I.companyA}`;
       const company = await deleteCompanyAction(I.companyA);
       expect(company.ok).toBe(true);
     });

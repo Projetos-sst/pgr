@@ -126,7 +126,13 @@ function renderEditor(options: Options = {}) {
       companyName="Acme"
       workUnitName={null}
       gesLinks={[
-        { id: "l1", gesId: "g1", gesName: "GES Fictício", createdAt: new Date() },
+        {
+          id: "l1",
+          gesId: "g1",
+          gesName: "GES Fictício",
+          isPreviousVersion: false,
+          createdAt: new Date(),
+        },
       ]}
       revisions={[]}
       consolidated={options.consolidated ?? ({ ges: [] } as unknown as PgrConsolidated)}
