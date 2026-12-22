@@ -115,7 +115,7 @@ export function riskPlanStateGuidance(
       : `${base} Revise o risco até ${formatCivilDate(reviewDate, "br")}.`;
   }
   if (state === "no_action_required") {
-    return "Sem ação exigida: o risco fica no inventário.";
+    return "Fica registrado no inventário, sem medida nem prazo de revisão.";
   }
   return COVERAGE_GUIDANCE[state];
 }

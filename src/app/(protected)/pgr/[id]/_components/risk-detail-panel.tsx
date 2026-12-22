@@ -305,14 +305,16 @@ export function RiskDetailPanel({
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2">
             <span className="text-text-subtle text-xs font-medium">Plano de ação</span>
-            <PlanCoverageBadge state={planState} />
+            <PlanCoverageBadge state={planState} pending={risk.pendingAssessment} />
           </div>
           {readOnly ? null : (
             <p className="text-text-subtle text-xs">
-              {riskPlanStateGuidance(
-                planState,
-                measureReviewDate(risk.result, risk.assessment?.assessedAt),
-              )}
+              {risk.pendingAssessment
+                ? "Avaliação copiada, aguardando sua confirmação."
+                : riskPlanStateGuidance(
+                    planState,
+                    measureReviewDate(risk.result, risk.assessment?.assessedAt),
+                  )}
             </p>
           )}
         </div>
@@ -329,7 +331,7 @@ export function RiskDetailPanel({
           <p className="text-text-subtle text-xs">
             {riskClassificationGuidance(classification)}
           </p>
-          {reviewText ? (
+          {readOnly && reviewText ? (
             <p className="text-text text-xs font-medium">{reviewText}</p>
           ) : null}
           {immediateAction ? (

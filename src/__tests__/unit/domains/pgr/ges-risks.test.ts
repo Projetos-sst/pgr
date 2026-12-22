@@ -56,6 +56,20 @@ describe("gesRiskLinks", () => {
     });
   });
 
+  it("tolerável ou trivial sem medida: cadastrar medida é opcional, como no inventário do PGR", () => {
+    const href = `/risks/risk-1/control-measures/new${RETURN_QUERY}`;
+    for (const result of ["tolerable", "trivial"] as const) {
+      expect(gesRiskLinks("risk-1", BACK, "no_measure", false, result).next).toEqual({
+        label: "Cadastrar medida (opcional)",
+        href,
+      });
+    }
+    expect(gesRiskLinks("risk-1", BACK, "no_measure", false, "moderate").next).toEqual({
+      label: "Cadastrar medida",
+      href,
+    });
+  });
+
   it("o returnTo volta à mesma página da lista, com a trilha e a âncora #riscos", () => {
     const { detail } = gesRiskLinks("risk-9", BACK, "covered");
     const url = new URL(detail, "http://localhost");

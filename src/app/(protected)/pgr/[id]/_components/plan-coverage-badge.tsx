@@ -21,7 +21,22 @@ export const COVERAGE_CLASS: Record<RiskPlanState, string> = {
   no_action_required: STATUS_TONE_CLASSES.neutral,
 };
 
-export function PlanCoverageBadge({ state }: { state: RiskPlanState }) {
+export function PlanCoverageBadge({
+  state,
+  pending = false,
+}: {
+  state: RiskPlanState;
+  pending?: boolean;
+}) {
+  if (pending) {
+    return (
+      <span
+        className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${STATUS_TONE_CLASSES.amber}`}
+      >
+        Pendente de validação
+      </span>
+    );
+  }
   return (
     <span
       className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${COVERAGE_CLASS[state]}`}

@@ -147,7 +147,10 @@ function RiskRow({
         </RiskCell>
         <RiskCell label="Plano">
           <div>
-            <PlanCoverageBadge state={riskPlanState(risk.planCoverage, risk.result)} />
+            <PlanCoverageBadge
+              state={riskPlanState(risk.planCoverage, risk.result)}
+              pending={risk.pendingAssessment}
+            />
           </div>
         </RiskCell>
         <div className="col-span-2 flex justify-end @4xl:col-span-1">

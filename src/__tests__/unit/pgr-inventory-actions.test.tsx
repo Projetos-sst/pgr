@@ -165,18 +165,46 @@ describe("inventário — ações do risco", () => {
   );
 
   it.each(["tolerable", "trivial"] as const)(
-    "risco %s sem medida oferece cadastrar medida como opcional",
+    "risco %s sem medida oferece cadastrar medida como opcional, sem destaque de pendência",
     (result) => {
       renderExpanded(riskWith({ planCoverage: "no_measure", result }), false);
       const bar = screen.getByRole("group", { name: "Ações do risco" });
-      const first = within(bar).getAllByRole("link")[0];
-      expect(first).toHaveAccessibleName("Cadastrar medida (opcional)");
-      expect(first).toHaveAttribute(
+      const links = within(bar).getAllByRole("link");
+      const optional = within(bar).getByRole("link", {
+        name: "Cadastrar medida (opcional)",
+      });
+      expect(optional).toHaveAttribute(
         "href",
         `/risks/${RISK_ID}/control-measures/new?returnTo=${RETURN_TO}`,
       );
+      expect(optional).not.toHaveClass("btn-primary");
+      expect(links.indexOf(optional)).toBe(
+        links.indexOf(within(bar).getByRole("link", { name: "Medidas de controle" })) + 1,
+      );
     },
   );
+
+  it("risco com avaliação copiada pendente leva a confirmar a avaliação, não a avaliar de novo", () => {
+    renderExpanded(
+      riskWith({ planCoverage: "not_assessed", result: null, pendingAssessment: true }),
+      false,
+    );
+    const bar = screen.getByRole("group", { name: "Ações do risco" });
+    const first = within(bar).getAllByRole("link")[0];
+    expect(first).toHaveAccessibleName("Confirmar avaliação");
+    expect(first).toHaveAttribute(
+      "href",
+      `/risks/${RISK_ID}/assessments?returnTo=${RETURN_TO}`,
+    );
+    expect(screen.queryByRole("link", { name: "Avaliar risco" })).toBeNull();
+    expect(screen.getAllByText("Pendente de validação").length).toBeGreaterThan(0);
+    expect(
+      screen.getByText("Avaliação copiada, aguardando sua confirmação."),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryAllByText("Não avaliado", { selector: "span:not(:has(span))" }),
+    ).toHaveLength(0);
+  });
 
   it("Excluir risco fica no fim da barra, separado da navegação", () => {
     renderExpanded(riskWith({}), false);

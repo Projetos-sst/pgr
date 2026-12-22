@@ -129,6 +129,50 @@ describe("PendingValidationControl", () => {
     expect(mockedConfirmErgonomic).not.toHaveBeenCalled();
   });
 
+  it("recusada por falta da providência imediata, diz o que falta e leva direto à avaliação", async () => {
+    mockedConfirmAssessment.mockResolvedValue({
+      ok: false,
+      error: {
+        code: "VALIDATION",
+        message:
+          "Risco substancial com atividade em andamento: registre uma medida provisória.",
+        fields: { activityInProgress: "Informe se a atividade já está em andamento." },
+      },
+    });
+    render(
+      <PendingValidationControl
+        kind="assessment"
+        riskId={RISK_ID}
+        id={ID}
+        pending
+        placement="row"
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar avaliação" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Informe se a atividade já está em andamento.");
+    expect(screen.getByRole("link", { name: "Preencher a providência" })).toHaveAttribute(
+      "href",
+      `/risks/${RISK_ID}/assessments/${ID}/edit`,
+    );
+    expect(mockRefresh).not.toHaveBeenCalled();
+  });
+
+  it("outro erro mostra só a mensagem, sem link", async () => {
+    mockedConfirmAssessment.mockResolvedValue({
+      ok: false,
+      error: { code: "NOT_FOUND", message: "Avaliação não encontrada." },
+    });
+    render(
+      <PendingValidationControl kind="assessment" riskId={RISK_ID} id={ID} pending />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Confirmar avaliação" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Avaliação não encontrada.",
+    );
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  });
+
   it("confirma a avaliação ergonômica pela ação dela", async () => {
     mockedConfirmErgonomic.mockResolvedValue({ ok: true, data: confirmedEvaluation });
     render(

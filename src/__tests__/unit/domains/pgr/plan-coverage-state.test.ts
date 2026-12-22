@@ -45,7 +45,7 @@ describe("rótulos e orientação do estado", () => {
 
   it("orientação do trivial", () => {
     expect(riskPlanStateGuidance("no_action_required", null)).toBe(
-      "Sem ação exigida: o risco fica no inventário.",
+      "Fica registrado no inventário, sem medida nem prazo de revisão.",
     );
   });
 });

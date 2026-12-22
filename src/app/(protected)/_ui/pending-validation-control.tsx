@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
@@ -14,6 +15,14 @@ const CONFIRM = {
   assessment: confirmRiskAssessmentAction,
   ergonomic: confirmErgonomicEvaluationAction,
 };
+
+const IMMEDIATE_ACTION_FIELDS = new Set([
+  "activityInProgress",
+  "immediateAction",
+  "immediateActionDescription",
+]);
+
+type Refusal = { message: string; details: string[]; fixHref: string | null };
 
 export function PendingValidationControl({
   kind,
@@ -30,7 +39,7 @@ export function PendingValidationControl({
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<Refusal | null>(null);
 
   if (!pending) return null;
 
@@ -39,7 +48,18 @@ export function PendingValidationControl({
     startTransition(async () => {
       const result = await CONFIRM[kind](riskId, id);
       if (!result.ok) {
-        setError(result.error.message);
+        const fields = Object.entries(result.error.fields ?? {});
+        const missingAction = fields.some(([field]) =>
+          IMMEDIATE_ACTION_FIELDS.has(field),
+        );
+        setError({
+          message: result.error.message,
+          details: fields.map(([, detail]) => detail),
+          fixHref:
+            kind === "assessment" && missingAction
+              ? `/risks/${riskId}/assessments/${id}/edit`
+              : null,
+        });
         return;
       }
       router.refresh();
@@ -47,8 +67,16 @@ export function PendingValidationControl({
   }
 
   const alert = error ? (
-    <span role="alert" className="text-xs text-red-700">
-      {error}
+    <span role="alert" className="flex flex-col gap-0.5 text-xs text-red-700">
+      <span>{error.message}</span>
+      {error.details.map((detail) => (
+        <span key={detail}>{detail}</span>
+      ))}
+      {error.fixHref ? (
+        <Link href={error.fixHref} className="w-fit font-semibold underline">
+          Preencher a providência
+        </Link>
+      ) : null}
     </span>
   ) : null;
 

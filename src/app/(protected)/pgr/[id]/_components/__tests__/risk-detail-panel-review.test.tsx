@@ -59,8 +59,22 @@ function riskWith(assessment: ConsolidatedAssessment): ConsolidatedRisk {
 }
 
 describe("RiskDetailPanel — revisão do risco tolerável", () => {
-  it("mostra a data de revisão contada da avaliação", () => {
-    render(<RiskDetailPanel risk={riskWith(ASSESSMENT)} pgrId="p1" readOnly={false} />);
+  it("na edição mostra a data de revisão uma vez só, na orientação do plano", () => {
+    render(
+      <RiskDetailPanel
+        risk={{ ...riskWith(ASSESSMENT), planCoverage: "no_measure" }}
+        pgrId="p1"
+        readOnly={false}
+      />,
+    );
+    expect(
+      screen.getByText("Não exige controle novo. Revise o risco até 06/09/2026."),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/06\/09\/2026/)).toHaveLength(1);
+  });
+
+  it("somente leitura mostra a data de revisão contada da avaliação", () => {
+    render(<RiskDetailPanel risk={riskWith(ASSESSMENT)} pgrId="p1" readOnly />);
     expect(
       screen.getByText(
         "Revisar o risco até 06/09/2026 (180 dias da avaliação, sem ação obrigatória).",

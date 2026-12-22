@@ -171,7 +171,13 @@ export async function GesRisksSection({
 
 function RiskRow({ risk, backTo }: { risk: GesRiskItem; backTo: string }) {
   const title = risk.hazard?.trim() || risk.description;
-  const links = gesRiskLinks(risk.id, backTo, risk.coverage, risk.pendingAssessment);
+  const links = gesRiskLinks(
+    risk.id,
+    backTo,
+    risk.coverage,
+    risk.pendingAssessment,
+    risk.result,
+  );
   const planState = riskPlanState(risk.coverage, risk.result);
   return (
     <li className="glass-panel rounded-card flex flex-col gap-3 p-3 lg:flex-row lg:items-start lg:justify-between">
