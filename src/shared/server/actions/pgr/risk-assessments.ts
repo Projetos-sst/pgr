@@ -96,6 +96,22 @@ export async function updateRiskAssessmentAction(
   );
 }
 
+export async function confirmRiskAssessmentAction(
+  riskId: string,
+  id: string,
+): Promise<ActionResult<RiskAssessment>> {
+  return officeAction(
+    "pgr.risk_assessments.confirm",
+    async ({ tenantId, userId }) => {
+      const row = await repo.confirmRiskAssessment(tenantId, id, userId);
+      if (!row) throw new NotFoundError();
+      revalidateAssessment(riskId, id);
+      return row;
+    },
+    { audit: true },
+  );
+}
+
 export async function deleteRiskAssessmentAction(
   riskId: string,
   id: string,

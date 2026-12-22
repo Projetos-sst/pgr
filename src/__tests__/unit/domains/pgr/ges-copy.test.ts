@@ -94,6 +94,9 @@ const sourceNr17: ErgonomicEvaluation = {
   assessedAt: "2025-03-01",
   notes: "Reavaliar em seis meses",
   psychosocialCampaignId: "campaign-1",
+  pendingValidation: false,
+  validatedAt: null,
+  validatedBy: null,
   createdAt: new Date("2025-03-01T00:00:00Z"),
   updatedAt: new Date("2025-03-01T00:00:00Z"),
 };
@@ -317,6 +320,7 @@ describe("buildCopiedNr17", () => {
       physicalEnvironmentNotes: "Iluminação ok",
       method: "RULA",
       notes: "Reavaliar em seis meses",
+      pendingValidation: true,
     });
   });
 

@@ -29,8 +29,10 @@ import type { PgrRegistrationType } from "@/shared/domains/pgr/pgr";
 import { withOrg, type TenantTransaction } from "../with-org";
 import {
   getCurrentErgonomicEvaluationsByRiskTx,
+  getPendingOnlyErgonomicRiskIdsTx,
   getPsychosocialAggregatesTx,
 } from "./ergonomic-evaluations";
+import { getPendingOnlyAssessmentRiskIdsTx } from "./risk-assessments";
 import { pgr, pgrGes } from "../schema/pgr";
 import { companies } from "../schema/companies";
 import { workUnits } from "../schema/work-units";
@@ -242,6 +244,7 @@ export async function getPgrConsolidated(
           tolerance_limit_value, nr09_conclusion
         from public.risk_assessments
         where org_id = ${orgId}
+          and not pending_validation
           and risk_id in (${sql.join(
             riskIds.map((id) => sql`${id}`),
             sql`, `,
@@ -266,6 +269,12 @@ export async function getPgrConsolidated(
         });
       }
     }
+
+    const pendingAssessmentRisks = await getPendingOnlyAssessmentRiskIdsTx(
+      tx,
+      orgId,
+      riskIds,
+    );
 
     // 5) Medidas por risco (um inArray) — 5W2H completo + estado derivado.
     const measuresByRisk = new Map<string, ConsolidatedMeasure[]>();
@@ -370,6 +379,11 @@ export async function getPgrConsolidated(
     //    campanhas vinculadas. Duas queries em lote — nunca uma por risco. As respostas
     //    individuais da campanha NÃO são lidas: só contagem e fatores derivados.
     const ergonomicByRisk = new Map<string, ConsolidatedErgonomicEvaluation>();
+    const ergonomicPendingRisks = await getPendingOnlyErgonomicRiskIdsTx(
+      tx,
+      orgId,
+      riskIds,
+    );
     if (riskIds.length > 0) {
       const rows = await getCurrentErgonomicEvaluationsByRiskTx(tx, orgId, riskIds);
       const campaignIds = [...rows.values()]
@@ -418,6 +432,8 @@ export async function getPgrConsolidated(
         planCoverage: deriveRiskPlanCoverage({ result, measures }),
         epis: episByRisk.get(r.id) ?? [],
         ergonomic: ergonomicByRisk.get(r.id) ?? null,
+        ...(pendingAssessmentRisks.has(r.id) ? { pendingAssessment: true } : {}),
+        ...(ergonomicPendingRisks.has(r.id) ? { ergonomicPending: true } : {}),
       });
       risksByGes.set(r.gesId, list);
     }

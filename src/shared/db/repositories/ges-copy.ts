@@ -2,9 +2,10 @@ import "server-only";
 
 import { randomUUID } from "node:crypto";
 
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 
+import { buildCopiedAssessment } from "@/shared/domains/pgr/assessment-validation";
 import {
   buildCopiedMeasure,
   buildCopiedNr17,
@@ -105,17 +106,43 @@ export async function getGesCopyPreview(
     const [riskRow] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(risks)
-      .where(and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(eq(risks.orgId, orgId), eq(risks.gesId, sourceId), isNull(risks.deletedAt)),
+      );
     const [measureRow] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(controlMeasures)
       .innerJoin(risks, eq(risks.id, controlMeasures.riskId))
-      .where(and(eq(controlMeasures.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(
+          eq(controlMeasures.orgId, orgId),
+          eq(risks.gesId, sourceId),
+          isNull(risks.deletedAt),
+        ),
+      );
     const [nr17Row] = await tx
       .select({ total: sql<number>`count(*)::int` })
       .from(ergonomicEvaluations)
       .innerJoin(risks, eq(risks.id, ergonomicEvaluations.riskId))
-      .where(and(eq(ergonomicEvaluations.orgId, orgId), eq(risks.gesId, sourceId)));
+      .where(
+        and(
+          eq(ergonomicEvaluations.orgId, orgId),
+          eq(risks.gesId, sourceId),
+          isNull(risks.deletedAt),
+        ),
+      );
+
+    const [assessmentRow] = await tx
+      .select({ total: sql<number>`count(distinct ${riskAssessments.riskId})::int` })
+      .from(riskAssessments)
+      .innerJoin(risks, eq(risks.id, riskAssessments.riskId))
+      .where(
+        and(
+          eq(riskAssessments.orgId, orgId),
+          eq(risks.gesId, sourceId),
+          isNull(risks.deletedAt),
+        ),
+      );
 
     const targetCompanyId = destinationCompanyId ?? source.companyId;
     const [epiRow] = await tx
@@ -148,6 +175,7 @@ export async function getGesCopyPreview(
       epiCount: epiAllowed,
       skippedEpiCount: epiTotal - epiAllowed,
       nr17Count: nr17Row?.total ?? 0,
+      pendingAssessmentCount: assessmentRow?.total ?? 0,
     };
   });
 }
@@ -561,6 +589,34 @@ export async function copyGes(
           return riskId ? [buildCopiedMeasure(measure, { orgId, riskId })] : [];
         });
         if (measureRows.length > 0) await tx.insert(controlMeasures).values(measureRows);
+
+        const sourceAssessments = await tx
+          .select()
+          .from(riskAssessments)
+          .where(
+            and(
+              eq(riskAssessments.orgId, orgId),
+              inArray(riskAssessments.riskId, sourceRiskIds),
+            ),
+          )
+          .orderBy(
+            desc(riskAssessments.assessedAt),
+            desc(riskAssessments.createdAt),
+            desc(riskAssessments.id),
+          );
+        const latestByRisk = new Map<string, (typeof sourceAssessments)[number]>();
+        for (const assessment of sourceAssessments) {
+          if (!latestByRisk.has(assessment.riskId)) {
+            latestByRisk.set(assessment.riskId, assessment);
+          }
+        }
+        const assessmentRows = [...latestByRisk.values()].flatMap((assessment) => {
+          const riskId = riskIdMap.get(assessment.riskId);
+          return riskId ? [buildCopiedAssessment(assessment, { orgId, riskId })] : [];
+        });
+        if (assessmentRows.length > 0) {
+          await tx.insert(riskAssessments).values(assessmentRows);
+        }
 
         const evaluations = await tx
           .select()
