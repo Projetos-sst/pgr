@@ -52,8 +52,10 @@ describe("ExposedWorkersAdjustment", () => {
     );
 
     expect(screen.queryByText("Ajustado")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Voltar ao calculado" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Voltar ao calculado/ })).toBeNull();
     expect(screen.getByRole("button", { name: "Ajustar número" })).toBeInTheDocument();
+    expect(screen.getByText(/expostos \(soma das funções\)/)).toBeInTheDocument();
+    expect(screen.queryByText("Informado")).toBeNull();
   });
 
   it("com ajuste mostra selo, justificativa e quem", () => {
@@ -70,7 +72,7 @@ describe("ExposedWorkersAdjustment", () => {
     expect(screen.getByText(/Por você/)).toBeInTheDocument();
     expect(screen.queryByText(/user_fake/)).toBeNull();
     expect(
-      screen.getByRole("button", { name: "Voltar ao calculado" }),
+      screen.getByRole("button", { name: "Voltar ao calculado (3)" }),
     ).toBeInTheDocument();
   });
 
@@ -114,13 +116,14 @@ describe("ExposedWorkersAdjustment", () => {
     await waitFor(() => expect(mockRouter.refresh).toHaveBeenCalled());
   });
 
-  it("mostra o erro da ação dentro do diálogo", async () => {
+  it("mostra no próprio campo o erro de validação e a soma das funções como referência", async () => {
     const user = userEvent.setup();
     jest.mocked(setGesExposedWorkersAction).mockResolvedValue({
       ok: false,
       error: {
         code: "VALIDATION",
-        message: "Justificativa deve ter ao menos 10 caracteres",
+        message: "Dados inválidos.",
+        fields: { reason: "Justificativa deve ter ao menos 10 caracteres" },
       },
     });
     render(
@@ -128,13 +131,18 @@ describe("ExposedWorkersAdjustment", () => {
     );
 
     await user.click(screen.getByRole("button", { name: "Ajustar número" }));
+    expect(
+      screen.getByLabelText(/Número de expostos/, { selector: "input" }),
+    ).toHaveAccessibleDescription("Soma das funções: 3");
     await user.click(screen.getByRole("button", { name: "Salvar ajuste" }));
 
-    expect(await screen.findByText(/ao menos 10 caracteres/)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/Justificativa/)).toHaveAccessibleDescription(
+      /ao menos 10 caracteres/,
+    );
     expect(mockRouter.refresh).not.toHaveBeenCalled();
   });
 
-  it("voltar ao calculado chama a ação e atualiza a tela", async () => {
+  it("voltar ao calculado pede confirmação e só então chama a ação", async () => {
     const user = userEvent.setup();
     jest
       .mocked(clearGesExposedWorkersAction)
@@ -147,11 +155,33 @@ describe("ExposedWorkersAdjustment", () => {
       />,
     );
 
+    await user.click(screen.getByRole("button", { name: "Voltar ao calculado (3)" }));
+    expect(clearGesExposedWorkersAction).not.toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      /passa a usar 3 expostos.*justificativa serão apagados/,
+    );
     await user.click(screen.getByRole("button", { name: "Voltar ao calculado" }));
 
     await waitFor(() =>
       expect(clearGesExposedWorkersAction).toHaveBeenCalledWith(GES_ID),
     );
     await waitFor(() => expect(mockRouter.refresh).toHaveBeenCalled());
+  });
+
+  it("cancelar a confirmação mantém o ajuste", async () => {
+    const user = userEvent.setup();
+    render(
+      <ExposedWorkersAdjustment
+        gesId={GES_ID}
+        adjustment={ADJUSTED}
+        viewerId="user_fake"
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Voltar ao calculado (3)" }));
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+
+    expect(clearGesExposedWorkersAction).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });

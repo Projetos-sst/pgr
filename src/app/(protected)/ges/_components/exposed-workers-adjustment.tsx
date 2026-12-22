@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 
 import {
   GES_EXPOSED_REASON_MIN_LENGTH,
@@ -33,23 +33,29 @@ export function ExposedWorkersAdjustment({
   viewerId: string;
 }) {
   const router = useRouter();
+  const hintId = useId();
   const [open, setOpen] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [informed, setInformed] = useState(String(adjustment.effective));
   const [reason, setReason] = useState(adjustment.reason ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [pending, startTransition] = useTransition();
 
   function close() {
     setOpen(false);
     setError(null);
+    setFieldErrors({});
   }
 
   function save() {
     setError(null);
+    setFieldErrors({});
     startTransition(async () => {
       const result = await setGesExposedWorkersAction(gesId, { informed, reason });
       if (!result.ok) {
-        setError(result.error.message);
+        setFieldErrors(result.error.fields ?? {});
+        setError(result.error.fields ? null : result.error.message);
         return;
       }
       setOpen(false);
@@ -61,6 +67,7 @@ export function ExposedWorkersAdjustment({
     setError(null);
     startTransition(async () => {
       const result = await clearGesExposedWorkersAction(gesId);
+      setConfirmClear(false);
       if (!result.ok) {
         setError(result.error.message);
         return;
@@ -79,36 +86,43 @@ export function ExposedWorkersAdjustment({
         <h2 className="text-text text-lg font-semibold">Número de expostos</h2>
         {adjustment.adjusted ? <StatusBadge tone="amber" label="Ajustado" /> : null}
       </header>
-      <dl className="text-text-muted grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
-        <div>
-          <dt className="text-text-subtle text-xs">Calculado (soma das funções)</dt>
-          <dd className="font-mono font-semibold">{adjustment.computed}</dd>
-        </div>
-        <div>
-          <dt className="text-text-subtle text-xs">Informado</dt>
-          <dd className="font-mono font-semibold">{adjustment.informed ?? "—"}</dd>
-        </div>
-        <div>
-          <dt className="text-text-subtle text-xs">Efetivo (usado nos documentos)</dt>
-          <dd className="font-mono font-semibold">{adjustment.effective}</dd>
-        </div>
-      </dl>
       {adjustment.adjusted ? (
-        <div className="text-text-muted text-sm">
-          <p>
-            <span className="text-text-subtle text-xs">Justificativa: </span>
-            {adjustment.reason}
-          </p>
-          <p className="text-text-subtle text-xs">
-            {adjustment.informedBy === viewerId
-              ? "Por você"
-              : "Por outra pessoa da equipe"}
-            {adjustment.informedAt
-              ? ` em ${WHEN_FORMAT.format(new Date(adjustment.informedAt))}`
-              : ""}
-          </p>
-        </div>
-      ) : null}
+        <>
+          <dl className="text-text-muted grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-text-subtle text-xs">Calculado (soma das funções)</dt>
+              <dd className="font-mono font-semibold">{adjustment.computed}</dd>
+            </div>
+            <div>
+              <dt className="text-text-subtle text-xs">Informado</dt>
+              <dd className="font-mono font-semibold">{adjustment.informed}</dd>
+            </div>
+            <div>
+              <dt className="text-text-subtle text-xs">Efetivo (usado nos documentos)</dt>
+              <dd className="font-mono font-semibold">{adjustment.effective}</dd>
+            </div>
+          </dl>
+          <div className="text-text-muted text-sm">
+            <p>
+              <span className="text-text-subtle text-xs">Justificativa: </span>
+              {adjustment.reason}
+            </p>
+            <p className="text-text-subtle text-xs">
+              {adjustment.informedBy === viewerId
+                ? "Por você"
+                : "Por outra pessoa da equipe"}
+              {adjustment.informedAt
+                ? ` em ${WHEN_FORMAT.format(new Date(adjustment.informedAt))}`
+                : ""}
+            </p>
+          </div>
+        </>
+      ) : (
+        <p className="text-text-muted text-sm">
+          <span className="text-text font-mono font-semibold">{adjustment.computed}</span>{" "}
+          expostos (soma das funções), usado nos documentos.
+        </p>
+      )}
       <FormError message={open ? null : error} />
       <div className="flex flex-wrap gap-2">
         <Button
@@ -118,17 +132,27 @@ export function ExposedWorkersAdjustment({
         />
         {adjustment.adjusted ? (
           <Button
-            label="Voltar ao calculado"
+            label={`Voltar ao calculado (${adjustment.computed})`}
             variant="secondary"
-            onClick={clear}
+            onClick={() => setConfirmClear(true)}
             disabled={pending}
           />
         ) : null}
       </div>
       <ConfirmModal
+        open={confirmClear}
+        title="Voltar ao número calculado"
+        description={`O GES passa a usar ${adjustment.computed} expostos (soma das funções). O número informado e a justificativa serão apagados.`}
+        confirmLabel="Voltar ao calculado"
+        variant="warning"
+        pending={pending}
+        onConfirm={clear}
+        onCancel={() => setConfirmClear(false)}
+      />
+      <ConfirmModal
         open={open}
         title="Ajustar número de expostos"
-        description={`Informe o total real de expostos deste GES e a justificativa (mínimo de ${GES_EXPOSED_REASON_MIN_LENGTH} caracteres). O número fica congelado quando o PGR é emitido.`}
+        description="Informe o total real de expostos deste GES, contando turnos, tarefas eventuais, terceiros e temporários. O número fica congelado quando o PGR é emitido."
         confirmLabel="Salvar ajuste"
         variant="primary"
         pending={pending}
@@ -142,15 +166,25 @@ export function ExposedWorkersAdjustment({
             type="number"
             value={informed}
             onChange={setInformed}
+            describedBy={hintId}
+            error={fieldErrors.informed}
             isMono
           />
+          <p id={hintId} className="text-text-subtle -mt-2 text-xs">
+            Soma das funções: {adjustment.computed}
+          </p>
           <TextAreaField
             label="Justificativa"
             name="exposedReason"
             value={reason}
             onChange={setReason}
+            error={fieldErrors.reason}
+            placeholder="Ex.: 3 terceiros da limpeza no turno noturno"
             rows={3}
           />
+          <p className="text-text-subtle -mt-2 text-xs" aria-live="polite">
+            {reason.trim().length} de no mínimo {GES_EXPOSED_REASON_MIN_LENGTH} caracteres
+          </p>
           <FormError message={error} />
         </div>
       </ConfirmModal>

@@ -106,15 +106,15 @@ export default async function EditGesPage({
             returnTo={returnTo ?? undefined}
           />
         </div>
-        <ExposedWorkersAdjustment
-          gesId={gesRow.id}
-          adjustment={adjustment}
-          viewerId={viewer.userId}
-        />
         <ManageFunctions
           gesId={gesRow.id}
           companyId={gesRow.companyId}
           informedExposed={adjustment.informed}
+        />
+        <ExposedWorkersAdjustment
+          gesId={gesRow.id}
+          adjustment={adjustment}
+          viewerId={viewer.userId}
         />
         <SuggestRisksSection
           gesId={gesRow.id}

@@ -154,7 +154,11 @@ const REASON = "Turnos alternados e terceiros";
   it("sem ajuste o DOCX e o hash de aprovação ficam como antes, inclusive depois de assinar", async () => {
     const before = await sourceHash();
     const extras = await getPgrDocxExtras("org_a", PGR_IDS.pgrA);
-    expect(extras?.ges[PGR_IDS.gesA]).not.toHaveProperty("exposed");
+    expect(
+      Object.keys(extras?.ges[PGR_IDS.gesA] ?? {}).filter((key) =>
+        key.startsWith("exposed"),
+      ),
+    ).toEqual([]);
 
     await sign();
 
