@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
+import { listRiskAssessmentsAction } from "@/shared/server/actions/pgr/risk-assessments";
 import {
   riskAgentTypeLabel,
   exposureTimeLabel,
@@ -12,6 +13,7 @@ import {
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 
 import { PageHeader } from "../../_ui/list";
+import { StatusBadge } from "../../_ui/status-badge";
 import { pgrIdFromReturnTo, returnLabel, withReturnTo } from "../../_ui/return-to";
 import { safeReturnTo } from "../../_ui/safe-return-to";
 import { DeleteRisk } from "../_components/delete-risk";
@@ -46,6 +48,11 @@ export default async function RiskDetailPage({
 
   const gesResult = await getGesAction(risk.gesId);
   const gesName = gesResult.ok ? gesResult.data.ges.name : risk.gesId;
+  const assessments = await listRiskAssessmentsAction(id, { page: 1 });
+  const assessmentRows = assessments.ok ? assessments.data.rows : [];
+  const assessmentPending =
+    assessmentRows.some((row) => row.pendingValidation) &&
+    assessmentRows.every((row) => row.pendingValidation);
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -60,9 +67,12 @@ export default async function RiskDetailPage({
           <div className="flex flex-wrap gap-2">
             <Link
               href={withReturnTo(`/risks/${risk.id}/assessments`, returnTo)}
-              className="glass-panel text-text-muted rounded-card hover:text-text px-4 py-2 text-sm font-semibold transition-colors"
+              className="glass-panel text-text-muted rounded-card hover:text-text inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold transition-colors"
             >
               Avaliações
+              {assessmentPending ? (
+                <StatusBadge tone="amber">Pendente de validação</StatusBadge>
+              ) : null}
             </Link>
             <Link
               href={`/risks/${risk.id}/ergonomic-evaluations`}
