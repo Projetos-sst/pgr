@@ -24,6 +24,7 @@ import { ergonomicEvaluations } from "../schema/ergonomics";
 import { ges } from "../schema/ges";
 import { gesJobRoles, type NewGesJobRole } from "../schema/ges-job-roles";
 import { jobRoles, type NewJobRole } from "../schema/job-roles";
+import { machineInstallations } from "../schema/machine-installations";
 import { pgr, pgrGes } from "../schema/pgr";
 import { controlMeasures, riskAssessments, risks } from "../schema/risks";
 import { workUnits } from "../schema/work-units";
@@ -266,10 +267,30 @@ async function copyVersionLinks(
     .select()
     .from(gesJobRoles)
     .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, sourceId)));
-  if (links.length === 0) return;
-  await tx
-    .insert(gesJobRoles)
-    .values(links.map((link) => ({ ...link, id: randomUUID(), gesId: newGesId })));
+  if (links.length > 0) {
+    await tx
+      .insert(gesJobRoles)
+      .values(links.map((link) => ({ ...link, id: randomUUID(), gesId: newGesId })));
+  }
+  const machines = await tx
+    .select()
+    .from(machineInstallations)
+    .where(
+      and(
+        eq(machineInstallations.orgId, orgId),
+        eq(machineInstallations.gesId, sourceId),
+      ),
+    );
+  if (machines.length === 0) return;
+  await tx.insert(machineInstallations).values(
+    machines.map((machine) => ({
+      ...machine,
+      id: randomUUID(),
+      gesId: newGesId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    })),
+  );
 }
 
 async function copyVersionRiskChildren(
@@ -343,16 +364,18 @@ async function copyVersionRisks(
     )
     .orderBy(asc(risks.createdAt), asc(risks.id));
   if (sourceRisks.length === 0) return;
-  const riskIdMap = new Map(sourceRisks.map((risk) => [risk.id, randomUUID()]));
-  await tx.insert(risks).values(
-    sourceRisks.map((risk) => ({
+  const pairs = sourceRisks.map((risk) => ({
+    sourceId: risk.id,
+    copy: {
       ...risk,
-      id: riskIdMap.get(risk.id) ?? randomUUID(),
+      id: randomUUID(),
       gesId: newGesId,
       createdAt: new Date(),
       updatedAt: new Date(),
-    })),
-  );
+    },
+  }));
+  await tx.insert(risks).values(pairs.map((pair) => pair.copy));
+  const riskIdMap = new Map(pairs.map((pair) => [pair.sourceId, pair.copy.id]));
   await copyVersionRiskChildren(tx, orgId, riskIdMap);
 }
 

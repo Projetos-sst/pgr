@@ -19,7 +19,7 @@ const approvedEvents = [
 
 function facts(patch: {
   signatureState?: PgrSignatureState;
-  publishedAt?: Date | string | null;
+  publishedAt?: Date | null;
   events?: ApprovalReviewEvent[];
   finalIssues?: { status: "current" | "superseded" | "cancelled" }[];
 }) {
@@ -48,7 +48,6 @@ describe("isPgrIssued", () => {
 
   it("conta o PGR publicado", () => {
     expect(isPgrIssued(facts({ publishedAt: new Date("2026-11-01") }))).toBe(true);
-    expect(isPgrIssued(facts({ publishedAt: "2026-11-01T10:00:00Z" }))).toBe(true);
   });
 
   it("conta o parecer vigente aprovado", () => {

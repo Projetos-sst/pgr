@@ -9,7 +9,6 @@ import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
 import {
   otherPgrLabel,
   RISK_IN_ISSUED_PGR_MESSAGE,
-  type PgrRef,
 } from "@/shared/domains/pgr/risk-dependents";
 import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
@@ -29,6 +28,7 @@ import { controlMeasures, riskAssessments, risks, type Risk } from "../schema/ri
 import { actionPlans } from "../schema/action-plans";
 import { ges } from "../schema/ges";
 import { pgrGes } from "../schema/pgr";
+import { psychosocialRisks } from "../schema/psychosocial";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
 import { classifyGesPgrsTx } from "./pgr-issued";
@@ -248,13 +248,18 @@ export async function deleteRisk(
         orgId,
         riskPlanOrigins(tx, orgId, id),
       );
+      await tx
+        .update(psychosocialRisks)
+        .set({ riskId: null, updatedAt: new Date() })
+        .where(
+          and(eq(psychosocialRisks.orgId, orgId), eq(psychosocialRisks.riskId, risk.id)),
+        );
       const [row] = await tx
         .select({
           deleted: sql<boolean>`public.soft_delete_risk(${orgId}, ${risk.id}::uuid)`,
         })
         .from(risks)
-        .where(and(eq(risks.orgId, orgId), eq(risks.id, risk.id)))
-        .limit(1);
+        .where(and(eq(risks.orgId, orgId), eq(risks.id, risk.id)));
       return row?.deleted ? { cancelledPlans } : null;
     }),
   );
@@ -320,15 +325,13 @@ export async function getRiskDependents(
       .where(activePlansWhere(orgId, riskPlanOrigins(tx, orgId, riskId)));
 
     const { issued, drafts } = await classifyGesPgrsTx(tx, orgId, risk.gesId);
-    const others = (refs: PgrRef[]) =>
-      refs.filter((ref) => ref.id !== excludePgrId).map(otherPgrLabel);
 
     return {
       assessments: assessmentCount.total,
       controlMeasures: measureCount.total,
       activeActionPlans: planCount.total,
-      pgrs: others(drafts),
-      issuedPgrs: others(issued),
+      pgrs: drafts.filter((ref) => ref.id !== excludePgrId).map(otherPgrLabel),
+      issuedPgrs: issued.map(otherPgrLabel),
       gesId: risk.gesId,
     };
   });

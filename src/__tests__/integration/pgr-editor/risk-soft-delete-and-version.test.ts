@@ -23,6 +23,7 @@ import { deletePgrAction } from "@/shared/server/actions/pgr/pgr";
 import {
   deleteRiskAction,
   getRiskAction,
+  getRiskDependentsAction,
   listRisksAction,
 } from "@/shared/server/actions/pgr/risks";
 
@@ -40,6 +41,8 @@ const PGR_2 = PGR_IDS.pgrA2;
 const EXTRA_RISK = "11111111-1111-1111-1111-1111111111f1";
 const DELETED_RISK = "11111111-1111-1111-1111-1111111111f2";
 const HASH = "a".repeat(64);
+const MACHINE_CATEGORY = "11111111-1111-1111-1111-1111111111f7";
+const MACHINE_CATALOG = "11111111-1111-1111-1111-1111111111f8";
 
 function asOwner(tenantId: string) {
   mockedGate.mockResolvedValue({ userId: "u", tenantId, plan: "free", role: "owner" });
@@ -318,6 +321,37 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
       });
     });
 
+    describe("efeitos da exclusão fora do risco", () => {
+      it("desliga o fator psicossocial do risco excluído, para poder registrar de novo", async () => {
+        await admin.unsafe(`
+          insert into public.psychosocial_campaigns
+            (id, org_id, company_id, work_unit_id, name, status, public_token, starts_at, ends_at)
+          values ('11111111-1111-1111-1111-1111111111f5','org_a','${PGR_IDS.companyA}',
+            '${PGR_IDS.workUnitA}','Clima','closed','tok-soft-del','2026-01-01','2026-03-31');
+          insert into public.psychosocial_risks (id, org_id, campaign_id, factor, level, risk_id)
+          values ('11111111-1111-1111-1111-1111111111f6','org_a',
+            '11111111-1111-1111-1111-1111111111f5','Ritmo de trabalho',3,'${PGR_IDS.riskA}');
+        `);
+
+        const result = await deleteRiskAction(PGR_IDS.riskA);
+
+        expect(result.ok).toBe(true);
+        const [factor] = await admin<{ risk_id: string | null }[]>`
+          select risk_id from public.psychosocial_risks
+          where id = '11111111-1111-1111-1111-1111111111f6'`;
+        expect(factor.risk_id).toBeNull();
+      });
+
+      it("dentro do próprio PGR emitido, o diálogo já mostra o bloqueio", async () => {
+        await admin`delete from public.pgr_ges where pgr_id = ${PGR_IDS.pgrA}`;
+        await addPgr2(true);
+
+        const result = await getRiskDependentsAction(PGR_IDS.riskA, PGR_2);
+
+        expect(result.ok && result.data.issuedPgrs).toHaveLength(1);
+      });
+    });
+
     describe("nova versão do GES", () => {
       async function seedVersionFixtures() {
         await admin`
@@ -336,6 +370,18 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
         await admin`
           insert into public.ergonomic_evaluations (org_id, risk_id)
           values ('org_a', ${PGR_IDS.riskA})`;
+        await admin`
+          insert into public.categories (id, org_id, type, name)
+          values (${MACHINE_CATEGORY}, 'org_a', 'machine', 'Serra')`;
+        await admin`
+          insert into public.epi_catalog (id, org_id, type, category_id, name)
+          values (${MACHINE_CATALOG}, 'org_a', 'machine', ${MACHINE_CATEGORY}, 'Serra fictícia')`;
+        await admin`
+          insert into public.machine_installations
+            (org_id, company_id, work_unit_id, ges_id, catalog_id, catalog_name, mode,
+             quantity, description, created_by, updated_by)
+          values ('org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA}, ${PGR_IDS.gesA},
+            ${MACHINE_CATALOG}, 'Serra fictícia', 'group', 2, 'Bancada', 'seed', 'seed')`;
       }
 
       async function newGesChildren(gesId: string) {
@@ -347,6 +393,7 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
             epis: number;
             evaluations: number;
             links: number;
+            machines: number;
           }[]
         >`
           select
@@ -359,7 +406,9 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
               join public.risks r on r.id = e.risk_id where r.ges_id = ${gesId}) as epis,
             (select count(*)::int from public.ergonomic_evaluations v
               join public.risks r on r.id = v.risk_id where r.ges_id = ${gesId}) as evaluations,
-            (select count(*)::int from public.ges_job_roles where ges_id = ${gesId}) as links`;
+            (select count(*)::int from public.ges_job_roles where ges_id = ${gesId}) as links,
+            (select coalesce(sum(quantity), 0)::int from public.machine_installations
+              where ges_id = ${gesId}) as machines`;
         return row;
       }
 
@@ -385,7 +434,9 @@ const idCtx = (id: string) => ({ params: Promise.resolve({ id }) });
           epis: 1,
           evaluations: 1,
           links: 1,
+          machines: 2,
         });
+        expect((await newGesChildren(PGR_IDS.gesA)).machines).toBe(2);
         const [copiedRisk] = await admin<
           {
             noxious_agent_code: string | null;
