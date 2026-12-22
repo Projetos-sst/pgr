@@ -64,7 +64,7 @@ function DependentItem({
       data-highlight={highlight}
       className={
         highlight
-          ? "rounded-[10px] border border-red-300/50 bg-red-500/10 px-3 py-2 font-bold text-red-800"
+          ? "rounded-field border border-red-300/50 bg-red-500/10 px-3 py-2 font-bold text-red-800"
           : "font-semibold"
       }
     >

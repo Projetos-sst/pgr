@@ -51,7 +51,11 @@ function CreateGesVersion({ gesId }: { gesId: string }) {
 
   return (
     <div className="flex flex-col items-end gap-2">
-      {error ? <p className="text-xs font-semibold text-red-600">{error}</p> : null}
+      {error ? (
+        <p role="alert" className="text-xs font-semibold text-red-600">
+          {error}
+        </p>
+      ) : null}
       <Button
         label="Criar nova versão do GES"
         pendingLabel="Criando…"
