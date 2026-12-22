@@ -55,7 +55,12 @@ export const psychosocialEvaluationInputSchema = z
       requiredUuid("Campanha inválida.").optional(),
     ),
     confirmedBy: exemptionText(3, 200, "Quem confirmou (nome e função)"),
-    confirmedOn: z.iso.date("Data da confirmação inválida (AAAA-MM-DD)."),
+    confirmedOn: z.iso.date({
+      error: (issue) =>
+        issue.input === ""
+          ? "Informe a data da confirmação com os trabalhadores."
+          : "Data da confirmação inválida (AAAA-MM-DD).",
+    }),
   })
   .strict()
   .superRefine((value, ctx) => {

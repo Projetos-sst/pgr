@@ -41,6 +41,15 @@ describe("psychosocialEvaluationInputSchema", () => {
     expect(psychosocialEvaluationInputSchema.safeParse(valid).success).toBe(true);
   });
 
+  it("data da confirmação vazia pede a data; formato errado diz que é inválida", () => {
+    expect(issuesOf({ ...valid, confirmedOn: "" }).map((i) => i.message)).toEqual([
+      "Informe a data da confirmação com os trabalhadores.",
+    ]);
+    expect(
+      issuesOf({ ...valid, confirmedOn: "10/03/2026" }).map((i) => i.message),
+    ).toEqual(["Data da confirmação inválida (AAAA-MM-DD)."]);
+  });
+
   it("exige justificativa de pelo menos 20 caracteres, em pt-BR", () => {
     const issues = issuesOf({ ...valid, justification: "curta demais" });
     expect(issues).toHaveLength(1);
