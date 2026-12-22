@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 
+import { RISK_IN_ISSUED_PGR_MESSAGE } from "@/shared/domains/pgr/risk-dependents";
 import { createGesVersionAction } from "@/shared/server/actions/pgr/ges";
 import { deleteRiskFromPgrAction } from "@/shared/server/actions/pgr/pgr-risks";
 import {
@@ -23,8 +24,7 @@ const DEPENDENT_LABELS = {
 
 const HIDDEN_DEPENDENT_KEYS = ["gesId"];
 
-const ISSUED_MESSAGE =
-  "Este risco é de um GES que está em PGR emitido ou vigente. Crie uma nova versão do GES: ela entra no lugar dele só nos PGRs em rascunho, e os emitidos continuam como estão.";
+const HIGHLIGHTED_DEPENDENTS = ["issuedPgrs"];
 
 const DESCRIPTION =
   "O risco sai do inventário e dos PGRs em rascunho, com as avaliações, medidas e EPIs dele. Ele fica guardado no histórico, com quem excluiu e quando. Os planos de ação ativos ligados a ele são cancelados.";
@@ -98,10 +98,11 @@ export function DeleteRisk({
       buttonLabel={buttonLabel}
       compact={compact}
       confirmLabel="Excluir risco"
+      highlightedDependents={HIGHLIGHTED_DEPENDENTS}
       hiddenDependentKeys={HIDDEN_DEPENDENT_KEYS}
       blockingDependent={{
         key: "issuedPgrs",
-        message: ISSUED_MESSAGE,
+        message: RISK_IN_ISSUED_PGR_MESSAGE,
         action: ({ gesId }) =>
           typeof gesId === "string" ? <CreateGesVersion gesId={gesId} /> : null,
       }}

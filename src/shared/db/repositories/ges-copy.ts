@@ -349,6 +349,8 @@ async function copyVersionRisks(
       ...risk,
       id: riskIdMap.get(risk.id) ?? randomUUID(),
       gesId: newGesId,
+      createdAt: new Date(),
+      updatedAt: new Date(),
     })),
   );
   await copyVersionRiskChildren(tx, orgId, riskIdMap);
@@ -387,7 +389,12 @@ export async function createGesVersion(
       await assertCompanyModuleTx(tx, orgId, source.companyId, "pgr");
       const [created] = await tx
         .insert(ges)
-        .values({ ...source, id: randomUUID() })
+        .values({
+          ...source,
+          id: randomUUID(),
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        })
         .returning({ id: ges.id });
       await copyVersionLinks(tx, orgId, sourceId, created.id);
       await copyVersionRisks(tx, orgId, sourceId, created.id);

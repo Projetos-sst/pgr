@@ -6,7 +6,11 @@ import { z } from "zod";
 
 import type { RiskValues, RiskListItem } from "@/shared/domains/pgr/risk";
 import { riskAgentTypeLabel } from "@/shared/domains/pgr/risks";
-import { otherPgrLabel, type PgrRef } from "@/shared/domains/pgr/risk-dependents";
+import {
+  otherPgrLabel,
+  RISK_IN_ISSUED_PGR_MESSAGE,
+  type PgrRef,
+} from "@/shared/domains/pgr/risk-dependents";
 import { AlreadySignedError } from "@/shared/errors/already-signed-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
@@ -219,9 +223,6 @@ function riskPlanOrigins(tx: TenantTransaction, orgId: string, riskId: string) {
     .where(and(eq(controlMeasures.orgId, orgId), eq(controlMeasures.riskId, riskId)));
   return or(planOriginIs("risk", riskId), planOriginIs("control_measure", measureIds));
 }
-
-export const RISK_IN_ISSUED_PGR_MESSAGE =
-  "Este risco é de um GES que está em PGR emitido ou vigente. Crie uma nova versão do GES: ela entra no lugar dele só nos PGRs em rascunho, e os emitidos continuam como estão.";
 
 async function findLiveRisk(tx: TenantTransaction, orgId: string, id: string) {
   const [row] = await tx

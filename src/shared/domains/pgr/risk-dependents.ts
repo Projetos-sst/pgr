@@ -15,3 +15,6 @@ export function otherPgrLabel(other: PgrRef): string {
   ].filter((part) => part !== null);
   return parts.join(" · ");
 }
+
+export const RISK_IN_ISSUED_PGR_MESSAGE =
+  "Este risco é de um GES que está em PGR emitido ou vigente. Crie uma nova versão do GES: ela entra no lugar dele só nos PGRs em rascunho, e os emitidos continuam como estão.";
