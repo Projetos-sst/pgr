@@ -14,6 +14,8 @@ import {
   type GesCopyResult,
   type GesCopyValues,
 } from "@/shared/domains/pgr/ges-copy";
+import { GES_ALREADY_VERSIONED_MESSAGE } from "@/shared/domains/pgr/ges-lineage";
+import { DuplicateError } from "@/shared/errors/duplicate-error";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 
@@ -410,11 +412,20 @@ export async function createGesVersion(
     withOrg(orgId, async (tx) => {
       const source = await loadSourceGes(tx, orgId, sourceId);
       await assertCompanyModuleTx(tx, orgId, source.companyId, "pgr");
+      const [successor] = await tx
+        .select({ id: ges.id })
+        .from(ges)
+        .where(and(eq(ges.orgId, orgId), eq(ges.previousVersionId, sourceId)))
+        .limit(1);
+      if (successor) throw new DuplicateError(GES_ALREADY_VERSIONED_MESSAGE);
       const [created] = await tx
         .insert(ges)
         .values({
           ...source,
           id: randomUUID(),
+          previousVersionId: sourceId,
+          lineageId: source.lineageId ?? sourceId,
+          versionNumber: source.versionNumber + 1,
           createdAt: new Date(),
           updatedAt: new Date(),
         })

@@ -48,6 +48,7 @@ export const ges = pgTable(
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
     deletedBy: text("deleted_by"),
     previousVersionId: uuid("previous_version_id"),
+    lineageId: uuid("lineage_id"),
     versionNumber: integer("version_number").notNull().default(1),
   },
   (table) => [
@@ -59,6 +60,7 @@ export const ges = pgTable(
     uniqueIndex("uq_ges_previous_version_live")
       .on(table.previousVersionId)
       .where(sql`${table.deletedAt} is null and ${table.previousVersionId} is not null`),
+    index("idx_ges_lineage_id").on(table.lineageId),
     pgPolicy("ges_live", {
       as: "restrictive",
       for: "select",

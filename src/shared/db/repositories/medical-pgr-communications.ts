@@ -50,6 +50,7 @@ import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 import { actorTx } from "./clinical-records";
 import { assertActorIsCompanyCoordinator } from "./medico-user-links";
+import { effectiveGesMapTx, isEffectiveGes } from "./ges-lineage";
 
 /**
  * Comunicação da Medicina ao PGR (NOB-110, F6b, lacuna 9; NR-7 7.5.5, 7.5.19.4, 7.5.19.5 d).
@@ -118,10 +119,14 @@ async function activeCountTx(
     eq(employees.status, "active"),
   );
   if (kind === "ges") {
+    const effective = await effectiveGesMapTx(tx, orgId, companyId);
+    const lineage = [...effective].filter(([, current]) => current === scopeId);
     const [r] = await tx
       .select({ n: count() })
       .from(employees)
-      .where(and(base, eq(employees.gesId, scopeId)));
+      .where(
+        and(base, inArray(employees.gesId, [scopeId, ...lineage.map(([id]) => id)])),
+      );
     return r?.n ?? 0;
   }
   if (kind === "job_role") {
@@ -317,7 +322,8 @@ export async function listCommunicationScopeOptions(
   return actorTx(ctx, async (tx) => {
     const orgId = ctx.tenantId;
     await companyTx(tx, orgId, companyId);
-    const [gesRows, roleRows, unitRows] = [
+    const effective = await effectiveGesMapTx(tx, orgId, companyId);
+    const [allGesRows, roleRows, unitRows] = [
       await tx
         .select({ id: ges.id, label: ges.name })
         .from(ges)
@@ -334,6 +340,7 @@ export async function listCommunicationScopeOptions(
         .where(and(eq(workUnits.orgId, orgId), eq(workUnits.companyId, companyId)))
         .orderBy(asc(workUnits.name)),
     ];
+    const gesRows = allGesRows.filter((row) => isEffectiveGes(effective, row.id));
     const out: CommunicationScopeOption[] = [];
     for (const [kind, rows] of [
       ["ges", gesRows],

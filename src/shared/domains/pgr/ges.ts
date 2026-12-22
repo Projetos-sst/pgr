@@ -80,6 +80,7 @@ export type GesListItem = {
   name: string;
   processDescription: string | null;
   exposedWorkers: number;
+  isPreviousVersion: boolean;
 };
 
 export type GesJobRoleItem = {
@@ -93,7 +94,12 @@ export type GesJobRoleItem = {
 export type JobRoleOption = { jobRoleId: string; title: string };
 
 export function toGesListItem(
-  row: { id: string; name: string; processDescription: string | null },
+  row: {
+    id: string;
+    name: string;
+    processDescription: string | null;
+    isPreviousVersion?: boolean;
+  },
   exposed: { total: number | null } | undefined,
 ): GesListItem {
   return {
@@ -101,5 +107,6 @@ export function toGesListItem(
     name: row.name,
     processDescription: row.processDescription,
     exposedWorkers: resolveExposedTotal(exposed),
+    isPreviousVersion: row.isPreviousVersion ?? false,
   };
 }

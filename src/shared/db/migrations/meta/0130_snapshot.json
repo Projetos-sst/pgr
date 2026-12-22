@@ -1,5 +1,5 @@
 {
-  "id": "f04d96e4-d766-4397-9319-99b0f133f260",
+  "id": "2e019a71-223b-4118-a72b-5aef78b0fbb4",
   "prevId": "3b98669d-1c99-4c60-b37e-3ece460b5b10",
   "version": "7",
   "dialect": "postgresql",
@@ -13824,6 +13824,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "lineage_id": {
+          "name": "lineage_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
         "version_number": {
           "name": "version_number",
           "type": "integer",
@@ -13845,6 +13851,21 @@
           ],
           "isUnique": true,
           "where": "\"ges\".\"deleted_at\" is null and \"ges\".\"previous_version_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "idx_ges_lineage_id": {
+          "name": "idx_ges_lineage_id",
+          "columns": [
+            {
+              "expression": "lineage_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}

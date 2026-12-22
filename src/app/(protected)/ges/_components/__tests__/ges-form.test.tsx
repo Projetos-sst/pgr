@@ -47,6 +47,7 @@ const GES: Ges = {
   deletedAt: null,
   deletedBy: null,
   previousVersionId: null,
+  lineageId: null,
   versionNumber: 1,
 };
 

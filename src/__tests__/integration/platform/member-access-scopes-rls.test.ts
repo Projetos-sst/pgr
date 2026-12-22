@@ -296,6 +296,9 @@ function scopeBoundTables(policies: ScopePolicy[]): Set<string> {
     });
     await grant({ user: X.scoped, company: X.companyA2, area: "safety" });
     await grant({ user: X.healthOnly, company: I.companyA, area: "health" });
+    await admin`update company_modules set enabled = false where module = 'medicine'
+      and company_id in (${I.companyA}, ${X.companyA2})`;
+    await admin`delete from ges where work_unit_id = ${X.workUnitA_2} or company_id = ${X.companyA2}`;
     await admin`delete from work_units where id = ${X.workUnitA_2}`;
     // NOB-110 (F2a, 0108): exame e acidente são registro de saúde e seguram a empresa (FKs RESTRICT).
     // O teste é sobre a cascata dos escopos: os registros fictícios da A2 saem antes, como dono.

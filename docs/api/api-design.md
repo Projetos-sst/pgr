@@ -287,6 +287,21 @@ entre local/homolog/prod. (Mantemos só **um** arquivo Postman de propósito.)
   `409 ALREADY_SIGNED`, `DELETE /risks/{id}` e `DELETE /pgr/{id}/risks/{riskId}` → `409 ALREADY_SIGNED`, e
   `DELETE /pgr/{id}` do próprio PGR emitido ou vigente → `409 ALREADY_SIGNED`. Para mudar os rascunhos
   use `POST /ges/{id}/versions`: a nova versão entra no lugar do GES só nos PGRs em rascunho.
+- **Exclusão que guarda o inventário** (#238): `DELETE /ges/{id}` é exclusão lógica (`deleted_at`/`deleted_by`):
+  o GES, os riscos, as funções e os fatores psicossociais somem das leituras e continuam no banco; o vínculo
+  com PGR em rascunho sai, os lotados ficam sem GES e os requisitos de imunização do GES são retirados. GES com
+  máquina instalada → `409 IN_USE`. `DELETE /companies/{id}` e `DELETE /work-units/{id}` com GES em PGR emitido
+  ou vigente → `409 ALREADY_SIGNED`; com qualquer GES no inventário, inclusive excluído → `409 IN_USE` (a
+  empresa ou unidade é inativada, não apagada). `DELETE /pgr/{id}/ges/{gesId}` em PGR emitido ou vigente
+  (inclusive aprovado ou com emissão final sem assinatura) → `409 ALREADY_SIGNED`.
+- **Versão de GES** (#238): `POST /ges/{id}/versions` grava no GES novo `previousVersionId`, `lineageId` e
+  `versionNumber`; GES que já tem versão nova (não excluída) → `409 DUPLICATE`, também no pedido repetido ou
+  simultâneo (índice único parcial). `GET /ges` devolve `isPreviousVersion` por GES; `POST /pgr/{id}/ges` com
+  GES que tem versão nova → `422 VALIDATION`. Vale o **GES vigente** da linhagem: a versão mais nova em PGR
+  emitido ou vigente; sem nenhuma, a mais nova. O funcionário continua lotado na versão em que estava e conta no
+  GES vigente (PCMSO, cronograma, ASO, comunicação ao PGR, imunização, mudança de lotação); o seletor de
+  lotação (`purpose=assignment`) oferece só o vigente e o de vínculo a PGR (`purpose=pgr`) esconde a versão
+  anterior.
 - **`/risk-methodology`** é um **singleton por organização** (issue #76): `GET` devolve a metodologia
   ativa **ou** o padrão derivado (`configured:false`) quando nenhuma foi salva; `PUT` faz **upsert** do
   corpo completo `RiskMethodologyInput` (gradações 1–5 + faixas que particionam 1–25). Sem `list`,

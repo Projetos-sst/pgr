@@ -5,11 +5,13 @@ ALTER TABLE "ges" DROP CONSTRAINT "ges_work_unit_id_work_units_id_fk";
 ALTER TABLE "ges" ADD COLUMN "deleted_at" timestamp with time zone;--> statement-breakpoint
 ALTER TABLE "ges" ADD COLUMN "deleted_by" text;--> statement-breakpoint
 ALTER TABLE "ges" ADD COLUMN "previous_version_id" uuid;--> statement-breakpoint
+ALTER TABLE "ges" ADD COLUMN "lineage_id" uuid;--> statement-breakpoint
 ALTER TABLE "ges" ADD COLUMN "version_number" integer DEFAULT 1 NOT NULL;--> statement-breakpoint
 ALTER TABLE "ges" ADD CONSTRAINT "fk_ges_previous_version" FOREIGN KEY ("previous_version_id") REFERENCES "public"."ges"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ges" ADD CONSTRAINT "ges_company_id_companies_id_fk" FOREIGN KEY ("company_id") REFERENCES "public"."companies"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "ges" ADD CONSTRAINT "ges_work_unit_id_work_units_id_fk" FOREIGN KEY ("work_unit_id") REFERENCES "public"."work_units"("id") ON DELETE restrict ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "uq_ges_previous_version_live" ON "ges" USING btree ("previous_version_id") WHERE "ges"."deleted_at" is null and "ges"."previous_version_id" is not null;--> statement-breakpoint
+CREATE INDEX "idx_ges_lineage_id" ON "ges" USING btree ("lineage_id");--> statement-breakpoint
 CREATE POLICY "ges_job_roles_live_ges" ON "ges_job_roles" AS RESTRICTIVE FOR SELECT TO "app_runtime" USING (exists (select 1 from public.ges g where g.id = "ges_job_roles"."ges_id"));--> statement-breakpoint
 CREATE POLICY "ges_live" ON "ges" AS RESTRICTIVE FOR SELECT TO "app_runtime" USING ("ges"."deleted_at" is null);--> statement-breakpoint
 CREATE POLICY "psychosocial_risk_factors_live_ges" ON "psychosocial_risk_factors" AS RESTRICTIVE FOR SELECT TO "app_runtime" USING (exists (select 1 from public.ges g where g.id = "psychosocial_risk_factors"."ges_id"));--> statement-breakpoint
@@ -40,3 +42,11 @@ BEGIN
 END $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.soft_delete_ges(text, uuid) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.soft_delete_ges(text, uuid) TO app_runtime;
+--> statement-breakpoint
+CREATE OR REPLACE FUNCTION public.ges_lineage_key(p_ges_id uuid)
+RETURNS uuid
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = public, pg_temp AS $$
+  SELECT coalesce(g.lineage_id, g.id) FROM public.ges g WHERE g.id = p_ges_id
+$$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.ges_lineage_key(uuid) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.ges_lineage_key(uuid) TO app_runtime;

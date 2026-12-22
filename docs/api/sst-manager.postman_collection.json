@@ -1239,7 +1239,7 @@
           }
         },
         {
-          "name": "POST /ges/{id}/versions (nova versao do GES, 201; troca so nos PGRs em rascunho)",
+          "name": "POST /ges/{id}/versions (nova versao do GES, 201; troca so nos PGRs em rascunho; GES ja versionado -> 409 DUPLICATE)",
           "request": {
             "method": "POST",
             "header": [

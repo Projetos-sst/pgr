@@ -38,6 +38,7 @@ import {
   assertGesWithoutImmunizationRecordsTx,
   gesImmunizationDependentsTx,
 } from "./immunization-guard";
+import { currentVersionsOnlyTx, gesHasSuccessor } from "./ges-lineage";
 import { classifyGesPgrsTx } from "./pgr-issued";
 
 export type ListGesParams = PageParams & {
@@ -106,6 +107,7 @@ export async function listGes(
         name: ges.name,
         processDescription: ges.processDescription,
         exposed: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+        isPreviousVersion: gesHasSuccessor,
       })
       .from(ges)
       .leftJoin(
@@ -152,8 +154,11 @@ export async function searchGesOptions(
   if (query.workUnitId) filters.push(eq(ges.workUnitId, query.workUnitId));
   if (query.id) filters.push(eq(ges.id, query.id));
   if (query.q) filters.push(ilike(ges.name, containsPattern(query.q)));
-  const rows = await withOrg(orgId, (tx) =>
-    tx
+  if (query.purpose === "pgr" && !query.id) filters.push(sql`not ${gesHasSuccessor}`);
+  const rows = await withOrg(orgId, async (tx) => {
+    if (query.purpose === "assignment" && !query.id)
+      filters.push(await currentVersionsOnlyTx(tx, orgId, query.companyId));
+    return tx
       .select({ id: ges.id, name: ges.name, workUnitName: workUnits.name })
       .from(ges)
       .leftJoin(
@@ -162,8 +167,8 @@ export async function searchGesOptions(
       )
       .where(and(...filters))
       .orderBy(asc(ges.name), asc(ges.id))
-      .limit(SELECT_OPTIONS_LIMIT + 1),
-  );
+      .limit(SELECT_OPTIONS_LIMIT + 1);
+  });
   return toOptionsPage(rows, (row) => ({
     value: row.id,
     label: row.name,
