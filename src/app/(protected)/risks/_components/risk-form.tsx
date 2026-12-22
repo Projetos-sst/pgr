@@ -20,10 +20,7 @@ import {
   unitOptionsFor,
   type EsocialGap,
 } from "@/shared/domains/pgr/risk-agent-catalog";
-import {
-  table24EntriesFor,
-  table24Label,
-} from "@/shared/domains/pgr/esocial-table24";
+import { searchTable24, table24EntriesFor } from "@/shared/domains/pgr/esocial-table24";
 import { ESOCIAL_TABLE24_VERSION } from "@/shared/domains/pgr/esocial-table24-data";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
@@ -67,12 +64,12 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
 }));
 
 const GAP_NOTICE: Record<EsocialGap, string> = {
-  no_match:
-    "Sem correspondência na Tabela 24 do eSocial: o risco fica sem código.",
+  no_match: "Sem correspondência na Tabela 24 do eSocial: o risco fica sem código.",
   broad: "Escolha o agente específico da Tabela 24 no código.",
 };
 
-const NO_TABLE_NOTICE = "Este grupo não usa a Tabela 24 do eSocial: o risco fica sem código.";
+const NO_TABLE_NOTICE =
+  "Este grupo não usa a Tabela 24 do eSocial: o risco fica sem código.";
 
 type CodeState = { code: string; picked: boolean };
 
@@ -83,24 +80,13 @@ function codeFitsGroup(agentType: string, code: string): boolean {
 }
 
 function syncCode(current: CodeState, draft: RiskDraft, legacy: LegacyCode): CodeState {
-  const keepsLegacy = current.code === legacy.code && draft.agentType === legacy.agentType;
+  const keepsLegacy =
+    current.code === legacy.code && draft.agentType === legacy.agentType;
   if (current.picked && (codeFitsGroup(draft.agentType, current.code) || keepsLegacy)) {
     return current;
   }
   const suggested = catalogEsocialCode(draft.agentType, draft.hazard) ?? "";
   return { code: suggested, picked: false };
-}
-
-function codeOptions(agentType: string, code: string) {
-  const options = table24EntriesFor(agentType).map((entry) => ({
-    value: entry.code,
-    label: table24Label(entry.code),
-  }));
-  if (code === "" || codeFitsGroup(agentType, code)) return options;
-  return [
-    { value: code, label: `Código salvo: ${code} (fora da Tabela 24 vigente)` },
-    ...options,
-  ];
 }
 
 export type RiskFormInitial = {
@@ -427,20 +413,28 @@ function RiskFormFields({
               <p className="text-text-muted mt-1 text-xs">{NO_TABLE_NOTICE}</p>
             </>
           ) : (
-            <SelectField
+            <Combobox
               label="Código do agente (S-2240)"
               name="noxiousAgentCode"
               value={codeState.code}
               onChange={pickCode}
-              options={codeOptions(agentType, codeState.code)}
-              emptyLabel="— sem código —"
+              contextKey={agentType}
+              search={async (query) => ({
+                ok: true,
+                data: searchTable24(agentType, query, legacy.code),
+              })}
+              placeholder="Busque pelo código ou pelo nome do agente"
+              emptyMessage="Nenhum agente da Tabela 24 com esse texto."
+              debounceMs={0}
               error={errors.noxiousAgentCode}
             />
           )}
           {codeGapNotice ? (
             <p className="text-text-muted mt-1 text-xs">{codeGapNotice}</p>
           ) : null}
-          <p className="text-text-muted mt-1 text-xs">{`Fonte: ${ESOCIAL_TABLE24_VERSION}.`}</p>
+          {noTable ? null : (
+            <p className="text-text-muted mt-1 text-xs">{`Fonte: ${ESOCIAL_TABLE24_VERSION}.`}</p>
+          )}
         </div>
         <SelectField
           label="Unidade de medida"

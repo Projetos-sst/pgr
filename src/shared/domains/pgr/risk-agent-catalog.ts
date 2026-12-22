@@ -141,14 +141,8 @@ export const RISK_AGENT_CATALOG: Record<RiskAgentType, readonly CatalogAgent[]> 
     {
       name: "Carvão mineral",
       units: ["mg_m3"],
-      source: "NR-15, Anexo 12",
+      source: "NR-15, Anexo 13",
       esocialCode: "01.07.001",
-    },
-    {
-      name: "n-Hexano",
-      units: ["ppm", "mg_m3"],
-      source: "NR-15, Anexo 11",
-      esocialCode: "01.19.005",
     },
   ],
   biological: [
@@ -186,7 +180,12 @@ export const RISK_AGENT_CATALOG: Record<RiskAgentType, readonly CatalogAgent[]> 
     },
   ],
   ergonomic: [
-    { name: "Postura inadequada", units: QUALITATIVE, source: "NR-17", esocialCode: null },
+    {
+      name: "Postura inadequada",
+      units: QUALITATIVE,
+      source: "NR-17",
+      esocialCode: null,
+    },
     {
       name: "Levantamento e transporte manual de cargas",
       units: QUALITATIVE,
@@ -206,7 +205,12 @@ export const RISK_AGENT_CATALOG: Record<RiskAgentType, readonly CatalogAgent[]> 
       esocialCode: null,
     },
     { name: "Ritmo excessivo", units: QUALITATIVE, source: "NR-17", esocialCode: null },
-    { name: "Jornada prolongada", units: QUALITATIVE, source: "NR-17", esocialCode: null },
+    {
+      name: "Jornada prolongada",
+      units: QUALITATIVE,
+      source: "NR-17",
+      esocialCode: null,
+    },
     { name: "Monotonia", units: QUALITATIVE, source: "NR-17", esocialCode: null },
   ],
   mechanical: [

@@ -213,12 +213,15 @@ export async function updateRisk(
     withOrg(orgId, async (tx) => {
       await assertGesInTenant(tx, orgId, input);
       const [saved] = await tx
-        .select({ noxiousAgentCode: risks.noxiousAgentCode })
+        .select({ noxiousAgentCode: risks.noxiousAgentCode, agentType: risks.agentType })
         .from(risks)
         .where(and(eq(risks.orgId, orgId), eq(risks.id, id)))
         .limit(1);
       if (!saved) return null;
-      assertTable24Code(input, saved.noxiousAgentCode);
+      assertTable24Code(
+        input,
+        saved.agentType === input.agentType ? saved.noxiousAgentCode : null,
+      );
       const [row] = await tx
         .update(risks)
         .set({ ...toRiskColumns(input), updatedAt: new Date() })

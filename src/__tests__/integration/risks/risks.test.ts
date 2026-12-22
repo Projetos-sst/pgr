@@ -174,7 +174,9 @@ function createInput(overrides: Partial<RiskInput> = {}): RiskInput {
   });
 
   it("create com código da Tabela 24 do grupo persiste o código", async () => {
-    const created = await createRiskAction(createInput({ noxiousAgentCode: "02.01.014" }));
+    const created = await createRiskAction(
+      createInput({ noxiousAgentCode: "02.01.014" }),
+    );
     expect(created.ok && created.data.noxiousAgentCode).toBe("02.01.014");
   });
 
@@ -226,6 +228,17 @@ function createInput(overrides: Partial<RiskInput> = {}): RiskInput {
     expect(!result.ok && result.error.code).toBe("VALIDATION");
     const after = await getRiskAction(PGR_IDS.riskA);
     expect(after.ok && after.data.noxiousAgentCode).toBe("LEGADO-1");
+  });
+
+  it("update trocando o grupo e mantendo o código do grupo antigo → VALIDATION", async () => {
+    await admin`update risks set agent_type = 'physical', noxious_agent_code = '02.01.001' where id = ${PGR_IDS.riskA}`;
+    const result = await updateRiskAction(PGR_IDS.riskA, {
+      gesId: PGR_IDS.gesA,
+      agentType: "chemical",
+      description: "Grupo trocado sem trocar o código",
+      noxiousAgentCode: "02.01.001",
+    });
+    expect(!result.ok && result.error.code).toBe("VALIDATION");
   });
 
   it("update trocando para código válido do grupo passa", async () => {
