@@ -155,6 +155,11 @@ export function psychosocialListeningDetail(record: {
   return detail ? `${label} (${detail})` : label;
 }
 
+function withFinalPeriod(text: string): string {
+  const trimmed = text.trim();
+  return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
+}
+
 export function psychosocialDocumentLine(
   status: PsychosocialEvaluationStatus,
   record: PsychosocialEvaluationRecord | null,
@@ -162,5 +167,5 @@ export function psychosocialDocumentLine(
   if (status === "identified")
     return "Fatores psicossociais: identificados no inventário";
   if (status !== "not_identified" || !record) return null;
-  return `Fatores psicossociais: não identificados — escuta: ${psychosocialListeningDetail(record)}; confirmado por ${record.confirmedBy} em ${brDate(record.confirmedOn)}. Justificativa: ${record.justification}.`;
+  return `Fatores psicossociais: não identificados — escuta: ${psychosocialListeningDetail(record)}; confirmado por ${record.confirmedBy} em ${brDate(record.confirmedOn)}. Justificativa: ${withFinalPeriod(record.justification)}`;
 }

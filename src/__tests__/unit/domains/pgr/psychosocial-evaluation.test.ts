@@ -187,6 +187,21 @@ describe("rótulos e linha do documento", () => {
     );
   });
 
+  it("justificativa que já termina em ponto não sai com dois pontos no documento", () => {
+    for (const justification of [
+      "Trabalhadores ouvidos em reunião, sem relato de fatores.",
+      "Trabalhadores ouvidos em reunião, sem relato de fatores. ",
+      "Trabalhadores ouvidos em reunião, sem relato de fatores!",
+    ]) {
+      const line = psychosocialDocumentLine("not_identified", {
+        ...record,
+        justification,
+      });
+      expect(line).not.toMatch(/[.!?]\.$/);
+      expect(line).toMatch(/sem relato de fatores[.!]$/);
+    }
+  });
+
   it("mostra a campanha ou a descrição entre parênteses", () => {
     const campaign = {
       ...record,
