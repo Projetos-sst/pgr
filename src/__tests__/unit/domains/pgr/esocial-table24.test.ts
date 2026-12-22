@@ -1,0 +1,65 @@
+import {
+  table24Entry,
+  table24EntriesFor,
+  table24Label,
+  isTable24Code,
+} from "@/shared/domains/pgr/esocial-table24";
+import { ESOCIAL_TABLE24 } from "@/shared/domains/pgr/esocial-table24-data";
+
+describe("table24Entry / isTable24Code", () => {
+  it("finds an official code with its exact name", () => {
+    expect(table24Entry("02.01.001")).toEqual({
+      code: "02.01.001",
+      name: "Ruído",
+    });
+    expect(isTable24Code("02.01.001")).toBe(true);
+  });
+
+  it("returns null for unknown or empty codes", () => {
+    expect(table24Entry("99.99.999")).toBeNull();
+    expect(isTable24Code("")).toBe(false);
+  });
+});
+
+describe("table24EntriesFor", () => {
+  it("maps physical to 02, chemical to 01 and biological to 03", () => {
+    const physical = table24EntriesFor("physical");
+    const chemical = table24EntriesFor("chemical");
+    const biological = table24EntriesFor("biological");
+    expect(physical.length).toBeGreaterThan(0);
+    expect(physical.every((entry) => entry.code.startsWith("02."))).toBe(true);
+    expect(chemical.length).toBeGreaterThan(0);
+    expect(chemical.every((entry) => entry.code.startsWith("01."))).toBe(true);
+    expect(biological.length).toBeGreaterThan(0);
+    expect(biological.every((entry) => entry.code.startsWith("03."))).toBe(true);
+  });
+
+  it("returns every table entry of each group and nothing else", () => {
+    const total = ["01.", "02.", "03."].reduce(
+      (sum, prefix) =>
+        sum + ESOCIAL_TABLE24.filter((entry) => entry.code.startsWith(prefix)).length,
+      0,
+    );
+    const grouped =
+      table24EntriesFor("chemical").length +
+      table24EntriesFor("physical").length +
+      table24EntriesFor("biological").length;
+    expect(grouped).toBe(total);
+  });
+
+  it("returns an empty list for groups outside the table", () => {
+    for (const agentType of ["ergonomic", "accident", "mechanical", "psychosocial", "x"]) {
+      expect(table24EntriesFor(agentType)).toEqual([]);
+    }
+  });
+});
+
+describe("table24Label", () => {
+  it("formats code and name with an em dash", () => {
+    expect(table24Label("02.01.001")).toBe("02.01.001 — Ruído");
+  });
+
+  it("falls back to the raw code when it is not in the table", () => {
+    expect(table24Label("99.99.999")).toBe("99.99.999");
+  });
+});

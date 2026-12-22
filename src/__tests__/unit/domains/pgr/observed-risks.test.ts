@@ -1,19 +1,29 @@
 import {
   OBSERVED_RISKS,
+  RISK_AGENT_CATALOG,
   riskKey,
   type ObservedRiskGroup,
 } from "@/shared/domains/pgr/risk-agent-catalog";
 
 describe("OBSERVED_RISKS", () => {
-  it("cobre os 6 grupos esperados", () => {
+  it("cobre os 7 grupos do catálogo", () => {
     expect(OBSERVED_RISKS.map((g: ObservedRiskGroup) => g.agentType)).toEqual([
       "physical",
       "chemical",
       "biological",
       "ergonomic",
+      "mechanical",
       "accident",
       "psychosocial",
     ]);
+  });
+
+  it("deriva os perigos dos nomes do catálogo", () => {
+    for (const group of OBSERVED_RISKS) {
+      expect(group.hazards).toEqual(
+        RISK_AGENT_CATALOG[group.agentType].map((agent) => agent.name),
+      );
+    }
   });
 
   it("não repete chave de risco", () => {
@@ -27,8 +37,8 @@ describe("OBSERVED_RISKS", () => {
     const group = OBSERVED_RISKS.find((g) => g.agentType === "psychosocial");
     expect(group?.hazards).toEqual([
       "Sobrecarga de trabalho",
+      "Assédio e violência no trabalho",
       "Baixa autonomia",
-      "Assédio",
       "Turno noturno",
       "Trabalho isolado",
     ]);

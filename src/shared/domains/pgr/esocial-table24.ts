@@ -1,0 +1,45 @@
+import { ESOCIAL_TABLE24, type Table24Entry } from "./esocial-table24-data";
+
+const GROUP_PREFIX: Record<string, string> = {
+  chemical: "01.",
+  physical: "02.",
+  biological: "03.",
+};
+
+export function table24Entry(code: string): Table24Entry | null {
+  return ESOCIAL_TABLE24.find((entry) => entry.code === code) ?? null;
+}
+
+export function table24EntriesFor(agentType: string): readonly Table24Entry[] {
+  const prefix = GROUP_PREFIX[agentType];
+  if (prefix === undefined) return [];
+  return ESOCIAL_TABLE24.filter((entry) => entry.code.startsWith(prefix));
+}
+
+export function isTable24Code(code: string): boolean {
+  return table24Entry(code) !== null;
+}
+
+export const TABLE24_CODE_OUT_OF_GROUP_MESSAGE =
+  "Código fora da Tabela 24 do eSocial para este grupo.";
+
+function cleanCode(code: string | null | undefined): string | null {
+  const trimmed = code?.trim() ?? "";
+  return trimmed === "" ? null : trimmed;
+}
+
+export function table24CodeError(
+  agentType: string,
+  code: string | null | undefined,
+  previous?: string | null,
+): string | null {
+  const current = cleanCode(code);
+  if (current === null || current === cleanCode(previous)) return null;
+  const allowed = table24EntriesFor(agentType).some((entry) => entry.code === current);
+  return allowed ? null : TABLE24_CODE_OUT_OF_GROUP_MESSAGE;
+}
+
+export function table24Label(code: string): string {
+  const entry = table24Entry(code);
+  return entry === null ? code : `${entry.code} — ${entry.name}`;
+}

@@ -15,8 +15,16 @@ import {
 } from "@/shared/domains/pgr/risks";
 import {
   catalogAgentNames,
+  catalogEsocialCode,
+  catalogEsocialGap,
   unitOptionsFor,
+  type EsocialGap,
 } from "@/shared/domains/pgr/risk-agent-catalog";
+import {
+  table24EntriesFor,
+  table24Label,
+} from "@/shared/domains/pgr/esocial-table24";
+import { ESOCIAL_TABLE24_VERSION } from "@/shared/domains/pgr/esocial-table24-data";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
 import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
@@ -58,6 +66,43 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
   label: exposureTimeLabel(v),
 }));
 
+const GAP_NOTICE: Record<EsocialGap, string> = {
+  no_match:
+    "Sem correspondência na Tabela 24 do eSocial: o risco fica sem código.",
+  broad: "Escolha o agente específico da Tabela 24 no código.",
+};
+
+const NO_TABLE_NOTICE = "Este grupo não usa a Tabela 24 do eSocial: o risco fica sem código.";
+
+type CodeState = { code: string; picked: boolean };
+
+type LegacyCode = { code: string; agentType: string };
+
+function codeFitsGroup(agentType: string, code: string): boolean {
+  return table24EntriesFor(agentType).some((entry) => entry.code === code);
+}
+
+function syncCode(current: CodeState, draft: RiskDraft, legacy: LegacyCode): CodeState {
+  const keepsLegacy = current.code === legacy.code && draft.agentType === legacy.agentType;
+  if (current.picked && (codeFitsGroup(draft.agentType, current.code) || keepsLegacy)) {
+    return current;
+  }
+  const suggested = catalogEsocialCode(draft.agentType, draft.hazard) ?? "";
+  return { code: suggested, picked: false };
+}
+
+function codeOptions(agentType: string, code: string) {
+  const options = table24EntriesFor(agentType).map((entry) => ({
+    value: entry.code,
+    label: table24Label(entry.code),
+  }));
+  if (code === "" || codeFitsGroup(agentType, code)) return options;
+  return [
+    { value: code, label: `Código salvo: ${code} (fora da Tabela 24 vigente)` },
+    ...options,
+  ];
+}
+
 export type RiskFormInitial = {
   companyId?: string;
   workUnitId?: string;
@@ -96,10 +141,16 @@ function RiskFormFields({
   const [companyId, setCompanyId] = useState(initial?.companyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(initial?.workUnitId ?? "");
   const [gesId, setGesId] = useState(initial?.gesId ?? "");
-  const [{ draft, aiFilled }, setFields] = useState<{
+  const legacy: LegacyCode = {
+    code: initial?.noxiousAgentCode ?? "",
+    agentType: initial?.agentType ?? "",
+  };
+  const [{ draft, aiFilled, codeState }, setFields] = useState<{
     draft: RiskDraft;
     aiFilled: ReadonlySet<RiskDraftField>;
+    codeState: CodeState;
   }>({
+    codeState: { code: legacy.code, picked: legacy.code !== "" },
     draft: {
       agentType: initial?.agentType ?? "",
       exposureTime: initial?.exposureTime ?? "",
@@ -114,6 +165,9 @@ function RiskFormFields({
   const [pendingInput, setPendingInput] = useState<RiskInput | null>(null);
   const [filling, startFill] = useTransition();
   const agentType = draft.agentType;
+  const noTable = agentType !== "" && table24EntriesFor(agentType).length === 0;
+  const gap = catalogEsocialGap(agentType, draft.hazard);
+  const codeGapNotice = gap !== null && codeState.code === "" ? GAP_NOTICE[gap] : null;
 
   function selectCompany(value: string) {
     setCompanyId(value);
@@ -127,10 +181,18 @@ function RiskFormFields({
   }
 
   function editField(field: RiskDraftField, value: string) {
-    setFields((prev) => ({
-      draft: { ...prev.draft, [field]: value },
-      aiFilled: new Set([...prev.aiFilled].filter((f) => f !== field)),
-    }));
+    setFields((prev) => {
+      const next = { ...prev.draft, [field]: value };
+      return {
+        draft: next,
+        aiFilled: new Set([...prev.aiFilled].filter((f) => f !== field)),
+        codeState: syncCode(prev.codeState, next, legacy),
+      };
+    });
+  }
+
+  function pickCode(value: string) {
+    setFields((prev) => ({ ...prev, codeState: { code: value, picked: value !== "" } }));
   }
 
   function fill() {
@@ -157,6 +219,7 @@ function RiskFormFields({
         return {
           draft: applied.draft,
           aiFilled: new Set([...prev.aiFilled, ...applied.filled]),
+          codeState: syncCode(prev.codeState, applied.draft, legacy),
         };
       });
     });
@@ -355,12 +418,30 @@ function RiskFormFields({
       </FormSection>
 
       <FormSection title="eSocial e medição de referência" columns={3}>
-        <TextField
-          label="Código do agente (S-2240)"
-          name="noxiousAgentCode"
-          defaultValue={initial?.noxiousAgentCode ?? ""}
-          error={errors.noxiousAgentCode}
-        />
+        <div>
+          {noTable && codeState.code === "" ? (
+            <>
+              <span className="text-text block text-sm font-semibold">
+                Código do agente (S-2240)
+              </span>
+              <p className="text-text-muted mt-1 text-xs">{NO_TABLE_NOTICE}</p>
+            </>
+          ) : (
+            <SelectField
+              label="Código do agente (S-2240)"
+              name="noxiousAgentCode"
+              value={codeState.code}
+              onChange={pickCode}
+              options={codeOptions(agentType, codeState.code)}
+              emptyLabel="— sem código —"
+              error={errors.noxiousAgentCode}
+            />
+          )}
+          {codeGapNotice ? (
+            <p className="text-text-muted mt-1 text-xs">{codeGapNotice}</p>
+          ) : null}
+          <p className="text-text-muted mt-1 text-xs">{`Fonte: ${ESOCIAL_TABLE24_VERSION}.`}</p>
+        </div>
         <SelectField
           label="Unidade de medida"
           name="measurementUnit"

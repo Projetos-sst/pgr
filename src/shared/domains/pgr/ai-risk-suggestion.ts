@@ -2,7 +2,12 @@ import { z } from "zod";
 
 import { aliasPreprocessor } from "./enum-aliases";
 import { riskInputSchema, type RiskValues } from "./risk";
-import { normalizeRiskText, riskKey, type RiskKeyInput } from "./risk-agent-catalog";
+import {
+  catalogEsocialCode,
+  normalizeRiskText,
+  riskKey,
+  type RiskKeyInput,
+} from "./risk-agent-catalog";
 import {
   exposureTimeSchema,
   riskAgentTypeSchema,
@@ -353,5 +358,6 @@ export function toRiskValuesFromSuggestion(gesId: string, s: SuggestedRisk): Ris
     propagation: s.propagation,
     possibleInjuries: s.possibleInjuries,
     exposureTime: s.exposureTime,
+    noxiousAgentCode: catalogEsocialCode(s.agentType, s.hazard) ?? undefined,
   });
 }

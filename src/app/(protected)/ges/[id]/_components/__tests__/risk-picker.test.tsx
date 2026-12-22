@@ -62,18 +62,19 @@ describe("RiskPicker — grupos e títulos", () => {
     ).toBeInTheDocument();
 
     const groups = container.querySelectorAll("details");
-    expect(groups).toHaveLength(7);
+    expect(groups).toHaveLength(8);
     const names = [...groups].map((group) => group.querySelector("summary")?.textContent);
     expect(names).toEqual([
       expect.stringContaining("Físico"),
       expect.stringContaining("Químico"),
       expect.stringContaining("Biológico"),
       expect.stringContaining("Ergonômico"),
+      expect.stringContaining("Mecânico"),
       expect.stringContaining("Acidentes"),
       expect.stringContaining("Fatores psicossociais"),
       "Incluir risco fora da lista",
     ]);
-    expect(groups[6]).not.toHaveAttribute("open");
+    expect(groups[7]).not.toHaveAttribute("open");
   });
 
   it("os checkboxes dos grupos usam 2 colunas no celular e 3 em xl", () => {
@@ -97,19 +98,19 @@ describe("RiskPicker — marcação", () => {
     const onSpy = jest.fn();
     render(<Harness onSpy={onSpy} />);
 
-    await user.click(screen.getByRole("checkbox", { name: "Ruído" }));
+    await user.click(screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }));
     await user.click(screen.getByRole("checkbox", { name: "Calor" }));
     await user.click(screen.getByRole("checkbox", { name: "Postura inadequada" }));
 
     expect(onSpy).toHaveBeenNthCalledWith(1, [
-      { agentType: "physical", hazard: "Ruído" },
+      { agentType: "physical", hazard: "Ruído contínuo ou intermitente" },
     ]);
     expect(onSpy).toHaveBeenNthCalledWith(2, [
-      { agentType: "physical", hazard: "Ruído" },
+      { agentType: "physical", hazard: "Ruído contínuo ou intermitente" },
       { agentType: "physical", hazard: "Calor" },
     ]);
     expect(onSpy).toHaveBeenLastCalledWith([
-      { agentType: "physical", hazard: "Ruído" },
+      { agentType: "physical", hazard: "Ruído contínuo ou intermitente" },
       { agentType: "physical", hazard: "Calor" },
       { agentType: "ergonomic", hazard: "Postura inadequada" },
     ]);
@@ -123,13 +124,13 @@ describe("RiskPicker — marcação", () => {
       <Harness
         onSpy={onSpy}
         initial={[
-          { agentType: "physical", hazard: "Ruído" },
+          { agentType: "physical", hazard: "Ruído contínuo ou intermitente" },
           { agentType: "physical", hazard: "Calor" },
         ]}
       />,
     );
 
-    await user.click(screen.getByRole("checkbox", { name: "Ruído" }));
+    await user.click(screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" }));
 
     expect(onSpy).toHaveBeenLastCalledWith([{ agentType: "physical", hazard: "Calor" }]);
   });
@@ -139,7 +140,7 @@ describe("RiskPicker — marcação", () => {
 
     const known = screen.getByRole("checkbox", { name: "Calor (já cadastrado)" });
     expect(known).toBeDisabled();
-    expect(screen.getByRole("checkbox", { name: "Ruído" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" })).toBeEnabled();
   });
 
   it("com 12 marcados, as demais ficam desabilitadas e aparece o aviso", () => {
@@ -149,10 +150,10 @@ describe("RiskPicker — marcação", () => {
     expect(screen.getByRole("status")).toHaveTextContent(
       "Limite de 12 riscos por geração. Gere e salve estes, depois marque os outros.",
     );
-    expect(screen.getByRole("checkbox", { name: "Ruído" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Ruído" })).toBeEnabled();
+    expect(screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" })).toBeEnabled();
     expect(
-      screen.getByRole("checkbox", { name: "Levantamento e transporte manual de carga" }),
+      screen.getByRole("checkbox", { name: "Levantamento e transporte manual de cargas" }),
     ).toBeDisabled();
   });
 
@@ -162,7 +163,7 @@ describe("RiskPicker — marcação", () => {
     render(<Harness initial={TWELVE} onSpy={onSpy} />);
 
     await user.click(
-      screen.getByRole("checkbox", { name: "Levantamento e transporte manual de carga" }),
+      screen.getByRole("checkbox", { name: "Levantamento e transporte manual de cargas" }),
     );
 
     expect(onSpy).not.toHaveBeenCalled();
@@ -179,7 +180,7 @@ describe("RiskPicker — marcação", () => {
     const user = userEvent.setup();
     const onSpy = jest.fn();
     render(
-      <Harness onSpy={onSpy} initial={[{ agentType: "physical", hazard: "Ruído" }]} />,
+      <Harness onSpy={onSpy} initial={[{ agentType: "physical", hazard: "Ruído contínuo ou intermitente" }]} />,
     );
 
     await user.click(screen.getByRole("button", { name: "Limpar seleção" }));
@@ -189,9 +190,9 @@ describe("RiskPicker — marcação", () => {
   });
 
   it("desabilitado trava checkboxes, campos e botões", () => {
-    render(<Harness disabled initial={[{ agentType: "physical", hazard: "Ruído" }]} />);
+    render(<Harness disabled initial={[{ agentType: "physical", hazard: "Ruído contínuo ou intermitente" }]} />);
 
-    expect(screen.getByRole("checkbox", { name: "Ruído" })).toBeDisabled();
+    expect(screen.getByRole("checkbox", { name: "Ruído contínuo ou intermitente" })).toBeDisabled();
     expect(screen.getByRole("checkbox", { name: "Calor" })).toBeDisabled();
     expect(screen.getByLabelText(/^Grupo do agente/)).toBeDisabled();
     expect(screen.getByLabelText(/^Nome do risco/)).toBeDisabled();
@@ -201,7 +202,7 @@ describe("RiskPicker — marcação", () => {
 });
 
 describe("RiskPicker — risco fora da lista", () => {
-  it("incluir em grupo sem catálogo (mecânico) cria o grupo com o risco já marcado", async () => {
+  it("incluir no grupo mecânico acrescenta o risco já marcado ao catálogo do grupo", async () => {
     const user = userEvent.setup();
     const onSpy = jest.fn();
     render(<Harness onSpy={onSpy} />);
@@ -243,7 +244,7 @@ describe("RiskPicker — risco fora da lista", () => {
   it("o bloco fora da lista começa fechado, abre ao dar erro e não fecha ao digitar", async () => {
     const user = userEvent.setup();
     const { container } = render(<Harness />);
-    const custom = () => container.querySelectorAll("details")[6];
+    const custom = () => container.querySelectorAll("details")[7];
 
     expect(custom()).not.toHaveAttribute("open");
     await user.click(screen.getByText("Incluir risco fora da lista"));
@@ -332,7 +333,7 @@ describe("RiskPicker — risco fora da lista", () => {
 describe("RiskPicker — design system", () => {
   it("todo botão, select e input vem de _ui (sem elemento nativo solto)", () => {
     const { container } = render(
-      <Harness initial={[{ agentType: "physical", hazard: "Ruído" }]} />,
+      <Harness initial={[{ agentType: "physical", hazard: "Ruído contínuo ou intermitente" }]} />,
     );
 
     const buttons = [...container.querySelectorAll("button")];
