@@ -285,6 +285,16 @@ entre local/homolog/prod. (Mantemos só **um** arquivo Postman de propósito.)
   ativa **ou** o padrão derivado (`configured:false`) quando nenhuma foi salva; `PUT` faz **upsert** do
   corpo completo `RiskMethodologyInput` (gradações 1–5 + faixas que particionam 1–25). Sem `list`,
   `{id}` nem `dependents`.
+- **`/risks`** — `noxiousAgentCode` (código do agente, S-2240) é validado pela **Tabela 24 do eSocial**
+  do grupo do risco: físico `02.*`, químico `01.*`, biológico `03.*`. Os códigos gerais `04.*`, `05.01.001` e
+  `09.01.001` ("Ausência de agente nocivo…", usado pela proposta de exames da Medicina) valem em qualquer grupo. Fonte: eSocial S-1.3, Tabela 24,
+  versão consolidada até a NT 08/2026 (`ESOCIAL_TABLE24_VERSION`), em
+  <https://www.gov.br/esocial/pt-br/documentacao-tecnica/leiautes-esocial-versao-s-1-3-nt-08-2026/tabelas.html>.
+  No `POST` (e no lote da IA, `/ges/{id}/risk-suggestions/accept`), um código informado fora da Tabela 24
+  do grupo responde `422 VALIDATION` com `fields.noxiousAgentCode` ("Código fora da Tabela 24 do eSocial
+  para este grupo."). No `PUT`, o código só é validado quando **muda** em relação ao salvo ou quando o grupo do risco
+  muda: registro antigo com código fora da tabela continua editável. Sem código é sempre válido, em qualquer grupo
+  (ergonômico, acidente, mecânico e psicossocial não têm agente na Tabela 24, só os códigos gerais).
 - **`/ges/{id}/risk-suggestions`** (sugestão de riscos por IA): `POST` monta o contexto **não-PII** do
   GES (processo, ambiente, títulos de função) e consulta o LLM via OpenRouter (chave só no servidor)
   — **nada é persistido**. Corpo **opcional**

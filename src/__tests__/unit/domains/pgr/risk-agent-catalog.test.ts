@@ -1,11 +1,14 @@
 import {
   RISK_AGENT_CATALOG,
   catalogAgentNames,
+  catalogEsocialCode,
+  catalogEsocialGap,
   isUsualUnit,
   unitCatalogNotice,
   unitOptionsFor,
   usualUnits,
 } from "@/shared/domains/pgr/risk-agent-catalog";
+import { table24EntriesFor } from "@/shared/domains/pgr/esocial-table24";
 import {
   measurementUnitSchema,
   riskAgentTypeSchema,
@@ -36,6 +39,76 @@ describe("catálogo de agentes por categoria", () => {
     expect(catalogAgentNames("chemical")).not.toContain("Ruído contínuo ou intermitente");
     expect(catalogAgentNames("")).toEqual([]);
     expect(catalogAgentNames("radioactive")).toEqual([]);
+  });
+});
+
+describe("Tabela 24 do eSocial no catálogo", () => {
+  const TABLE24_GROUPS: RiskAgentType[] = ["physical", "chemical", "biological"];
+
+  it("todo esocialCode não nulo existe na Tabela 24 e está no grupo certo", () => {
+    const pairs = CATEGORIES.flatMap((category) =>
+      RISK_AGENT_CATALOG[category].map((agent) => ({
+        category,
+        code: agent.esocialCode,
+      })),
+    );
+    for (const { category, code } of pairs.filter((pair) => pair.code !== null)) {
+      expect(table24EntriesFor(category).map((entry) => entry.code)).toContain(code);
+    }
+  });
+
+  it("físico, químico e biológico sem código declaram o motivo (gap)", () => {
+    const agents = TABLE24_GROUPS.flatMap((category) => RISK_AGENT_CATALOG[category]);
+    for (const agent of agents.filter((item) => item.esocialCode === null)) {
+      expect(["no_match", "broad"]).toContain(agent.esocialGap);
+    }
+    for (const agent of agents.filter((item) => item.esocialCode !== null)) {
+      expect(agent.esocialGap).toBeUndefined();
+    }
+  });
+
+  it("grupos sem Tabela 24 nunca têm código", () => {
+    for (const category of CATEGORIES.filter((c) => !TABLE24_GROUPS.includes(c))) {
+      for (const agent of RISK_AGENT_CATALOG[category]) {
+        expect(agent.esocialCode).toBeNull();
+      }
+    }
+  });
+
+  it("catalogEsocialCode e catalogEsocialGap casam o perigo pelo nome normalizado", () => {
+    expect(catalogEsocialCode("physical", "ruido continuo ou intermitente")).toBe(
+      "02.01.001",
+    );
+    expect(catalogEsocialCode("chemical", "Benzeno")).toBe("01.03.001");
+    expect(catalogEsocialCode("chemical", "Gases e vapores")).toBeNull();
+    expect(catalogEsocialGap("chemical", "Gases e vapores")).toBe("broad");
+    expect(catalogEsocialGap("physical", "Frio")).toBe("no_match");
+    expect(catalogEsocialCode("physical", "Agente fora da lista")).toBeNull();
+    expect(catalogEsocialGap("physical", "Agente fora da lista")).toBeNull();
+    expect(catalogEsocialCode("physical", null)).toBeNull();
+    expect(catalogEsocialCode("", "Calor")).toBeNull();
+  });
+
+  it("os perigos antigos do seletor de ergonômico, acidente e psicossocial seguem no catálogo", () => {
+    expect(catalogAgentNames("ergonomic")).toEqual(
+      expect.arrayContaining(["Ritmo excessivo", "Jornada prolongada", "Monotonia"]),
+    );
+    expect(catalogAgentNames("accident")).toEqual(
+      expect.arrayContaining([
+        "Colisão ou atropelamento",
+        "Queda de carga",
+        "Tombamento",
+        "Queda de diferente nível",
+      ]),
+    );
+    expect(catalogAgentNames("psychosocial")).toEqual(
+      expect.arrayContaining([
+        "Baixa autonomia",
+        "Turno noturno",
+        "Trabalho isolado",
+        "Assédio e violência no trabalho",
+      ]),
+    );
   });
 });
 

@@ -75,6 +75,7 @@ export function Combobox({
   onLoad,
   debounceMs = DEFAULT_DEBOUNCE_MS,
   id,
+  wrapOptions = false,
 }: {
   label: string;
   /** `name` do campo no formulário — vai no `<input type="hidden">`. */
@@ -102,6 +103,7 @@ export function Combobox({
   debounceMs?: number;
   /** `id` do campo de texto (padrão: o `name`, para o link do resumo de erros achar o campo). */
   id?: string;
+  wrapOptions?: boolean;
 }) {
   const controlled = value !== undefined;
   const [ownValue, setOwnValue] = useState(defaultValue ?? "");
@@ -413,7 +415,7 @@ export function Combobox({
       {/* O listbox existe sempre (o `aria-controls` aponta para ele); só aparece aberto. */}
       <div
         hidden={!expanded}
-        className="glass-card absolute right-0 left-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-[12px] p-1 shadow-lg"
+        className="glass-menu absolute right-0 left-0 z-30 mt-1 max-h-72 overflow-y-auto rounded-[12px] p-1 shadow-lg"
       >
         <div
           role="listbox"
@@ -441,7 +443,11 @@ export function Combobox({
                       {isChosen ? "✓" : ""}
                     </span>
                     <span className="min-w-0">
-                      <span className="block truncate font-semibold">{item.label}</span>
+                      <span
+                        className={`block font-semibold ${wrapOptions ? "" : "truncate"}`}
+                      >
+                        {item.label}
+                      </span>
                       {item.description ? (
                         <span className="text-text-muted block truncate text-[11px]">
                           {item.description}
