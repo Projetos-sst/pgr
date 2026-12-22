@@ -12,6 +12,7 @@ import { jobRoles } from "../schema/job-roles";
 import { pgr, pgrGes, pgrRevisions } from "../schema/pgr";
 import { jobRoleRequiredTrainings, trainingCatalog } from "../schema/trainings";
 import { machineInstallations } from "../schema/machine-installations";
+import { exposedByGesForPgrTx } from "./pgr-ges-exposed-snapshots";
 
 /**
  * O que o PGR em DOCX precisa ALÉM da visão consolidada (`getPgrConsolidated`): a
@@ -58,6 +59,7 @@ export async function getPgrDocxExtras(
       .innerJoin(ges, and(eq(ges.id, pgrGes.gesId), eq(ges.orgId, orgId)))
       .where(and(eq(pgrGes.orgId, orgId), eq(pgrGes.pgrId, pgrId)));
     const gesIds = gesRows.map((row) => row.id);
+    const exposedByGes = await exposedByGesForPgrTx(tx, orgId, pgrId);
 
     const roleRows =
       gesIds.length === 0
@@ -148,6 +150,7 @@ export async function getPgrDocxExtras(
           id,
           {
             ...characterization,
+            exposedEffective: exposedByGes.get(id) ?? null,
             jobRoles: roleRows
               .filter((role) => role.gesId === id)
               .map((role) => ({

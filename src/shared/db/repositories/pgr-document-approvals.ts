@@ -10,6 +10,7 @@ import { orgMemberships } from "../schema/org-memberships";
 import { pgr } from "../schema/pgr";
 import { pgrDocumentApprovals as approvals } from "../schema/pgr-document-approvals";
 import { auditedTenantWrite } from "./audited-write";
+import { syncExposedSnapshotsTx } from "./pgr-ges-exposed-snapshots";
 
 const WRITE_REJECTED = "pgr.document_approval.write_rejected";
 const eventColumns = {
@@ -160,6 +161,7 @@ export async function appendApprovalEvent(
         .insert(approvals)
         .values({ ...values, orgId: ctx.tenantId, pgrId, actor: ctx.userId })
         .returning(eventColumns);
+      await syncExposedSnapshotsTx(tx, ctx.tenantId, pgrId);
       return row;
     }),
   );

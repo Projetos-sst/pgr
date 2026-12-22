@@ -723,6 +723,45 @@ describe("várias medidas no mesmo nível NR-01", () => {
     });
   });
 
+  describe("ajuste informado do número de expostos", () => {
+    const withExposed = (exposedEffective: number | null) => ({
+      ...extras,
+      ges: { g1: { ...extras.ges.g1, exposedEffective } },
+    });
+    const build = (exposedEffective: number | null) =>
+      buildPgrDocxContent(data, withExposed(exposedEffective), {
+        emittedAt: "02/10/2026 09:30",
+      });
+
+    it("sem ajuste a saída é idêntica à de sempre", () => {
+      expect(build(null)).toEqual(content);
+    });
+
+    it("efetivo igual à soma das funções não acrescenta linha", () => {
+      expect(build(10)).toEqual(content);
+    });
+
+    it("efetivo maior: a linha de ajuste fecha o quadro com o total", () => {
+      const adjusted = build(15);
+      expect(adjusted.jobRoles.map((role) => [role.name, role.employeeCount])).toEqual([
+        ["PEDREIRO", "6"],
+        ["SERVENTE", "4"],
+        ["Ajuste informado nos GES", "5"],
+      ]);
+      expect(adjusted.jobRolesTotal).toBe("15");
+      expect(adjusted.cipa.employeeCount).toBe("15");
+    });
+
+    it("efetivo menor gera diferença negativa", () => {
+      const adjusted = build(7);
+      expect(adjusted.jobRoles.at(-1)).toMatchObject({
+        name: "Ajuste informado nos GES",
+        employeeCount: "-3",
+      });
+      expect(adjusted.jobRolesTotal).toBe("7");
+    });
+  });
+
   it("plano de ação: uma linha por medida aplicável com ação", () => {
     const off = measure({
       id: "n",

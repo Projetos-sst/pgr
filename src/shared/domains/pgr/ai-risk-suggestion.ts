@@ -320,6 +320,7 @@ export type GesRiskContext = {
   ventilation: string | null;
   otherCharacteristics: string | null;
   roles: { title: string; workerCount: number }[];
+  exposedWorkersInformed?: number | null;
 };
 
 /**

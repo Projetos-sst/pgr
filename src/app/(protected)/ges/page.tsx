@@ -133,7 +133,18 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
                     </span>
                   </Cell>
                   <Cell className="text-text-muted">{row.processDescription ?? "—"}</Cell>
-                  <Cell className="text-text-subtle">{row.exposedWorkers}</Cell>
+                  <Cell className="text-text-subtle">
+                    <span className="flex items-center gap-2">
+                      {row.exposedWorkers}
+                      {row.exposedAdjusted ? (
+                        <StatusBadge
+                          tone="amber"
+                          label="Ajustado"
+                          title={`Calculado: ${row.computedExposedWorkers}`}
+                        />
+                      ) : null}
+                    </span>
+                  </Cell>
                   <Cell align="right">
                     <RowActions>
                       <EditIconLink href={`/ges/${row.id}/edit`} />

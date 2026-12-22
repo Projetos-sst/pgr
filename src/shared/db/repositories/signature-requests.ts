@@ -12,8 +12,13 @@ import {
   type SignatureRequest,
 } from "../schema/signatures";
 import { auditedTenantWrite } from "./audited-write";
+import {
+  freezeExposedSnapshotsIfIssuedTx,
+  releaseExposedSnapshotsIfNotIssuedTx,
+} from "./pgr-ges-exposed-snapshots";
 
 const AUDIT_OP = "signatures.write_rejected";
+const PGR_TARGET_TYPE = "pgr";
 
 export type CreateRequestInput = {
   targetType: string;
@@ -40,6 +45,8 @@ export async function createRequest(
           expiresAt: input.expiresAt,
         })
         .returning({ id: signatureRequests.id });
+      if (input.targetType === PGR_TARGET_TYPE && input.targetId)
+        await releaseExposedSnapshotsIfNotIssuedTx(tx, orgId, input.targetId);
       return row;
     }),
   );
@@ -213,7 +220,11 @@ export async function consumeAndCapture(
             isNull(signatureRequests.usedAt),
           ),
         )
-        .returning({ id: signatureRequests.id });
+        .returning({
+          id: signatureRequests.id,
+          targetType: signatureRequests.targetType,
+          targetId: signatureRequests.targetId,
+        });
       if (consumed.length === 0) return false;
       await tx.insert(signatureCaptures).values({
         orgId,
@@ -222,6 +233,9 @@ export async function consumeAndCapture(
         signerName: input.signerName,
         method: input.method,
       });
+      const [target] = consumed;
+      if (target.targetType === PGR_TARGET_TYPE && target.targetId)
+        await freezeExposedSnapshotsIfIssuedTx(tx, orgId, target.targetId);
       return true;
     }),
   );

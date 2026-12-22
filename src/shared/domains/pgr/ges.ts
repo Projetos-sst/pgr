@@ -3,7 +3,10 @@ import { z } from "zod";
 import { normalizeMeasurementDecimal, optionalDecimalField } from "./decimal";
 import { optionalString, requiredString, requiredUuid } from "./form-fields";
 import { workerCountSchema } from "./validation";
-import { resolveExposedTotal } from "./exposed-workers";
+import {
+  resolveEffectiveExposed,
+  resolveExposedTotal,
+} from "./exposed-workers";
 
 export type { Ges } from "@/shared/db/schema/ges";
 
@@ -80,6 +83,8 @@ export type GesListItem = {
   name: string;
   processDescription: string | null;
   exposedWorkers: number;
+  computedExposedWorkers: number;
+  exposedAdjusted: boolean;
   isPreviousVersion: boolean;
 };
 
@@ -100,13 +105,20 @@ export function toGesListItem(
     processDescription: string | null;
     isPreviousVersion?: boolean;
   },
-  exposed: { total: number | null } | undefined,
+  exposed: { total: number | null; informed?: number | null } | undefined,
 ): GesListItem {
+  const computed = resolveExposedTotal(exposed);
+  const effective = resolveEffectiveExposed({
+    computed,
+    informed: exposed?.informed ?? null,
+  });
   return {
     id: row.id,
     name: row.name,
     processDescription: row.processDescription,
-    exposedWorkers: resolveExposedTotal(exposed),
+    exposedWorkers: effective.effective,
+    computedExposedWorkers: effective.computed,
+    exposedAdjusted: effective.adjusted,
     isPreviousVersion: row.isPreviousVersion ?? false,
   };
 }

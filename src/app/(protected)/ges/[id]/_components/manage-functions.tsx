@@ -26,9 +26,11 @@ type ListState<T> =
 export function ManageFunctions({
   gesId,
   companyId,
+  informedExposed = null,
 }: {
   gesId: string;
   companyId: string;
+  informedExposed?: number | null;
 }) {
   const router = useRouter();
   const [linkedState, setLinkedState] = useState<ListState<GesJobRoleItem>>({
@@ -127,6 +129,11 @@ export function ManageFunctions({
         {linkedState.status === "ok" ? (
           <span className="text-text-muted text-sm">
             Trabalhadores expostos: <strong>{exposedWorkers}</strong>
+            {informedExposed === null ? null : (
+              <span className="ml-2">
+                (calculado; informado: <strong>{informedExposed}</strong>)
+              </span>
+            )}
           </span>
         ) : null}
       </header>

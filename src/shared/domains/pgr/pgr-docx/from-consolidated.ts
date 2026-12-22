@@ -55,6 +55,7 @@ export type PgrDocxGesExtras = {
   lighting: string | null;
   ventilation: string | null;
   otherCharacteristics: string | null;
+  exposedEffective?: number | null;
   jobRoles: {
     id: string;
     title: string;
@@ -397,6 +398,17 @@ function aggregateJobRoles(extras: PgrDocxExtras, gesIds: string[]) {
     .map((role) => ({ ...role, employeeCount: String(role.count) }));
 }
 
+const EXPOSED_ADJUSTMENT_LABEL = "Ajuste informado nos GES";
+
+function exposedAdjustment(extras: PgrDocxExtras, gesIds: string[]): number {
+  return gesIds.reduce((sum, gesId) => {
+    const entry = extras.ges[gesId];
+    if (entry?.exposedEffective == null) return sum;
+    const calculated = entry.jobRoles.reduce((acc, role) => acc + role.workerCount, 0);
+    return sum + entry.exposedEffective - calculated;
+  }, 0);
+}
+
 function buildTrainingMatrix(
   extras: PgrDocxExtras,
   roles: { id: string; name: string }[],
@@ -442,7 +454,23 @@ export function buildPgrDocxContent(
     extras,
     data.ges.map((ges) => ges.id),
   );
-  const total = jobRoles.reduce((sum, role) => sum + role.count, 0);
+  const rolesTotal = jobRoles.reduce((sum, role) => sum + role.count, 0);
+  const adjustment = exposedAdjustment(
+    extras,
+    data.ges.map((ges) => ges.id),
+  );
+  const total = rolesTotal + adjustment;
+  const adjustmentRows =
+    adjustment === 0
+      ? []
+      : [
+          {
+            name: EXPOSED_ADJUSTMENT_LABEL,
+            description: "",
+            workload: "",
+            employeeCount: String(adjustment),
+          },
+        ];
   const totalText = total > 0 ? String(total) : "";
 
   const responsible = text(pgr.responsible);
@@ -536,12 +564,15 @@ export function buildPgrDocxContent(
       employeeCount: totalText || undefined,
     },
     revisions,
-    jobRoles: jobRoles.map(({ name, description, workload, employeeCount }) => ({
-      name,
-      description,
-      workload,
-      employeeCount,
-    })),
+    jobRoles: [
+      ...jobRoles.map(({ name, description, workload, employeeCount }) => ({
+        name,
+        description,
+        workload,
+        employeeCount,
+      })),
+      ...adjustmentRows,
+    ],
     jobRolesTotal: String(total),
     trainingMatrix: buildTrainingMatrix(extras, jobRoles),
     ges: data.ges.map((ges, index) =>

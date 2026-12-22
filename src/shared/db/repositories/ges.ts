@@ -4,8 +4,13 @@ import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
 import {
   resolveExposedTotal,
-  buildExposedWorkersMap,
+  toGesExposedWorkersDto,
+  type GesExposedWorkersDto,
+  type GesExposedWorkersValues,
 } from "@/shared/domains/pgr/exposed-workers";
+import { GES_ALREADY_VERSIONED_MESSAGE } from "@/shared/domains/pgr/ges-lineage";
+import { NotFoundError } from "@/shared/errors/not-found-error";
+import { ValidationError } from "@/shared/errors/validation-error";
 import {
   toGesListItem,
   type GesListItem,
@@ -111,6 +116,7 @@ export async function listGes(
         name: ges.name,
         processDescription: ges.processDescription,
         exposed: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+        informed: ges.exposedWorkersInformed,
         isPreviousVersion: gesHasSuccessor,
       })
       .from(ges)
@@ -131,14 +137,15 @@ export async function listGes(
 
     const [{ totalWorkers }] = await tx
       .select({
-        totalWorkers: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+        totalWorkers: sql<number>`coalesce(sum(coalesce(${ges.exposedWorkersInformed}, (select coalesce(sum(r.worker_count), 0) from public.ges_job_roles r where r.ges_id = ${ges.id} and r.org_id = ${orgId}))), 0)::int`,
       })
-      .from(gesJobRoles)
-      .innerJoin(ges, eq(ges.id, gesJobRoles.gesId))
-      .where(and(eq(gesJobRoles.orgId, orgId), where, sql`not ${gesHasSuccessor}`));
+      .from(ges)
+      .where(and(where, sql`not ${gesHasSuccessor}`));
 
     return {
-      rows: rows.map((row) => toGesListItem(row, { total: row.exposed })),
+      rows: rows.map((row) =>
+        toGesListItem(row, { total: row.exposed, informed: row.informed }),
+      ),
       total,
       totalWorkers,
     };
@@ -308,18 +315,50 @@ export async function deleteGes(orgId: string, id: string): Promise<boolean> {
   );
 }
 
+async function exposedWorkersDtoTx(
+  tx: TenantTransaction,
+  orgId: string,
+  gesId: string,
+): Promise<GesExposedWorkersDto> {
+  const [sum] = await tx
+    .select({
+      total: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+    })
+    .from(gesJobRoles)
+    .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, gesId)));
+  const [adjustment] = await tx
+    .select({
+      informed: ges.exposedWorkersInformed,
+      reason: ges.exposedWorkersReason,
+      informedBy: ges.exposedWorkersInformedBy,
+      informedAt: ges.exposedWorkersInformedAt,
+    })
+    .from(ges)
+    .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
+    .limit(1);
+  return toGesExposedWorkersDto({
+    computed: resolveExposedTotal(sum),
+    informed: adjustment?.informed ?? null,
+    reason: adjustment?.reason ?? null,
+    informedBy: adjustment?.informedBy ?? null,
+    informedAt: adjustment?.informedAt ?? null,
+  });
+}
+
 export async function countExposedWorkersByGes(
   orgId: string,
   gesId: string,
-): Promise<number> {
+): Promise<GesExposedWorkersDto> {
+  return withOrg(orgId, (tx) => exposedWorkersDtoTx(tx, orgId, gesId));
+}
+
+export async function getGesExposedWorkers(
+  orgId: string,
+  gesId: string,
+): Promise<GesExposedWorkersDto> {
   return withOrg(orgId, async (tx) => {
-    const [row] = await tx
-      .select({
-        total: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
-      })
-      .from(gesJobRoles)
-      .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, gesId)));
-    return resolveExposedTotal(row);
+    await loadGesForAdjustmentTx(tx, orgId, gesId);
+    return exposedWorkersDtoTx(tx, orgId, gesId);
   });
 }
 
@@ -362,19 +401,58 @@ export async function countGesDependents(
   });
 }
 
-export async function exposedWorkersByGesMap(
+async function loadGesForAdjustmentTx(tx: TenantTransaction, orgId: string, id: string) {
+  const [row] = await tx
+    .select({ id: ges.id, hasSuccessor: gesHasSuccessor })
+    .from(ges)
+    .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
+    .limit(1);
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+export async function setGesExposedWorkers(
   orgId: string,
-): Promise<Record<string, number>> {
-  return withOrg(orgId, async (tx) => {
-    const rows = await tx
-      .select({
-        gesId: ges.id,
-        total: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
-      })
-      .from(ges)
-      .leftJoin(gesJobRoles, eq(gesJobRoles.gesId, ges.id))
-      .where(eq(ges.orgId, orgId))
-      .groupBy(ges.id);
-    return buildExposedWorkersMap(rows);
-  });
+  id: string,
+  input: GesExposedWorkersValues,
+  userId: string,
+): Promise<GesExposedWorkersDto> {
+  return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      const found = await loadGesForAdjustmentTx(tx, orgId, id);
+      if (found.hasSuccessor) throw new ValidationError(GES_ALREADY_VERSIONED_MESSAGE);
+      await tx
+        .update(ges)
+        .set({
+          exposedWorkersInformed: input.informed,
+          exposedWorkersReason: input.reason,
+          exposedWorkersInformedBy: userId,
+          exposedWorkersInformedAt: sql`now()`,
+        })
+        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
+      return exposedWorkersDtoTx(tx, orgId, id);
+    }),
+  );
+}
+
+export async function clearGesExposedWorkers(
+  orgId: string,
+  id: string,
+): Promise<GesExposedWorkersDto> {
+  return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      const found = await loadGesForAdjustmentTx(tx, orgId, id);
+      if (found.hasSuccessor) throw new ValidationError(GES_ALREADY_VERSIONED_MESSAGE);
+      await tx
+        .update(ges)
+        .set({
+          exposedWorkersInformed: null,
+          exposedWorkersReason: null,
+          exposedWorkersInformedBy: null,
+          exposedWorkersInformedAt: null,
+        })
+        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
+      return exposedWorkersDtoTx(tx, orgId, id);
+    }),
+  );
 }

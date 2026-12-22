@@ -15,8 +15,8 @@ export function GET(req: NextRequest, { params }: Ctx) {
     const { id } = await params;
     const row = await repo.getGesById(tenantId, id);
     if (!row) throw new NotFoundError();
-    const exposedWorkers = await repo.countExposedWorkersByGes(tenantId, id);
-    return { ...row, exposedWorkers };
+    const exposed = await repo.countExposedWorkersByGes(tenantId, id);
+    return { ...row, exposedWorkers: exposed.effective, ...exposed };
   });
 }
 
