@@ -190,6 +190,9 @@ export function buildRiskSuggestionPrompt(
     contextLine("Ventilação", ctx.ventilation),
     contextLine("Outras características", ctx.otherCharacteristics),
     `- Funções expostas: ${roles}`,
+    ctx.exposedWorkersInformed == null
+      ? null
+      : `- Total de expostos no GES (informado): ${ctx.exposedWorkersInformed}`,
     ...optionLines(options),
   ]
     .filter((l): l is string => l !== null)

@@ -14,6 +14,7 @@ import { OnboardingTip } from "../../../_components/onboarding-tip";
 import { DeleteGes } from "../../_components/delete-ges";
 import { GesCopiedNotice } from "../../_components/ges-copied-notice";
 import { GesVersionNotice } from "../../_components/ges-version-notice";
+import { ExposedWorkersAdjustment } from "../../_components/exposed-workers-adjustment";
 import { GesEditDirtyProvider, GesFormWithDirty } from "../_components/ges-edit-dirty";
 import { ManageFunctions } from "../_components/manage-functions";
 import {
@@ -49,7 +50,7 @@ export default async function EditGesPage({
     returnTo?: string;
   }>;
 }) {
-  await requireOfficeStaffPage();
+  const viewer = await requireOfficeStaffPage();
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const returnTo = safeReturnTo(sp.returnTo);
   const [gesResult, companiesResult, knownRisksResult, rolesResult, queueResult] =
@@ -61,7 +62,7 @@ export default async function EditGesPage({
       getGesAnalysisQueueAction(id),
     ]);
   if (!gesResult.ok) notFound();
-  const { ges: gesRow, exposedWorkers } = gesResult.data;
+  const { ges: gesRow, exposed: adjustment } = gesResult.data;
   const companies = companiesResult.ok ? companiesResult.data : [];
   const knownRisks = knownRisksResult.ok ? knownRisksResult.data : [];
   const pendingAnalysis = queueResult.ok ? queueResult.data.queue.length : 0;
@@ -100,11 +101,21 @@ export default async function EditGesPage({
           <GesFormWithDirty
             companies={companies}
             ges={gesRow}
-            exposedWorkers={exposedWorkers}
+            exposedWorkers={adjustment.effective}
+            exposedComputed={adjustment.adjusted ? adjustment.computed : undefined}
             returnTo={returnTo ?? undefined}
           />
         </div>
-        <ManageFunctions gesId={gesRow.id} companyId={gesRow.companyId} />
+        <ManageFunctions
+          gesId={gesRow.id}
+          companyId={gesRow.companyId}
+          informedExposed={adjustment.informed}
+        />
+        <ExposedWorkersAdjustment
+          gesId={gesRow.id}
+          adjustment={adjustment}
+          viewerId={viewer.userId}
+        />
         <SuggestRisksSection
           gesId={gesRow.id}
           knownRisks={knownRisks}

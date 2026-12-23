@@ -1627,6 +1627,89 @@
           }
         },
         {
+          "name": "GET /ges/:id/exposed-workers (calculado, informado, efetivo)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/exposed-workers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "exposed-workers"]
+            }
+          }
+        },
+        {
+          "name": "PUT /ges/:id/exposed-workers (ajustar expostos com justificativa)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/exposed-workers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "exposed-workers"]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"informed\": 12,\n  \"reason\": \"Turno noturno e terceiros temporários no período\"\n}"
+            }
+          }
+        },
+        {
+          "name": "DELETE /ges/:id/exposed-workers (voltar ao calculado)",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "x-dev-tenant",
+                "value": "{{devTenant}}"
+              },
+              {
+                "key": "x-dev-role",
+                "value": "{{devRole}}"
+              },
+              {
+                "key": "x-dev-user",
+                "value": "{{devUser}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/ges/{{gesId}}/exposed-workers",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "ges", "{{gesId}}", "exposed-workers"]
+            }
+          }
+        },
+        {
           "name": "GET /ges/:id/risks (riscos do GES, paginado)",
           "request": {
             "method": "GET",
@@ -3405,7 +3488,13 @@
             "url": {
               "raw": "{{baseUrl}}/api/v1/risk-assessments/99999999-9999-9999-9999-999999999999/confirm",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "risk-assessments", "99999999-9999-9999-9999-999999999999", "confirm"]
+              "path": [
+                "api",
+                "v1",
+                "risk-assessments",
+                "99999999-9999-9999-9999-999999999999",
+                "confirm"
+              ]
             }
           }
         },
@@ -3705,7 +3794,13 @@
             "url": {
               "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/{{ergonomicEvaluationId}}/confirm",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "ergonomic-evaluations", "{{ergonomicEvaluationId}}", "confirm"]
+              "path": [
+                "api",
+                "v1",
+                "ergonomic-evaluations",
+                "{{ergonomicEvaluationId}}",
+                "confirm"
+              ]
             },
             "description": "Grava validatedAt/validatedBy do usuário da sessão. Repetir é idempotente. Inexistente ou de outro escritório → 404."
           }
@@ -3731,7 +3826,13 @@
             "url": {
               "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/99999999-9999-9999-9999-999999999999/confirm",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "ergonomic-evaluations", "99999999-9999-9999-9999-999999999999", "confirm"]
+              "path": [
+                "api",
+                "v1",
+                "ergonomic-evaluations",
+                "99999999-9999-9999-9999-999999999999",
+                "confirm"
+              ]
             }
           }
         },
