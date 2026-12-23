@@ -52,6 +52,9 @@ jest.mock("@/shared/db/repositories/medical-pgr-communications", () => ({
 jest.mock("@/shared/server/pgr/pgr-exemption-core", () => ({
   pgrExemptInForce: jest.fn().mockResolvedValue(false),
 }));
+jest.mock("@/shared/server/pgr/pgr-lock", () => ({
+  isPgrLocked: jest.fn().mockResolvedValue(false),
+}));
 jest.mock("@/shared/db/repositories/pgr-document-approvals", () => ({
   listApprovalEvents: jest.fn().mockResolvedValue([]),
 }));

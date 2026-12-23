@@ -64,7 +64,6 @@ export default async function PsychosocialEvaluationPage({
           role="status"
           className="glass-card flex flex-wrap items-center gap-3 rounded-[20px] p-4"
         >
-          <StatusBadge tone="neutral" label="Somente leitura" />
           <p className="text-text text-sm">
             PGR assinado ou publicado: a avaliação psicossocial deste GES não pode ser
             alterada.
