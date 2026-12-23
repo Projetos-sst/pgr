@@ -94,6 +94,7 @@ function GesFormFields({
   companies,
   ges,
   exposedWorkers,
+  exposedComputed,
   initialCompanyId,
   onboarding = false,
   onDirtyChange,
@@ -103,6 +104,7 @@ function GesFormFields({
   companies: CompanyOption[];
   ges?: Ges;
   exposedWorkers?: number;
+  exposedComputed?: number;
   /** Empresa pré-selecionada na criação (ex.: de volta da nova unidade de obra). */
   initialCompanyId?: string;
   /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
@@ -323,13 +325,28 @@ function GesFormFields({
               isMono
               describedBy={exposedHintId}
             />
-            <p id={exposedHintId} className="text-text-subtle mt-1 text-xs">
-              Soma das funções vinculadas a este GES. Para mudar, altere a quantidade em{" "}
-              <a href="#funcoes" className="font-semibold underline">
-                Funções vinculadas
-              </a>
-              .
-            </p>
+            {exposedComputed === undefined ? (
+              <p id={exposedHintId} className="text-text-subtle mt-1 text-xs">
+                Soma das funções vinculadas a este GES. Para mudar, altere a quantidade em{" "}
+                <a href="#funcoes" className="font-semibold underline">
+                  Funções vinculadas
+                </a>{" "}
+                ou ajuste em{" "}
+                <a href="#expostos" className="font-semibold underline">
+                  Número de expostos
+                </a>
+                .
+              </p>
+            ) : (
+              <p id={exposedHintId} className="text-text-subtle mt-1 text-xs">
+                Número informado no ajuste (a soma das funções dá {exposedComputed}). Para
+                mudar, use{" "}
+                <a href="#expostos" className="font-semibold underline">
+                  Número de expostos
+                </a>
+                .
+              </p>
+            )}
           </div>
         ) : null}
       </FormSection>

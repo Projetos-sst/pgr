@@ -61,7 +61,7 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
         title="GES"
         description={
           result.ok
-            ? `Grupos de Exposição Similar · ${totalWorkers} trabalhador(es) exposto(s)`
+            ? `Grupos de Exposição Similar · ${totalWorkers} ${totalWorkers === 1 ? "trabalhador exposto" : "trabalhadores expostos"}`
             : "Grupos de Exposição Similar"
         }
       />
@@ -133,7 +133,19 @@ export default async function GesPage({ searchParams }: { searchParams: SearchPa
                     </span>
                   </Cell>
                   <Cell className="text-text-muted">{row.processDescription ?? "—"}</Cell>
-                  <Cell className="text-text-subtle">{row.exposedWorkers}</Cell>
+                  <Cell className="text-text-subtle">
+                    <span className="flex items-center gap-2">
+                      {row.exposedWorkers}
+                      {row.exposedAdjusted ? (
+                        <>
+                          <span className="text-text-subtle text-xs">
+                            (soma {row.computedExposedWorkers})
+                          </span>
+                          <StatusBadge tone="amber" label="Ajustado" />
+                        </>
+                      ) : null}
+                    </span>
+                  </Cell>
                   <Cell align="right">
                     <RowActions>
                       <EditIconLink href={`/ges/${row.id}/edit`} />

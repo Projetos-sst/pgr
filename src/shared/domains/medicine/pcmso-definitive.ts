@@ -173,7 +173,12 @@ export type PcmsoStructureSources = {
     city: string | null;
     state: string | null;
   }[];
-  ges: readonly { id: string; name: string; workUnitName: string | null }[];
+  ges: readonly {
+    id: string;
+    name: string;
+    workUnitName: string | null;
+    exposedWorkersInformed?: number | null;
+  }[];
   gesJobRoles: readonly {
     gesId: string;
     /** Função cadastrada (id); ausente nas fontes antigas. */
@@ -444,7 +449,15 @@ export function pcmsoHeadcount(input: {
       ? registry.filter((e) => e.status === "on_leave").length
       : null;
   const total = registry ? (onLeaveKnown ? registry.length : null) : null;
-  const totalPlanned = list.reduce((s, row) => s + (row.planned ?? 0), 0);
+  const exposedAdjustment = structure.ges.reduce((acc, g) => {
+    if (g.exposedWorkersInformed == null) return acc;
+    const calculated = structure.gesJobRoles
+      .filter((link) => link.gesId === g.id)
+      .reduce((s, link) => s + link.workerCount, 0);
+    return acc + g.exposedWorkersInformed - calculated;
+  }, 0);
+  const totalPlanned =
+    list.reduce((s, row) => s + (row.planned ?? 0), 0) + exposedAdjustment;
   const unclassified = sum([
     withoutGes.active,
     withoutGes.onLeave,

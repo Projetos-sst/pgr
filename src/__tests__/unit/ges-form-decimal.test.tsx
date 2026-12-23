@@ -52,6 +52,10 @@ const GES: Ges = {
   previousVersionId: null,
   lineageId: null,
   versionNumber: 1,
+  exposedWorkersInformed: null,
+  exposedWorkersReason: null,
+  exposedWorkersInformedBy: null,
+  exposedWorkersInformedAt: null,
 };
 
 describe("formulário do GES — pé-direito", () => {

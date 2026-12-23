@@ -47,7 +47,12 @@ export async function loadPcmsoStructureSources(
       .where(and(eq(workUnits.orgId, ctx.tenantId), eq(workUnits.companyId, companyId)))
       .orderBy(asc(workUnits.name), asc(workUnits.id));
     const groups = await tx
-      .select({ id: ges.id, name: ges.name, workUnitName: workUnits.name })
+      .select({
+        id: ges.id,
+        name: ges.name,
+        workUnitName: workUnits.name,
+        exposedWorkersInformed: ges.exposedWorkersInformed,
+      })
       .from(ges)
       .leftJoin(
         workUnits,
@@ -110,7 +115,11 @@ export async function loadPcmsoStructureSources(
       workUnits: units.map((unit) => ({ ...unit, type: unit.type ?? null })),
       ges: groups
         .filter((g) => isEffectiveGes(effective, g.id))
-        .map((g) => ({ ...g, workUnitName: g.workUnitName ?? null })),
+        .map(({ exposedWorkersInformed, ...g }) => ({
+          ...g,
+          workUnitName: g.workUnitName ?? null,
+          ...(exposedWorkersInformed === null ? {} : { exposedWorkersInformed }),
+        })),
       gesJobRoles: links
         .filter((link) => isEffectiveGes(effective, link.gesId))
         .map((link) => ({

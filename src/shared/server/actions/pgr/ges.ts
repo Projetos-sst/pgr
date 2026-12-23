@@ -15,6 +15,11 @@ import {
   type GesJobRoleUpdateInput,
   type JobRoleOption,
 } from "@/shared/domains/pgr/ges";
+import {
+  gesExposedWorkersInputSchema,
+  type GesExposedWorkersDto,
+  type GesExposedWorkersInput,
+} from "@/shared/domains/pgr/exposed-workers";
 import * as gesRepo from "@/shared/db/repositories/ges";
 import { createGesVersion } from "@/shared/db/repositories/ges-copy";
 import {
@@ -73,13 +78,47 @@ export async function searchGesOptionsAction(
 
 export async function getGesAction(
   id: string,
-): Promise<ActionResult<{ ges: Ges; exposedWorkers: number }>> {
+): Promise<
+  ActionResult<{ ges: Ges; exposedWorkers: number; exposed: GesExposedWorkersDto }>
+> {
   return officeAction("pgr.ges.get", async ({ tenantId }) => {
     const found = await gesRepo.getGesById(tenantId, id);
     if (!found) throw new NotFoundError();
-    const exposedWorkers = await gesRepo.countExposedWorkersByGes(tenantId, id);
-    return { ges: found, exposedWorkers };
+    const exposed = await gesRepo.getGesExposedWorkers(tenantId, id);
+    return { ges: found, exposedWorkers: exposed.effective, exposed };
   });
+}
+
+export async function setGesExposedWorkersAction(
+  id: string,
+  input: GesExposedWorkersInput,
+): Promise<ActionResult<GesExposedWorkersDto>> {
+  return officeAction(
+    "pgr.ges.exposed_workers.set",
+    async ({ tenantId, userId }) => {
+      const data = gesExposedWorkersInputSchema.parse(input);
+      const dto = await gesRepo.setGesExposedWorkers(tenantId, id, data, userId);
+      revalidatePath(BASE_PATH);
+      revalidatePath(`${BASE_PATH}/${id}/edit`);
+      return dto;
+    },
+    { audit: true },
+  );
+}
+
+export async function clearGesExposedWorkersAction(
+  id: string,
+): Promise<ActionResult<GesExposedWorkersDto>> {
+  return officeAction(
+    "pgr.ges.exposed_workers.clear",
+    async ({ tenantId }) => {
+      const dto = await gesRepo.clearGesExposedWorkers(tenantId, id);
+      revalidatePath(BASE_PATH);
+      revalidatePath(`${BASE_PATH}/${id}/edit`);
+      return dto;
+    },
+    { audit: true },
+  );
 }
 
 export async function createGesAction(input: GesInput): Promise<ActionResult<Ges>> {

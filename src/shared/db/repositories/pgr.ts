@@ -17,6 +17,7 @@ import { companies } from "../schema/companies";
 import { workUnits } from "../schema/work-units";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
+import { syncExposedSnapshotsTx } from "./pgr-ges-exposed-snapshots";
 import { isPgrIssuedTx } from "./pgr-issued";
 
 export type ListPgrParams = PageParams & {
@@ -213,6 +214,7 @@ export async function publishPgr(orgId: string, id: string): Promise<Pgr | null>
         .set({ publishedAt: new Date(), updatedAt: new Date() })
         .where(and(eq(pgr.orgId, orgId), eq(pgr.id, id), isNull(pgr.publishedAt)))
         .returning();
+      if (row) await syncExposedSnapshotsTx(tx, orgId, id);
       return row ?? null;
     }),
   );

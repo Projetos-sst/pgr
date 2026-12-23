@@ -12,6 +12,7 @@ import {
   type SignatureRequest,
 } from "../schema/signatures";
 import { auditedTenantWrite } from "./audited-write";
+import { syncExposedSnapshotsForTargetTx } from "./pgr-ges-exposed-snapshots";
 
 const AUDIT_OP = "signatures.write_rejected";
 
@@ -40,6 +41,7 @@ export async function createRequest(
           expiresAt: input.expiresAt,
         })
         .returning({ id: signatureRequests.id });
+      await syncExposedSnapshotsForTargetTx(tx, orgId, input);
       return row;
     }),
   );
@@ -213,7 +215,11 @@ export async function consumeAndCapture(
             isNull(signatureRequests.usedAt),
           ),
         )
-        .returning({ id: signatureRequests.id });
+        .returning({
+          id: signatureRequests.id,
+          targetType: signatureRequests.targetType,
+          targetId: signatureRequests.targetId,
+        });
       if (consumed.length === 0) return false;
       await tx.insert(signatureCaptures).values({
         orgId,
@@ -222,6 +228,7 @@ export async function consumeAndCapture(
         signerName: input.signerName,
         method: input.method,
       });
+      await syncExposedSnapshotsForTargetTx(tx, orgId, consumed[0]);
       return true;
     }),
   );

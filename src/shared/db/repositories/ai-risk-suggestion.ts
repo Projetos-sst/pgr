@@ -35,6 +35,7 @@ export async function fetchGesRiskContext(
         ventilation: ges.ventilation,
         otherCharacteristics: ges.otherCharacteristics,
         companyId: ges.companyId,
+        informed: ges.exposedWorkersInformed,
       })
       .from(ges)
       .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
@@ -51,8 +52,12 @@ export async function fetchGesRiskContext(
       )
       .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, gesId)));
 
-    const { companyId: _companyId, ...fields } = row;
-    return { ...fields, roles };
+    const { companyId: _companyId, informed, ...fields } = row;
+    return {
+      ...fields,
+      roles,
+      ...(informed === null ? {} : { exposedWorkersInformed: informed }),
+    };
   });
 }
 
