@@ -3216,7 +3216,13 @@
             "url": {
               "raw": "{{baseUrl}}/api/v1/risk-assessments/99999999-9999-9999-9999-999999999999/confirm",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "risk-assessments", "99999999-9999-9999-9999-999999999999", "confirm"]
+              "path": [
+                "api",
+                "v1",
+                "risk-assessments",
+                "99999999-9999-9999-9999-999999999999",
+                "confirm"
+              ]
             }
           }
         },
@@ -3516,7 +3522,13 @@
             "url": {
               "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/{{ergonomicEvaluationId}}/confirm",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "ergonomic-evaluations", "{{ergonomicEvaluationId}}", "confirm"]
+              "path": [
+                "api",
+                "v1",
+                "ergonomic-evaluations",
+                "{{ergonomicEvaluationId}}",
+                "confirm"
+              ]
             },
             "description": "Grava validatedAt/validatedBy do usuário da sessão. Repetir é idempotente. Inexistente ou de outro escritório → 404."
           }
@@ -3542,7 +3554,13 @@
             "url": {
               "raw": "{{baseUrl}}/api/v1/ergonomic-evaluations/99999999-9999-9999-9999-999999999999/confirm",
               "host": ["{{baseUrl}}"],
-              "path": ["api", "v1", "ergonomic-evaluations", "99999999-9999-9999-9999-999999999999", "confirm"]
+              "path": [
+                "api",
+                "v1",
+                "ergonomic-evaluations",
+                "99999999-9999-9999-9999-999999999999",
+                "confirm"
+              ]
             }
           }
         },
