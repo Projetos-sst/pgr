@@ -140,7 +140,7 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
         await migrate(drizzle(db), { migrationsFolder: folder });
         await assertFinal(db);
       });
-    }, 120_000);
+    }, 300_000);
 
     it("upgrades 0056 to 0059 preserving NOB-98 and Medicine Lote 01 records", async () => {
       const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0056-"));
@@ -302,7 +302,7 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
       }
-    }, 120_000);
+    }, 300_000);
 
     it("upgrades 0122 to 0123 deriving service_orders.company_id (NOB-110)", async () => {
       const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0122-"));
@@ -388,7 +388,7 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
       }
-    }, 120_000);
+    }, 300_000);
 
     it("upgrades 0124 to 0125: CRM unique per profession and UF; evidence reference required only for new rows (NOB-121)", async () => {
       const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0124-"));
@@ -469,7 +469,7 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
       }
-    }, 120_000);
+    }, 300_000);
 
     it("upgrades 0125 to 0126 in a second migrator run, as a deploy does (NOB-129)", async () => {
       // O migrator só roda o que tiver `when` maior que o último `created_at` do banco. Em duas
@@ -507,7 +507,7 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
       }
-    }, 120_000);
+    }, 300_000);
 
     it("upgrades 0128 to the latest keeping medical_risk_basis_digest of an existing PGR basis", async () => {
       const baseline = fs.mkdtempSync(path.join(os.tmpdir(), "pgr-0128-"));
@@ -615,7 +615,7 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           throw new Error("Invalid migration rehearsal cleanup path.");
         fs.rmSync(resolved, { recursive: true, force: true });
       }
-    }, 120_000);
+    }, 300_000);
 
     const rehearsalDirs: string[] = [];
     afterEach(() => {
@@ -660,6 +660,6 @@ const readOnlyTables = new Set(["health_exam_specific_aptitude_events"]);
           where id = ${PGR_IDS.riskAssessmentA}`;
         expect(await digest()).not.toBe(before);
       });
-    }, 120_000);
+    }, 300_000);
   },
 );

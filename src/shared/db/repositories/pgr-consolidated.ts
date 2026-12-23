@@ -40,6 +40,7 @@ import { workUnits } from "../schema/work-units";
 import { ges } from "../schema/ges";
 import { risks, controlMeasures } from "../schema/risks";
 import { CONTROL_MEASURE_ORDER } from "./control-measure-order";
+import { listPsychosocialRecordsByPgrTx } from "./pgr-psychosocial-evaluation";
 import { epiRisk, epiCatalog } from "../schema/epis";
 import { documents } from "../schema/documents";
 
@@ -452,11 +453,16 @@ export async function getPgrConsolidated(
       risksByGes.set(r.gesId, list);
     }
 
-    const consolidatedGes: ConsolidatedGes[] = gesRows.map((g) => ({
-      id: g.id,
-      name: g.name,
-      risks: sortConsolidatedRisks(risksByGes.get(g.id) ?? []),
-    }));
+    const psychosocialRecords = await listPsychosocialRecordsByPgrTx(tx, orgId, pgrId);
+    const consolidatedGes: ConsolidatedGes[] = gesRows.map((g) => {
+      const base = {
+        id: g.id,
+        name: g.name,
+        risks: sortConsolidatedRisks(risksByGes.get(g.id) ?? []),
+      };
+      const record = psychosocialRecords.get(g.id);
+      return record ? { ...base, psychosocialEvaluation: record } : base;
+    });
 
     return { pgr: pgrHead, ges: consolidatedGes };
   };

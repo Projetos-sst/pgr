@@ -10,6 +10,11 @@ import {
   removeGesFromPgrAction,
 } from "@/shared/server/actions/pgr/pgr-ges";
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
+import type { ConsolidatedGes } from "@/shared/domains/pgr/pgr-consolidated";
+import {
+  psychosocialEvaluationStatus,
+  psychosocialEvaluationStatusLabel,
+} from "@/shared/domains/pgr/psychosocial-evaluation";
 import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 
 import { EmptyState, Table } from "../../../_ui/list";
@@ -23,16 +28,51 @@ import { withReturnTo } from "../../../_ui/return-to";
 import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
 import { GesCopiedNotice } from "../../../ges/_components/ges-copied-notice";
 
+const PSYCHOSOCIAL_LINK_LABELS = {
+  missing: "Avaliar fatores psicossociais",
+  not_identified: "Ver avaliação",
+  identified: "Ver riscos psicossociais",
+} as const;
+
+export function PsychosocialStatusLink({
+  group,
+  href,
+  readOnly,
+}: {
+  group: ConsolidatedGes | undefined;
+  href: string;
+  readOnly: boolean;
+}) {
+  if (!group) return null;
+  const record = group.psychosocialEvaluation ?? null;
+  const status = psychosocialEvaluationStatus(group, record);
+  const linkLabel = readOnly ? "Ver avaliação" : PSYCHOSOCIAL_LINK_LABELS[status];
+  return (
+    <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-normal">
+      <StatusBadge
+        tone={status === "missing" ? "amber" : "green"}
+        label={psychosocialEvaluationStatusLabel(status, record)}
+        wrap
+      />
+      <Link href={href} className="text-primary underline">
+        {linkLabel}
+      </Link>
+    </p>
+  );
+}
+
 export function PgrGesTab({
   pgrId,
   companyId,
   links,
+  consolidatedGes,
   companyGesCount,
   readOnly = false,
 }: {
   pgrId: string;
   companyId: string;
   links: PgrGesLinkItem[];
+  consolidatedGes?: ConsolidatedGes[];
   companyGesCount?: number;
   readOnly?: boolean;
 }) {
@@ -210,6 +250,14 @@ export function PgrGesTab({
                     <StatusBadge tone="neutral" label="Versão anterior" />
                   ) : null}
                 </div>
+                <PsychosocialStatusLink
+                  readOnly={readOnly}
+                  group={consolidatedGes?.find((g) => g.id === link.gesId)}
+                  href={withReturnTo(
+                    `/pgr/${encodeURIComponent(pgrId)}/ges/${encodeURIComponent(link.gesId)}/psychosocial`,
+                    gesTabHref,
+                  )}
+                />
               </td>
               {!readOnly ? (
                 <td className="px-6 py-3.5">

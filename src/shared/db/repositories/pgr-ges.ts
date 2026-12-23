@@ -10,6 +10,7 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { pgrGes, type PgrGes } from "../schema/pgr";
 import { ges } from "../schema/ges";
+import { pgrGesPsychosocialEvaluations } from "../schema/pgr-psychosocial-evaluation";
 import { auditedTenantWrite } from "./audited-write";
 import { gesHasSuccessor } from "./ges-lineage";
 import { isPgrIssuedTx } from "./pgr-issued";
@@ -92,6 +93,15 @@ export async function removeGesFromPgr(
           and(eq(pgrGes.orgId, orgId), eq(pgrGes.pgrId, pgrId), eq(pgrGes.gesId, gesId)),
         )
         .returning({ id: pgrGes.id });
+      await tx
+        .delete(pgrGesPsychosocialEvaluations)
+        .where(
+          and(
+            eq(pgrGesPsychosocialEvaluations.orgId, orgId),
+            eq(pgrGesPsychosocialEvaluations.pgrId, pgrId),
+            eq(pgrGesPsychosocialEvaluations.gesId, gesId),
+          ),
+        );
       return rows.length > 0;
     }),
   );

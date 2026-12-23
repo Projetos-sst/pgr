@@ -1,5 +1,7 @@
 import type { NewRiskAssessment, RiskAssessment } from "@/shared/db/schema/risks";
 
+export const PENDING_VALIDATION_LABEL = "Pendente de validação";
+
 export function buildCopiedAssessment(
   source: RiskAssessment,
   target: { orgId: string; riskId: string },

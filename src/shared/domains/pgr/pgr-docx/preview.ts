@@ -132,6 +132,7 @@ export function buildPgrDocxPreviewContent(): PgrDocxContent {
           other: tag("construction.other"),
         },
         jobRoles: [{ name: tag("name"), description: "" }],
+        psychosocial: tag("psychosocial"),
         risks: [
           {
             ...risk,

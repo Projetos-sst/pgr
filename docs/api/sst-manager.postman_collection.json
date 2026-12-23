@@ -795,6 +795,167 @@
             },
             "description": "Inscrição por CAEPF (NR-7 7.5.19.1 a): só o formato é conferido (DV a conferir). employerCpf é o CPF do empregador, usado no S-2220 (tpInsc 2). Repetir o mesmo CAEPF no escritório → 409 DUPLICATE (fields.caepf). employerCpf com registrationType cnpj → 422."
           }
+        },
+        {
+          "name": "Dispensa do PGR (NR-01 1.8.4)",
+          "item": [
+            {
+              "name": "GET /companies/:id/pgr-exemption (situação e condições)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption"]
+                },
+                "description": "Situação de hoje (none, in_force, conditions_changed, revoked), as condições vivas (porte, grau de risco, declaração digital e exposição física, química e biológica nos GES) e o histórico."
+              }
+            },
+            {
+              "name": "GET /companies/:id/pgr-exemption (id não UUID → 422)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/nao-e-uuid/pgr-exemption",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "nao-e-uuid", "pgr-exemption"]
+                },
+                "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
+              }
+            },
+            {
+              "name": "POST /companies/:id/pgr-exemption (declara ME → 201, owner)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption"]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"companySize\": \"me\",\n  \"sizeEvidence\": \"Contrato social fictício e certidão de enquadramento\",\n  \"digitalDeclarationOn\": \"2026-07-14\",\n  \"digitalDeclarationReference\": \"Recibo fictício de declaração digital\"\n}"
+                },
+                "description": "201 com o evento declared. Só owner (colaborador e cliente → 403). Condição não atendida (ex.: risco químico em algum GES, ou grau de risco fora de 1 e 2) → 422 com a lista das condições. Grau de risco vem do cadastro da empresa; porte e declaração digital são declarados."
+              }
+            },
+            {
+              "name": "POST /companies/:id/pgr-exemption (MEI ou porte inválido → 422)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption"]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"companySize\": \"mei\",\n  \"sizeEvidence\": \"Contrato social fictício e certidão de enquadramento\",\n  \"digitalDeclarationOn\": \"2026-07-14\"\n}"
+                },
+                "description": "422 VALIDATION no campo companySize: só me ou epp. O MEI tem regra própria (NR-01 1.8.1), fora deste registro."
+              }
+            },
+            {
+              "name": "POST /companies/:id/pgr-exemption/revocations (revoga → 201, owner)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption/revocations",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption", "revocations"]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"A empresa passou a ter exposição a agente químico.\"\n}"
+                },
+                "description": "201 com o evento revoked. Só owner. Só encerra declaração vigente; nada é apagado."
+              }
+            },
+            {
+              "name": "POST /companies/:id/pgr-exemption/revocations (motivo curto → 422)",
+              "request": {
+                "method": "POST",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption/revocations",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption", "revocations"]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"reason\": \"curto\"\n}"
+                },
+                "description": "422 VALIDATION no campo reason: o motivo tem de ter pelo menos 10 caracteres."
+              }
+            },
+            {
+              "name": "GET /companies/:id/pgr-exemption/history (histórico)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption/history",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption", "history"]
+                },
+                "description": "200 com os eventos declared e revoked, mais recente primeiro. Só inclusão."
+              }
+            },
+            {
+              "name": "GET /companies/:id/pgr-exemption/history (id não UUID → 422)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" },
+                  { "key": "x-dev-user", "value": "{{devUser}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/companies/nao-e-uuid/pgr-exemption/history",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "companies", "nao-e-uuid", "pgr-exemption", "history"]
+                },
+                "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
+              }
+            }
+          ]
         }
       ]
     },
@@ -2282,6 +2443,117 @@
                   "host": ["{{baseUrl}}"],
                   "path": ["api", "v1", "pgr", "{{pgrId}}", "risks", "{{riskId}}"]
                 }
+              }
+            }
+          ]
+        },
+        {
+          "name": "PGR · Avaliação psicossocial por GES",
+          "item": [
+            {
+              "name": "GET /pgr/:id/ges/:gesId/psychosocial-evaluation (registro ou null)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                },
+                "description": "200 com { status: identified | not_identified | missing, record }. Quem registra é sempre a sessão; a IA nunca grava este registro. 404 para GES de outro PGR."
+              }
+            },
+            {
+              "name": "GET /pgr/:id/ges/:gesId/psychosocial-evaluation (id não UUID → 422)",
+              "request": {
+                "method": "GET",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/nao-e-uuid/psychosocial-evaluation",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "nao-e-uuid", "psychosocial-evaluation"]
+                },
+                "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
+              }
+            },
+            {
+              "name": "PUT /pgr/:id/ges/:gesId/psychosocial-evaluation (campanha da unidade → 200)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"justification\": \"Campanha com os trabalhadores do setor; nenhum fator psicossocial foi identificado no inventário.\",\n  \"listeningMethod\": \"campaign\",\n  \"campaignId\": \"{{psychoCampaignId}}\",\n  \"confirmedBy\": \"Ana Fictícia, técnica de segurança\",\n  \"confirmedOn\": \"2026-07-14\"\n}"
+                },
+                "description": "Cria ou substitui o registro \"não identificado\"; responde 200 nos dois casos. Campanha de outra unidade de trabalho do GES → 422 no campo campaignId. PGR aprovado, assinado ou publicado → 409 ALREADY_SIGNED. recordedBy vem da sessão, nunca do corpo."
+              }
+            },
+            {
+              "name": "PUT /pgr/:id/ges/:gesId/psychosocial-evaluation (campanha sem campaignId → 422)",
+              "request": {
+                "method": "PUT",
+                "header": [
+                  { "key": "Content-Type", "value": "application/json" },
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                },
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"justification\": \"Campanha com os trabalhadores do setor; nenhum fator psicossocial foi identificado no inventário.\",\n  \"listeningMethod\": \"campaign\",\n  \"confirmedBy\": \"Ana Fictícia, técnica de segurança\",\n  \"confirmedOn\": \"2026-07-14\"\n}"
+                },
+                "description": "422 VALIDATION no campo campaignId: a forma campaign exige a campanha."
+              }
+            },
+            {
+              "name": "DELETE /pgr/:id/ges/:gesId/psychosocial-evaluation (remove → 204)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                },
+                "description": "204 sem corpo. Remove o registro; a pendência psicossocial volta se o GES não tiver risco psicossocial. PGR travado → 409 ALREADY_SIGNED."
+              }
+            },
+            {
+              "name": "DELETE /pgr/:id/ges/:gesId/psychosocial-evaluation (id não UUID → 422)",
+              "request": {
+                "method": "DELETE",
+                "header": [
+                  { "key": "x-dev-tenant", "value": "{{devTenant}}" },
+                  { "key": "x-dev-role", "value": "{{devRole}}" }
+                ],
+                "url": {
+                  "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/nao-e-uuid/psychosocial-evaluation",
+                  "host": ["{{baseUrl}}"],
+                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "nao-e-uuid", "psychosocial-evaluation"]
+                },
+                "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
               }
             }
           ]

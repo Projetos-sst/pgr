@@ -1,6 +1,10 @@
 import { measureReviewText } from "./control-measure-deadline";
 import { pgrRegistrationTypeLabel } from "./pgr";
 import {
+  psychosocialDocumentLine,
+  psychosocialEvaluationStatus,
+} from "./psychosocial-evaluation";
+import {
   controlLevelLabel,
   measureStateLabel,
   measurementUnitLabel,
@@ -71,6 +75,7 @@ export type PgrPdfOptions = {
   /** Data de geração (YYYY-MM-DD). */
   generatedAt: string;
   neutralPlanStates?: boolean;
+  locked?: boolean;
 };
 
 /**
@@ -585,6 +590,15 @@ function controlHierarchyBlock(risks: ConsolidatedRisk[]): string {
   return `<div class="hierarchy">${groups}</div>`;
 }
 
+function psychosocialBlock(ges: ConsolidatedGes): string {
+  const record = ges.psychosocialEvaluation ?? null;
+  const line = psychosocialDocumentLine(
+    psychosocialEvaluationStatus(ges, record),
+    record,
+  );
+  return line ? `<p class="psychosocial">${escapeHtml(line)}</p>` : "";
+}
+
 /** Um bloco por GES dentro de uma seção do documento. */
 function perGesBlock(
   data: PgrConsolidated,
@@ -614,8 +628,11 @@ function sectionBlock(
   }
   const body =
     key === "risks"
-      ? perGesBlock(data, (risks) =>
-          riskInventoryBlock(risks, options.neutralPlanStates === true),
+      ? perGesBlock(
+          data,
+          (risks, ges) =>
+            (options.locked === true ? "" : psychosocialBlock(ges)) +
+            riskInventoryBlock(risks, options.neutralPlanStates === true),
         )
       : key === "nr09"
         ? perGesBlock(data, (risks) => nr09Block(risks))

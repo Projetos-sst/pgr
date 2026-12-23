@@ -16,6 +16,10 @@ import {
   type RiskAgentType,
 } from "../pgr-consolidated";
 import {
+  psychosocialDocumentLine,
+  psychosocialEvaluationStatus,
+} from "../psychosocial-evaluation";
+import {
   measurementUnitEsocialLabel,
   pgrRegistrationTypeLabel,
   uncertaintyDegreeLabel,
@@ -356,6 +360,7 @@ function mapGes(
   bands: ClassificationBand[] | undefined,
 ): PgrDocxGes {
   const numbered = ges.risks.map((risk, i) => ({ risk, number: i + 1 }));
+  const record = ges.psychosocialEvaluation ?? null;
   return {
     title: gesTitle(ges.name, index),
     processDescription: orNotInformed(extras?.processDescription),
@@ -372,6 +377,8 @@ function mapGes(
       name: role.title,
       description: text(role.description),
     })),
+    psychosocial:
+      psychosocialDocumentLine(psychosocialEvaluationStatus(ges, record), record) ?? "",
     risks: numbered.map(({ risk, number }) => mapRisk(risk, number, methodology, bands)),
     measures: numbered.map(({ risk, number }) => mapMeasures(risk, number)),
     epis: numbered.flatMap(({ risk, number }) => mapEpis(risk, number)),

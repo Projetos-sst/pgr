@@ -4,11 +4,13 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { createInArea } from "@/shared/domains/platform/capabilities";
 import { loadEffectiveCapabilities } from "@/shared/server/platform/capabilities";
+import { getPgrExemptionScreenAction } from "@/shared/server/actions/pgr/pgr-exemption";
 import { loadCompanyTrail } from "@/shared/server/platform/onboarding-progress";
 
 import { PageHeader } from "../../../_ui/list";
 import { ListErrorState } from "../../../_ui/list-error-state";
 import { CompanyIcon } from "../../_components/company-icon";
+import { PgrExemptionSection } from "../pgr-exemption/exemption-section";
 import { CompanyHub } from "./_components/company-hub";
 
 export const dynamic = "force-dynamic";
@@ -33,9 +35,10 @@ export default async function CompanyHubPage({
   // A seção da Medicina já depende do serviço e da área Saúde desta empresa (trilha); os links de
   // cadastro dependem, além disso, da escrita confirmada na área (§10, F8 · M2).
   const writeHealth = createInArea("health");
-  const [trail, caps] = await Promise.all([
+  const [trail, caps, pgrExemption] = await Promise.all([
     loadCompanyTrail(id),
     loadEffectiveCapabilities(session, [writeHealth]),
+    getPgrExemptionScreenAction(id),
   ]);
   if (
     !trail.ok &&
@@ -78,6 +81,13 @@ export default async function CompanyHubPage({
         />
       </div>
       <CompanyHub trail={trail.data} canWriteHealth={caps.can(writeHealth)} />
+      {pgrExemption.ok || pgrExemption.error.code !== "FORBIDDEN" ? (
+        <PgrExemptionSection
+          companyId={id}
+          result={pgrExemption}
+          canManage={session.role === "owner"}
+        />
+      ) : null}
     </div>
   );
 }

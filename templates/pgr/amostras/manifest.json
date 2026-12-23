@@ -1,14 +1,14 @@
 {
   "synthetic": true,
-  "templateSha256": "cda992281060a853c7b2f2527beb78b39fee539fb38096191ad82d5791151281",
+  "templateSha256": "17b939b72333166de5a555228d993fbab77479ac31521c91ad270290bfc19d77",
   "textsSha256": "b3e859f269c0747666018faad8cfb2f1ad47d390b7bfc004a7e33715a4b1a1fc",
   "cases": [
     {
       "id": "empresa-pequena",
       "title": "Empresa pequena com um GES",
       "checks": "Documento mínimo completo: capa, identificação, um GES e um risco.",
-      "docxSha256": "5de44e16a593cc1c75519a831d414dfc8b9015e72c340e37033c0492171df937",
-      "pdfSha256": "97bde3412ba942ca960bbae4602f462f5eb5d2be62114a90e1d668fa13b4dfc5",
+      "docxSha256": "c5c687bba9ba63d1c1b5e845bb2b8fea944950bf6970975ede29300df0cfc723",
+      "pdfSha256": "5a1a75fcc8dbc8fe056ec77468fc16dd68d1f0f2e85e6ae48a5e9203497d574e",
       "tables": 20,
       "tablesWithRepeatedHeader": 6
     },
@@ -16,8 +16,8 @@
       "id": "inventario-extenso",
       "title": "Inventário extenso com quebra de página",
       "checks": "Tabelas que atravessam páginas: quadro de funções, medidas, EPIs, plano de ação e Anexo I.",
-      "docxSha256": "911e7afc661559c00cde81ef1e8166b34c6ca210e011063e8546f8344a17ce71",
-      "pdfSha256": "94ae06ab6be8541d036a26a0eff06d5521742261120909695d8df004638acc54",
+      "docxSha256": "8e22e0eab40a75c8e16a6dabff56ebf65897d1af843e3d5c8c44a3d7a98185af",
+      "pdfSha256": "3bb2e635fd5283a2072cb791ea0231a7e00b903b9dab751c83674e77ae88f73b",
       "tables": 97,
       "tablesWithRepeatedHeader": 16
     },
@@ -25,8 +25,8 @@
       "id": "campos-vazios",
       "title": "Campos opcionais vazios",
       "checks": "Opcionais somem ou mostram 'Não informado'; listas vazias mostram a mensagem própria.",
-      "docxSha256": "988b3b5d34bdfbdf02701105835a4e47609f711938f0e0d05ce79b65072c8769",
-      "pdfSha256": "8bf8a99aa01b35f7906b9be40414fbb76c0c389b3d1d939c7672548359049016",
+      "docxSha256": "32739cd700ec66bc1b63e7e568a7b587f13de98b519b3b4b0ac9af0497e6429e",
+      "pdfSha256": "7fb04bdc99ab0d7fbc690346e9b1f07ab7ab98f577bcd184561ef8858f8c6512",
       "tables": 25,
       "tablesWithRepeatedHeader": 7
     },
@@ -34,8 +34,8 @@
       "id": "com-anexos",
       "title": "Documento com anexos",
       "checks": "Anexo I, matriz de treinamento, cronograma de campanhas e apêndice de máquinas.",
-      "docxSha256": "9c4f6d711a79d66a12b214d4973854ca0b8bc34f76dbac6935ae5b6fa9faea1b",
-      "pdfSha256": "2c7ed9d8e052d45d4a8cf7bc8ce4233a9e3b93849e503c400bc592463c5e239e",
+      "docxSha256": "6dc76288016d1fd38c16172cc3414e4177604bc27ba4dd25bc9223882764abf4",
+      "pdfSha256": "d83a33a9702d02bcb8943fd6d41e010eed314ed58c2d1d6222fb468ec844d76a",
       "tables": 29,
       "tablesWithRepeatedHeader": 8
     }
