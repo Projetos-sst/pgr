@@ -6,6 +6,7 @@ import { useState, useTransition } from "react";
 
 import { confirmErgonomicEvaluationAction } from "@/shared/server/actions/pgr/ergonomic-evaluations";
 import { confirmRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
+import { PENDING_VALIDATION_LABEL } from "@/shared/domains/pgr/assessment-validation";
 
 import { Button } from "./button";
 import { rowActionClass } from "./row-actions";
@@ -112,7 +113,7 @@ export function PendingValidationControl({
 
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <StatusBadge tone="amber">Pendente de validação</StatusBadge>
+      <StatusBadge tone="amber">{PENDING_VALIDATION_LABEL}</StatusBadge>
       <Button
         label="Confirmar avaliação"
         pendingLabel="Confirmando…"
