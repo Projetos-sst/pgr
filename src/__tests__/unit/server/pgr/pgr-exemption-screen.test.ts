@@ -1,6 +1,3 @@
-/**
- * @jest-environment node
- */
 import type { PgrExemptionEvent } from "@/shared/domains/pgr/pgr-exemption";
 
 const listPgrExemptionEvents = jest.fn();
