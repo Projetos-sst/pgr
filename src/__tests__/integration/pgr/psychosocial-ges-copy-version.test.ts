@@ -55,14 +55,12 @@ async function missingEvaluationContexts(pgrId: string) {
     beforeEach(async () => {
       await seedPgrBase(admin);
       await seedPsychosocialEvaluationA(admin);
-      jest
-        .mocked(requireOfficeStaff)
-        .mockResolvedValue({
-          userId: "u",
-          tenantId: "org_a",
-          plan: "pro",
-          role: "owner",
-        });
+      jest.mocked(requireOfficeStaff).mockResolvedValue({
+        userId: "u",
+        tenantId: "org_a",
+        plan: "pro",
+        role: "owner",
+      });
     });
 
     it("a cópia entra no PGR sem avaliação e cobra a pendência, e a origem continua avaliada", async () => {

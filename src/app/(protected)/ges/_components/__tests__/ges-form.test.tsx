@@ -215,7 +215,7 @@ describe("GesForm — criação a partir de um PGR", () => {
     await submitNew(PGR_ID);
     await screen.findByText(/O GES foi criado/);
 
-    await userEvent.click(screen.getByRole("button", { name: "Vincular ao PGR" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Vincular ao PGR" }));
 
     await waitFor(() =>
       expect(mockRouter.push).toHaveBeenCalledWith(
