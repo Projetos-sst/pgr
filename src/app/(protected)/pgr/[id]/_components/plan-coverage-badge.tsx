@@ -1,3 +1,4 @@
+import { PENDING_VALIDATION_LABEL } from "@/shared/domains/pgr/assessment-validation";
 import {
   riskPlanStateLabel,
   type MeasureState,
@@ -33,7 +34,7 @@ export function PlanCoverageBadge({
       <span
         className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold whitespace-nowrap ${STATUS_TONE_CLASSES.amber}`}
       >
-        Pendente de validação
+        {PENDING_VALIDATION_LABEL}
       </span>
     );
   }

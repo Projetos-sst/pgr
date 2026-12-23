@@ -180,6 +180,7 @@ describe("PGR → nova medida", () => {
     expect(coverageFixLink(risk, PGR_ID)).toEqual({
       href: `/risks/${RISK_ID}/control-measures/new?returnTo=${encodeURIComponent(`/pgr/${PGR_ID}?tab=consolidated&risk=${RISK_ID}`)}`,
       label: "Cadastrar medida",
+      required: true,
     });
   });
 });
