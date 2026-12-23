@@ -6,6 +6,10 @@ import { officeAction } from "@/shared/server/office-action";
 import type { ActionResult } from "@/shared/server/result";
 import type { AcceptSuggestedMeasuresInput } from "@/shared/domains/pgr/ai-control-measure-suggestion";
 import {
+  runControlMeasureFill,
+  type ControlMeasureFillResult,
+} from "@/shared/server/pgr/ai-control-measure-fill-core";
+import {
   runAcceptSuggestedMeasures,
   runSuggestControlMeasures,
   type AcceptSuggestedMeasuresResult,
@@ -22,6 +26,17 @@ export async function suggestControlMeasures(
   return officeAction(
     "pgr.ai_control_measure.suggest",
     (ctx) => runSuggestControlMeasures(ctx, riskId),
+    { audit: true },
+  );
+}
+
+export async function fillControlMeasureAction(
+  riskId: string,
+  input: unknown,
+): Promise<ActionResult<ControlMeasureFillResult>> {
+  return officeAction(
+    "pgr.ai_control_measure.fill",
+    (ctx) => runControlMeasureFill(ctx, riskId, input),
     { audit: true },
   );
 }

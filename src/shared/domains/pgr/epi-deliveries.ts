@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { LifecycleStateDto } from "@/shared/domains/documents/lifecycle";
+
 import { requiredUuid } from "./form-fields";
 import { epiQuantitySchema, type EpiSignatureStatus } from "./validation";
 
@@ -75,7 +77,10 @@ export type DeliveryRow = {
   employeeName: string;
   deliveryDate: string;
   signatureStatus: EpiSignatureStatus;
+  /** Rótulo legado (compatibilidade da REST); a tela usa `lifecycleState`/`signatureStatus`. */
   signatureLabel: string;
+  /** §16: estado estruturado do vocabulário de `lifecycle.ts` (`epiDeliveryLifecycle`). */
+  lifecycleState: LifecycleStateDto;
   itemCount: number;
 };
 
@@ -101,7 +106,10 @@ export type DeliveryDetail = {
   employeeName: string;
   deliveryDate: string;
   signatureStatus: EpiSignatureStatus;
+  /** Rótulo legado (compatibilidade da REST). */
   signatureLabel: string;
+  /** §16: estado estruturado (`epiDeliveryLifecycle`). */
+  lifecycleState: LifecycleStateDto;
   signedAt: Date | null;
   items: DeliveryDetailItem[];
 };

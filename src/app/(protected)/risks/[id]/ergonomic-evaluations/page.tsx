@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { listErgonomicEvaluationsAction } from "@/shared/server/actions/pgr/ergonomic-evaluations";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
@@ -10,7 +12,8 @@ import {
   summarizeErgonomicDimensions,
 } from "@/shared/domains/pgr/ergonomics";
 
-import { EmptyState, PageHeader } from "../../../_ui/list";
+import { hrefWithParams, ListErrorState } from "../../../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../../../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -26,10 +29,14 @@ import {
 } from "../../../_ui/data-list";
 import { DeleteErgonomicEvaluation } from "./_components/delete-ergonomic-evaluation";
 import { ErgonomicIcon } from "./_components/ergonomic-icon";
+import { PendingValidationControl } from "../../../_ui/pending-validation-control";
 
 export const dynamic = "force-dynamic";
 
-const TEMPLATE = "1fr 1.4fr 1.6fr 1.6fr 1fr 110px";
+const TEMPLATE = "1fr 1.4fr 1.6fr 1.6fr 1fr 130px";
+
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
 
 export default async function ErgonomicEvaluationsPage({
   params,
@@ -38,7 +45,8 @@ export default async function ErgonomicEvaluationsPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ page?: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const { id: riskId } = await params;
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
@@ -52,7 +60,8 @@ export default async function ErgonomicEvaluationsPage({
   const result = await listErgonomicEvaluationsAction(riskId, { page });
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
   // A vigente é a primeira linha da primeira página (mesma ordem do repositório).
-  const currentId = page === 1 && rows.length > 0 ? rows[0].id : null;
+  const current = page === 1 ? rows.find((row) => !row.pendingValidation) : undefined;
+  const currentId = current?.id ?? null;
 
   return (
     <div className="mx-auto flex w-full max-w-[1320px] flex-col gap-[22px] px-4 py-8 sm:px-8">
@@ -70,12 +79,35 @@ export default async function ErgonomicEvaluationsPage({
             avaliação nova <strong>não</strong> apaga as anteriores — a vigente é a de
             data mais recente.
           </p>
-          <ToolbarButton href={`${basePath}/new`}>Nova avaliação</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href={`${basePath}/new`}>Nova avaliação</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState message="Sem avaliação ergonômica registrada. Crie a primeira avaliação deste risco." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as avaliações ergonômicas"
+              description="A leitura falhou; isso não quer dizer que não haja avaliações registradas."
+              code={result.error.code}
+              retryHref={hrefWithParams(basePath, sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              message={
+                canCreate
+                  ? "Sem avaliação ergonômica registrada. Crie a primeira avaliação deste risco."
+                  : `Sem avaliação ergonômica registrada. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href={`${basePath}/new`}>Nova avaliação</EmptyStateLink>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
           <>
@@ -97,11 +129,13 @@ export default async function ErgonomicEvaluationsPage({
                     {row.assessedAt}
                   </Cell>
                   <Cell align="center">
-                    <span className="flex justify-center">
+                    {row.pendingValidation ? (
+                      <StatusBadge tone="amber">Pendente de validação</StatusBadge>
+                    ) : (
                       <StatusBadge tone={row.id === currentId ? "indigo" : "neutral"}>
                         {row.id === currentId ? "Vigente" : "Histórico"}
                       </StatusBadge>
-                    </span>
+                    )}
                   </Cell>
                   <Cell className="text-text-muted">{row.responsible ?? "—"}</Cell>
                   <Cell className="text-text-muted">{row.method ?? "—"}</Cell>
@@ -110,6 +144,13 @@ export default async function ErgonomicEvaluationsPage({
                   </Cell>
                   <Cell align="center">
                     <RowActions align="center">
+                      <PendingValidationControl
+                        kind="ergonomic"
+                        riskId={riskId}
+                        id={row.id}
+                        pending={row.pendingValidation}
+                        placement="row"
+                      />
                       <EditIconLink href={`${basePath}/${row.id}/edit`} />
                       <DeleteErgonomicEvaluation riskId={riskId} id={row.id} />
                     </RowActions>
@@ -128,19 +169,19 @@ export default async function ErgonomicEvaluationsPage({
         )}
       </ListCard>
 
-      {currentId ? (
+      {current ? (
         <section className="glass-card rounded-[20px] p-5 sm:p-6">
           <h2 className="text-primary mb-4 font-mono text-[11px] tracking-[0.14em] uppercase">
             Dimensões da avaliação vigente
           </h2>
           <ul className="grid gap-2.5 sm:grid-cols-2">
             {[
-              ["Postura", rows[0].posture],
-              ["Movimentos", rows[0].movements],
-              ["Carga física", rows[0].physicalLoad],
-              ["Carga mental", rows[0].mentalLoad],
-              ["Organização do trabalho", rows[0].workOrganization],
-              ["Ambiente físico", rows[0].physicalEnvironment],
+              ["Postura", current.posture],
+              ["Movimentos", current.movements],
+              ["Carga física", current.physicalLoad],
+              ["Carga mental", current.mentalLoad],
+              ["Organização do trabalho", current.workOrganization],
+              ["Ambiente físico", current.physicalEnvironment],
             ].map(([label, value]) => (
               <li
                 key={label as string}

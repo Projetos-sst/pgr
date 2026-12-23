@@ -256,6 +256,12 @@ export const psychosocialRiskFactors = pgTable(
     index("idx_psychosocial_risk_factors_org_id").on(table.orgId),
     index("idx_psychosocial_risk_factors_ges").on(table.gesId),
     uniqueIndex("uq_psychosocial_risk_factors_org_number").on(table.orgId, table.number),
+    pgPolicy("psychosocial_risk_factors_live_ges", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: sql`exists (select 1 from public.ges g where g.id = ${table.gesId})`,
+    }),
     isolationPolicy("psychosocial_risk_factors_isolation"),
   ],
 ).enableRLS();

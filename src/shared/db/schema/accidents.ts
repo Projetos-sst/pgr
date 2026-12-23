@@ -8,9 +8,11 @@ import {
   date,
   timestamp,
   index,
+  unique,
   uniqueIndex,
   pgPolicy,
   pgEnum,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
 
@@ -58,9 +60,9 @@ export const accidents = pgTable(
       .references(() => orgs.id, { onDelete: "cascade" }),
     // Número sequencial por tenant (max+1 sob lock da linha de orgs; ver repositório).
     number: integer("number").notNull(),
-    companyId: uuid("company_id")
-      .notNull()
-      .references(() => companies.id, { onDelete: "cascade" }),
+    // FK `fk_accidents_company` (RESTRICT, NOB-110 F2a, 0108; antes CASCADE): acidente é dado de
+    // saúde e não sai com a empresa (D2.10).
+    companyId: uuid("company_id").notNull(),
     employeeId: uuid("employee_id").references(() => employees.id, {
       onDelete: "set null",
     }),
@@ -97,6 +99,11 @@ export const accidents = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    foreignKey({
+      name: "fk_accidents_company",
+      columns: [table.companyId],
+      foreignColumns: [companies.id],
+    }).onDelete("restrict"),
     pgPolicy("accidents_actor_scope", {
       as: "restrictive",
       for: "all",
@@ -108,6 +115,8 @@ export const accidents = pgTable(
     index("idx_accidents_company").on(table.orgId, table.companyId),
     index("idx_accidents_occurred").on(table.orgId, table.occurredAt),
     uniqueIndex("uq_accidents_org_id_number").on(table.orgId, table.number),
+    // NOB-110 (F6b, 0118): alvo da FK composta da indicação de CAT (acidente do mesmo escritório).
+    unique("uq_accidents_id_org").on(table.id, table.orgId),
     pgPolicy("accidents_isolation", {
       for: "all",
       to: appRuntimeRole,

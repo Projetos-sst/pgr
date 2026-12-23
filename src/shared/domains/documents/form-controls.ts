@@ -7,6 +7,12 @@ import {
 } from "@/shared/domains/pgr/form-fields";
 import type { FormControl } from "@/shared/db/schema/form-controls";
 
+import {
+  formControlLifecycle,
+  toLifecycleState,
+  type LifecycleStateDto,
+} from "./lifecycle";
+
 export const formControlPositionSchema = z.enum(["top", "bottom", "both"]);
 export type FormControlPosition = z.infer<typeof formControlPositionSchema>;
 
@@ -93,7 +99,10 @@ export type FormControlListItem = {
   type: string;
   typeLabel: string;
   status: string;
+  /** Rótulo legado (compatibilidade da REST). */
   statusLabel: string;
+  /** §16: estado estruturado (`formControlLifecycle`). */
+  lifecycleState: LifecycleStateDto;
 };
 
 export function toFormControlListItem(row: {
@@ -120,6 +129,7 @@ export function toFormControlListItem(row: {
     typeLabel: formControlTypeLabel(row.type),
     status: row.status,
     statusLabel: formControlStatusLabel(row.status),
+    lifecycleState: toLifecycleState(formControlLifecycle(row.status)),
   };
 }
 

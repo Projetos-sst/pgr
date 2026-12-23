@@ -18,6 +18,8 @@ import {
   acceptSuggestedControlMeasures,
   suggestControlMeasures,
 } from "@/shared/server/actions/pgr/ai-control-measures";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
+import { todayInSaoPaulo } from "@/shared/dates";
 import { FREE_AI_SUGGESTION_MONTHLY_QUOTA } from "@/shared/tenant/plan";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -77,7 +79,7 @@ const edited = {
     asOwner("org_a");
   });
 
-  it("suggest: devolve medidas com o porquê, sem o nível já cadastrado, e registra 1 uso", async () => {
+  it("suggest: devolve medidas com o porquê, mantém o nível já cadastrado com outro texto, e registra 1 uso", async () => {
     mockedModel.mockResolvedValue([
       { controlLevel: "elimination", actionWhat: "Eliminar", actionHow: "Trocar" },
       { ...edited, controlLevel: "collective_protection" },
@@ -85,13 +87,54 @@ const edited = {
     const res = await suggestControlMeasures(PGR_IDS.riskA);
     expect(res.ok).toBe(true);
     if (res.ok) {
-      expect(res.data.existingLevels).toEqual(["elimination"]);
       expect(res.data.suggestions.map((s) => s.controlLevel)).toEqual([
+        "elimination",
         "collective_protection",
       ]);
-      expect(res.data.suggestions[0]?.actionWhy).toBe("Reduzir o ruído na fonte");
+      expect(res.data.suggestions[1]?.actionWhy).toBe("Reduzir o ruído na fonte");
     }
     expect(await countUsage(admin)).toBe(1);
+  });
+
+  it("suggest: descarta a sugestão que repete medida já cadastrada no mesmo nível, ignorando caixa, acento e pontuação", async () => {
+    await admin`
+      insert into public.control_measures (org_id, risk_id, control_level, applicable, action_what)
+      values ('org_a', ${PGR_IDS.riskA}, 'collective_protection', true, 'Enclausurar a fonte')`;
+    mockedModel.mockResolvedValue([
+      {
+        controlLevel: "collective_protection",
+        actionWhat: "enclausurar a fonte.",
+        actionHow: "Cabine",
+      },
+      {
+        controlLevel: "administrative",
+        actionWhat: "Enclausurar a fonte",
+        actionHow: "Cabine",
+      },
+    ]);
+    const res = await suggestControlMeasures(PGR_IDS.riskA);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.data.suggestions.map((s) => s.controlLevel)).toEqual(["administrative"]);
+    }
+    expect(await countUsage(admin)).toBe(1);
+  });
+
+  it("suggest: quando todas as sugestões repetem medidas já cadastradas, devolve vazio e não gasta cota", async () => {
+    await admin`
+      insert into public.control_measures (org_id, risk_id, control_level, applicable, action_what)
+      values ('org_a', ${PGR_IDS.riskA}, 'ppe', true, 'Fornecer protetor auricular')`;
+    mockedModel.mockResolvedValue([
+      {
+        controlLevel: "ppe",
+        actionWhat: "Fornecer protetor auricular",
+        actionHow: "Entregar",
+      },
+    ]);
+    const res = await suggestControlMeasures(PGR_IDS.riskA);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.suggestions).toEqual([]);
+    expect(await countUsage(admin)).toBe(0);
   });
 
   it("suggest: risco de outra org → FK_NOT_FOUND, sem chamar a IA nem gastar cota", async () => {
@@ -139,13 +182,13 @@ const edited = {
     expect(row.c).toBe(1);
   });
 
-  it("accept: nível já cadastrado → VALIDATION sem gravar parte do lote", async () => {
+  it("accept: nível já cadastrado aceita mais uma medida no mesmo nível", async () => {
     const res = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
       suggestions: [edited, { ...edited, controlLevel: "elimination" }],
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.error.code).toBe("VALIDATION");
-    expect(await measuresOfRiskA(admin)).toHaveLength(1);
+    expect(res.ok).toBe(true);
+    if (res.ok) expect(res.data.created).toBe(2);
+    expect(await measuresOfRiskA(admin)).toHaveLength(3);
   });
 
   it("accept: risco moderado sem responsável e prazo → VALIDATION; com eles grava", async () => {
@@ -159,12 +202,36 @@ const edited = {
 
     const res = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
       suggestions: [
-        { ...edited, actionResponsible: "SESMT", actionDeadline: "2026-12-31" },
+        {
+          ...edited,
+          actionResponsible: "SESMT",
+          actionDeadline: suggestMeasureDeadline("moderate", todayInSaoPaulo()),
+        },
       ],
     });
     expect(res.ok).toBe(true);
     expect(await measuresOfRiskA(admin)).toContainEqual(
       expect.objectContaining({ action_responsible: "SESMT" }),
     );
+  });
+
+  it("accept: prazo diferente do sugerido exige justificativa; com ela grava a troca", async () => {
+    await admin`update public.risk_assessments set result = 'moderate'
+      where id = ${PGR_IDS.riskAssessmentA}`;
+    const base = { ...edited, actionResponsible: "SESMT", actionDeadline: "2030-01-01" };
+    const missing = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
+      suggestions: [base],
+    });
+    expect(missing.ok).toBe(false);
+    if (!missing.ok) expect(missing.error.code).toBe("VALIDATION");
+
+    const res = await acceptSuggestedControlMeasures(PGR_IDS.riskA, {
+      suggestions: [{ ...base, deadlineJustification: "Parada programada da fábrica" }],
+    });
+    expect(res.ok).toBe(true);
+    const [row] = await admin<{ deadline_justification: string | null }[]>`
+      select deadline_justification from public.control_measures
+      where risk_id = ${PGR_IDS.riskA} and control_level = 'collective_protection'`;
+    expect(row.deadline_justification).toBe("Parada programada da fábrica");
   });
 });

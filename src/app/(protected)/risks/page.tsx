@@ -1,13 +1,23 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import { listRisksAction } from "@/shared/server/actions/pgr/risks";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 import { riskAgentTypeLabel, exposureTimeLabel } from "@/shared/domains/pgr/risks";
 
-import { EmptyState, PageHeader, Pagination, PrimaryLink, Table } from "../_ui/list";
-import { EditRowAction, RowActions } from "../_ui/row-actions";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import {
+  EmptyState,
+  EmptyStateLink,
+  PageHeader,
+  Pagination,
+  PrimaryLink,
+  Table,
+} from "../_ui/list";
+import { ChecklistRowAction, EditRowAction, RowActions } from "../_ui/row-actions";
 import { RiskFilters } from "./_components/risk-filters";
 import { DeleteRisk } from "./_components/delete-risk";
 
@@ -20,12 +30,16 @@ type SearchParams = Promise<{
   gesId?: string;
 }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function RisksPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -47,7 +61,9 @@ export default async function RisksPage({
       <PageHeader
         title="Riscos"
         description="Inventário de riscos por Grupo de Exposição Similar (NR-01/GRO)."
-        action={<PrimaryLink href="/risks/new">Novo risco</PrimaryLink>}
+        action={
+          canCreate ? <PrimaryLink href="/risks/new">Novo risco</PrimaryLink> : undefined
+        }
       />
 
       <RiskFilters
@@ -57,8 +73,26 @@ export default async function RisksPage({
         gesId={sp.gesId}
       />
 
-      {rows.length === 0 ? (
-        <EmptyState message="Nenhum risco encontrado. Cadastre o primeiro risco de um GES." />
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar os riscos"
+          description="A leitura falhou; isso não quer dizer que não haja riscos cadastrados."
+          code={result.error.code}
+          retryHref={hrefWithParams("/risks", sp)}
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          message={
+            canCreate
+              ? "Nenhum risco encontrado. Cadastre o primeiro risco de um GES."
+              : `Nenhum risco encontrado. ${noWriteAccessHint(WRITE)}`
+          }
+          action={
+            canCreate ? (
+              <EmptyStateLink href="/risks/new">Novo risco</EmptyStateLink>
+            ) : undefined
+          }
+        />
       ) : (
         <Table
           headers={["Grupo do agente", "Descrição", "Tempo de exposição", "GES", ""]}
@@ -77,6 +111,11 @@ export default async function RisksPage({
               <td className="px-4 py-2">{row.gesName}</td>
               <td className="px-4 py-2">
                 <RowActions>
+                  {/* G-16: medidas a 2 cliques da lista (antes: detalhe → medidas). */}
+                  <ChecklistRowAction
+                    href={`/risks/${row.id}/control-measures`}
+                    label="Medidas de controle"
+                  />
                   <EditRowAction href={`/risks/${row.id}/edit`} />
                   <DeleteRisk id={row.id} />
                 </RowActions>

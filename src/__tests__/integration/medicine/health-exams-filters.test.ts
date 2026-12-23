@@ -152,6 +152,7 @@ async function list(params: ListParams) {
       examType: "periodic",
       performedAt: "2026-04-01",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("FORBIDDEN");
@@ -166,6 +167,7 @@ async function list(params: ListParams) {
       examType: "admissional",
       performedAt: "2026-02-10",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("VALIDATION");
@@ -182,6 +184,7 @@ async function list(params: ListParams) {
       performedAt: "2026-04-01",
       validUntil: "2027-04-01",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(true);
     const paths = (revalidatePath as jest.Mock).mock.calls.map((c) => c[0]);

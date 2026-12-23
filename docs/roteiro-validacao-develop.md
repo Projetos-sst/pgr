@@ -39,8 +39,8 @@ curl -s -o /dev/null -w "%{http_code}\n" https://openrouter.ai/api/v1/key \
 ```
 
 Demais variáveis já têm default medido — só mexam se forem testar troca de modelo:
-`AI_SUGGESTION_MODEL` (`minimax/minimax-m3:free`), `AI_FALLBACK_MODELS` (dois fallbacks em
-ordem), `AI_MAX_RETRIES_PER_MODEL` (`2`). São lidas **a cada execução**: trocar de modelo
+`AI_SUGGESTION_MODEL` (`nvidia/nemotron-3.5-super-vl:free`), `AI_FALLBACK_MODELS`
+(`nvidia/nemotron-3.5-lightning:free`), `AI_MAX_RETRIES_PER_MODEL` (`2`). São lidas **a cada execução**: trocar de modelo
 não pede rebuild, só reinício do processo.
 
 ### 2. Migration dos buckets (bloqueia o Bloco B)
@@ -116,7 +116,7 @@ visual é bug.
 ### A3 · Medidas de controle — `/risks/{id}/control-measures`
 
 - [ ] Medidas vêm na ordem da hierarquia NR-01 (eliminação → coletiva → administrativo → EPI)
-- [ ] **Nível já cadastrado não é oferecido.** A UNIQUE `(org, risco, nível)` admite uma medida por nível: cadastre uma medida coletiva e peça sugestão de novo — coletiva não pode reaparecer
+- [ ] **Medida já cadastrada não se repete.** O risco aceita várias medidas por nível: cadastre uma medida coletiva e peça sugestão de novo — a mesma medida (nível e texto) não pode reaparecer, mas outra medida coletiva pode
 - [ ] **Risco moderado+ → responsável e prazo obrigatórios** (cruza com a issue #42, ver B2). O aviso âmbar deve aparecer no topo do modal e o aceite sem os campos deve ser barrado **na tela**, sem perder as sugestões
 - [ ] Risco trivial/tolerável: aceite sem responsável/prazo funciona
 - [ ] Aceitar grava com **status derivado da classificação** e **espelha no Plano de Ação** — é o mesmo caminho do cadastro manual

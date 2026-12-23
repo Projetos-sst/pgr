@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { headers } from "next/headers";
 
 import { toActionError } from "@/shared/server/action-error";
+import { errorSummary } from "@/shared/tenant/audit-log";
 import { fail, ok, type ActionResult } from "@/shared/server/result";
 import { leadInputSchema, type LeadInput } from "@/shared/domains/platform/leads";
 import * as repo from "@/shared/db/repositories/platform-leads";
@@ -110,9 +111,12 @@ export async function submitPlatformLead(
       /*
        * Banco fora do ar. Rethrow aqui viraria uma tela de erro 500 para quem
        * só queria pedir um orçamento — e o design já tem o estado de erro do
-       * formulário para isso. O erro continua visível no log do servidor.
+       * formulário para isso. O nome e o código do erro ficam no log do servidor.
        */
-      console.error("[public-leads] banco indisponível ao gravar pedido", error);
+      // Só nome e código (revisão F9, P3): o erro cru traz os dados do lead nos parâmetros.
+      console.error(
+        `[public-leads] banco indisponível ao gravar pedido: ${errorSummary(error)}`,
+      );
       return fail(
         "UNAVAILABLE",
         "Não foi possível registrar sua solicitação agora. Tente novamente em alguns minutos.",

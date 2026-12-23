@@ -10,7 +10,9 @@ function Field({ label, value }: { label: string; value: string | null | undefin
   return (
     <div className="flex flex-col">
       <span className="text-text-subtle text-xs tracking-wide uppercase">{label}</span>
-      <span className="text-text text-sm">{value && value !== "" ? value : "—"}</span>
+      <span className="text-text text-sm wrap-anywhere">
+        {value && value !== "" ? value : "—"}
+      </span>
     </div>
   );
 }

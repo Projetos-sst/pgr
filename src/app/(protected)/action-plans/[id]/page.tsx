@@ -8,7 +8,10 @@ import {
   isActionPlanTerminal,
   type ActionPlanStatus,
 } from "@/shared/domains/safety/action-plan";
-import { originTypeLabel } from "@/shared/domains/safety/action-plan-origin";
+import {
+  actionPlanOriginHref,
+  originTypeLabel,
+} from "@/shared/domains/safety/action-plan-origin";
 import { getActionPlanAction } from "@/shared/server/actions/safety/action-plans";
 
 import { PageHeader } from "../../_ui/list";
@@ -42,11 +45,7 @@ export default async function ActionPlanDetailPage({
   const { plan, overdue, origin } = result.data;
   const terminal = isActionPlanTerminal(plan.status);
 
-  const originHref = origin.removed
-    ? null
-    : origin.type === "risk"
-      ? `/risks/${origin.id}`
-      : `/incidents/${origin.id}`;
+  const originHref = actionPlanOriginHref(origin);
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">

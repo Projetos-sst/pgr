@@ -131,6 +131,7 @@ export const PGR_DOCX_EXAMPLE_CONTENT: PgrDocxContent = {
         { name: "ENCARREGADO DE OBRAS", description: "" },
         { name: "TÉCNICO DE SEGURANÇA DO TRABALHO", description: "" },
       ],
+      psychosocial: "Fatores psicossociais: identificados no inventário",
       risks: [
         {
           number: 1,
@@ -208,6 +209,8 @@ export const PGR_DOCX_EXAMPLE_CONTENT: PgrDocxContent = {
         { name: "PEDREIRO", description: "" },
         { name: "SERVENTE", description: "" },
       ],
+      psychosocial:
+        "Fatores psicossociais: não identificados — escuta: Reunião com os trabalhadores; confirmado por Pessoa Fictícia, técnica de segurança, em 10/03/2026. Justificativa: Equipe ouvida em reunião sem relato de fatores psicossociais.",
       risks: [
         {
           number: 1,

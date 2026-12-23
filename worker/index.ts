@@ -74,9 +74,12 @@ async function main(): Promise<void> {
         log("job_done", { jobId: job.id, documentId: result.documentId });
       } catch (error) {
         if (job.attempts >= MAX_ATTEMPTS) {
-          await discardPdfBatchDocument(job).catch((discardError) =>
-            logError("discard_failed", discardError),
-          );
+          const discarded = await discardPdfBatchDocument(job).catch((discardError) => {
+            logError("discard_failed", discardError);
+            return null;
+          });
+          // Linha invisível (ex.: serviço da empresa desligado, RLS 0126): fica em generating.
+          if (discarded === false) log("discard_skipped", { jobId: job.id });
           await markJobFailed(db, job.id, {
             message: errorMessage(error),
             attempts: job.attempts,

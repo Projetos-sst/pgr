@@ -8,13 +8,26 @@ import {
   updateCompanyAction,
   uploadCompanyLogoAction,
 } from "@/shared/server/actions/pgr/companies";
-import type { CompanyInput, Company } from "@/shared/domains/pgr/companies";
+import type { CompanyCreateInput, Company } from "@/shared/domains/pgr/companies";
+import {
+  COMPANY_MODULES,
+  COMPANY_MODULE_LABELS,
+  type CompanyModule,
+} from "@/shared/domains/platform/company-modules";
 import {
   maskCnpjInput,
   COMPANY_STATUSES,
   COMPANY_STATUS_LABELS,
 } from "@/shared/domains/pgr/companies";
+import {
+  CAEPF_CHECK_DIGIT_NOT_VERIFIED,
+  COMPANY_REGISTRATION_TYPES,
+  COMPANY_REGISTRATION_TYPE_OPTION_LABELS,
+  EMPLOYER_CPF_HINT,
+  type CompanyRegistrationType,
+} from "@/shared/domains/pgr/company-registration";
 import { useCnpjLookup } from "@/shared/integrations/client/use-cnpj-lookup";
+import { companyInputSchema } from "@/shared/domains/pgr/companies";
 
 import {
   CancelLink,
@@ -22,15 +35,22 @@ import {
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
 } from "../../_ui/form";
 import { AddressFields, type AddressValue } from "../../_ui/address-fields";
+import { companyAfterSave } from "../../_ui/after-save";
 
 const RISK_GRADE_OPTIONS = [1, 2, 3, 4].map((n) => ({
   value: String(n),
   label: `Grau ${n}`,
+}));
+
+const REGISTRATION_TYPE_OPTIONS = COMPANY_REGISTRATION_TYPES.map((t) => ({
+  value: t,
+  label: COMPANY_REGISTRATION_TYPE_OPTION_LABELS[t],
 }));
 
 const STATUS_OPTIONS = COMPANY_STATUSES.map((s) => ({
@@ -89,13 +109,22 @@ function addressFrom(company?: Company): AddressValue {
   };
 }
 
-export function CompanyForm({
+function CompanyFormFields({
   company,
   logoUrl = null,
+  onboarding = false,
+  returnTo = null,
+  canEnableModules = false,
 }: {
   company?: Company;
+  /** Só o owner habilita serviços no cadastro (regra da 0078; o servidor confere de novo). */
+  canEnableModules?: boolean;
   /** URL assinada do logo já persistido (calculada no server, ver edit/page.tsx). */
   logoUrl?: string | null;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): o destino depois de salvar a mantém. */
+  onboarding?: boolean;
+  /** Destino depois de salvar a edição (já validado por `safeReturnTo` na página). */
+  returnTo?: string | null;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -103,10 +132,15 @@ export function CompanyForm({
   const [pending, startTransition] = useTransition();
   const [fields, setFields] = useState<CnpjFields>(cnpjFieldsFrom(company));
   const [address, setAddress] = useState<AddressValue>(addressFrom(company));
+  // NOB-110 (F6c1): inscrição da alínea a do ASO (CNPJ ou CAEPF), escolhida no cadastro.
+  const [registrationType, setRegistrationType] = useState<CompanyRegistrationType>(
+    company?.registrationType === "caepf" ? "caepf" : "cnpj",
+  );
   const [logoPath, setLogoPath] = useState(company?.logoPath ?? "");
   const [logoPreviewUrl, setLogoPreviewUrl] = useState<string | null>(logoUrl);
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const [initialModules, setInitialModules] = useState<CompanyModule[]>([]);
 
   async function handleLogoChange(event: ChangeEvent<HTMLInputElement>) {
     const file = event.target.files?.[0] ?? null;
@@ -160,8 +194,11 @@ export function CompanyForm({
     event.preventDefault();
     const fd = new FormData(event.currentTarget);
     const value = (key: string) => String(fd.get(key) ?? "");
-    const input: CompanyInput = {
+    const input: CompanyCreateInput = {
       cnpj: fields.cnpj,
+      registrationType,
+      caepf: value("caepf"),
+      employerCpf: registrationType === "caepf" ? value("employerCpf") : "",
       razaoSocial: fields.razaoSocial,
       nomeFantasia: fields.nomeFantasia,
       phone: value("phone"),
@@ -169,11 +206,14 @@ export function CompanyForm({
       cnae: fields.cnae,
       mainActivity: fields.mainActivity,
       riskGrade: value("riskGrade"),
-      status: value("status") as CompanyInput["status"],
+      status: value("status") as CompanyCreateInput["status"],
       taxClassification: value("taxClassification"),
       logoPath,
       website: value("website"),
       ...address,
+      ...(!company && canEnableModules
+        ? { initialModules, moduleReason: value("moduleReason") }
+        : {}),
     };
 
     startTransition(async () => {
@@ -181,7 +221,14 @@ export function CompanyForm({
         ? await updateCompanyAction(company.id, input)
         : await createCompanyAction(input);
       if (result.ok) {
-        router.push("/companies");
+        router.push(
+          companyAfterSave({
+            mode: company ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+            returnTo,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -192,13 +239,12 @@ export function CompanyForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Identificação">
         <TextField
           label="Razão social"
           name="razaoSocial"
-          required
           isFullWidth
           value={fields.razaoSocial}
           onChange={setField("razaoSocial")}
@@ -217,6 +263,43 @@ export function CompanyForm({
           />
           <CnpjStatus status={cnpjLookup.status} />
         </div>
+        <SelectField
+          label="Inscrição no ASO (NR-7 7.5.19.1 a)"
+          name="registrationType"
+          value={registrationType}
+          onChange={(value) => setRegistrationType(value === "caepf" ? "caepf" : "cnpj")}
+          options={REGISTRATION_TYPE_OPTIONS}
+          error={errors.registrationType}
+        />
+        <div>
+          <TextField
+            label="CAEPF"
+            name="caepf"
+            isMono
+            required={registrationType === "caepf"}
+            placeholder="14 dígitos"
+            defaultValue={company?.caepf}
+            error={errors.caepf}
+          />
+          <span className="text-text-subtle mt-1 block text-xs">
+            {CAEPF_CHECK_DIGIT_NOT_VERIFIED}
+          </span>
+        </div>
+        {registrationType === "caepf" ? (
+          <div>
+            <TextField
+              label="CPF do empregador"
+              name="employerCpf"
+              isMono
+              placeholder="000.000.000-00"
+              defaultValue={company?.employerCpf}
+              error={errors.employerCpf}
+            />
+            <span className="text-text-subtle mt-1 block text-xs">
+              {EMPLOYER_CPF_HINT}
+            </span>
+          </div>
+        ) : null}
         <TextField
           label="Nome fantasia"
           name="nomeFantasia"
@@ -227,7 +310,6 @@ export function CompanyForm({
         <SelectField
           label="Grau de Risco (NR-04)"
           name="riskGrade"
-          required
           defaultValue={company?.riskGrade != null ? String(company.riskGrade) : ""}
           options={RISK_GRADE_OPTIONS}
           error={errors.riskGrade}
@@ -329,6 +411,47 @@ export function CompanyForm({
 
       <AddressFields value={address} onChange={setAddress} errors={errors} />
 
+      {company ? null : (
+        <FormSection title="Serviços contratados">
+          {canEnableModules ? (
+            <>
+              {COMPANY_MODULES.map((module) => (
+                <label key={module} className="text-text flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={initialModules.includes(module)}
+                    onChange={(event) =>
+                      setInitialModules((previous) =>
+                        event.target.checked
+                          ? [...previous, module]
+                          : previous.filter((value) => value !== module),
+                      )
+                    }
+                  />
+                  {COMPANY_MODULE_LABELS[module]}
+                </label>
+              ))}
+              <TextField
+                label="Referência da contratação ou motivo"
+                name="moduleReason"
+                isFullWidth
+                required={initialModules.length > 0}
+                error={errors.moduleReason}
+              />
+              <FieldError message={errors.initialModules} />
+              <p className="text-text-muted text-xs sm:col-span-full">
+                Marque só os serviços contratados. Sem seleção, a empresa fica sem
+                serviços até o administrador habilitar. A seleção não gera cobrança.
+              </p>
+            </>
+          ) : (
+            <p className="text-text-muted text-sm sm:col-span-full">
+              O administrador habilita os serviços contratados depois do cadastro.
+            </p>
+          )}
+        </FormSection>
+      )}
+
       <FieldError message={errors._} />
 
       <FormActions>
@@ -365,4 +488,13 @@ function CnpjStatus({
     );
   }
   return null;
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function CompanyForm(props: Parameters<typeof CompanyFormFields>[0]) {
+  return (
+    <RequiredFields schema={companyInputSchema}>
+      <CompanyFormFields {...props} />
+    </RequiredFields>
+  );
 }

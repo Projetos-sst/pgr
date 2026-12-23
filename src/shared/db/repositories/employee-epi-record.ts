@@ -2,6 +2,10 @@ import "server-only";
 
 import { and, desc, eq, gte, isNotNull, isNull, lte, sql } from "drizzle-orm";
 
+import {
+  epiDeliveryLifecycle,
+  toLifecycleState,
+} from "@/shared/domains/documents/lifecycle";
 import { signatureStatusLabel } from "@/shared/domains/pgr/epi-deliveries";
 import {
   returnedFilterFor,
@@ -87,6 +91,7 @@ export async function getEmployeeEpiRecord(
       rows: rows.map((row) => ({
         ...row,
         signatureLabel: signatureStatusLabel(row.signatureStatus),
+        lifecycleState: toLifecycleState(epiDeliveryLifecycle(row.signatureStatus)),
       })),
       total,
     };

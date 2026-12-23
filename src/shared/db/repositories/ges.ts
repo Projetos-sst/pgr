@@ -4,22 +4,51 @@ import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
 import {
   resolveExposedTotal,
-  buildExposedWorkersMap,
+  toGesExposedWorkersDto,
+  type GesExposedWorkersDto,
+  type GesExposedWorkersValues,
 } from "@/shared/domains/pgr/exposed-workers";
+import { GES_ALREADY_VERSIONED_MESSAGE } from "@/shared/domains/pgr/ges-lineage";
+import { NotFoundError } from "@/shared/errors/not-found-error";
+import { ValidationError } from "@/shared/errors/validation-error";
 import {
   toGesListItem,
   type GesListItem,
   type GesValues,
 } from "@/shared/domains/pgr/ges";
+import { AlreadySignedError } from "@/shared/errors/already-signed-error";
+import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type GesOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { ges, type Ges } from "../schema/ges";
 import { workUnits } from "../schema/work-units";
 import { gesJobRoles } from "../schema/ges-job-roles";
 import { employees } from "../schema/employees";
+import { formControls } from "../schema/form-controls";
+import { machineInstallations } from "../schema/machine-installations";
+import { pgrGes } from "../schema/pgr";
+import { occupationalImmunizationRequirements } from "../schema/occupational-immunization";
 import { auditedTenantWrite } from "./audited-write";
+import {
+  assertGesWithoutImmunizationRecordsTx,
+  gesImmunizationDependentsTx,
+} from "./immunization-guard";
+import {
+  currentVersionsOnlyTx,
+  gesHasSuccessor,
+  lineageSuccessorTx,
+} from "./ges-lineage";
+import { classifyGesPgrsTx } from "./pgr-issued";
 
 export type ListGesParams = PageParams & {
   companyId?: string;
@@ -75,7 +104,7 @@ export async function listGes(
   if (params.workUnitId) filters.push(eq(ges.workUnitId, params.workUnitId));
   const search = params.search?.trim();
   if (search) {
-    const term = `%${search}%`;
+    const term = containsPattern(search);
     filters.push(or(ilike(ges.name, term), ilike(ges.processDescription, term))!);
   }
   const where = and(...filters);
@@ -87,6 +116,8 @@ export async function listGes(
         name: ges.name,
         processDescription: ges.processDescription,
         exposed: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+        informed: ges.exposedWorkersInformed,
+        isPreviousVersion: gesHasSuccessor,
       })
       .from(ges)
       .leftJoin(
@@ -106,18 +137,54 @@ export async function listGes(
 
     const [{ totalWorkers }] = await tx
       .select({
-        totalWorkers: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+        totalWorkers: sql<number>`coalesce(sum(coalesce(${ges.exposedWorkersInformed}, (select coalesce(sum(r.worker_count), 0) from public.ges_job_roles r where r.ges_id = "ges"."id" and r.org_id = ${orgId}))), 0)::int`,
       })
-      .from(gesJobRoles)
-      .innerJoin(ges, eq(ges.id, gesJobRoles.gesId))
-      .where(and(eq(gesJobRoles.orgId, orgId), where));
+      .from(ges)
+      .where(and(where, sql`not ${gesHasSuccessor}`));
 
     return {
-      rows: rows.map((row) => toGesListItem(row, { total: row.exposed })),
+      rows: rows.map((row) =>
+        toGesListItem(row, { total: row.exposed, informed: row.informed }),
+      ),
       total,
       totalWorkers,
     };
   });
+}
+
+/**
+ * Seletor de GES com busca (F8 · P11), pelo nome. `companyId`/`workUnitId` só restringem:
+ * com a empresa X, um GES da empresa Y nunca aparece. O escopo do colaborador vem da RLS.
+ */
+export async function searchGesOptions(
+  orgId: string,
+  query: GesOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(ges.orgId, orgId)];
+  if (query.companyId) filters.push(eq(ges.companyId, query.companyId));
+  if (query.workUnitId) filters.push(eq(ges.workUnitId, query.workUnitId));
+  if (query.id) filters.push(eq(ges.id, query.id));
+  if (query.q) filters.push(ilike(ges.name, containsPattern(query.q)));
+  if (query.purpose === "pgr" && !query.id) filters.push(sql`not ${gesHasSuccessor}`);
+  const rows = await withOrg(orgId, async (tx) => {
+    if (query.purpose === "assignment" && !query.id)
+      filters.push(await currentVersionsOnlyTx(tx, orgId, query.companyId));
+    return tx
+      .select({ id: ges.id, name: ges.name, workUnitName: workUnits.name })
+      .from(ges)
+      .leftJoin(
+        workUnits,
+        and(eq(workUnits.id, ges.workUnitId), eq(workUnits.orgId, orgId)),
+      )
+      .where(and(...filters))
+      .orderBy(asc(ges.name), asc(ges.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1);
+  });
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.name,
+    description: joinDescription(row.workUnitName),
+  }));
 }
 
 export async function getGesById(orgId: string, id: string): Promise<Ges | null> {
@@ -162,49 +229,143 @@ export async function updateGes(
   );
 }
 
-export type GesOption = { id: string; name: string };
+/** `companyId` permite filtrar o seletor pela empresa escolhida (função × GES). */
+export type GesOption = { id: string; name: string; companyId: string };
 
 export async function listGesOptions(orgId: string): Promise<GesOption[]> {
   return withOrg(orgId, (tx) =>
     tx
-      .select({ id: ges.id, name: ges.name })
+      .select({ id: ges.id, name: ges.name, companyId: ges.companyId })
       .from(ges)
       .where(eq(ges.orgId, orgId))
       .orderBy(asc(ges.name)),
   );
 }
 
+const GES_IN_ISSUED_PGR_MESSAGE =
+  "Este GES está em PGR emitido ou vigente e não pode ser excluído. Crie uma nova versão dele para mudar os rascunhos.";
+
+const GES_WITH_MACHINES_MESSAGE =
+  "O GES tem máquinas instaladas. Retire as máquinas antes de excluir o GES.";
+
+async function detachGesLinksTx(
+  tx: TenantTransaction,
+  orgId: string,
+  id: string,
+  successorId: string | null,
+) {
+  await tx.delete(pgrGes).where(and(eq(pgrGes.orgId, orgId), eq(pgrGes.gesId, id)));
+  await tx
+    .update(employees)
+    .set({ gesId: successorId })
+    .where(and(eq(employees.orgId, orgId), eq(employees.gesId, id)));
+  await tx
+    .update(formControls)
+    .set({ gesId: successorId })
+    .where(and(eq(formControls.orgId, orgId), eq(formControls.gesId, id)));
+}
+
+export { SCOPE_WITH_INVENTORY_MESSAGE } from "@/shared/domains/pgr/ges";
+
+function isGesForeignKeyError(value: object): boolean {
+  return (
+    "code" in value &&
+    value.code === "23503" &&
+    "constraint_name" in value &&
+    String(value.constraint_name).startsWith("ges_")
+  );
+}
+
+export function isGesInventoryFkViolation(error: unknown): boolean {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5; depth += 1) {
+    if (typeof current !== "object" || current === null) return false;
+    if (isGesForeignKeyError(current)) return true;
+    current = "cause" in current ? current.cause : null;
+  }
+  return false;
+}
+
 export async function deleteGes(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
     withOrg(orgId, async (tx) => {
-      const rows = await tx
-        .delete(ges)
-        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
-        .returning({ id: ges.id });
-      return rows.length > 0;
+      await assertGesWithoutImmunizationRecordsTx(tx, orgId, id);
+      const { issued } = await classifyGesPgrsTx(tx, orgId, id);
+      if (issued.length > 0) throw new AlreadySignedError(GES_IN_ISSUED_PGR_MESSAGE);
+      const [machine] = await tx
+        .select({ id: machineInstallations.id })
+        .from(machineInstallations)
+        .where(
+          and(eq(machineInstallations.orgId, orgId), eq(machineInstallations.gesId, id)),
+        )
+        .limit(1);
+      if (machine) throw new EntityInUseError(GES_WITH_MACHINES_MESSAGE);
+      const [row] = await tx
+        .select({
+          deleted: sql<boolean>`public.soft_delete_ges(${orgId}, ${id}::uuid)`,
+          lineageKey: sql<string>`coalesce(${ges.lineageId}, ${ges.id})`,
+          companyId: ges.companyId,
+        })
+        .from(ges)
+        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
+      if (!row?.deleted) return false;
+      await detachGesLinksTx(tx, orgId, id, await lineageSuccessorTx(tx, orgId, row));
+      return true;
     }),
   );
 }
 
-export async function countExposedWorkersByGes(
+async function exposedWorkersDtoTx(
+  tx: TenantTransaction,
   orgId: string,
   gesId: string,
-): Promise<number> {
+): Promise<GesExposedWorkersDto> {
+  const [sum] = await tx
+    .select({
+      total: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
+    })
+    .from(gesJobRoles)
+    .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, gesId)));
+  const [adjustment] = await tx
+    .select({
+      informed: ges.exposedWorkersInformed,
+      reason: ges.exposedWorkersReason,
+      informedBy: ges.exposedWorkersInformedBy,
+      informedAt: ges.exposedWorkersInformedAt,
+    })
+    .from(ges)
+    .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
+    .limit(1);
+  return toGesExposedWorkersDto({
+    computed: resolveExposedTotal(sum),
+    informed: adjustment?.informed ?? null,
+    reason: adjustment?.reason ?? null,
+    informedBy: adjustment?.informedBy ?? null,
+    informedAt: adjustment?.informedAt ?? null,
+  });
+}
+
+export async function getGesExposedWorkers(
+  orgId: string,
+  gesId: string,
+): Promise<GesExposedWorkersDto> {
   return withOrg(orgId, async (tx) => {
-    const [row] = await tx
-      .select({
-        total: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
-      })
-      .from(gesJobRoles)
-      .where(and(eq(gesJobRoles.orgId, orgId), eq(gesJobRoles.gesId, gesId)));
-    return resolveExposedTotal(row);
+    await loadGesForAdjustmentTx(tx, orgId, gesId);
+    return exposedWorkersDtoTx(tx, orgId, gesId);
   });
 }
 
 export async function countGesDependents(
   orgId: string,
   gesId: string,
-): Promise<{ jobRoleLinks: number; employees: number }> {
+): Promise<{
+  jobRoleLinks: number;
+  employees: number;
+  immunizationRequirements: number;
+  immunizationRecords: number;
+  /** 1 quando a Medicina está desligada na empresa: registros de saúde podem não aparecer. */
+  healthRecordsMayBeHidden: number;
+}> {
   return withOrg(orgId, async (tx) => {
     const [links] = await tx
       .select({ total: sql<number>`count(*)::int` })
@@ -214,23 +375,82 @@ export async function countGesDependents(
       .select({ total: sql<number>`count(*)::int` })
       .from(employees)
       .where(and(eq(employees.orgId, orgId), eq(employees.gesId, gesId)));
-    return { jobRoleLinks: links.total, employees: emps.total };
+    // NOB-110 (F6c2): requisitos de imunização caem com o GES; os registros dos lotados barram.
+    const [immunization] = await tx
+      .select({ total: sql<number>`count(*)::int` })
+      .from(occupationalImmunizationRequirements)
+      .where(
+        and(
+          eq(occupationalImmunizationRequirements.orgId, orgId),
+          eq(occupationalImmunizationRequirements.gesId, gesId),
+        ),
+      );
+    return {
+      jobRoleLinks: links.total,
+      employees: emps.total,
+      immunizationRequirements: immunization.total,
+      ...(await gesImmunizationDependentsTx(tx, orgId, gesId)),
+    };
   });
 }
 
-export async function exposedWorkersByGesMap(
+async function loadGesForAdjustmentTx(tx: TenantTransaction, orgId: string, id: string) {
+  const [row] = await tx
+    .select({ id: ges.id, hasSuccessor: gesHasSuccessor })
+    .from(ges)
+    .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
+    .limit(1);
+  if (!row) throw new NotFoundError();
+  return row;
+}
+
+type ExposedAdjustmentColumns = {
+  exposedWorkersInformed: number | null;
+  exposedWorkersReason: string | null;
+  exposedWorkersInformedBy: string | null;
+  exposedWorkersInformedAt: SQL | null;
+};
+
+function writeExposedAdjustment(
   orgId: string,
-): Promise<Record<string, number>> {
-  return withOrg(orgId, async (tx) => {
-    const rows = await tx
-      .select({
-        gesId: ges.id,
-        total: sql<number>`coalesce(sum(${gesJobRoles.workerCount}), 0)::int`,
-      })
-      .from(ges)
-      .leftJoin(gesJobRoles, eq(gesJobRoles.gesId, ges.id))
-      .where(eq(ges.orgId, orgId))
-      .groupBy(ges.id);
-    return buildExposedWorkersMap(rows);
+  id: string,
+  values: ExposedAdjustmentColumns,
+): Promise<GesExposedWorkersDto> {
+  return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      const found = await loadGesForAdjustmentTx(tx, orgId, id);
+      if (found.hasSuccessor) throw new ValidationError(GES_ALREADY_VERSIONED_MESSAGE);
+      await tx
+        .update(ges)
+        .set(values)
+        .where(and(eq(ges.orgId, orgId), eq(ges.id, id)));
+      return exposedWorkersDtoTx(tx, orgId, id);
+    }),
+  );
+}
+
+export function setGesExposedWorkers(
+  orgId: string,
+  id: string,
+  input: GesExposedWorkersValues,
+  userId: string,
+): Promise<GesExposedWorkersDto> {
+  return writeExposedAdjustment(orgId, id, {
+    exposedWorkersInformed: input.informed,
+    exposedWorkersReason: input.reason,
+    exposedWorkersInformedBy: userId,
+    exposedWorkersInformedAt: sql`now()`,
+  });
+}
+
+export function clearGesExposedWorkers(
+  orgId: string,
+  id: string,
+): Promise<GesExposedWorkersDto> {
+  return writeExposedAdjustment(orgId, id, {
+    exposedWorkersInformed: null,
+    exposedWorkersReason: null,
+    exposedWorkersInformedBy: null,
+    exposedWorkersInformedAt: null,
   });
 }

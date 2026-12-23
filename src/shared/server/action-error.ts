@@ -1,5 +1,6 @@
 import { ZodError } from "zod";
 
+import { GES_ALREADY_VERSIONED_MESSAGE } from "@/shared/domains/pgr/ges-lineage";
 import { AppError } from "@/shared/errors/app-error";
 
 import type { ActionError } from "./result";
@@ -34,17 +35,34 @@ function postgresErrorCode(error: unknown): string | null {
   return null;
 }
 
-function isCompanyCnpjDuplicate(error: unknown): boolean {
+function isUniqueViolationOf(error: unknown, constraint: string): boolean {
   let current: unknown = error;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && current; depth += 1) {
     if (typeof current !== "object") return false;
     const pg = current as { code?: string; constraint_name?: string; cause?: unknown };
-    if (pg.code === "23505" && pg.constraint_name === "uq_companies_org_id_cnpj")
-      return true;
+    if (pg.code === "23505" && pg.constraint_name === constraint) return true;
     current = pg.cause;
   }
   return false;
 }
+
+const UNIQUE_FIELD_DUPLICATES = [
+  {
+    constraint: "uq_companies_org_id_cnpj",
+    field: "cnpj",
+    message: "CNPJ já cadastrado neste escritório.",
+  },
+  {
+    constraint: "uq_companies_org_caepf",
+    field: "caepf",
+    message: "CAEPF já cadastrado neste escritório.",
+  },
+  {
+    constraint: "uq_ges_previous_version_live",
+    field: "version",
+    message: GES_ALREADY_VERSIONED_MESSAGE,
+  },
+] as const;
 
 /**
  * Maps a known error to an ActionError. Returns null for unexpected errors so
@@ -67,10 +85,14 @@ export function toActionError(error: unknown): ActionError | null {
   }
 
   const pgCode = postgresErrorCode(error);
-  if (pgCode === "23505" && isCompanyCnpjDuplicate(error)) {
-    const message = "CNPJ já cadastrado neste escritório.";
-    return { code: "DUPLICATE", message, fields: { cnpj: message } };
-  }
+  if (pgCode === "23505")
+    for (const duplicate of UNIQUE_FIELD_DUPLICATES)
+      if (isUniqueViolationOf(error, duplicate.constraint))
+        return {
+          code: "DUPLICATE",
+          message: duplicate.message,
+          fields: { [duplicate.field]: duplicate.message },
+        };
   if (pgCode && PG_ERROR_MAP[pgCode]) {
     return { ...PG_ERROR_MAP[pgCode] };
   }

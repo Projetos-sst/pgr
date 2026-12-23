@@ -4,6 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition, type FormEvent } from "react";
 
 import {
+  CLINICAL_EXAM_MODALITIES,
+  CLINICAL_EXAM_MODALITY_LABELS,
   EXAM_APTITUDES,
   EXAM_APTITUDE_LABELS,
   EXAM_TYPES,
@@ -19,10 +21,13 @@ import {
   formFeedback,
   pathDescriber,
 } from "@/shared/domains/medicine/form-feedback";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
 import {
   createHealthExamAction,
   updateHealthExamAction,
 } from "@/shared/server/actions/pgr/health-exams";
+
+import { Combobox, type ComboboxSearch } from "../../_ui/combobox";
 
 import {
   CancelLink,
@@ -34,6 +39,20 @@ import {
   TextField,
 } from "../../_ui/form";
 
+/**
+ * §18: funcionário com busca no servidor, só de empresas com a Medicina habilitada (o mesmo
+ * filtro `module` da listagem). Antes era uma lista com `pageSize: 200`, cortada em silêncio
+ * em 100 (`PAGE_SIZE_MAX`): o 101º funcionário não aparecia para registrar exame.
+ */
+function medicineEmployeeSearch(companyId?: string): ComboboxSearch {
+  return (input) =>
+    searchEmployeeOptionsAction(
+      companyId
+        ? { ...input, module: "medicine", companyId }
+        : { ...input, module: "medicine" },
+    );
+}
+
 const TYPE_OPTIONS = EXAM_TYPES.map((value) => ({
   value,
   label: EXAM_TYPE_LABELS[value],
@@ -43,12 +62,18 @@ const APTITUDE_OPTIONS = EXAM_APTITUDES.map((value) => ({
   label: EXAM_APTITUDE_LABELS[value],
 }));
 
+const MODALITY_OPTIONS = CLINICAL_EXAM_MODALITIES.map((value) => ({
+  value,
+  label: CLINICAL_EXAM_MODALITY_LABELS[value],
+}));
+
 /** Campos com lugar na tela; erro de outra chave vira linha legível no resumo (NOB-112). */
 const HEALTH_EXAM_SLOTS = [
   "employeeId",
   "examType",
   "doctorId",
   "aptitude",
+  "clinicalExamModality",
   "performedAt",
   "validUntil",
   "certificatePath",
@@ -59,6 +84,7 @@ const describeHealthExamPath = pathDescriber({
     examType: "Tipo de exame",
     doctorId: "Médico responsável",
     aptitude: "Aptidão",
+    clinicalExamModality: "Modalidade do exame clínico",
     performedAt: "Data de realização",
     validUntil: "Validade",
     certificatePath: "Caminho do ASO",
@@ -76,6 +102,8 @@ export type HealthExamFormInitial = {
   performedAt: string;
   validUntil: string | null;
   aptitude: string;
+  /** `null` em exame anterior à 0097: a equipe precisa informar (nada é presumido). */
+  clinicalExamModality: string | null;
   certificatePath: string | null;
 };
 
@@ -98,18 +126,22 @@ function clientFieldErrors(input: HealthExamInput): Record<string, string> {
 export function HealthExamForm({
   id,
   initial,
-  employees,
   doctors,
   defaultEmployeeId,
+  defaultEmployeeLabel,
+  employeeCompanyId,
   lockedEmployee,
   returnTo,
 }: {
   id?: string;
   initial?: HealthExamFormInitial;
-  employees: EmployeeOption[];
   doctors: DoctorOption[];
   /** Funcionário pré-selecionado (ex.: vindo da ficha). */
   defaultEmployeeId?: string;
+  /** Nome já conhecido do pré-selecionado; sem ele, o rótulo vem da busca por id. */
+  defaultEmployeeLabel?: string;
+  /** Vindo da ficha (ou `?companyId=`): a busca fica restrita a esta empresa. */
+  employeeCompanyId?: string;
   /**
    * Edição: o funcionário do exame é fixo (identidade do exame) e aparece só
    * para leitura. O servidor recusa qualquer troca de `employeeId`.
@@ -136,6 +168,8 @@ export function HealthExamForm({
       performedAt: (fd.get("performedAt") as string) ?? "",
       validUntil: (fd.get("validUntil") as string) || undefined,
       aptitude: ((fd.get("aptitude") as string) || "") as HealthExamInput["aptitude"],
+      clinicalExamModality: ((fd.get("clinicalExamModality") as string) ||
+        "") as HealthExamInput["clinicalExamModality"],
       certificatePath: (fd.get("certificatePath") as string) ?? "",
     };
     // Os campos não são controlados nem resetados: em erro, o que foi digitado fica.
@@ -210,15 +244,22 @@ export function HealthExamForm({
             error={errors.employeeId}
           />
         ) : (
-          <SelectField
+          <Combobox
             label="Funcionário"
             name="employeeId"
             required
             isFullWidth
+            search={medicineEmployeeSearch(employeeCompanyId)}
+            contextKey={employeeCompanyId ?? ""}
             defaultValue={initial?.employeeId ?? defaultEmployeeId ?? ""}
-            options={employees.map((e) => ({ value: e.id, label: e.fullName }))}
+            initialOption={
+              defaultEmployeeId && defaultEmployeeLabel
+                ? { value: defaultEmployeeId, label: defaultEmployeeLabel }
+                : null
+            }
+            placeholder="Digite o nome ou a matrícula"
+            emptyMessage="Nenhum funcionário de empresa com a Medicina habilitada."
             error={errors.employeeId}
-            emptyLabel="— selecione o funcionário —"
           />
         )}
         <SelectField
@@ -244,6 +285,14 @@ export function HealthExamForm({
           defaultValue={initial?.aptitude ?? ""}
           options={APTITUDE_OPTIONS}
           error={errors.aptitude}
+        />
+        <SelectField
+          label="Modalidade do exame clínico"
+          name="clinicalExamModality"
+          required
+          defaultValue={initial?.clinicalExamModality ?? ""}
+          options={MODALITY_OPTIONS}
+          error={errors.clinicalExamModality}
         />
         <TextField
           label="Realizado em"

@@ -53,7 +53,7 @@ export default async function RetentionPage({
   return (
     <div className="flex flex-col gap-6 p-6">
       <PageHeader
-        title="Guarda, exportação e descarte"
+        title="Guarda e descarte de documentos"
         description="Política de guarda dos registros do PGR e de SST. Nenhuma exclusão é feita pelo sistema: aqui ficam o registro da política, a simulação de prazos e o histórico de versões."
       />
       <section className="glass-card flex flex-col gap-2 rounded-xl p-5">
@@ -67,6 +67,14 @@ export default async function RetentionPage({
             ? `Aprovada por ${current?.approverName} (${current?.approverRole}) em ${formatCivilDate(current?.approvedOn, "br")}. Registro: ${current?.approvalReference}`
             : "Prazos e avisos abaixo são provisórios (proposta da SEG-12). Enquanto não houver versão aprovada, todo descarte fica bloqueado."}
         </p>
+        {state.status === "approved" && state.healthRecordsBelowFloor ? (
+          <p role="alert" className="text-accent-amber-strong text-sm font-semibold">
+            A versão aprovada tem registros de saúde abaixo do piso normativo (240 meses
+            após o desligamento, NR-7 7.6.1.1). O cálculo abaixo já usa o piso e o
+            descarte de registros de saúde fica bloqueado. Registre e aprove uma nova
+            versão.
+          </p>
+        ) : null}
       </section>
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5">
         <h2 className="font-semibold">Registros abrangidos</h2>

@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import type { LifecycleStateDto } from "@/shared/domains/documents/lifecycle";
+
 import type { EpiSignatureStatus } from "./validation";
 
 // Data ISO `YYYY-MM-DD` (mesmo formato das colunas `date`).
@@ -47,5 +49,8 @@ export type EpiRecordRow = {
   deliveryDate: string;
   returnedAt: Date | null;
   signatureStatus: EpiSignatureStatus;
+  /** Rótulo legado (compatibilidade da REST). */
   signatureLabel: string;
+  /** §16: estado estruturado da entrega (`epiDeliveryLifecycle`). */
+  lifecycleState: LifecycleStateDto;
 };

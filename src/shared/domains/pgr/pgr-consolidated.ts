@@ -12,11 +12,21 @@ import {
   planCoverageGuidance,
   planCoverageLabel,
   summarizePlanCoverage,
+  riskPlanState,
+  riskPlanStateLabel,
+  riskPlanStateGuidance,
+  RISK_PLAN_STATES,
   RISK_PLAN_COVERAGES,
   type PlanCoverageSummary,
   type RiskPlanCoverage,
+  type RiskPlanState,
 } from "./plan-coverage";
-import { riskClassificationLabel, type RiskClassification } from "./risk-assessment";
+import type { PsychosocialEvaluationRecord } from "./psychosocial-evaluation";
+import {
+  riskClassificationLabel,
+  type RiskClassification,
+  type RiskImmediateAction,
+} from "./risk-assessment";
 import {
   riskAgentTypeLabel,
   exposureTimeLabel,
@@ -66,6 +76,10 @@ export {
   planCoverageGuidance,
   planCoverageLabel,
   summarizePlanCoverage,
+  riskPlanState,
+  riskPlanStateLabel,
+  riskPlanStateGuidance,
+  RISK_PLAN_STATES,
   RISK_PLAN_COVERAGES,
   riskClassificationLabel,
   riskAgentTypeLabel,
@@ -94,6 +108,7 @@ export type {
   MeasureState,
   PlanCoverageSummary,
   RiskPlanCoverage,
+  RiskPlanState,
   RiskClassification,
   RiskAgentType,
   ExposureTime,
@@ -142,6 +157,8 @@ export type ConsolidatedAssessment = {
   measuredUnit: MeasurementUnit | null;
   toleranceLimitValue: string | null;
   nr09Conclusion: Nr09Conclusion | null;
+  immediateAction?: RiskImmediateAction | null;
+  immediateActionDescription?: string | null;
 };
 
 /**
@@ -208,12 +225,15 @@ export type ConsolidatedRisk = {
    * não quebrar fixtures anteriores à #40.
    */
   ergonomic?: ConsolidatedErgonomicEvaluation | null;
+  pendingAssessment?: true;
+  ergonomicPending?: true;
 };
 
 export type ConsolidatedGes = {
   id: string;
   name: string;
   risks: ConsolidatedRisk[]; // [] = "GES sem riscos"; ordenados por risk_level desc, sem avaliação por último
+  psychosocialEvaluation?: PsychosocialEvaluationRecord;
 };
 
 /**

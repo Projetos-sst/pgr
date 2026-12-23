@@ -1,8 +1,4 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import {
-  listCompanyOptionsAction,
-  listEmployeeOptionsAction,
-} from "@/shared/server/actions/safety/accidents";
 
 import { PageHeader } from "../../_ui/list";
 import { IncidentForm } from "../_components/incident-form";
@@ -11,12 +7,7 @@ export const dynamic = "force-dynamic";
 
 export default async function NewIncidentPage() {
   await requireOfficeStaffPage();
-  const [companiesResult, employeesResult] = await Promise.all([
-    listCompanyOptionsAction(),
-    listEmployeeOptionsAction(),
-  ]);
-  const companies = companiesResult.ok ? companiesResult.data : [];
-  const employees = employeesResult.ok ? employeesResult.data : [];
+  // §18: empresa e funcionário são buscados no servidor pelo formulário (sem teto de 100).
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -26,8 +17,6 @@ export default async function NewIncidentPage() {
         description="Registro interno. Dado de saúde é restrito à equipe do escritório."
       />
       <IncidentForm
-        companies={companies}
-        employees={employees}
         initial={{
           companyId: null,
           employeeId: null,

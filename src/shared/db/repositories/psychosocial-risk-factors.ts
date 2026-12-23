@@ -11,12 +11,7 @@ import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-erro
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import { withOrg, type TenantTransaction } from "../with-org";
-import {
-  ges,
-  orgs,
-  psychosocialRiskFactors,
-  type PsychosocialRiskFactor,
-} from "../schema";
+import { ges, psychosocialRiskFactors, type PsychosocialRiskFactor } from "../schema";
 import { auditedTenantWrite } from "./audited-write";
 
 export type ListPsychosocialRiskFactorParams = PageParams & {
@@ -116,9 +111,12 @@ export async function createPsychosocialRiskFactor(
   return auditedTenantWrite(orgId, AUDIT_OP, () =>
     withOrg(orgId, async (tx) => {
       await assertGesInTenant(tx, orgId, input.gesId);
-      // Numeração sequencial por tenant sob lock da linha de orgs
-      // (UNIQUE(org,number) é o backstop).
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`psychosocial_risk_factors-number:${orgId}`}, 0))`,
+      );
       const [{ max }] = await tx
         .select({ max: sql<number | null>`max(${psychosocialRiskFactors.number})` })
         .from(psychosocialRiskFactors)

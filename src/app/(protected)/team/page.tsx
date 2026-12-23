@@ -6,6 +6,7 @@ import { resolvePageParams } from "@/shared/pagination";
 import { listTeamMembers } from "@/shared/server/actions/platform/team";
 import { isTeamManagementAvailable } from "@/shared/tenant/plan";
 
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import { EmptyState, PageHeader, Pagination, SearchForm, Table } from "../_ui/list";
 import { InviteMemberForm, MemberActions } from "./_components/team-actions";
 
@@ -57,7 +58,14 @@ export default async function EquipePage({
         defaultValue={sp.search}
       />
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar a equipe"
+          description="A leitura falhou; isso não quer dizer que não haja membros na equipe."
+          code={result.error.code}
+          retryHref={hrefWithParams("/team", sp)}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState message="Nenhum membro encontrado." />
       ) : (
         <Table headers={headers}>

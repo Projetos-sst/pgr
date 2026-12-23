@@ -2,7 +2,12 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { listFolderTreeAction } from "@/shared/server/actions/documents/folders";
 
 import { PageHeader } from "../../_ui/list";
+// `returnTo` vem da URL: só caminho interno conhecido (o filtro local antigo deixava
+// passar `/\evil.com`, que o navegador lê como `//evil.com`).
+import { returnLabel } from "../../_ui/return-to";
+import { safeReturnTo } from "../../_ui/safe-return-to";
 import { DocumentUploadForm } from "../_components/document-upload-form";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +20,6 @@ type SearchParams = Promise<{
   returnLabel?: string;
 }>;
 
-/** Só aceita retorno interno — `returnTo` vem da URL e não pode virar open redirect. */
-function safeReturnTo(value: string | undefined): string | null {
-  if (!value) return null;
-  return value.startsWith("/") && !value.startsWith("//") ? value : null;
-}
-
 export default async function NewDocumentPage({
   searchParams,
 }: {
@@ -30,13 +29,15 @@ export default async function NewDocumentPage({
   const sp = await searchParams;
   const defaultFolderId = sp.folderId && sp.folderId !== "" ? sp.folderId : null;
 
+  const returnTo = safeReturnTo(sp.returnTo);
   const foldersResult = await listFolderTreeAction(null);
   const folders = foldersResult.ok ? foldersResult.data.folders : [];
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref="/documents"
+        backHref={returnTo ?? "/documents"}
+        backLabel={returnLabel(returnTo, "Voltar")}
         title="Novo Documento — GED"
         description="Envie um arquivo para o acervo (laudo, contrato, ficha etc.)."
         icon={
@@ -53,13 +54,14 @@ export default async function NewDocumentPage({
         }
       />
       <div className="glass-card rounded-[20px] p-6 sm:p-8">
+        <OptionsLoadError results={[["as pastas", foldersResult]]} />
         <DocumentUploadForm
           folders={folders}
           defaultFolderId={defaultFolderId}
           defaultDocType={sp.docType ?? null}
           defaultRelatedEntityType={sp.relatedEntityType ?? null}
           defaultRelatedEntityId={sp.relatedEntityId ?? null}
-          returnTo={safeReturnTo(sp.returnTo)}
+          returnTo={returnTo}
           returnLabel={sp.returnLabel ?? null}
         />
       </div>

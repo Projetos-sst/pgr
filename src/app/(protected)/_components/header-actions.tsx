@@ -45,10 +45,11 @@ export function HeaderActions({
         ) : null}
       </Link>
 
-      {/* Ícone de Check / Minhas Tarefas / Pendências */}
+      {/* Ícone de Check / Pendências (F8 · P9: um nome só, G-36) */}
       <Link
         href="/pending-items"
-        title="Minhas Tarefas e Pendências"
+        title="Pendências"
+        aria-label="Pendências"
         className={`flex h-10 w-10 items-center justify-center rounded-[12px] border border-white/50 bg-white/34 text-[#52576e] shadow-xs backdrop-blur-[20px] transition-all duration-200 hover:-translate-y-0.5 hover:scale-105 hover:bg-white/60 hover:text-[#5b63f5] active:scale-95 ${
           isPendingItems ? "border-[#5b63f5] bg-[#5b63f5]/10 text-[#5b63f5]" : ""
         }`}

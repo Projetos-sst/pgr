@@ -45,6 +45,8 @@ export type RiskRef = {
   jobRole: string | null;
   description: string;
   agentCode: string | null;
+  /** GES de origem no PGR interno (ausente em PGR externo): o cronograma casa por id. */
+  gesId?: string;
 };
 
 export type ProposalSuggestion = {
@@ -123,6 +125,7 @@ export function buildExamProposal(sources: ProposalSource[]): ExamProposal {
         jobRole: risk.content.jobRole?.trim() || null,
         description: risk.content.description,
         agentCode: agentCodeOf(risk.content),
+        ...(risk.content.originGesId ? { gesId: risk.content.originGesId } : {}),
       };
       if (risk.status === "pending") {
         excluded.pending.push(ref);

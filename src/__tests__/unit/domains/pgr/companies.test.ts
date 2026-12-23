@@ -1,4 +1,5 @@
 import {
+  companyCreateSchema,
   companyInputSchema,
   companyStatusSchema,
   maskCnpjInput,
@@ -126,5 +127,67 @@ describe("maskCnpjInput", () => {
   it("truncates to 14 digits maximum", () => {
     expect(maskCnpjInput("112223330001819999")).toBe("11.222.333/0001-81");
     expect(maskCnpjInput("1122233300018123456")).toBe("11.222.333/0001-81");
+  });
+});
+
+describe("companyCreateSchema (módulos no cadastro, reextração da #137)", () => {
+  const base = { razaoSocial: "Acme Ltda", riskGrade: "2" };
+  const issues = (input: unknown) => {
+    const result = companyCreateSchema.safeParse(input);
+    return result.success ? [] : result.error.issues.map((i) => i.path.join("."));
+  };
+
+  it("sem seleção, a empresa nasce sem módulos e o motivo não é exigido", () => {
+    const parsed = companyCreateSchema.parse(base);
+    expect(parsed).toMatchObject({
+      razaoSocial: "Acme Ltda",
+      initialModules: [],
+      moduleReason: "",
+    });
+  });
+
+  it("aceita os dois serviços com o motivo (aparado)", () => {
+    const parsed = companyCreateSchema.parse({
+      ...base,
+      initialModules: ["pgr", "medicine"],
+      moduleReason: "  Contrato 12/2026  ",
+    });
+    expect(parsed.initialModules).toEqual(["pgr", "medicine"]);
+    expect(parsed.moduleReason).toBe("Contrato 12/2026");
+  });
+
+  it("seleção sem motivo → erro no campo moduleReason", () => {
+    expect(issues({ ...base, initialModules: ["pgr"] })).toEqual(["moduleReason"]);
+    expect(issues({ ...base, initialModules: ["pgr"], moduleReason: "   " })).toEqual([
+      "moduleReason",
+    ]);
+  });
+
+  it("recusa serviço repetido, desconhecido ou motivo longo demais", () => {
+    expect(
+      issues({ ...base, initialModules: ["pgr", "pgr"], moduleReason: "x" }),
+    ).toEqual(["initialModules"]);
+    expect(issues({ ...base, initialModules: ["admin"], moduleReason: "x" })).toEqual([
+      "initialModules.0",
+    ]);
+    expect(
+      issues({ ...base, initialModules: ["pgr"], moduleReason: "x".repeat(501) }),
+    ).toEqual(["moduleReason"]);
+  });
+
+  it("mantém as regras do cadastro (erros da empresa e dos módulos juntos)", () => {
+    expect(
+      issues({ razaoSocial: "", riskGrade: "2", initialModules: ["pgr"] }).sort(),
+    ).toEqual(["moduleReason", "razaoSocial"]);
+  });
+
+  it("o schema de edição ignora os campos de módulo (só o cadastro os aceita)", () => {
+    const parsed = companyInputSchema.parse({
+      ...base,
+      initialModules: ["pgr"],
+      moduleReason: "x",
+    }) as Record<string, unknown>;
+    expect(parsed.initialModules).toBeUndefined();
+    expect(parsed.moduleReason).toBeUndefined();
   });
 });

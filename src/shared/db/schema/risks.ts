@@ -10,7 +10,6 @@ import {
   boolean,
   timestamp,
   index,
-  unique,
   check,
   pgPolicy,
 } from "drizzle-orm/pg-core";
@@ -88,6 +87,11 @@ export const nr09Conclusion = pgEnum("nr09_conclusion", [
   "not_applicable",
 ]);
 
+export const riskImmediateAction = pgEnum("risk_immediate_action", [
+  "activity_stopped",
+  "provisional_measure",
+]);
+
 export const controlLevel = pgEnum("control_level", [
   "elimination",
   "substitution",
@@ -136,10 +140,18 @@ export const risks = pgTable(
     concentrationIntensity: numeric("concentration_intensity"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedBy: text("deleted_by"),
   },
   (table) => [
     index("idx_risks_org_id").on(table.orgId),
     index("idx_risks_ges_id").on(table.gesId),
+    pgPolicy("risks_live", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: sql`${table.deletedAt} is null`,
+    }),
     pgPolicy("risks_module_access", {
       as: "restrictive",
       for: "all",
@@ -190,12 +202,22 @@ export const riskAssessments = pgTable(
     measuredUnit: measurementUnit("measured_unit"),
     toleranceLimitValue: numeric("tolerance_limit_value"),
     nr09Conclusion: nr09Conclusion("nr09_conclusion"),
+    activityInProgress: boolean("activity_in_progress"),
+    immediateAction: riskImmediateAction("immediate_action"),
+    immediateActionDescription: text("immediate_action_description"),
     assessedAt: date("assessed_at").notNull().defaultNow(),
+    pendingValidation: boolean("pending_validation").notNull().default(false),
+    validatedAt: timestamp("validated_at", { withTimezone: true }),
+    validatedBy: text("validated_by"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("idx_risk_assessments_org_id").on(table.orgId),
+    check(
+      "risk_assessments_pending_validation_check",
+      sql`(not pending_validation or validated_at is null) and ((validated_at is null) = (validated_by is null))`,
+    ),
     index("idx_risk_assessments_risk_id").on(table.riskId),
     check("risk_assessments_probability_check", sql`probability between 1 and 5`),
     check("risk_assessments_severity_check", sql`severity between 1 and 5`),
@@ -263,17 +285,15 @@ export const controlMeasures = pgTable(
     actionResponsible: text("action_responsible"),
     actionDeadline: date("action_deadline"),
     actionCost: numeric("action_cost"),
+    deadlineJustification: text("deadline_justification"),
+    deadlineChangedBy: text("deadline_changed_by"),
+    deadlineChangedAt: timestamp("deadline_changed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
     index("idx_control_measures_org_id").on(table.orgId),
     index("idx_control_measures_risk_id").on(table.riskId),
-    unique("uq_control_measures_org_risk_level").on(
-      table.orgId,
-      table.riskId,
-      table.controlLevel,
-    ),
     pgPolicy("control_measures_module_access", {
       as: "restrictive",
       for: "all",

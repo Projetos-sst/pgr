@@ -3,6 +3,12 @@ import { z } from "zod";
 import { aliasPreprocessor } from "./enum-aliases";
 import { riskInputSchema, type RiskValues } from "./risk";
 import {
+  catalogEsocialCode,
+  normalizeRiskText,
+  riskKey,
+  type RiskKeyInput,
+} from "./risk-agent-catalog";
+import {
   exposureTimeSchema,
   riskAgentTypeSchema,
   type ExposureTime,
@@ -116,10 +122,26 @@ export type SuggestedRisk = z.infer<typeof suggestedRiskSchema>;
 
 /** Entrada da ação de aceite: os riscos selecionados/revisados pelo usuário. */
 export const acceptSuggestedRisksInputSchema = z.object({
-  suggestions: z.array(suggestedRiskSchema).min(1).max(MAX_SUGGESTIONS),
+  suggestions: z
+    .array(suggestedRiskSchema)
+    .min(1)
+    .max(MAX_SUGGESTIONS, `Salve no máximo ${MAX_SUGGESTIONS} riscos por vez.`),
 });
 
 export type AcceptSuggestedRisksInput = z.input<typeof acceptSuggestedRisksInputSchema>;
+
+export const selectedRiskSchema = z.object({
+  agentType: riskAgentTypeSchema,
+  hazard: z.string().trim().min(1).max(200),
+});
+
+export type SelectedRisk = z.infer<typeof selectedRiskSchema>;
+
+export type KnownRisk = {
+  agentType: RiskAgentType;
+  hazard?: string | null;
+  description?: string | null;
+};
 
 export const riskFillFocusSchema = z.object({
   agentType: z.preprocess(
@@ -136,6 +158,102 @@ export const riskFillFocusSchema = z.object({
 
 export type RiskFillFocus = z.output<typeof riskFillFocusSchema>;
 export type RiskFillFocusInput = z.input<typeof riskFillFocusSchema>;
+
+export const suggestRisksInputSchema = z.object({
+  selected: z
+    .array(selectedRiskSchema)
+    .max(MAX_SUGGESTIONS, `Marque no máximo ${MAX_SUGGESTIONS} riscos por geração.`)
+    .default([])
+    .transform((items) => dropKnownRisks(items, [])),
+  drafts: z
+    .array(riskFillFocusSchema)
+    .max(MAX_SUGGESTIONS, `Mantenha no máximo ${MAX_SUGGESTIONS} riscos na revisão.`)
+    .default([]),
+});
+
+export type SuggestRisksInput = z.input<typeof suggestRisksInputSchema>;
+
+export function hasDraftContent(draft: RiskFillFocus): boolean {
+  return draft.hazard !== undefined || draft.description !== undefined;
+}
+
+function itemNumber(value: string | undefined): number | null {
+  return value !== undefined && /^\s*\d+\s*$/.test(value) ? Number(value) : null;
+}
+
+export type ModelRiskItem = SuggestedRisk & { item?: string };
+
+export function withoutItemNumber(items: readonly ModelRiskItem[]): SuggestedRisk[] {
+  return items.map(({ item: _item, ...risk }) => risk);
+}
+
+type Candidate = { number: number | null; suggestion: SuggestedRisk };
+
+type SelectedRisksMatch = {
+  suggestions: SuggestedRisk[];
+  missing: SelectedRisk[];
+};
+
+export function matchSelectedRisks(
+  selected: readonly SelectedRisk[],
+  items: readonly ModelRiskItem[],
+): SelectedRisksMatch {
+  const candidates: Candidate[] = items.map(({ item, ...suggestion }) => ({
+    number: itemNumber(item),
+    suggestion,
+  }));
+
+  const matched: (Candidate | undefined)[] = selected.map(() => undefined);
+  const used = new Set<Candidate>();
+  const claimBy = (
+    same: (candidate: Candidate, wanted: SelectedRisk, index: number) => boolean,
+  ) => {
+    selected.forEach((wanted, index) => {
+      if (matched[index]) return;
+      const found = candidates.find((c) => !used.has(c) && same(c, wanted, index));
+      if (!found) return;
+      matched[index] = found;
+      used.add(found);
+    });
+  };
+
+  claimBy((c, wanted) => riskKey(c.suggestion) === riskKey(wanted));
+  claimBy((c, _wanted, index) => c.number === index + 1);
+  claimBy(
+    (c, wanted) =>
+      normalizeRiskText(c.suggestion.hazard ?? c.suggestion.description) ===
+      normalizeRiskText(wanted.hazard),
+  );
+
+  const suggestions: SuggestedRisk[] = [];
+  const missing: SelectedRisk[] = [];
+  selected.forEach((wanted, index) => {
+    const found = matched[index];
+    if (found) {
+      suggestions.push({
+        ...found.suggestion,
+        agentType: wanted.agentType,
+        hazard: wanted.hazard,
+      });
+    } else {
+      missing.push(wanted);
+    }
+  });
+  return { suggestions, missing };
+}
+
+export function dropKnownRisks<T extends RiskKeyInput>(
+  suggestions: readonly T[],
+  known: readonly RiskKeyInput[],
+): T[] {
+  const seen = new Set(known.map((k) => riskKey(k)));
+  return suggestions.filter((s) => {
+    const key = riskKey(s);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 export type RiskDraft = {
   agentType: string;
@@ -202,6 +320,7 @@ export type GesRiskContext = {
   ventilation: string | null;
   otherCharacteristics: string | null;
   roles: { title: string; workerCount: number }[];
+  exposedWorkersInformed?: number | null;
 };
 
 /**
@@ -227,8 +346,8 @@ export function parseModelSuggestions(raw: unknown): SuggestedRisk[] {
 
 /**
  * Mapeia uma sugestão aceita para um **rascunho** de risco (`RiskValues`): só os
- * campos da IA + o GES-alvo; avaliação 5×5, controles e campos eSocial ficam
- * vazios para o usuário completar. Reusa `riskInputSchema` como validação final.
+ * campos da IA + o GES-alvo; avaliação 5×5 e controles ficam vazios para o
+ * usuário completar. Reusa `riskInputSchema` como validação final.
  */
 export function toRiskValuesFromSuggestion(gesId: string, s: SuggestedRisk): RiskValues {
   return riskInputSchema.parse({
@@ -240,5 +359,6 @@ export function toRiskValuesFromSuggestion(gesId: string, s: SuggestedRisk): Ris
     propagation: s.propagation,
     possibleInjuries: s.possibleInjuries,
     exposureTime: s.exposureTime,
+    noxiousAgentCode: catalogEsocialCode(s.agentType, s.hazard) ?? undefined,
   });
 }

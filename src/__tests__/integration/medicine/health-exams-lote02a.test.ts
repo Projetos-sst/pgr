@@ -77,6 +77,7 @@ const EXAM_A_INPUT: HealthExamInput = {
   performedAt: "2026-01-10",
   validUntil: "2099-12-31",
   aptitude: "fit_with_restrictions",
+  clinicalExamModality: "in_person",
 };
 
 const NEW_INPUT: HealthExamInput = {
@@ -84,6 +85,7 @@ const NEW_INPUT: HealthExamInput = {
   examType: "admissional",
   performedAt: "2026-04-01",
   aptitude: "fit",
+  clinicalExamModality: "in_person",
 };
 
 async function postJson(body: unknown, opts: { role?: string; tenant?: string } = {}) {
@@ -239,6 +241,7 @@ async function putJson(
           performedAt: "2026-03-10",
           validUntil: "2026-03-01",
           aptitude: "fit",
+          clinicalExamModality: "in_person",
         };
         const blocked = await putJson(id, legacy);
         expect(blocked.status).toBe(422);
@@ -461,6 +464,7 @@ async function putJson(
           examType: "periodic",
           performedAt: "2026-03-10",
           aptitude: "unfit",
+          clinicalExamModality: "in_person",
         });
         expect(rest.status).toBe(404);
         const [row] =

@@ -9,6 +9,7 @@ import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 
 import { PageHeader } from "../../../../../_ui/list";
 import { ErgonomicEvaluationForm } from "../../_components/ergonomic-evaluation-form";
+import { PendingValidationControl } from "../../../../../_ui/pending-validation-control";
 import { riskShortLabel } from "../../../_components/risk-short-label";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +40,12 @@ export default async function EditErgonomicEvaluationPage({
         title="Editar avaliação ergonômica"
         description={riskResult.data.description}
       />
+      <PendingValidationControl
+        kind="ergonomic"
+        riskId={riskId}
+        id={evaluation.id}
+        pending={evaluation.pendingValidation}
+      />
       <ErgonomicEvaluationForm
         riskId={riskId}
         evaluationId={evaluation.id}
@@ -62,6 +69,7 @@ export default async function EditErgonomicEvaluationPage({
           physicalEnvironmentNotes: evaluation.physicalEnvironmentNotes,
         }}
         campaigns={campaignsResult.ok ? campaignsResult.data : []}
+        campaignsFailed={!campaignsResult.ok}
         returnLabel={riskShortLabel(riskResult.data.description)}
       />
     </div>

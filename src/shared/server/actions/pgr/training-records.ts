@@ -66,8 +66,8 @@ export async function listTrainingExpiryAction(
 export async function getTrainingDueSummaryAction(): Promise<
   ActionResult<TrainingDueSummary>
 > {
-  return officeAction("pgr.training_records.due_summary", ({ tenantId }) =>
-    complianceRepo.getTrainingDueSummary(tenantId),
+  return officeAction("pgr.training_records.due_summary", ({ tenantId, userId }) =>
+    complianceRepo.getTrainingDueSummary(tenantId, userId),
   );
 }
 

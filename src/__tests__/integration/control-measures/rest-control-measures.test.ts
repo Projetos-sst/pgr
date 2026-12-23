@@ -95,11 +95,78 @@ const validCreate = JSON.stringify({
     expect(body.controlLevel).toBe("collective_protection");
   });
 
-  it("POST nível duplicado → 409 DUPLICATE", async () => {
-    const dup = JSON.stringify({ controlLevel: "elimination", applicable: false });
-    const res = await CREATE(req({ method: "POST", body: dup }), ctx(PGR_IDS.riskA));
-    expect(res.status).toBe(409);
-    expect((await res.json()).error.code).toBe("DUPLICATE");
+  it("POST com prazo diferente do sugerido sem justificativa → 422; com justificativa → 201", async () => {
+    await admin`
+      update public.risk_assessments set result = 'moderate'
+      where id = ${PGR_IDS.riskAssessmentA}
+    `;
+    const base = {
+      controlLevel: "collective_protection",
+      applicable: true,
+      actionWhat: "Enclausuramento acústico",
+      actionHow: "Projeto + execução",
+      actionResponsible: "Maria Souza",
+      actionDeadline: "2031-05-20",
+    };
+    const rejected = await CREATE(
+      req({ method: "POST", body: JSON.stringify(base) }),
+      ctx(PGR_IDS.riskA),
+    );
+    expect(rejected.status).toBe(422);
+    expect((await rejected.json()).error.code).toBe("VALIDATION");
+
+    const created = await CREATE(
+      req({
+        method: "POST",
+        body: JSON.stringify({ ...base, deadlineJustification: "Parada programada" }),
+      }),
+      ctx(PGR_IDS.riskA),
+    );
+    expect(created.status).toBe(201);
+    const body = await created.json();
+    expect(body.deadlineJustification).toBe("Parada programada");
+    expect(body.deadlineChangedAt).toBeTruthy();
+  });
+
+  it("POST segunda medida no mesmo nível → 201 e duas linhas (regressão #223)", async () => {
+    const second = JSON.stringify({ controlLevel: "elimination", applicable: false });
+    const res = await CREATE(req({ method: "POST", body: second }), ctx(PGR_IDS.riskA));
+    expect(res.status).toBe(201);
+
+    const list = await LIST(req({ method: "GET" }), ctx(PGR_IDS.riskA));
+    const body = await list.json();
+    expect(body.total).toBe(2);
+    expect(
+      body.rows.filter(
+        (row: { controlLevel: string }) => row.controlLevel === "elimination",
+      ),
+    ).toHaveLength(2);
+  });
+
+  it("GET lista na ordem nível, criação, id", async () => {
+    const levels = ["ppe", "elimination", "ppe"];
+    for (const controlLevel of levels) {
+      const res = await CREATE(
+        req({
+          method: "POST",
+          body: JSON.stringify({ controlLevel, applicable: false }),
+        }),
+        ctx(PGR_IDS.riskA),
+      );
+      expect(res.status).toBe(201);
+    }
+    const list = await LIST(req({ method: "GET" }), ctx(PGR_IDS.riskA));
+    const body = await list.json();
+    expect(body.rows.map((row: { controlLevel: string }) => row.controlLevel)).toEqual([
+      "elimination",
+      "elimination",
+      "ppe",
+      "ppe",
+    ]);
+    const again = await (await LIST(req({ method: "GET" }), ctx(PGR_IDS.riskA))).json();
+    expect(again.rows.map((row: { id: string }) => row.id)).toEqual(
+      body.rows.map((row: { id: string }) => row.id),
+    );
   });
 
   it("POST validação inválida (applicable=true sem actionWhat) → 422", async () => {

@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState, useTransition, type FormEvent } from "react";
+import { useState, useTransition, type FormEvent } from "react";
 
 import { createRiskAction, updateRiskAction } from "@/shared/server/actions/pgr/risks";
 import { fillRisk } from "@/shared/server/actions/pgr/ai-risk-suggestion";
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import {
   riskAgentTypeSchema,
   exposureTimeSchema,
@@ -15,9 +15,20 @@ import {
 } from "@/shared/domains/pgr/risks";
 import {
   catalogAgentNames,
+  catalogEsocialCode,
+  catalogEsocialGap,
   unitOptionsFor,
+  type EsocialGap,
 } from "@/shared/domains/pgr/risk-agent-catalog";
+import {
+  hasTable24Agents,
+  searchTable24,
+  table24EntriesFor,
+  table24Label,
+} from "@/shared/domains/pgr/esocial-table24";
+import { ESOCIAL_TABLE24_VERSION } from "@/shared/domains/pgr/esocial-table24-data";
 import type { RiskInput } from "@/shared/domains/pgr/risk";
+import { formatDecimalInput } from "@/shared/domains/pgr/decimal";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 import type { ActionError } from "@/shared/server/result";
 import {
@@ -26,12 +37,15 @@ import {
   type RiskDraftField,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
+import { riskInputSchema } from "@/shared/domains/pgr/risk";
 
 import {
+  CancelLink,
   FieldError,
   FormActions,
   FormError,
   FormSection,
+  RequiredFields,
   SelectField,
   SubmitButton,
   TextField,
@@ -42,6 +56,9 @@ import {
   AiSaveConfirm,
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
+import { riskAfterSave } from "../../_ui/after-save";
+import { Button } from "../../_ui/button";
+import { Combobox } from "../../_ui/combobox";
 
 const AGENT_TYPE_OPTIONS = riskAgentTypeSchema.options.map((v) => ({
   value: v,
@@ -52,7 +69,53 @@ const EXPOSURE_TIME_OPTIONS = exposureTimeSchema.options.map((v) => ({
   label: exposureTimeLabel(v),
 }));
 
-type Option = { id: string; name: string };
+const GAP_NOTICE: Record<EsocialGap, string> = {
+  no_match: "Sem correspondência na Tabela 24 do eSocial: o risco fica sem código.",
+  broad:
+    "Este perigo reúne vários agentes da Tabela 24. Busque no código o agente específico pelo nome, por exemplo tolueno ou benzeno.",
+};
+
+function legacyNotice(catalogCode: string | null): string {
+  const base = "Este código não está na Tabela 24 do eSocial para este grupo.";
+  return catalogCode
+    ? `${base} Código do perigo: ${table24Label(catalogCode)}.`
+    : `${base} Escolha o código atual.`;
+}
+
+const WARNING_CLASS = "mt-1 text-xs text-amber-800";
+
+const NO_TABLE_NOTICE =
+  "Este grupo não tem agente na Tabela 24 do eSocial: deixe sem código ou use 09.01.001 quando não houver agente nocivo.";
+
+type CodeState = { code: string; picked: boolean };
+
+type LegacyCode = { code: string; agentType: string };
+
+function codeFitsGroup(agentType: string, code: string): boolean {
+  return table24EntriesFor(agentType).some((entry) => entry.code === code);
+}
+
+function initialCodeState(
+  initial: RiskFormInitial | undefined,
+  legacy: LegacyCode,
+): CodeState {
+  const copied = initial?.noxiousAgentCode ?? "";
+  if (legacy.code !== "") return { code: legacy.code, picked: true };
+  if (copied !== "" && codeFitsGroup(initial?.agentType ?? "", copied)) {
+    return { code: copied, picked: true };
+  }
+  return { code: "", picked: false };
+}
+
+function syncCode(current: CodeState, draft: RiskDraft, legacy: LegacyCode): CodeState {
+  const keepsLegacy =
+    current.code === legacy.code && draft.agentType === legacy.agentType;
+  if (current.picked && (codeFitsGroup(draft.agentType, current.code) || keepsLegacy)) {
+    return current;
+  }
+  const suggested = catalogEsocialCode(draft.agentType, draft.hazard) ?? "";
+  return { code: suggested, picked: false };
+}
 
 export type RiskFormInitial = {
   companyId?: string;
@@ -70,14 +133,19 @@ export type RiskFormInitial = {
   concentrationIntensity?: string | null;
 };
 
-export function RiskForm({
+function RiskFormFields({
   companies,
   riskId,
   initial,
+  onboarding = false,
+  returnTo = null,
 }: {
   companies: CompanyOption[];
   riskId?: string;
   initial?: RiskFormInitial;
+  returnTo?: string | null;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -87,10 +155,16 @@ export function RiskForm({
   const [companyId, setCompanyId] = useState(initial?.companyId ?? "");
   const [workUnitId, setWorkUnitId] = useState(initial?.workUnitId ?? "");
   const [gesId, setGesId] = useState(initial?.gesId ?? "");
-  const [{ draft, aiFilled }, setFields] = useState<{
+  const legacy: LegacyCode = {
+    code: riskId ? (initial?.noxiousAgentCode ?? "") : "",
+    agentType: initial?.agentType ?? "",
+  };
+  const [{ draft, aiFilled, codeState }, setFields] = useState<{
     draft: RiskDraft;
     aiFilled: ReadonlySet<RiskDraftField>;
+    codeState: CodeState;
   }>({
+    codeState: initialCodeState(initial, legacy),
     draft: {
       agentType: initial?.agentType ?? "",
       exposureTime: initial?.exposureTime ?? "",
@@ -105,58 +179,41 @@ export function RiskForm({
   const [pendingInput, setPendingInput] = useState<RiskInput | null>(null);
   const [filling, startFill] = useTransition();
   const agentType = draft.agentType;
-  const [workUnitOptions, setWorkUnitOptions] = useState<Option[]>([]);
-  const [gesOptions, setGesOptions] = useState<Option[]>([]);
-
-  useEffect(() => {
-    if (!companyId) return;
-    let active = true;
-    (async () => {
-      const result = await listWorkUnitsAction({ companyId, pageSize: 100 });
-      if (!active) return;
-      setWorkUnitOptions(
-        result.ok ? result.data.rows.map((w) => ({ id: w.id, name: w.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [companyId]);
-
-  useEffect(() => {
-    if (!workUnitId) return;
-    let active = true;
-    (async () => {
-      const result = await listGesAction({ workUnitId, pageSize: 100 });
-      if (!active) return;
-      setGesOptions(
-        result.ok ? result.data.rows.map((g) => ({ id: g.id, name: g.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [workUnitId]);
+  const noTable = agentType !== "" && !hasTable24Agents(agentType);
+  const gap = catalogEsocialGap(agentType, draft.hazard);
+  const codeGapNotice = gap !== null && codeState.code === "" ? GAP_NOTICE[gap] : null;
+  const legacyForGroup = agentType === legacy.agentType ? legacy.code : "";
+  const showsLegacy =
+    codeState.code !== "" &&
+    codeState.code === legacyForGroup &&
+    !codeFitsGroup(agentType, codeState.code);
+  const catalogCode = catalogEsocialCode(agentType, draft.hazard);
+  const codeFromHazard = !codeState.picked && codeState.code !== "";
 
   function selectCompany(value: string) {
     setCompanyId(value);
     setWorkUnitId("");
     setGesId("");
-    setWorkUnitOptions([]);
-    setGesOptions([]);
   }
 
   function selectWorkUnit(value: string) {
     setWorkUnitId(value);
     setGesId("");
-    setGesOptions([]);
   }
 
   function editField(field: RiskDraftField, value: string) {
-    setFields((prev) => ({
-      draft: { ...prev.draft, [field]: value },
-      aiFilled: new Set([...prev.aiFilled].filter((f) => f !== field)),
-    }));
+    setFields((prev) => {
+      const next = { ...prev.draft, [field]: value };
+      return {
+        draft: next,
+        aiFilled: new Set([...prev.aiFilled].filter((f) => f !== field)),
+        codeState: syncCode(prev.codeState, next, legacy),
+      };
+    });
+  }
+
+  function pickCode(value: string) {
+    setFields((prev) => ({ ...prev, codeState: { code: value, picked: value !== "" } }));
   }
 
   function fill() {
@@ -183,6 +240,7 @@ export function RiskForm({
         return {
           draft: applied.draft,
           aiFilled: new Set([...prev.aiFilled, ...applied.filled]),
+          codeState: syncCode(prev.codeState, applied.draft, legacy),
         };
       });
     });
@@ -225,7 +283,14 @@ export function RiskForm({
         ? await updateRiskAction(riskId, input)
         : await createRiskAction(input);
       if (result.ok) {
-        router.push("/risks");
+        router.push(
+          riskAfterSave({
+            mode: riskId ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+            returnTo,
+          }),
+        );
         router.refresh();
         return;
       }
@@ -246,39 +311,39 @@ export function RiskForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex w-full flex-col gap-[22px]">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <FormSection title="Localização do risco" columns={3}>
         <SelectField
           label="Empresa"
           name="companyId"
-          required
           value={companyId}
           onChange={selectCompany}
           options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
         />
-        <SelectField
+        {/* F8 · P11: obra e GES com busca no servidor (sem o teto de 100); o contexto
+            (empresa, obra) só restringe — um GES de outra obra nunca aparece aqui. */}
+        <Combobox
           label="Obra/Contrato"
           name="workUnitId"
           value={workUnitId}
           onChange={selectWorkUnit}
-          options={workUnitOptions.map((w) => ({ value: w.id, label: w.name }))}
-          emptyLabel={
-            companyId && workUnitOptions.length === 0
-              ? "Empresa sem obras"
-              : "— selecione —"
-          }
+          search={(query) => searchWorkUnitOptionsAction({ ...query, companyId })}
+          contextKey={companyId}
+          disabled={!companyId}
+          disabledReason="Escolha a empresa primeiro."
+          emptyMessage="Empresa sem obras."
         />
-        <SelectField
+        <Combobox
           label="GES"
           name="gesId"
-          required
           value={gesId}
           onChange={setGesId}
-          options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
-          emptyLabel={
-            workUnitId && gesOptions.length === 0 ? "Obra sem GES" : "— selecione —"
-          }
+          search={(query) => searchGesOptionsAction({ ...query, companyId, workUnitId })}
+          contextKey={`${companyId}:${workUnitId}`}
+          disabled={!workUnitId}
+          disabledReason="Escolha a obra primeiro."
+          emptyMessage="Obra sem GES."
           error={errors.gesId}
         />
       </FormSection>
@@ -298,7 +363,6 @@ export function RiskForm({
           <SelectField
             label="Grupo do agente"
             name="agentType"
-            required
             value={draft.agentType}
             onChange={(v) => editField("agentType", v)}
             options={AGENT_TYPE_OPTIONS}
@@ -333,12 +397,49 @@ export function RiskForm({
           <TextField
             label="Descrição"
             name="description"
-            required
             value={draft.description}
             onChange={(v) => editField("description", v)}
             error={errors.description}
           />
           {aiBadge("description")}
+        </div>
+        <div className="sm:col-span-full">
+          <Combobox
+            label="Código do agente (S-2240)"
+            name="noxiousAgentCode"
+            value={codeState.code}
+            onChange={pickCode}
+            contextKey={agentType}
+            search={async (query) => ({
+              ok: true,
+              data: searchTable24(agentType, query, legacyForGroup),
+            })}
+            placeholder="Busque por código ou nome"
+            emptyMessage="Nenhum agente da Tabela 24 com esse texto."
+            debounceMs={0}
+            wrapOptions
+            error={errors.noxiousAgentCode}
+          />
+          {codeFromHazard ? (
+            <p className="text-text-muted mt-1 text-xs">Preenchido pelo perigo.</p>
+          ) : null}
+          {codeGapNotice ? <p className={WARNING_CLASS}>{codeGapNotice}</p> : null}
+          {noTable && codeState.code === "" ? (
+            <p className="text-text-muted mt-1 text-xs">{NO_TABLE_NOTICE}</p>
+          ) : null}
+          {showsLegacy ? (
+            <div className="mt-1 flex flex-wrap items-center gap-2">
+              <p className={WARNING_CLASS}>{legacyNotice(catalogCode)}</p>
+              {catalogCode ? (
+                <Button
+                  variant="secondary"
+                  label={`Usar ${catalogCode}`}
+                  onClick={() => pickCode(catalogCode)}
+                />
+              ) : null}
+            </div>
+          ) : null}
+          <p className="text-text-subtle mt-1 text-[11px]">{`Fonte: ${ESOCIAL_TABLE24_VERSION}.`}</p>
         </div>
       </FormSection>
 
@@ -375,13 +476,7 @@ export function RiskForm({
         </div>
       </FormSection>
 
-      <FormSection title="eSocial e medição de referência" columns={3}>
-        <TextField
-          label="Código do agente (S-2240)"
-          name="noxiousAgentCode"
-          defaultValue={initial?.noxiousAgentCode ?? ""}
-          error={errors.noxiousAgentCode}
-        />
+      <FormSection title="Medição de referência">
         <SelectField
           label="Unidade de medida"
           name="measurementUnit"
@@ -393,13 +488,14 @@ export function RiskForm({
         <TextField
           label="Concentração/intensidade"
           name="concentrationIntensity"
-          defaultValue={initial?.concentrationIntensity ?? ""}
+          defaultValue={formatDecimalInput(initial?.concentrationIntensity)}
           error={errors.concentrationIntensity}
         />
       </FormSection>
 
       <FieldError message={errors._} />
       <FormActions>
+        {riskId ? <CancelLink href={returnTo ?? `/risks/${riskId}`} /> : null}
         <SubmitButton
           pending={pending}
           label={riskId ? "Salvar alterações" : "Criar risco"}
@@ -414,5 +510,14 @@ export function RiskForm({
         onCancel={() => setPendingInput(null)}
       />
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function RiskForm(props: Parameters<typeof RiskFormFields>[0]) {
+  return (
+    <RequiredFields schema={riskInputSchema}>
+      <RiskFormFields {...props} />
+    </RequiredFields>
   );
 }

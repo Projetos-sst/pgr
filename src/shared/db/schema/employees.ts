@@ -7,6 +7,7 @@ import {
   timestamp,
   index,
   uniqueIndex,
+  unique,
   pgPolicy,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
@@ -81,6 +82,8 @@ export const employees = pgTable(
     index("idx_employees_ges_id").on(table.gesId),
     index("idx_employees_job_role_id").on(table.jobRoleId),
     uniqueIndex("uq_employees_org_cpf").on(table.orgId, table.cpf),
+    // Alvo das FKs compostas por org das tabelas da Medicina (NOB-110, auditoria M-03).
+    unique("uq_employees_id_org").on(table.id, table.orgId),
     pgPolicy("employees_isolation", {
       for: "all",
       to: appRuntimeRole,

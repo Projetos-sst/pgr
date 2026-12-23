@@ -77,7 +77,12 @@ export function RegisterExit({ stockId }: { stockId: string }) {
               negativo.
             </p>
             <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-4">
-              <FormError message={formError} />
+              <FormError
+                message={formError}
+                fields={errors}
+                focusOnError
+                pending={pending}
+              />
               <SelectField
                 label="Tipo"
                 name="type"

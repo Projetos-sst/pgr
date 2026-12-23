@@ -35,7 +35,25 @@ const data: PgrConsolidated = {
       address,
     },
   },
-  ges: [{ id: "ges", name: "Ambiente", risks: [] }],
+  ges: [
+    {
+      id: "ges",
+      name: "Ambiente",
+      risks: [],
+      psychosocialEvaluation: {
+        outcome: "not_identified",
+        justification: "Trabalhadores ouvidos em reunião, sem relato de fatores.",
+        listeningMethod: "meeting",
+        listeningDescription: null,
+        campaignId: null,
+        campaignName: null,
+        confirmedBy: "Pessoa Fictícia, técnica de segurança",
+        confirmedOn: "2026-03-10",
+        recordedBy: "user_1",
+        recordedAt: "2026-03-10T12:00:00.000Z",
+      },
+    },
+  ],
 };
 const extras: PgrDocxExtras = {
   company: { phone: null, logoPath: null },
@@ -134,10 +152,28 @@ function risk(): ConsolidatedRisk {
   };
 }
 it("detects the reference's 2x2 classification mismatch instead of encoding it", () => {
-  const r = run({ ...data, ges: [{ ...data.ges[0], risks: [risk()] }] });
+  const moderate = { ...risk(), result: "moderate" as const };
+  const r = run({ ...data, ges: [{ ...data.ges[0], risks: [moderate] }] });
   expect(r.issues.map((i) => i.code)).toEqual(
     expect.arrayContaining(["classification_changed", "plan_incomplete"]),
   );
+});
+it.each(["trivial", "tolerable"] as const)(
+  "risco %s sem medida não gera plan_incomplete",
+  (result) => {
+    const r = run({
+      ...data,
+      ges: [{ ...data.ges[0], risks: [{ ...risk(), result }] }],
+    });
+    expect(r.issues.map((i) => i.code)).not.toContain("plan_incomplete");
+  },
+);
+it("risco moderado sem medida gera plan_incomplete", () => {
+  const r = run({
+    ...data,
+    ges: [{ ...data.ges[0], risks: [{ ...risk(), result: "moderate" as const }] }],
+  });
+  expect(r.issues.map((i) => i.code)).toContain("plan_incomplete");
 });
 it("blocks missing assessments and incomplete quantitative readings", () => {
   const base = risk();
@@ -204,7 +240,7 @@ it("keeps a legacy unit outside the catalog valid and readable, with a warning o
   expect(notice).toEqual([
     expect.objectContaining({
       severity: "warning",
-      href: "/risks/risk/edit",
+      href: `/risks/risk/edit?returnTo=${encodeURIComponent("/pgr/pgr?tab=documents")}`,
       message: expect.stringContaining(
         "A unidade lux não está entre as usuais do grupo Químico",
       ),
@@ -212,4 +248,121 @@ it("keeps a legacy unit outside the catalog valid and readable, with a warning o
   ]);
   expect(legacy.blockingCount).toBe(usual.blockingCount);
   expect(usual.issues.map((i) => i.code)).not.toContain("unit_outside_catalog");
+});
+
+describe("o link de cada pendência diz o que faz", () => {
+  it.each([
+    [{ assessment: null }, "assessment_missing", "Registrar avaliação"],
+    [{ riskLevel: 9 }, "assessment_inconsistent", "Revisar avaliação"],
+    [{ result: "moderate" as const }, "classification_changed", "Revisar avaliação"],
+    [{ hazard: null }, "risk_description", "Conferir cadastro"],
+  ])("%j → %s → %s", (overrides, code, label) => {
+    expect(withRisk(overrides).issues.find((i) => i.code === code)?.linkLabel).toBe(
+      label,
+    );
+  });
+});
+
+describe("pendências de avaliação e de plano levam à tela que resolve", () => {
+  const back = encodeURIComponent("/pgr/pgr?tab=documents");
+  const incompleteMeasurement = () => {
+    const base = risk();
+    return {
+      ...base,
+      agentType: "physical" as const,
+      assessment: base.assessment && {
+        ...base.assessment,
+        criterion: "quantitative" as const,
+      },
+    };
+  };
+  const hrefOf = (r: ReturnType<typeof withRisk>, code: string) =>
+    r.issues.find((i) => i.code === code)?.href;
+
+  it("measurement_incomplete abre as avaliações do risco, não o formulário do risco", () => {
+    expect(hrefOf(withRisk(incompleteMeasurement()), "measurement_incomplete")).toBe(
+      `/risks/risk/assessments?returnTo=${back}`,
+    );
+  });
+
+  it("assessment_missing abre o cadastro de avaliação do risco, não o formulário do risco", () => {
+    expect(hrefOf(withRisk({ assessment: null }), "assessment_missing")).toBe(
+      `/risks/risk/assessments/new?returnTo=${back}`,
+    );
+  });
+
+  it("classification_changed abre as avaliações do risco", () => {
+    expect(hrefOf(withRisk({ result: "moderate" }), "classification_changed")).toBe(
+      `/risks/risk/assessments?returnTo=${back}`,
+    );
+  });
+
+  it("assessment_inconsistent abre as avaliações do risco", () => {
+    expect(hrefOf(withRisk({ riskLevel: 9 }), "assessment_inconsistent")).toBe(
+      `/risks/risk/assessments?returnTo=${back}`,
+    );
+  });
+
+  it("risco sem medida nenhuma pede para cadastrar; com medida incompleta, para completar", () => {
+    const labelOf = (r: ReturnType<typeof withRisk>) =>
+      r.issues.find((i) => i.code === "plan_incomplete")?.linkLabel;
+    expect(labelOf(withRisk({ planCoverage: "no_measure", result: "moderate" }))).toBe(
+      "Cadastrar medidas",
+    );
+    expect(labelOf(withRisk({ planCoverage: "incomplete" }))).toBe("Completar medidas");
+  });
+
+  it("plan_incomplete abre a lista de medidas do risco, não o formulário do risco", () => {
+    expect(hrefOf(withRisk({ result: "moderate" }), "plan_incomplete")).toBe(
+      `/risks/risk/control-measures?returnTo=${back}`,
+    );
+  });
+});
+
+describe("links das pendências levam à aba ou ao cadastro certo (revisão P2-2/P2-3)", () => {
+  const COMPANY = "c1111111-1111-4111-8111-111111111111";
+  const broken = {
+    ...data,
+    pgr: {
+      ...data.pgr,
+      companyName: " ",
+      responsible: null,
+      company: { ...data.pgr.company!, cnpj: "invalid" },
+    },
+    ges: [],
+  };
+  const machines = {
+    ...extras,
+    machines: [{ catalogName: "Serra", safetyMeasures: null } as never],
+  };
+  const hrefOf = (issues: { code: string; href: string }[], code: string) =>
+    issues.find((i) => i.code === code)?.href;
+
+  it("dados da empresa → edição da empresa, voltando à Identificação do PGR", () => {
+    const r = checkPgrReadiness(broken, machines, bands, { companyId: COMPANY });
+    const back = `/companies/${COMPANY}/edit?returnTo=${encodeURIComponent("/pgr/pgr?tab=basic")}`;
+    expect(hrefOf(r.issues, "company_cnpj")).toBe(back);
+    expect(hrefOf(r.issues, "company_name")).toBe(back);
+    expect(hrefOf(r.issues, "responsible")).toBe("/pgr/pgr?tab=basic");
+    expect(hrefOf(r.issues, "no_ges")).toBe("/pgr/pgr?tab=ges");
+    expect(hrefOf(r.issues, "machine_safety_missing")).toBe(
+      `/companies/${COMPANY}/machines`,
+    );
+  });
+
+  it("pendências de GES e de risco voltam à Conferência (aba documents)", () => {
+    const back = `?returnTo=${encodeURIComponent("/pgr/pgr?tab=documents")}`;
+    const r = checkPgrReadiness(data, extras, bands);
+    const gesOrRiskLinks = r.issues.filter(
+      (i) => i.href.startsWith("/ges/") || i.href.startsWith("/risks/"),
+    );
+    expect(gesOrRiskLinks.length).toBeGreaterThan(0);
+    expect(gesOrRiskLinks.every((i) => i.href.endsWith(back))).toBe(true);
+  });
+
+  it("sem a empresa conhecida, nunca um link que não leva a lugar nenhum: a Identificação", () => {
+    const r = checkPgrReadiness(broken, machines, bands);
+    expect(hrefOf(r.issues, "company_cnpj")).toBe("/pgr/pgr?tab=basic");
+    expect(hrefOf(r.issues, "machine_safety_missing")).toBe("/pgr/pgr?tab=basic");
+  });
 });

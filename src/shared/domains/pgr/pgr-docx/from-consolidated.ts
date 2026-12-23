@@ -1,3 +1,4 @@
+import { measureReviewText } from "../control-measure-deadline";
 import { formatCnpj } from "../companies";
 import type { ClassificationBand } from "../methodology";
 import {
@@ -6,6 +7,7 @@ import {
   exposureTimeLabel,
   formatMeasurement,
   measureStateLabel,
+  nr09ConclusionLabel,
   type ConsolidatedAddress,
   type ConsolidatedMeasure,
   type ConsolidatedRisk,
@@ -13,6 +15,10 @@ import {
   type PgrConsolidated,
   type RiskAgentType,
 } from "../pgr-consolidated";
+import {
+  psychosocialDocumentLine,
+  psychosocialEvaluationStatus,
+} from "../psychosocial-evaluation";
 import {
   measurementUnitEsocialLabel,
   pgrRegistrationTypeLabel,
@@ -54,6 +60,7 @@ export type PgrDocxGesExtras = {
   lighting: string | null;
   ventilation: string | null;
   otherCharacteristics: string | null;
+  exposed?: { computed: number; effective: number };
   jobRoles: {
     id: string;
     title: string;
@@ -160,13 +167,6 @@ export function riskLevelText(
 
 const withoutFinalPeriod = (value: string) => value.replace(/\.\s*$/, "");
 
-const decimalComma = (value: string) => value.replace(/(\d)\.(\d)/g, "$1,$2");
-
-const measurement = (...args: Parameters<typeof formatMeasurement>) => {
-  const formatted = formatMeasurement(...args);
-  return formatted === null ? null : decimalComma(formatted);
-};
-
 const gesTitle = (name: string, index: number) => {
   let upper = name.trim().toLocaleUpperCase("pt-BR");
   const duplicated = /^GES\s*(\d+)\s*-?\s*GES(?![A-ZÀ-Ý])\s*(\d*)\s*-?\s*(.*)$/;
@@ -216,14 +216,28 @@ function mapRisk(
     uncertainty = `${assessment.uncertaintyDegree} - ${uncertaintyDegreeLabel(assessment.uncertaintyDegree)}`;
     if (assessment.result) {
       const need = methodology.controlNeed[assessment.result];
-      controlNeed =
+      const needText =
         assessment.uncertaintyDegree >= 2
           ? need.highlyUncertain
           : assessment.uncertaintyDegree === 1
             ? need.uncertain
             : need.certain;
+      controlNeed = [
+        needText,
+        measureReviewText(assessment.result, assessment.assessedAt),
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
   }
+
+  const measured = formatMeasurement(assessment?.measuredValue, assessment?.measuredUnit);
+  const measuredResult =
+    measured && assessment?.nr09Conclusion
+      ? `${measured} (${nr09ConclusionLabel(assessment.nr09Conclusion)})`
+      : measured;
+
+  const unitCode = risk.measurementUnit ?? assessment?.measuredUnit ?? null;
 
   return {
     number,
@@ -241,37 +255,60 @@ function mapRisk(
     esocialCode: orNotInformed(risk.noxiousAgentCode),
     unitLabel,
     unitValue:
-      !ergonomic && risk.measurementUnit
-        ? measurementUnitEsocialLabel(risk.measurementUnit)
-        : NOT_INFORMED,
+      ergonomic || !unitCode ? NOT_INFORMED : measurementUnitEsocialLabel(unitCode),
     uncertainty,
     probability,
     severity,
     controlNeed,
-    result:
-      measurement(assessment?.measuredValue, assessment?.measuredUnit) ??
-      measurement(risk.concentrationIntensity, risk.measurementUnit) ??
-      "",
+    result: withEvaluationMethod(
+      measuredResult ??
+        formatMeasurement(risk.concentrationIntensity, risk.measurementUnit) ??
+        "",
+      assessment?.evaluationMethod,
+    ),
     toleranceLimit:
-      measurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
+      formatMeasurement(assessment?.toleranceLimitValue, assessment?.measuredUnit) ??
       text(assessment?.toleranceLimit),
   };
 }
 
-const unique = (values: string[]) => [...new Set(values.filter(Boolean))];
+function withEvaluationMethod(result: string, method: string | null | undefined): string {
+  const trimmed = text(method);
+  if (!trimmed) return result;
+  return result ? `${result} — Método: ${trimmed}` : `Método: ${trimmed}`;
+}
+
+function numberedMeasureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {
+  const lines = measures.map((measure, index) => {
+    const label = `${index + 1}.`;
+    if (measure.applicable) {
+      return `${label} ${text(measure.actionWhat) || text(measure.justification) || NOT_INFORMED}`;
+    }
+    const reason =
+      text(measure.justification) || text(measure.actionWhat) || NOT_INFORMED;
+    return `${label} Não aplicável: ${reason}`;
+  });
+  const monitoringValues = measures.map((measure) => text(measure.monitoring));
+  const monitoring = monitoringValues.some(Boolean)
+    ? monitoringValues.map((value, index) => `${index + 1}. ${value || "—"}`).join("\n")
+    : "";
+  return {
+    applies: measures.some((measure) => measure.applicable) ? "Sim" : "Não",
+    measures: lines.join("\n"),
+    monitoring,
+  };
+}
 
 function measureLevel(measures: ConsolidatedMeasure[]): PgrDocxMeasureLevel {
   if (measures.length === 0) {
     return { applies: "—", measures: NOT_INFORMED, monitoring: "" };
   }
-  const applicable = measures.filter((measure) => measure.applicable);
-  const described = (applicable.length > 0 ? applicable : measures).map(
-    (measure) => text(measure.actionWhat) || text(measure.justification),
-  );
+  const [measure] = measures;
+  if (measures.length > 1 || !measure) return numberedMeasureLevel(measures);
   return {
-    applies: applicable.length > 0 ? "Sim" : "Não",
-    measures: unique(described).join("; ") || NOT_INFORMED,
-    monitoring: unique(measures.map((measure) => text(measure.monitoring))).join("; "),
+    applies: measure.applicable ? "Sim" : "Não",
+    measures: text(measure.actionWhat) || text(measure.justification) || NOT_INFORMED,
+    monitoring: text(measure.monitoring),
   };
 }
 
@@ -323,6 +360,7 @@ function mapGes(
   bands: ClassificationBand[] | undefined,
 ): PgrDocxGes {
   const numbered = ges.risks.map((risk, i) => ({ risk, number: i + 1 }));
+  const record = ges.psychosocialEvaluation ?? null;
   return {
     title: gesTitle(ges.name, index),
     processDescription: orNotInformed(extras?.processDescription),
@@ -339,6 +377,8 @@ function mapGes(
       name: role.title,
       description: text(role.description),
     })),
+    psychosocial:
+      psychosocialDocumentLine(psychosocialEvaluationStatus(ges, record), record) ?? "",
     risks: numbered.map(({ risk, number }) => mapRisk(risk, number, methodology, bands)),
     measures: numbered.map(({ risk, number }) => mapMeasures(risk, number)),
     epis: numbered.flatMap(({ risk, number }) => mapEpis(risk, number)),
@@ -370,6 +410,23 @@ function aggregateJobRoles(extras: PgrDocxExtras, gesIds: string[]) {
   return [...roles.values()]
     .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"))
     .map((role) => ({ ...role, employeeCount: String(role.count) }));
+}
+
+const EXPOSED_ADJUSTMENT_LABEL = "Ajuste informado nos GES";
+
+function exposedTotals(extras: PgrDocxExtras, gesIds: string[]) {
+  return gesIds.reduce(
+    (acc, gesId) => {
+      const entry = extras.ges[gesId];
+      if (!entry?.exposed) return acc;
+      const rolesTotal = entry.jobRoles.reduce((sum, role) => sum + role.workerCount, 0);
+      return {
+        shift: acc.shift + entry.exposed.effective - rolesTotal,
+        adjustment: acc.adjustment + entry.exposed.effective - entry.exposed.computed,
+      };
+    },
+    { shift: 0, adjustment: 0 },
+  );
 }
 
 function buildTrainingMatrix(
@@ -417,7 +474,23 @@ export function buildPgrDocxContent(
     extras,
     data.ges.map((ges) => ges.id),
   );
-  const total = jobRoles.reduce((sum, role) => sum + role.count, 0);
+  const rolesTotal = jobRoles.reduce((sum, role) => sum + role.count, 0);
+  const { shift, adjustment } = exposedTotals(
+    extras,
+    data.ges.map((ges) => ges.id),
+  );
+  const total = rolesTotal + shift;
+  const adjustmentRows =
+    adjustment === 0
+      ? []
+      : [
+          {
+            name: EXPOSED_ADJUSTMENT_LABEL,
+            description: "",
+            workload: "",
+            employeeCount: String(adjustment),
+          },
+        ];
   const totalText = total > 0 ? String(total) : "";
 
   const responsible = text(pgr.responsible);
@@ -511,12 +584,15 @@ export function buildPgrDocxContent(
       employeeCount: totalText || undefined,
     },
     revisions,
-    jobRoles: jobRoles.map(({ name, description, workload, employeeCount }) => ({
-      name,
-      description,
-      workload,
-      employeeCount,
-    })),
+    jobRoles: [
+      ...jobRoles.map(({ name, description, workload, employeeCount }) => ({
+        name,
+        description,
+        workload,
+        employeeCount,
+      })),
+      ...adjustmentRows,
+    ],
     jobRolesTotal: String(total),
     trainingMatrix: buildTrainingMatrix(extras, jobRoles),
     ges: data.ges.map((ges, index) =>

@@ -189,3 +189,24 @@ describe("CloseCoordinatorForm", () => {
     expect(mockRefresh).not.toHaveBeenCalled();
   });
 });
+
+// §13 (revisão F6, P3): acervo físico e guarda vão para o termo e o PDF; a dica pede não citar
+// trabalhador nem dado clínico (a regra não muda: só o CPF é recusado).
+describe("dica das notas do termo de transferência", () => {
+  const HINT = /não cite trabalhador nem dado clínico/;
+  it("designação (acervo físico) e encerramento (guarda e acervo)", () => {
+    const first = render(
+      <DesignateCoordinatorForm companyId={COMPANY_ID} options={OPTIONS} />,
+    );
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+    first.unmount();
+    render(
+      <CloseCoordinatorForm
+        companyId={COMPANY_ID}
+        assignmentId={ASSIGNMENT_ID}
+        startsOn="2026-01-01"
+      />,
+    );
+    expect(screen.getByText(HINT)).toBeInTheDocument();
+  });
+});

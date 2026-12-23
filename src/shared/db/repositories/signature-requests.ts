@@ -1,10 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 
 import type { SignatureMethodValue } from "@/shared/domains/signatures/types";
 
-import { withOrg } from "../with-org";
+import { withOrg, type TenantTransaction } from "../with-org";
 import { withSignatureToken } from "../with-signature-token";
 import {
   signatureRequests,
@@ -12,6 +12,7 @@ import {
   type SignatureRequest,
 } from "../schema/signatures";
 import { auditedTenantWrite } from "./audited-write";
+import { syncExposedSnapshotsForTargetTx } from "./pgr-ges-exposed-snapshots";
 
 const AUDIT_OP = "signatures.write_rejected";
 
@@ -40,6 +41,7 @@ export async function createRequest(
           expiresAt: input.expiresAt,
         })
         .returning({ id: signatureRequests.id });
+      await syncExposedSnapshotsForTargetTx(tx, orgId, input);
       return row;
     }),
   );
@@ -65,6 +67,9 @@ export type RequestStatusRow = {
   status: SignatureRequest["status"];
   expiresAt: Date;
   signedAt: Date | null;
+  /** Alvo da solicitação: a camada de servidor confere se a sessão enxerga o alvo (NOB-110). */
+  targetType: string;
+  targetId: string | null;
 };
 
 export type LatestRequestRow = {
@@ -79,33 +84,73 @@ export type LatestRequestRow = {
  * Solicitação mais recente de um alvo (`target_type`+`target_id`) no tenant. Servida pelo índice
  * `idx_signature_requests_target`. Leitura → sem `auditedTenantWrite`. **Nunca** devolve token/hash.
  */
+export async function getLatestRequestsByTargetsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  targetType: string,
+  targetIds: readonly string[],
+): Promise<Map<string, LatestRequestRow>> {
+  const byTarget = new Map<string, LatestRequestRow>();
+  if (targetIds.length === 0) return byTarget;
+  const rows = await tx
+    .selectDistinctOn([signatureRequests.targetId], {
+      targetId: signatureRequests.targetId,
+      id: signatureRequests.id,
+      status: signatureRequests.status,
+      expiresAt: signatureRequests.expiresAt,
+      signedAt: signatureCaptures.signedAt,
+      signerName: signatureCaptures.signerName,
+    })
+    .from(signatureRequests)
+    .leftJoin(signatureCaptures, eq(signatureCaptures.requestId, signatureRequests.id))
+    .where(
+      and(
+        eq(signatureRequests.orgId, orgId),
+        eq(signatureRequests.targetType, targetType),
+        inArray(signatureRequests.targetId, [...targetIds]),
+      ),
+    )
+    .orderBy(signatureRequests.targetId, desc(signatureRequests.createdAt));
+  for (const { targetId, ...row } of rows) if (targetId) byTarget.set(targetId, row);
+  return byTarget;
+}
+
+export async function getLatestRequestByTargetTx(
+  tx: TenantTransaction,
+  orgId: string,
+  targetType: string,
+  targetId: string,
+): Promise<LatestRequestRow | null> {
+  const [row] = await tx
+    .select({
+      id: signatureRequests.id,
+      status: signatureRequests.status,
+      expiresAt: signatureRequests.expiresAt,
+      signedAt: signatureCaptures.signedAt,
+      signerName: signatureCaptures.signerName,
+    })
+    .from(signatureRequests)
+    .leftJoin(signatureCaptures, eq(signatureCaptures.requestId, signatureRequests.id))
+    .where(
+      and(
+        eq(signatureRequests.orgId, orgId),
+        eq(signatureRequests.targetType, targetType),
+        eq(signatureRequests.targetId, targetId),
+      ),
+    )
+    .orderBy(desc(signatureRequests.createdAt))
+    .limit(1);
+  return row ?? null;
+}
+
 export async function getLatestRequestByTarget(
   orgId: string,
   targetType: string,
   targetId: string,
 ): Promise<LatestRequestRow | null> {
-  return withOrg(orgId, async (tx) => {
-    const [row] = await tx
-      .select({
-        id: signatureRequests.id,
-        status: signatureRequests.status,
-        expiresAt: signatureRequests.expiresAt,
-        signedAt: signatureCaptures.signedAt,
-        signerName: signatureCaptures.signerName,
-      })
-      .from(signatureRequests)
-      .leftJoin(signatureCaptures, eq(signatureCaptures.requestId, signatureRequests.id))
-      .where(
-        and(
-          eq(signatureRequests.orgId, orgId),
-          eq(signatureRequests.targetType, targetType),
-          eq(signatureRequests.targetId, targetId),
-        ),
-      )
-      .orderBy(desc(signatureRequests.createdAt))
-      .limit(1);
-    return row ?? null;
-  });
+  return withOrg(orgId, (tx) =>
+    getLatestRequestByTargetTx(tx, orgId, targetType, targetId),
+  );
 }
 
 export async function getRequestStatusById(
@@ -118,6 +163,8 @@ export async function getRequestStatusById(
         status: signatureRequests.status,
         expiresAt: signatureRequests.expiresAt,
         signedAt: signatureCaptures.signedAt,
+        targetType: signatureRequests.targetType,
+        targetId: signatureRequests.targetId,
       })
       .from(signatureRequests)
       .leftJoin(signatureCaptures, eq(signatureCaptures.requestId, signatureRequests.id))
@@ -168,7 +215,11 @@ export async function consumeAndCapture(
             isNull(signatureRequests.usedAt),
           ),
         )
-        .returning({ id: signatureRequests.id });
+        .returning({
+          id: signatureRequests.id,
+          targetType: signatureRequests.targetType,
+          targetId: signatureRequests.targetId,
+        });
       if (consumed.length === 0) return false;
       await tx.insert(signatureCaptures).values({
         orgId,
@@ -177,6 +228,7 @@ export async function consumeAndCapture(
         signerName: input.signerName,
         method: input.method,
       });
+      await syncExposedSnapshotsForTargetTx(tx, orgId, consumed[0]);
       return true;
     }),
   );

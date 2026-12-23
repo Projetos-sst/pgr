@@ -1,30 +1,79 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { StatusBadge } from "@/app/(protected)/_ui/status-badge";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useState, useTransition } from "react";
 
 import {
   addGesToPgrAction,
   removeGesFromPgrAction,
 } from "@/shared/server/actions/pgr/pgr-ges";
 import type { PgrGesLinkItem } from "@/shared/domains/pgr/pgr-ges";
+import type { ConsolidatedGes } from "@/shared/domains/pgr/pgr-consolidated";
+import {
+  psychosocialEvaluationStatus,
+  psychosocialEvaluationStatusLabel,
+} from "@/shared/domains/pgr/psychosocial-evaluation";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 
 import { EmptyState, Table } from "../../../_ui/list";
 import { FormError } from "../../../_ui/form";
+import { Button } from "../../../_ui/button";
 import { ConfirmModal } from "../../../_ui/confirm-modal";
+import { Combobox, type ComboboxSearch } from "../../../_ui/combobox";
+import { rowActionDangerClass } from "../../../_ui/row-actions";
+import { ToolbarButton } from "../../../_ui/data-list";
+import { withReturnTo } from "../../../_ui/return-to";
+import { CopyGesToolbarLink } from "../../../ges/_components/copy-ges-link";
+import { GesCopiedNotice } from "../../../ges/_components/ges-copied-notice";
 
-const inputClass =
-  "glass-input text-text placeholder:text-text-subtle rounded-card px-3.5 py-2.5 text-sm outline-none w-full sm:w-80";
+const PSYCHOSOCIAL_LINK_LABELS = {
+  missing: "Avaliar fatores psicossociais",
+  not_identified: "Ver avaliação",
+  identified: "Ver riscos psicossociais",
+} as const;
+
+export function PsychosocialStatusLink({
+  group,
+  href,
+  readOnly,
+}: {
+  group: ConsolidatedGes | undefined;
+  href: string;
+  readOnly: boolean;
+}) {
+  if (!group) return null;
+  const record = group.psychosocialEvaluation ?? null;
+  const status = psychosocialEvaluationStatus(group, record);
+  const linkLabel = readOnly ? "Ver avaliação" : PSYCHOSOCIAL_LINK_LABELS[status];
+  return (
+    <p className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-normal">
+      <StatusBadge
+        tone={status === "missing" ? "amber" : "green"}
+        label={psychosocialEvaluationStatusLabel(status, record)}
+        wrap
+      />
+      <Link href={href} className="text-primary underline">
+        {linkLabel}
+      </Link>
+    </p>
+  );
+}
 
 export function PgrGesTab({
   pgrId,
+  companyId,
   links,
-  availableGes,
+  consolidatedGes,
+  companyGesCount,
   readOnly = false,
 }: {
   pgrId: string;
+  companyId: string;
   links: PgrGesLinkItem[];
-  availableGes: { id: string; name: string }[];
+  consolidatedGes?: ConsolidatedGes[];
+  companyGesCount?: number;
   readOnly?: boolean;
 }) {
   const router = useRouter();
@@ -34,9 +83,10 @@ export function PgrGesTab({
     null,
   );
   const [pending, startTransition] = useTransition();
-
-  const linkedIds = new Set(links.map((l) => l.gesId));
-  const options = availableGes.filter((g) => !linkedIds.has(g.id));
+  const searchGes = useCallback<ComboboxSearch>(
+    (input) => searchGesOptionsAction({ ...input, companyId, purpose: "pgr" }),
+    [companyId],
+  );
 
   function add() {
     if (!selected) return;
@@ -75,6 +125,14 @@ export function PgrGesTab({
     remove(targetId);
   }
 
+  const copyHref = `/ges/copy?pgrId=${encodeURIComponent(pgrId)}`;
+  const gesTabHref = `/pgr/${encodeURIComponent(pgrId)}?tab=ges`;
+  const newGesHref = `/ges/new?companyId=${encodeURIComponent(companyId)}&pgrId=${encodeURIComponent(pgrId)}`;
+  const companyHasNoGes = companyGesCount === 0;
+  const searchParams = useSearchParams();
+  const copiedGesId = searchParams?.get("copied") ?? null;
+  const copiedSkippedEpis = searchParams?.get("skippedEpis") ?? undefined;
+
   return (
     <section className="flex flex-col gap-6">
       <div className="glass-card flex flex-col gap-4 p-6 sm:flex-row sm:items-center sm:justify-between">
@@ -88,37 +146,52 @@ export function PgrGesTab({
         </div>
       </div>
 
+      {copiedGesId ? (
+        <GesCopiedNotice
+          skippedEpis={copiedSkippedEpis}
+          reviewHref={withReturnTo(
+            `/ges/${encodeURIComponent(copiedGesId)}/edit#riscos`,
+            gesTabHref,
+          )}
+          reviewLabel="Revisar o GES copiado"
+        />
+      ) : null}
+
       <FormError message={error} />
 
-      {!readOnly ? (
+      {!readOnly && companyHasNoGes ? (
+        <div className="glass-card flex flex-col gap-3 p-6">
+          <p className="text-text text-sm font-semibold">
+            Esta empresa ainda não tem GES.
+          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <ToolbarButton href={newGesHref}>Criar GES</ToolbarButton>
+            <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
+          </div>
+        </div>
+      ) : null}
+
+      {!readOnly && !companyHasNoGes ? (
         <div className="glass-card flex flex-wrap items-end gap-4 p-6">
-          <label className="flex min-w-[240px] flex-1 flex-col gap-1.5">
-            <span className="text-text-muted text-xs font-bold tracking-wider uppercase">
-              Selecione o GES
-            </span>
-            <select
+          <div className="min-w-[240px] flex-1">
+            <Combobox
+              label="Selecione o GES"
+              name="gesId"
+              search={searchGes}
+              contextKey={companyId}
               value={selected}
-              onChange={(e) => setSelected(e.target.value)}
-              className={inputClass}
-              disabled={pending || options.length === 0}
-            >
-              <option value="">
-                {options.length === 0
-                  ? "Todos os GES já foram vinculados"
-                  : "— selecione um GES para vincular —"}
-              </option>
-              {options.map((g) => (
-                <option key={g.id} value={g.id}>
-                  {g.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            type="button"
+              onChange={(value) => setSelected(value)}
+              placeholder="Digite o nome do GES para buscar"
+              emptyMessage="Nenhum GES desta empresa encontrado."
+              disabled={pending}
+            />
+          </div>
+          <Button
+            label="Vincular GES"
             onClick={add}
-            disabled={pending || !selected}
-            className="btn-primary rounded-card shadow-primary flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white transition-all disabled:opacity-50 sm:text-sm"
+            pending={pending}
+            pendingLabel="Vincular GES"
+            disabled={!selected}
           >
             <svg
               width="16"
@@ -127,19 +200,25 @@ export function PgrGesTab({
               fill="none"
               stroke="currentColor"
               strokeWidth="2"
+              aria-hidden="true"
             >
               <path d="M12 5v14M5 12h14" />
             </svg>
-            Vincular GES
-          </button>
+          </Button>
+          <ToolbarButton href={newGesHref} variant="secondary">
+            Criar GES
+          </ToolbarButton>
+          <CopyGesToolbarLink href={copyHref} label="Copiar GES de outro lugar" />
         </div>
       ) : null}
 
       {links.length === 0 ? (
-        <EmptyState
-          title="Nenhum GES vinculado"
-          message="Nenhum Grupo de Exposição Similar (GES) foi vinculado a este documento PGR até o momento. Selecione e vincule ao menos um GES acima para compor o inventário."
-        />
+        !companyHasNoGes ? (
+          <EmptyState
+            title="Nenhum GES vinculado"
+            message="Nenhum Grupo de Exposição Similar (GES) foi vinculado a este documento PGR até o momento. Selecione e vincule ao menos um GES acima para compor o inventário."
+          />
+        ) : null
       ) : (
         <Table
           headers={
@@ -158,21 +237,57 @@ export function PgrGesTab({
                   <span className="text-primary bg-primary/10 rounded-[6px] px-2 py-0.5 font-mono text-xs font-bold">
                     GES
                   </span>
-                  {link.gesName}
+                  <Link
+                    href={withReturnTo(
+                      `/ges/${encodeURIComponent(link.gesId)}/edit`,
+                      gesTabHref,
+                    )}
+                    className="focus-visible:outline-primary rounded-sm break-words underline-offset-2 hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+                  >
+                    {link.gesName}
+                  </Link>
+                  {link.isPreviousVersion ? (
+                    <StatusBadge tone="neutral" label="Versão anterior" />
+                  ) : null}
                 </div>
+                <PsychosocialStatusLink
+                  readOnly={readOnly}
+                  group={consolidatedGes?.find((g) => g.id === link.gesId)}
+                  href={withReturnTo(
+                    `/pgr/${encodeURIComponent(pgrId)}/ges/${encodeURIComponent(link.gesId)}/psychosocial`,
+                    gesTabHref,
+                  )}
+                />
               </td>
               {!readOnly ? (
                 <td className="px-6 py-3.5">
                   <div className="flex justify-end">
                     <button
                       type="button"
+                      aria-label="Desvincular"
+                      title={`Desvincular ${link.gesName}`}
                       onClick={() =>
                         setRemovingGes({ id: link.gesId, name: link.gesName })
                       }
                       disabled={pending}
-                      className="rounded-card border border-red-300/50 bg-red-500/10 px-3 py-1.5 text-xs font-bold text-red-700 transition-colors hover:bg-red-500/20 disabled:opacity-50"
+                      className={`${rowActionDangerClass} disabled:cursor-not-allowed disabled:opacity-50`}
                     >
-                      Desvincular
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.7"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M9 17H7A5 5 0 0 1 7 7h2" />
+                        <path d="M15 7h2a5 5 0 0 1 4 8" />
+                        <path d="M8 12h4" />
+                        <path d="M3 3l18 18" />
+                      </svg>
                     </button>
                   </div>
                 </td>
@@ -182,7 +297,6 @@ export function PgrGesTab({
         </Table>
       )}
 
-      {/* Modal de Confirmação para Desvincular GES */}
       <ConfirmModal
         open={Boolean(removingGes)}
         title="Desvincular GES?"

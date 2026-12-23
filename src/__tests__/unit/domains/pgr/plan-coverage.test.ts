@@ -2,6 +2,7 @@ import {
   isMeasureMissingRequiredPlanFields,
   isModeratePlusClassification,
 } from "@/shared/domains/pgr/control-measure";
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
 import { RISK_CLASSIFICATION_ORDER } from "@/shared/domains/pgr/methodology";
 import {
   deriveRiskPlanCoverage,
@@ -50,6 +51,18 @@ describe("isMeasureMissingRequiredPlanFields — regra única", () => {
 
   it("moderado+ com os dois campos → completo", () => {
     expect(isMeasureMissingRequiredPlanFields(measure(), "substantial")).toBe(false);
+  });
+
+  it("intolerável com o prazo de hoje (0 dias) conta como preenchido", () => {
+    const today = "2026-03-10";
+    const deadline = suggestMeasureDeadline("intolerable", today);
+    expect(deadline).toBe(today);
+    expect(
+      isMeasureMissingRequiredPlanFields(
+        measure({ actionDeadline: deadline }),
+        "intolerable",
+      ),
+    ).toBe(false);
   });
 
   it("medida não aplicável nunca exige os campos", () => {
@@ -159,16 +172,25 @@ describe("summarizePlanCoverage e rótulos", () => {
   it("conta por cobertura com zero-fill", () => {
     expect(
       summarizePlanCoverage([
-        { planCoverage: "covered" },
-        { planCoverage: "covered" },
-        { planCoverage: "incomplete" },
+        { planCoverage: "covered", result: "moderate" },
+        { planCoverage: "covered", result: "moderate" },
+        { planCoverage: "incomplete", result: "substantial" },
       ]),
-    ).toEqual({ not_assessed: 0, no_measure: 0, incomplete: 1, covered: 2 });
+    ).toEqual({
+      not_assessed: 0,
+      no_measure: 0,
+      incomplete: 1,
+      covered: 2,
+      monitoring_only: 0,
+      no_action_required: 0,
+    });
     expect(summarizePlanCoverage([])).toEqual({
       not_assessed: 0,
       no_measure: 0,
       incomplete: 0,
       covered: 0,
+      monitoring_only: 0,
+      no_action_required: 0,
     });
   });
 
