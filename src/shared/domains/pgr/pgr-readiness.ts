@@ -60,7 +60,11 @@ export function checkPgrReadiness(
   extras: PgrDocxExtras,
   bands: ClassificationBand[],
   /** Empresa do PGR, para levar as pendências de cadastro da empresa ao cadastro dela. */
-  links: { companyId?: string | null; exemptionDeclared?: boolean } = {},
+  links: {
+    companyId?: string | null;
+    exemptionDeclared?: boolean;
+    locked?: boolean;
+  } = {},
 ) {
   const issues: PgrReadinessIssue[] = [];
   const add = (
@@ -138,7 +142,7 @@ export function checkPgrReadiness(
         PSYCHOSOCIAL_EVALUATION_MISSING_MESSAGE,
         group.name,
         `/pgr/${data.pgr.id}/ges/${group.id}/psychosocial?returnTo=${docsBack}`,
-        "blocking",
+        links.locked === true ? "warning" : "blocking",
         "Avaliar fatores psicossociais",
       );
     for (const risk of group.risks) {

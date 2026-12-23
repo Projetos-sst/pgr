@@ -8,6 +8,7 @@ import { checkPgrReadiness } from "@/shared/domains/pgr/pgr-readiness";
 import { pgrDocxTextsSha256 } from "@/shared/domains/pgr/pgr-docx/texts-hash";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { pgrExemptInForce } from "./pgr-exemption-core";
+import { isPgrLocked } from "./pgr-lock";
 export function pgrSnapshotHash(
   snapshot: NonNullable<Awaited<ReturnType<typeof getPgrGenerationSnapshot>>>,
 ) {
@@ -33,11 +34,12 @@ export async function getPgrReadiness(orgId: string, pgrId: string) {
   const exemptionDeclared = head?.companyId
     ? await pgrExemptInForce(orgId, head.companyId)
     : false;
+  const locked = await isPgrLocked(orgId, id);
   const report = checkPgrReadiness(
     snapshot.consolidated,
     snapshot.extras,
     snapshot.methodology.classificationBands,
-    { companyId: head?.companyId ?? null, exemptionDeclared },
+    { companyId: head?.companyId ?? null, exemptionDeclared, locked },
   );
   // §13, resíduo 10: comunicação da Medicina ao PGR desta empresa ainda em aberto vira AVISO (nunca
   // bloqueia e não entra no hash da fonte). Só a contagem; o conteúdo fica na tela da comunicação.

@@ -123,6 +123,19 @@ describe("PDF — fatores psicossociais por GES", () => {
     expect(html).not.toContain("não identificados");
   });
 
+  it("PGR assinado ou publicado não ganha a linha dos fatores psicossociais", () => {
+    const html = buildPgrHtml(
+      withGes({
+        id: "g",
+        name: "Ambiente",
+        risks: [{ ...psychosocialRisk }],
+        psychosocialEvaluation: record,
+      }),
+      { generatedAt: "2026-03-10", locked: true },
+    );
+    expect(html).not.toContain("Fatores psicossociais:");
+  });
+
   it("GES sem avaliação não afirma nada sobre fatores psicossociais", () => {
     const html = pdf({ id: "g", name: "Ambiente", risks: [] });
     expect(html).not.toContain("Fatores psicossociais:");

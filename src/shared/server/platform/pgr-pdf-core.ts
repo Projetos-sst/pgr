@@ -53,7 +53,12 @@ export async function generatePgrPdf(
   ]);
   const generatedAt = todayInSaoPaulo();
   const neutralPlanStates = !locked && approval?.status !== "approved";
-  const html = buildPgrHtml(data, { ...options, generatedAt, neutralPlanStates });
+  const html = buildPgrHtml(data, {
+    ...options,
+    generatedAt,
+    neutralPlanStates,
+    locked,
+  });
   const pdf = await htmlToPdf(html);
   return { fileName: buildPgrPdfFileName(data, generatedAt), pdf };
 }

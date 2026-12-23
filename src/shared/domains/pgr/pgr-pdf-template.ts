@@ -75,6 +75,7 @@ export type PgrPdfOptions = {
   /** Data de geração (YYYY-MM-DD). */
   generatedAt: string;
   neutralPlanStates?: boolean;
+  locked?: boolean;
 };
 
 /**
@@ -630,7 +631,7 @@ function sectionBlock(
       ? perGesBlock(
           data,
           (risks, ges) =>
-            psychosocialBlock(ges) +
+            (options.locked === true ? "" : psychosocialBlock(ges)) +
             riskInventoryBlock(risks, options.neutralPlanStates === true),
         )
       : key === "nr09"

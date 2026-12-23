@@ -123,6 +123,18 @@ const codes = (data: PgrConsolidated, links = {}) =>
   checkPgrReadiness(data, extras, bands, links).issues.map((i) => i.code);
 
 describe("Conferência — avaliação psicossocial por GES", () => {
+  it("PGR assinado ou publicado mantém a pendência só como aviso, sem bloquear", () => {
+    const report = checkPgrReadiness(
+      withGes({ id: "ges", name: "Ambiente", risks: [] }),
+      extras,
+      bands,
+      { locked: true },
+    );
+    const issue = report.issues.find((i) => i.code === "psychosocial_evaluation_missing");
+    expect(issue?.severity).toBe("warning");
+    expect(report.ready).toBe(true);
+  });
+
   it("GES sem risco psicossocial e sem registro gera pendência bloqueante, com link e rótulo", () => {
     const report = checkPgrReadiness(
       withGes({ id: "ges", name: "Ambiente", risks: [] }),

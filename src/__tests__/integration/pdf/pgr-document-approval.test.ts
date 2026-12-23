@@ -361,6 +361,42 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
     expect(approved).not.toContain("Só acompanhamento");
   });
 
+  it("keeps an approved PGR approved while its psychosocial evaluation is missing", async () => {
+    await admin`delete from pgr_ges_psychosocial_evaluations where pgr_id = ${I.pgrA}`;
+    const snapshot = await getPgrGenerationSnapshot("org_a", I.pgrA);
+    expect(
+      snapshot?.consolidated.ges.some((group) => "psychosocialEvaluation" in group),
+    ).toBe(false);
+    await reviewed();
+    const readiness = await getPgrReadiness("org_a", I.pgrA);
+    expect(
+      readiness.issues.find((issue) => issue.code === "psychosocial_evaluation_missing")
+        ?.severity,
+    ).toBe("blocking");
+    expect(await status()).toBe("approved");
+    expect(await version()).toBe(readiness.sourceSha256);
+  });
+
+  it("leaves the document of a published PGR without the new psychosocial line or blocking pendency", async () => {
+    await admin`delete from pgr_ges_psychosocial_evaluations where pgr_id = ${I.pgrA}`;
+    await admin`update risks set agent_type = 'psychosocial' where id = ${I.riskA}`;
+    const printed = async () => {
+      expect((await LEGACY_PDF(request(asOwner, undefined, "GET"), params)).status).toBe(
+        200,
+      );
+      return String(jest.mocked(htmlToPdf).mock.calls.at(-1)?.[0]);
+    };
+    expect(await printed()).toContain("Fatores psicossociais:");
+    await admin`update pgr set published_at = now() where id = ${I.pgrA}`;
+    expect(await printed()).not.toContain("Fatores psicossociais:");
+    await admin`update risks set agent_type = 'physical' where id = ${I.riskA}`;
+    const readiness = await getPgrReadiness("org_a", I.pgrA);
+    expect(
+      readiness.issues.find((issue) => issue.code === "psychosocial_evaluation_missing")
+        ?.severity,
+    ).toBe("warning");
+  });
+
   it("drops the opinion on reassignment and on revocation", async () => {
     await reviewed();
     await assignDocumentReviewer(owner, I.pgrA, assignment("other"));
