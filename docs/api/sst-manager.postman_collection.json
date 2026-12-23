@@ -890,7 +890,14 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption/revocations",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption", "revocations"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "companies",
+                    "{{companyId}}",
+                    "pgr-exemption",
+                    "revocations"
+                  ]
                 },
                 "body": {
                   "mode": "raw",
@@ -912,7 +919,14 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption/revocations",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption", "revocations"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "companies",
+                    "{{companyId}}",
+                    "pgr-exemption",
+                    "revocations"
+                  ]
                 },
                 "body": {
                   "mode": "raw",
@@ -933,7 +947,14 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/companies/{{companyId}}/pgr-exemption/history",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "companies", "{{companyId}}", "pgr-exemption", "history"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "companies",
+                    "{{companyId}}",
+                    "pgr-exemption",
+                    "history"
+                  ]
                 },
                 "description": "200 com os eventos declared e revoked, mais recente primeiro. Só inclusão."
               }
@@ -950,7 +971,14 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/companies/nao-e-uuid/pgr-exemption/history",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "companies", "nao-e-uuid", "pgr-exemption", "history"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "companies",
+                    "nao-e-uuid",
+                    "pgr-exemption",
+                    "history"
+                  ]
                 },
                 "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
               }
@@ -2461,7 +2489,15 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "pgr",
+                    "{{pgrId}}",
+                    "ges",
+                    "{{gesId}}",
+                    "psychosocial-evaluation"
+                  ]
                 },
                 "description": "200 com { status: identified | not_identified | missing, record }. Quem registra é sempre a sessão; a IA nunca grava este registro. 404 para GES de outro PGR."
               }
@@ -2477,7 +2513,15 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/nao-e-uuid/psychosocial-evaluation",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "nao-e-uuid", "psychosocial-evaluation"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "pgr",
+                    "{{pgrId}}",
+                    "ges",
+                    "nao-e-uuid",
+                    "psychosocial-evaluation"
+                  ]
                 },
                 "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
               }
@@ -2494,7 +2538,15 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "pgr",
+                    "{{pgrId}}",
+                    "ges",
+                    "{{gesId}}",
+                    "psychosocial-evaluation"
+                  ]
                 },
                 "body": {
                   "mode": "raw",
@@ -2515,7 +2567,15 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "pgr",
+                    "{{pgrId}}",
+                    "ges",
+                    "{{gesId}}",
+                    "psychosocial-evaluation"
+                  ]
                 },
                 "body": {
                   "mode": "raw",
@@ -2535,7 +2595,15 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/{{gesId}}/psychosocial-evaluation",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "{{gesId}}", "psychosocial-evaluation"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "pgr",
+                    "{{pgrId}}",
+                    "ges",
+                    "{{gesId}}",
+                    "psychosocial-evaluation"
+                  ]
                 },
                 "description": "204 sem corpo. Remove o registro; a pendência psicossocial volta se o GES não tiver risco psicossocial. PGR travado → 409 ALREADY_SIGNED."
               }
@@ -2551,7 +2619,15 @@
                 "url": {
                   "raw": "{{baseUrl}}/api/v1/pgr/{{pgrId}}/ges/nao-e-uuid/psychosocial-evaluation",
                   "host": ["{{baseUrl}}"],
-                  "path": ["api", "v1", "pgr", "{{pgrId}}", "ges", "nao-e-uuid", "psychosocial-evaluation"]
+                  "path": [
+                    "api",
+                    "v1",
+                    "pgr",
+                    "{{pgrId}}",
+                    "ges",
+                    "nao-e-uuid",
+                    "psychosocial-evaluation"
+                  ]
                 },
                 "description": "422 VALIDATION: o id não é UUID (erro 22P02 do Postgres)."
               }
