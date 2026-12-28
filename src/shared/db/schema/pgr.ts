@@ -115,6 +115,12 @@ export const pgrGes = pgTable(
       using: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
       withCheck: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
     }),
+    pgPolicy("pgr_ges_same_company", {
+      as: "restrictive",
+      for: "insert",
+      to: appRuntimeRole,
+      withCheck: sql`exists (select 1 from public.pgr parent join public.ges g on g.id = ${table.gesId} and g.org_id = ${table.orgId} and g.company_id = parent.company_id where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+    }),
     index("idx_pgr_ges_pgr_id").on(table.pgrId),
     index("idx_pgr_ges_ges_id").on(table.gesId),
     unique("uq_pgr_ges_org_pgr_ges").on(table.orgId, table.pgrId, table.gesId),
