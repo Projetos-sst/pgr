@@ -17,6 +17,9 @@ import {
   updateServiceOrderAction,
 } from "@/shared/server/actions/safety/service-orders";
 import { suggestServiceOrderInstructions } from "@/shared/server/actions/safety/ai-service-order-instructions";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
+import { serviceOrderCreateSchema } from "@/shared/domains/safety/service-order";
 
 import { AgentProgress } from "../../_ui/agent-progress";
 import {
@@ -26,9 +29,15 @@ import {
   useAiGenerateWarning,
 } from "../../_ui/ai-review";
 
-import { FormActions, FormError, SubmitButton, TextField } from "../../_ui/form";
-
-type Option = { value: string; label: string };
+import {
+  FormActions,
+  FormError,
+  RequiredFields,
+  SubmitButton,
+  TextField,
+} from "../../_ui/form";
+import { serviceOrderAfterSave } from "../../_ui/after-save";
+import { Combobox } from "../../_ui/combobox";
 
 type ChecklistItem = {
   description: string;
@@ -73,16 +82,15 @@ const SOURCE_LABELS: Record<ServiceOrderItemSource, string> = {
   epi: "EPI",
 };
 
-export function ServiceOrderForm({
+function ServiceOrderFormFields({
   id,
-  employees,
-  workUnits,
   initial,
+  onboarding = false,
 }: {
   id?: string;
-  employees: Option[];
-  workUnits: Option[];
   initial?: ServiceOrderFormInitial;
+  /** Veio da Trilha de Sucesso (`?onboarding=1`): depois de criar, volta para a Trilha. */
+  onboarding?: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -215,7 +223,13 @@ export function ServiceOrderForm({
       setPendingForm(null);
       if (result.ok) {
         setFormError(null);
-        router.push(id ? `/service-orders/${id}` : "/service-orders");
+        router.push(
+          serviceOrderAfterSave({
+            mode: id ? "update" : "create",
+            id: result.data.id,
+            onboarding,
+          }),
+        );
         router.refresh();
       } else {
         setFormError(result.error.message);
@@ -227,26 +241,19 @@ export function ServiceOrderForm({
     <form onSubmit={onSubmit} className="flex max-w-2xl flex-col gap-4">
       <FormError message={formError} />
 
-      <TextField label="Título" name="title" required defaultValue={initial?.title} />
+      <TextField label="Título" name="title" defaultValue={initial?.title} />
 
-      <label className="flex flex-col gap-1">
-        <span className="text-text-muted text-sm font-semibold">
-          Funcionário (opcional)
-        </span>
-        <select
-          name="assignedEmployeeId"
-          value={employeeId}
-          onChange={(e) => setEmployeeId(e.target.value)}
-          className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
-        >
-          <option value="">— sem funcionário —</option>
-          {employees.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </label>
+      {/* G-21 (F8 · P11): funcionário e unidade com busca no servidor, sem teto de 100.
+          O funcionário aparece por nome, matrícula e função — nunca pelo CPF. */}
+      <Combobox
+        label="Funcionário"
+        name="assignedEmployeeId"
+        value={employeeId}
+        onChange={setEmployeeId}
+        search={searchEmployeeOptionsAction}
+        placeholder="— sem funcionário — (digite nome ou matrícula)"
+        emptyMessage="Nenhum funcionário cadastrado."
+      />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1">
@@ -265,21 +272,14 @@ export function ServiceOrderForm({
           </select>
         </label>
 
-        <label className="flex flex-col gap-1">
-          <span className="text-text-muted text-sm font-semibold">Unidade / Obra</span>
-          <select
-            name="workUnitId"
-            defaultValue={initial?.workUnitId ?? ""}
-            className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
-          >
-            <option value="">— sem unidade —</option>
-            {workUnits.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Combobox
+          label="Unidade / Obra"
+          name="workUnitId"
+          defaultValue={initial?.workUnitId ?? ""}
+          search={searchWorkUnitOptionsAction}
+          placeholder="— sem unidade — (digite para buscar)"
+          emptyMessage="Nenhuma unidade de obra cadastrada."
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -287,11 +287,10 @@ export function ServiceOrderForm({
           label="Data de abertura"
           name="openedAt"
           type="date"
-          required
           defaultValue={initial?.openedAt}
         />
         <TextField
-          label="Prazo (opcional)"
+          label="Prazo"
           name="dueDate"
           type="date"
           defaultValue={initial?.dueDate}
@@ -300,9 +299,12 @@ export function ServiceOrderForm({
 
       {id ? (
         <label className="flex flex-col gap-1">
-          <span className="text-text-muted text-sm font-semibold">Status *</span>
+          <span className="text-text-muted text-sm font-semibold">
+            Status<span className="text-danger"> *</span>
+          </span>
           <select
             name="status"
+            aria-required
             defaultValue={initial?.status ?? "open"}
             className="glass-input text-text rounded-card px-3 py-2 text-sm outline-none"
           >
@@ -408,5 +410,14 @@ export function ServiceOrderForm({
         onCancel={() => setPendingForm(null)}
       />
     </form>
+  );
+}
+
+/** Obrigatórios ("*" e `aria-required`) derivados do schema do formulário (F8 · P10). */
+export function ServiceOrderForm(props: Parameters<typeof ServiceOrderFormFields>[0]) {
+  return (
+    <RequiredFields schema={serviceOrderCreateSchema}>
+      <ServiceOrderFormFields {...props} />
+    </RequiredFields>
   );
 }

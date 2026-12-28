@@ -6,6 +6,7 @@ import { resolvePageParams } from "@/shared/pagination";
 import { getEpiStockAction } from "@/shared/server/actions/pgr/epi-stock";
 import { listStockMovementsAction } from "@/shared/server/actions/pgr/stock-movements";
 
+import { hrefWithParams, ListErrorState } from "../../../_ui/list-error-state";
 import { EmptyState, PageHeader } from "../../../_ui/list";
 
 export const dynamic = "force-dynamic";
@@ -151,7 +152,14 @@ export default async function StockHistoryPage({
         </div>
 
         {/* Linhas ou empty state */}
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <ListErrorState
+            title="Não foi possível carregar as movimentações"
+            description="A leitura falhou; isso não quer dizer que não haja movimentações registradas."
+            code={result.error.code}
+            retryHref={hrefWithParams(`/epi-stock/${id}/history`, sp)}
+          />
+        ) : rows.length === 0 ? (
           <EmptyState message="Nenhuma movimentação registrada para este item." />
         ) : (
           rows.map((row, idx) => (

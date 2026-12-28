@@ -49,11 +49,12 @@ export const identityApprovalSchema = z
       .trim()
       .min(3, "Informe a fonte oficial consultada.")
       .max(300, "Máximo de 300 caracteres."),
+    // Decisão C: só metadados, e a referência de auditoria é um deles (obrigatória desde a 0125).
     evidenceRef: z
-      .string({ error: "Referência de auditoria inválida." })
+      .string({ error: "Informe a referência de auditoria." })
       .trim()
-      .max(500, "Máximo de 500 caracteres.")
-      .optional(),
+      .min(1, "Informe a referência de auditoria.")
+      .max(500, "Máximo de 500 caracteres."),
     challengeCode: z
       .string({ error: "Código de controle da conta inválido." })
       .trim()

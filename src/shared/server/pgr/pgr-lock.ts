@@ -47,6 +47,10 @@ export async function assertPgrEditable(tenantId: string, pgrId: string): Promis
   if (isPgrEditLocked(state)) throw new AlreadySignedError(LOCKED_MESSAGE);
 }
 
+export async function isPgrLocked(tenantId: string, pgrId: string): Promise<boolean> {
+  return isPgrEditLocked(await loadPgrLockState(tenantId, pgrId));
+}
+
 /**
  * Publicar é o ato de fechar o documento assinado — publicar sem assinatura produziria um PGR
  * travado que ninguém assinou. Idempotente por construção: republicar um PGR já publicado

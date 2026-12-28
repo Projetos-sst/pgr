@@ -33,16 +33,21 @@ function toJobRoleColumns(input: JobRoleValues) {
   };
 }
 
-/** Garante que o GES existe no tenant (senão FK_NOT_FOUND). */
-async function assertGesInTenant(
+/**
+ * Garante que o GES existe no tenant E é da mesma empresa da função (senão FK_NOT_FOUND) —
+ * mesma regra de `ges-job-roles.ts` (`assertJobRoleInCompany`): função e GES de empresas
+ * diferentes nunca se vinculam.
+ */
+async function assertGesInCompany(
   tx: TenantTransaction,
   orgId: string,
+  companyId: string,
   gesId: string,
 ): Promise<void> {
   const [row] = await tx
     .select({ id: ges.id })
     .from(ges)
-    .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId)))
+    .where(and(eq(ges.orgId, orgId), eq(ges.id, gesId), eq(ges.companyId, companyId)))
     .limit(1);
   if (!row) throw new ReferenceNotFoundError("ges");
 }
@@ -56,11 +61,12 @@ async function assertGesInTenant(
 async function linkJobRoleToGes(
   tx: TenantTransaction,
   orgId: string,
+  companyId: string,
   jobRoleId: string,
   gesId: string,
   workerCount: number,
 ): Promise<void> {
-  await assertGesInTenant(tx, orgId, gesId);
+  await assertGesInCompany(tx, orgId, companyId, gesId);
   const [existing] = await tx
     .select({ id: gesJobRoles.id })
     .from(gesJobRoles)
@@ -173,7 +179,14 @@ export async function createJobRole(
         .values({ orgId, ...toJobRoleColumns(input) })
         .returning();
       if (input.gesId) {
-        await linkJobRoleToGes(tx, orgId, row.id, input.gesId, input.workerCount ?? 1);
+        await linkJobRoleToGes(
+          tx,
+          orgId,
+          input.companyId,
+          row.id,
+          input.gesId,
+          input.workerCount ?? 1,
+        );
       }
       return row;
     }),
@@ -194,7 +207,14 @@ export async function updateJobRole(
         .where(and(eq(jobRoles.orgId, orgId), eq(jobRoles.id, id)))
         .returning();
       if (row && input.gesId) {
-        await linkJobRoleToGes(tx, orgId, id, input.gesId, input.workerCount ?? 1);
+        await linkJobRoleToGes(
+          tx,
+          orgId,
+          input.companyId,
+          id,
+          input.gesId,
+          input.workerCount ?? 1,
+        );
       }
       return row ?? null;
     }),

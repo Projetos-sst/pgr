@@ -7,6 +7,7 @@ import {
   isServiceOrderEditable,
   isServiceOrderTerminal,
   toServiceOrderListItem,
+  serviceOrderLifecycleState,
   serviceOrderStatusLabel,
   type ServiceOrderCreateValues,
   type ServiceOrderDetail,
@@ -38,7 +39,6 @@ import {
   employees,
   epiCatalog,
   epiRisk,
-  orgs,
   risks,
   serviceOrderItems,
   serviceOrders,
@@ -48,6 +48,7 @@ import {
 } from "../schema";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
+import { currentGesResolverTx } from "./ges-lineage";
 import { isServiceOrderSignedTx } from "./service-order-signature";
 
 const WRITE_EVENT = "safety.service_orders.write_rejected";
@@ -58,20 +59,21 @@ const itemCountExpr = sql<number>`(
 )`;
 
 // Estado de assinatura derivado da ÚLTIMA solicitação da OS (infra genérica,
-// sem coluna na OS). Dois campos da mesma linha mais recente por created_at.
+// sem coluna na OS). Dois campos da mesma linha mais recente por created_at, com desempate
+// por id (o mesmo `order by` do provedor `service_order_signatures_pending`).
 const latestSigStatusExpr = sql<SignatureStatusValue | null>`(
   select sr.status from signature_requests sr
   where sr.target_type = ${SERVICE_ORDER_TARGET_TYPE}
     and sr.target_id = "service_orders"."id"
     and sr.org_id = "service_orders"."org_id"
-  order by sr.created_at desc limit 1
+  order by sr.created_at desc, sr.id desc limit 1
 )`;
 const latestSigExpiresExpr = sql<Date | null>`(
   select sr.expires_at from signature_requests sr
   where sr.target_type = ${SERVICE_ORDER_TARGET_TYPE}
     and sr.target_id = "service_orders"."id"
     and sr.org_id = "service_orders"."org_id"
-  order by sr.created_at desc limit 1
+  order by sr.created_at desc, sr.id desc limit 1
 )`;
 // EXISTS de captura concluída (usado pelas abas OS Abertas/Assinadas).
 const hasSignedExpr = sql`exists (
@@ -211,12 +213,23 @@ export async function getServiceOrderById(
 ): Promise<ServiceOrderDetail | null> {
   const today = todayInSaoPaulo();
   return withOrg(orgId, async (tx) => {
-    const [order] = await tx
-      .select()
+    // A última solicitação de assinatura vem na MESMA consulta (subconsultas da listagem).
+    const [found] = await tx
+      .select({
+        order: serviceOrders,
+        sigStatus: latestSigStatusExpr,
+        sigExpiresAt: latestSigExpiresExpr,
+      })
       .from(serviceOrders)
       .where(and(eq(serviceOrders.orgId, orgId), eq(serviceOrders.id, id)))
       .limit(1);
-    if (!order) return null;
+    if (!found) return null;
+    const { order } = found;
+    const signatureState = deriveServiceOrderSignatureState(
+      found.sigStatus != null && found.sigExpiresAt != null
+        ? { status: found.sigStatus, expiresAt: new Date(found.sigExpiresAt) }
+        : null,
+    );
 
     const [employee] = order.assignedEmployeeId
       ? await tx
@@ -234,6 +247,7 @@ export async function getServiceOrderById(
       daysOpen: computeDaysOpen(order.openedAt, order.closedAt, today),
       employee: employee ?? null,
       items,
+      lifecycleState: serviceOrderLifecycleState(signatureState),
     };
   });
 }
@@ -272,13 +286,19 @@ export async function buildSuggestedItems(
   employeeId: string,
 ): Promise<SuggestedItem[]> {
   return withOrg(orgId, async (tx) => {
-    const [employee] = await tx
-      .select({ id: employees.id, gesId: employees.gesId })
+    const [assigned] = await tx
+      .select({
+        id: employees.id,
+        gesId: employees.gesId,
+        companyId: employees.companyId,
+      })
       .from(employees)
       .where(and(eq(employees.orgId, orgId), eq(employees.id, employeeId)))
       .limit(1);
-    if (!employee) throw new ReferenceNotFoundError("employee");
-    if (!employee.gesId) return [];
+    if (!assigned) throw new ReferenceNotFoundError("employee");
+    if (!assigned.gesId) return [];
+    const current = await currentGesResolverTx(tx, orgId, assigned.companyId);
+    const employee = { gesId: current(assigned.gesId, null).gesId ?? assigned.gesId };
 
     const riskRows = await tx
       .select({ id: risks.id, description: risks.description })
@@ -325,15 +345,18 @@ export async function createServiceOrder(
       await assertEmployeeInTenant(tx, orgId, values.assignedEmployeeId);
       await assertWorkUnitInTenant(tx, orgId, values.workUnitId);
 
-      // Lock da linha do tenant em `orgs`: serializa a numeração POR tenant sem
-      // lock global — dois creates concorrentes no mesmo org ganham números
-      // consecutivos; tenants distintos não bloqueiam entre si.
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`service_orders-number:${orgId}`}, 0))`,
+      );
 
-      const [{ max }] = await tx
-        .select({ max: sql<number | null>`max(${serviceOrders.number})` })
-        .from(serviceOrders)
-        .where(eq(serviceOrders.orgId, orgId));
+      // Maior número do ESCRITÓRIO, não só das OS visíveis ao ator (NOB-110, 0123): sob o escopo
+      // por empresa, max(number) colidiria com o de uma OS oculta.
+      const [{ max }] = (await tx.execute(
+        sql`select public.service_orders_max_number(${orgId}) as max`,
+      )) as unknown as { max: number | null }[];
       const number = nextServiceOrderNumber(max);
 
       const [order] = await tx
@@ -392,6 +415,9 @@ export async function updateServiceOrder(
       const closingNow =
         isServiceOrderTerminal(values.status) && !isServiceOrderTerminal(current.status);
 
+      // Mesma barreira do create: sob RLS, funcionário de empresa fora do escopo do ator não
+      // existe para ele (NOB-110, 0123) — reatribuir a OS a ele vira FK_NOT_FOUND.
+      await assertEmployeeInTenant(tx, orgId, values.assignedEmployeeId);
       await assertWorkUnitInTenant(tx, orgId, values.workUnitId);
 
       await tx

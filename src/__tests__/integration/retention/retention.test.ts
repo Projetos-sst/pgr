@@ -93,6 +93,10 @@ const approval = {
   reference: "Ata de 10/11/2026",
 };
 const proposed = { status: "proposed" as const, terms: PROPOSED_RETENTION_TERMS };
+// NOB-110 (F2a): termos válidos nos INSERTs diretos, para a recusa testada ser a do papel/aprovação
+// e não o piso dos registros de saúde (gatilho retention_health_records_floor, 0109), que recusa
+// `'{}'` antes da RLS.
+const VALID_TERMS_SQL = JSON.stringify(PROPOSED_RETENTION_TERMS).replace(/'/g, "''");
 const approved = {
   status: "approved" as const,
   terms: PROPOSED_RETENTION_TERMS,
@@ -267,7 +271,7 @@ const code = (run: () => Promise<unknown>) =>
         asRuntime(
           "collab",
           `insert into retention_policy_versions (org_id,status,terms,terms_sha256,recorded_by)
-           values ('org_a','proposed','{}','${"d".repeat(64)}','collab')`,
+           values ('org_a','proposed','${VALID_TERMS_SQL}','${"d".repeat(64)}','collab')`,
         ),
       ).rejects.toMatchObject({ code: "42501" });
       const [{ total }] =
@@ -297,7 +301,7 @@ const code = (run: () => Promise<unknown>) =>
       await expect(
         admin.unsafe(
           `insert into retention_policy_versions (org_id,status,terms,terms_sha256,recorded_by)
-           values ('org_a','approved','{}','${"d".repeat(64)}','owner')`,
+           values ('org_a','approved','${VALID_TERMS_SQL}','${"d".repeat(64)}','owner')`,
         ),
       ).rejects.toMatchObject({ code: "23514" });
     });

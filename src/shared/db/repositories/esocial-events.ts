@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, desc, eq, gte, inArray, lte, sql, type SQL } from "drizzle-orm";
 
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import type {
   EsocialDashboard,
   EventListItem,
@@ -9,19 +10,25 @@ import type {
 } from "@/shared/domains/esocial/events";
 import {
   EVENT_TYPES,
-  computeConformityPercent,
+  esocialEventStatusView,
   esocialReferenceKind,
-  eventStatusLabel,
   eventTypeDescription,
   toEventListItem,
 } from "@/shared/domains/esocial/events";
+import {
+  ESOCIAL_SIMULATION_PROTOCOL_PREFIX,
+  ESOCIAL_SIMULATION_RESPONSE,
+} from "@/shared/domains/esocial/transmission";
 import { generateToken } from "@/shared/domains/signatures/token";
+import { assertEsocialSimulation } from "@/shared/server/esocial/transmission";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import {
+  asoSignedDocuments,
   employees,
   esocialBatches,
   esocialEvents,
+  healthExams,
   risks,
   type EsocialBatch,
   type EsocialEvent,
@@ -29,11 +36,46 @@ import {
 } from "../schema";
 import { withOrg } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
+import { assertS2220ExportableTx } from "./esocial-s2220";
 
 const WRITE_EVENT = "esocial.write_rejected";
 const countExpr = sql<number>`count(*)::int`;
 
+/**
+ * Funcionário do evento. O S-2220 gerado do ASO assinado (NOB-140) referencia o documento
+ * assinado, não o funcionário: o nome vem do exame do documento. Os demais tipos de funcionário
+ * referenciam o funcionário direto. Joins many-to-one (não multiplicam a linha); sem acesso a
+ * Medicina na empresa, a RLS esconde o documento e o nome fica vazio.
+ */
+const signedAsoOfEvent = and(
+  eq(esocialEvents.eventType, "S-2220"),
+  eq(asoSignedDocuments.id, esocialEvents.referenceId),
+  eq(asoSignedDocuments.orgId, esocialEvents.orgId),
+);
+const examOfSignedAso = and(
+  eq(healthExams.id, asoSignedDocuments.healthExamId),
+  eq(healthExams.orgId, asoSignedDocuments.orgId),
+);
+const employeeOfEvent = and(
+  eq(
+    employees.id,
+    sql`coalesce(${healthExams.employeeId}, ${esocialEvents.referenceId})`,
+  ),
+  eq(employees.orgId, esocialEvents.orgId),
+);
+
+/** Lote do evento (many-to-one, escopado ao tenant): o protocolo decide o rótulo honesto. */
+const batchOfEvent = and(
+  eq(esocialBatches.id, esocialEvents.batchId),
+  eq(esocialBatches.orgId, esocialEvents.orgId),
+);
+
 // ── Eventos ─────────────────────────────────────────────────────────────────
+
+function statusFields(row: { status: string; protocolNumber: string | null }) {
+  const view = esocialEventStatusView(row);
+  return { statusLabel: view.label, statusTone: view.tone };
+}
 
 export type ListEventsParams = PageParams & ListFilters;
 
@@ -72,20 +114,10 @@ export async function listEvents(
         protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
-      .leftJoin(
-        employees,
-        and(
-          eq(employees.id, esocialEvents.referenceId),
-          eq(employees.orgId, esocialEvents.orgId),
-        ),
-      )
-      .leftJoin(
-        esocialBatches,
-        and(
-          eq(esocialBatches.id, esocialEvents.batchId),
-          eq(esocialBatches.orgId, esocialEvents.orgId),
-        ),
-      )
+      .leftJoin(asoSignedDocuments, signedAsoOfEvent)
+      .leftJoin(healthExams, examOfSignedAso)
+      .leftJoin(employees, employeeOfEvent)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(where)
       .orderBy(desc(esocialEvents.createdAt))
       .limit(limit)
@@ -115,8 +147,10 @@ export async function listEsocialEventsForReport(
         referenceId: esocialEvents.referenceId,
         batchId: esocialEvents.batchId,
         createdAt: esocialEvents.createdAt,
+        protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(eq(esocialEvents.orgId, orgId))
       .orderBy(desc(esocialEvents.createdAt));
     return rows.map(toEventListItem);
@@ -137,9 +171,6 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         transmitted: sql<number>`count(*) filter (where ${esocialEvents.status} in ('sent','accepted'))::int`,
         pending: sql<number>`count(*) filter (where ${esocialEvents.status} in ('draft','pending'))::int`,
         failed: sql<number>`count(*) filter (where ${esocialEvents.status} in ('rejected','error'))::int`,
-        accepted: sql<number>`count(*) filter (where ${esocialEvents.status} = 'accepted')::int`,
-        rejected: sql<number>`count(*) filter (where ${esocialEvents.status} = 'rejected')::int`,
-        errored: sql<number>`count(*) filter (where ${esocialEvents.status} = 'error')::int`,
       })
       .from(esocialEvents)
       .where(scope);
@@ -157,15 +188,13 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         status: esocialEvents.status,
         createdAt: esocialEvents.createdAt,
         employeeName: employees.fullName,
+        protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
-      .leftJoin(
-        employees,
-        and(
-          eq(employees.id, esocialEvents.referenceId),
-          eq(employees.orgId, esocialEvents.orgId),
-        ),
-      )
+      .leftJoin(asoSignedDocuments, signedAsoOfEvent)
+      .leftJoin(healthExams, examOfSignedAso)
+      .leftJoin(employees, employeeOfEvent)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(scope)
       .orderBy(desc(esocialEvents.createdAt))
       .limit(6);
@@ -176,11 +205,11 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
       transmitted: agg?.transmitted ?? 0,
       pending: agg?.pending ?? 0,
       failed: agg?.failed ?? 0,
-      conformityPercent: computeConformityPercent({
-        accepted: agg?.accepted ?? 0,
-        rejected: agg?.rejected ?? 0,
-        error: agg?.errored ?? 0,
-      }),
+      // Revisão F12R: sem transmissão contratada não existe veredito do governo. Os `accepted`/
+      // `rejected`/`error` gravados vêm do fluxo falso antigo ou da simulação local; um percentual
+      // sobre eles seria fictício. `computeConformityPercent` volta a ser usado quando houver
+      // transmissão real.
+      conformityPercent: null,
       // Ordem canônica do catálogo (tipos sem evento aparecem com 0) — o mockup
       // mostra uma lista fixa; aqui a lista é a REAL do enum do sistema.
       byType: EVENT_TYPES.map((t) => ({
@@ -193,7 +222,7 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
         eventType: r.eventType,
         description: eventTypeDescription(r.eventType),
         status: r.status,
-        statusLabel: eventStatusLabel(r.status),
+        ...statusFields(r),
         employeeName:
           esocialReferenceKind(r.eventType) === "employee"
             ? (r.employeeName ?? null)
@@ -204,14 +233,21 @@ export async function getEsocialDashboard(orgId: string): Promise<EsocialDashboa
   });
 }
 
-export async function getEvent(orgId: string, id: string): Promise<EsocialEvent | null> {
+/** Evento + protocolo do lote (`null` sem lote), para o rótulo honesto do detalhe. */
+export type EsocialEventWithProtocol = EsocialEvent & { protocolNumber: string | null };
+
+export async function getEvent(
+  orgId: string,
+  id: string,
+): Promise<EsocialEventWithProtocol | null> {
   return withOrg(orgId, async (tx) => {
     const [row] = await tx
-      .select()
+      .select({ event: esocialEvents, protocolNumber: esocialBatches.protocolNumber })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(and(eq(esocialEvents.orgId, orgId), eq(esocialEvents.id, id)))
       .limit(1);
-    return row ?? null;
+    return row ? { ...row.event, protocolNumber: row.protocolNumber ?? null } : null;
   });
 }
 
@@ -283,7 +319,7 @@ export async function getRiskSource(
   });
 }
 
-// ── Lote de envio (simulado — sem transmissão externa real) ─────────────────
+// ── Lote de envio: sem transmissão real; fechado por padrão, simulação só local ──
 
 export async function listBatches(orgId: string): Promise<EsocialBatch[]> {
   return withOrg(orgId, (tx) =>
@@ -298,20 +334,32 @@ export async function listBatches(orgId: string): Promise<EsocialBatch[]> {
 export type SendBatchResult = { batchId: string; protocolNumber: string; count: number };
 
 /**
- * Agrupa os eventos `pending` do tenant num lote e os marca `sent`, numa única
- * transação. Ignora ids que não pertençam ao tenant ou que não estejam
+ * Não há transmissão real ao eSocial (revisão F9, P0): sem a simulação local ligada
+ * (`assertEsocialSimulation`), recusa com `ESOCIAL_NOT_CONTRACTED` ANTES de ler ou gravar.
+ * Na simulação, agrupa os eventos `pending` do tenant num lote com protocolo `SIMULADO-…` e os
+ * marca `sent`, numa única transação. Ignora ids que não pertençam ao tenant ou que não estejam
  * `pending` (defesa contra ids forjados/cross-tenant). Retorna null se nenhum
- * evento elegível.
+ * evento elegível. S-2220 (NOB-110, auditoria C-08) só entra pela regra central da saída
+ * (`assertS2220ExportableTx`: carimbo v2, ASO assinado visível e elegível com o exame travado,
+ * carimbo recalculado igual); qualquer S-2220 recusado recusa o lote inteiro.
  */
 export async function sendBatch(
-  orgId: string,
+  ctx: TenantContext,
   eventIds: string[],
 ): Promise<SendBatchResult | null> {
+  assertEsocialSimulation();
+  const orgId = ctx.tenantId;
   if (eventIds.length === 0) return null;
   return auditedTenantWrite(orgId, WRITE_EVENT, () =>
     withOrg(orgId, async (tx) => {
+      await tx.execute(sql`select set_config('app.current_actor', ${ctx.userId}, true)`);
       const eligible = await tx
-        .select({ id: esocialEvents.id })
+        .select({
+          id: esocialEvents.id,
+          eventType: esocialEvents.eventType,
+          referenceId: esocialEvents.referenceId,
+          inputStamp: esocialEvents.inputStamp,
+        })
         .from(esocialEvents)
         .where(
           and(
@@ -321,8 +369,10 @@ export async function sendBatch(
           ),
         );
       if (eligible.length === 0) return null;
+      for (const event of eligible)
+        if (event.eventType === "S-2220") await assertS2220ExportableTx(tx, ctx, event);
       const ids = eligible.map((e) => e.id);
-      const protocolNumber = `PROT-${generateToken().slice(0, 16)}`;
+      const protocolNumber = `${ESOCIAL_SIMULATION_PROTOCOL_PREFIX}${generateToken().slice(0, 16)}`;
       const now = new Date();
       const [batch] = await tx
         .insert(esocialBatches)
@@ -338,14 +388,16 @@ export async function sendBatch(
 }
 
 /**
- * Consulta (simulada) o retorno do lote: marca os eventos `sent` do lote como
- * `accepted` e o lote como `processed`. Numa integração real, o status viria da
- * resposta do governo por evento.
+ * Retorno do lote. Sem a simulação local ligada: `ESOCIAL_NOT_CONTRACTED`, nada é lido nem
+ * gravado (nenhum governo foi consultado). Na simulação, marca os eventos `sent` do lote como
+ * `accepted` com a resposta rotulada "Simulação local…" e o lote como `processed`. Numa
+ * integração real, o status viria da resposta do governo por evento.
  */
 export async function queryBatchReturn(
   orgId: string,
   batchId: string,
 ): Promise<{ updated: number } | null> {
+  assertEsocialSimulation();
   return auditedTenantWrite(orgId, WRITE_EVENT, () =>
     withOrg(orgId, async (tx) => {
       const [batch] = await tx
@@ -359,7 +411,7 @@ export async function queryBatchReturn(
         .update(esocialEvents)
         .set({
           status: "accepted",
-          governmentResponse: "Evento aceito pelo eSocial.",
+          governmentResponse: ESOCIAL_SIMULATION_RESPONSE,
           updatedAt: now,
         })
         .where(
@@ -375,7 +427,7 @@ export async function queryBatchReturn(
         .set({
           status: "processed",
           responseReceivedAt: now,
-          rawResponse: `Lote processado: ${updated.length} evento(s) aceito(s).`,
+          rawResponse: `${ESOCIAL_SIMULATION_RESPONSE} Lote marcado como processado: ${updated.length} evento(s).`,
           updatedAt: now,
         })
         .where(and(eq(esocialBatches.orgId, orgId), eq(esocialBatches.id, batchId)));
@@ -384,29 +436,32 @@ export async function queryBatchReturn(
   );
 }
 
-// Relatório: concatena os XMLs dos eventos filtrados num único blob de texto.
-export async function generateReport(
+/** Eventos com o XML para o relatório (a composição e a regra do S-2220 ficam no núcleo). */
+export async function listEventsWithPayload(
   orgId: string,
   params: ListFilters = {},
-): Promise<string> {
+): Promise<
+  (Pick<EsocialEvent, "id" | "eventType" | "status" | "referenceId" | "payload"> & {
+    protocolNumber: string | null;
+  })[]
+> {
   const filters: SQL[] = [eq(esocialEvents.orgId, orgId)];
   if (params.status) filters.push(eq(esocialEvents.status, params.status));
   if (params.eventType) filters.push(eq(esocialEvents.eventType, params.eventType));
   const where = and(...filters);
   return withOrg(orgId, async (tx) => {
-    const rows = await tx
+    return tx
       .select({
+        id: esocialEvents.id,
         eventType: esocialEvents.eventType,
         status: esocialEvents.status,
+        referenceId: esocialEvents.referenceId,
         payload: esocialEvents.payload,
+        protocolNumber: esocialBatches.protocolNumber,
       })
       .from(esocialEvents)
+      .leftJoin(esocialBatches, batchOfEvent)
       .where(where)
       .orderBy(desc(esocialEvents.createdAt));
-    const header = `<!-- Relatório eSocial · ${rows.length} evento(s) -->`;
-    const body = rows
-      .map((r) => `<!-- ${r.eventType} · ${r.status} -->\n${r.payload}`)
-      .join("\n");
-    return `${header}\n${body}`;
   });
 }

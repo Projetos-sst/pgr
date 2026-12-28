@@ -3,8 +3,6 @@
 import { revalidatePath } from "next/cache";
 
 import * as repo from "@/shared/db/repositories/action-plans";
-import { listAccidents } from "@/shared/db/repositories/accidents";
-import { listRisks } from "@/shared/db/repositories/risks";
 import {
   actionPlanCreateSchema,
   actionPlanFiltersSchema,
@@ -18,7 +16,6 @@ import {
   type ActionPlanStatusTransitionInput,
   type ActionPlanUpdateInput,
 } from "@/shared/domains/safety/action-plan";
-import { accidentTypeLabel } from "@/shared/domains/safety/accident";
 import type { ActionPlan } from "@/shared/db/schema";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { officeAction } from "@/shared/server/office-action";
@@ -26,31 +23,6 @@ import type { ActionResult } from "@/shared/server/result";
 import type { Paginated } from "@/shared/pagination";
 
 const BASE = "/action-plans";
-
-export type OriginOption = { value: string; label: string };
-
-/** Riscos do tenant como origens selecionáveis (rótulo = descrição do risco). */
-export async function listRiskOriginOptionsAction(): Promise<
-  ActionResult<OriginOption[]>
-> {
-  return officeAction("safety.action_plans.risk_options", async ({ tenantId }) => {
-    const { rows } = await listRisks(tenantId, { pageSize: 100 });
-    return rows.map((r) => ({ value: r.id, label: r.description }));
-  });
-}
-
-/** Incidentes do tenant como origens (rótulo **seguro**: tipo + data; sem dado médico). */
-export async function listIncidentOriginOptionsAction(): Promise<
-  ActionResult<OriginOption[]>
-> {
-  return officeAction("safety.action_plans.incident_options", async ({ tenantId }) => {
-    const { rows } = await listAccidents(tenantId, { pageSize: 100 });
-    return rows.map((a) => ({
-      value: a.id,
-      label: `${accidentTypeLabel(a.type)} — ${a.occurredAt.slice(0, 10)}`,
-    }));
-  });
-}
 
 /** Contagens dos KPIs do topo da lista (por status + a vencer em 30d). */
 export async function listActionPlanKpisAction(): Promise<ActionResult<ActionPlanKpis>> {

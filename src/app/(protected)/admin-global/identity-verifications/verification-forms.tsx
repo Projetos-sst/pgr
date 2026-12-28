@@ -124,7 +124,7 @@ export function ApproveForm({
           crm: fd.get("crm"),
           registrationUf: fd.get("registrationUf"),
           registrySource: fd.get("registrySource"),
-          evidenceRef: (fd.get("evidenceRef") as string) || undefined,
+          evidenceRef: fd.get("evidenceRef"),
           challengeCode: fd.get("challengeCode"),
           checklist: Object.fromEntries(
             CHECKS.map(([key]) => [key, fd.get(key) === "on"]),
@@ -175,6 +175,8 @@ export function ApproveForm({
       <TextField
         label="Referência de auditoria (sem documento)"
         name="evidenceRef"
+        required
+        placeholder="Ex.: ata ou protocolo da chamada"
         error={fields.evidenceRef}
       />
       <TextField

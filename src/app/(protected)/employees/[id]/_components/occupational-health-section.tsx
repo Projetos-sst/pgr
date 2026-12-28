@@ -15,9 +15,12 @@ import {
 import type { Paginated } from "@/shared/pagination";
 import type { ActionResult } from "@/shared/server/result";
 import { medicineErrorLabel } from "@/shared/domains/medicine/error-messages";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
 
 import { StatusBadge } from "../../../_ui/data-list";
 import { ListErrorState } from "../../../_ui/list-error-state";
+
+const REGISTER_EXAM = createInArea("health");
 
 export type MedicineModuleState = "enabled" | "disabled" | "error";
 
@@ -97,12 +100,18 @@ export function OccupationalHealthSection({
   exams,
   today,
   dismissal = null,
+  canRegisterExam,
 }: {
   employeeId: string;
   moduleState: MedicineModuleState;
   exams: ActionResult<Paginated<HealthExamListItem>>;
   today: string;
   dismissal?: DismissalContext | null;
+  /**
+   * §10: "Registrar exame" só para quem escreve na Medicina do Trabalho (capacidade efetiva
+   * da sessão, decidida no servidor). Sem ela, o vazio diz quem registra.
+   */
+  canRegisterExam: boolean;
 }) {
   if (moduleState === "disabled") return null;
 
@@ -122,14 +131,14 @@ export function OccupationalHealthSection({
   }
 
   const newExamHref = `/health-exams/new?employeeId=${encodeURIComponent(employeeId)}`;
-  const registerLink = (
+  const registerLink = canRegisterExam ? (
     <Link
       href={newExamHref}
       className="btn-primary inline-flex h-11 items-center rounded-xl px-[18px] text-[13px] font-bold transition-colors"
     >
       Registrar exame
     </Link>
-  );
+  ) : null;
 
   if (!exams.ok) {
     return (
@@ -153,7 +162,9 @@ export function OccupationalHealthSection({
         {dismissal ? <DismissalSuggestion dismissal={dismissal} rows={rows} /> : null}
         <div className="glass-card flex flex-col items-center gap-3 px-4 py-6 text-center">
           <p className="text-text-subtle text-sm">
-            Nenhum exame registrado para este funcionário.
+            {canRegisterExam
+              ? "Nenhum exame registrado para este funcionário."
+              : `Nenhum exame registrado para este funcionário. ${noWriteAccessHint(REGISTER_EXAM)}`}
           </p>
           {registerLink}
         </div>

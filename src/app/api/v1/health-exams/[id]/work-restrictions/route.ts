@@ -18,7 +18,8 @@ export function GET(req: NextRequest, context: Context) {
   );
 }
 
-// Só o examinador ou o coordenador vinculado: { kind: "restriction", restriction } | { kind: "withdrawal" }.
+// Só o examinador ou o coordenador vinculado: { kind: "restriction", restriction } |
+// { kind: "gradual_return", restriction } (retorno gradativo, NR-7 7.5.9.1; F6a) | { kind: "withdrawal" }.
 export function POST(req: NextRequest, context: Context) {
   return restHandler(
     req,

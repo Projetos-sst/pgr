@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
@@ -7,27 +8,14 @@ import {
   createPgrSignatureRequestAction,
   getPgrSignatureViewAction,
 } from "@/shared/server/actions/pgr/pgr-signature";
-import type {
-  PgrSignatureState,
-  PgrSignatureView,
-} from "@/shared/domains/pgr/pgr-signature";
+import {
+  pgrSignatureLifecycle,
+  pgrSignatureNotice,
+} from "@/shared/domains/documents/lifecycle";
+import type { PgrSignatureView } from "@/shared/domains/pgr/pgr-signature";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
-const STATE_LABEL: Record<PgrSignatureState, string> = {
-  none: "Sem solicitação",
-  pending: "Aguardando assinatura",
-  signed: "Assinado",
-  expired: "Expirado",
-  cancelled: "Cancelado",
-};
-
-const STATE_CLASS: Record<PgrSignatureState, string> = {
-  none: "bg-black/5 text-text-muted",
-  pending: "bg-amber-500/15 text-amber-700",
-  signed: "bg-emerald-500/15 text-emerald-700",
-  expired: "bg-red-500/15 text-red-700",
-  cancelled: "bg-black/5 text-text-muted",
-};
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 
 /**
  * Painel protegido de assinatura do PGR estilizado com o redesign.
@@ -39,6 +27,9 @@ export function PgrSignaturePanel({
   isPublished = false,
   onPublish,
   publishPending = false,
+  signPrimary = false,
+  signatureBlock = null,
+  reviewsHref,
 }: {
   pgrId: string;
   signature?: PgrSignatureView;
@@ -46,6 +37,15 @@ export function PgrSignaturePanel({
   isPublished?: boolean;
   onPublish?: () => void;
   publishPending?: boolean;
+  /** Pedir a assinatura é o CTA primário do estado (F8 · P7); senão o botão é secundário. */
+  signPrimary?: boolean;
+  /**
+   * Motivo pelo qual o servidor recusaria o pedido agora (aprovação exigida e não vigente): o
+   * botão some e o motivo aparece no lugar. Só apresentação — o gate continua no servidor.
+   */
+  signatureBlock?: string | null;
+  /** Onde a aprovação é tratada, para o link do motivo. */
+  reviewsHref?: string;
 }) {
   const router = useRouter();
   const [fresh, setFresh] = useState<{ publicUrl: string; qrCodeDataUrl: string } | null>(
@@ -131,6 +131,9 @@ export function PgrSignaturePanel({
   }
 
   const isSigned = state === "signed";
+  // Só os estados de assinatura têm badge; sem pedido em aberto, aviso (expirado/cancelado).
+  const lifecycle = pgrSignatureLifecycle(state, isPublished);
+  const notice = pgrSignatureNotice(state);
 
   return (
     <section className="glass-card flex flex-col gap-6 p-6">
@@ -144,24 +147,47 @@ export function PgrSignaturePanel({
             documento
           </p>
         </div>
-        <span
-          className={`inline-flex items-center rounded-full px-3.5 py-1 text-xs font-bold ${STATE_CLASS[state]}`}
-        >
-          {isSigned
-            ? isPublished
-              ? `Assinado e Publicado · ${signerName ?? ""}`
-              : `Assinado (Aguardando publicação) · ${signerName ?? ""}`
-            : STATE_LABEL[state]}
-        </span>
+        {lifecycle ? (
+          <DocumentStatusBadge
+            {...lifecycle}
+            subject="PGR"
+            data-testid="pgr-signature-state"
+          />
+        ) : null}
       </div>
 
+      {notice ? (
+        <p role="status" className="text-text-muted text-xs font-medium">
+          {notice}
+        </p>
+      ) : null}
+
+      {!isSigned && signatureBlock ? (
+        <p
+          role="status"
+          className="text-text-muted text-xs font-medium"
+          data-testid="pgr-signature-block"
+        >
+          {signatureBlock}{" "}
+          {reviewsHref ? (
+            <Link href={reviewsHref} className="text-primary font-bold hover:underline">
+              Abrir a revisão do PGR
+            </Link>
+          ) : null}
+        </p>
+      ) : null}
+
       <div className="flex flex-wrap gap-3">
-        {!isSigned ? (
+        {!isSigned && !signatureBlock ? (
           <button
             type="button"
             onClick={handleGenerate}
             disabled={pending}
-            className="btn-primary rounded-card shadow-primary flex items-center gap-2 px-5 py-2.5 text-xs font-bold text-white transition-all disabled:opacity-50 sm:text-sm"
+            className={`rounded-card flex items-center gap-2 px-5 py-2.5 text-xs font-bold transition-all disabled:opacity-50 sm:text-sm ${
+              signPrimary
+                ? "btn-primary shadow-primary text-white"
+                : "glass-panel text-text-muted hover:text-text"
+            }`}
           >
             <svg
               width="16"
@@ -174,7 +200,11 @@ export function PgrSignaturePanel({
               <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
               <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
             </svg>
-            {pending ? "Gerando..." : "Gerar link de assinatura"}
+            {pending
+              ? "Gerando..."
+              : state === "pending"
+                ? "Gerar novo link de assinatura"
+                : "Gerar link de assinatura"}
           </button>
         ) : null}
 
@@ -246,7 +276,7 @@ export function PgrSignaturePanel({
                 Documento Assinado Digitalmente
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">
-                Assinado por <strong>{signerName ?? "Responsável Técnico"}</strong>. A
+                Assinatura de <strong>{signerName ?? "Responsável Técnico"}</strong>. A
                 assinatura digital foi validada com sucesso.
                 {isPublished
                   ? " O documento foi oficialmente publicado."

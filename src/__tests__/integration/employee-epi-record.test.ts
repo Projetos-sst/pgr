@@ -82,6 +82,12 @@ const asOwner = (tenantId: string) =>
     expect(returned?.quantity).toBe(2);
     expect(returned?.epiName).toBe("Capacete CA-123");
     expect(returned?.signatureLabel).toBe("Pendente de assinatura");
+    // §16: estado estruturado ao lado do rótulo legado.
+    expect(returned?.lifecycleState).toEqual({
+      state: "awaiting_signature",
+      reason: null,
+      label: "Aguardando assinatura",
+    });
   });
 
   it("filtros de status e período retornam o subconjunto correto", async () => {

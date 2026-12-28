@@ -3,6 +3,7 @@ import {
   HEALTH_EXAM_CERTIFICATE_PATH_MAX,
   VALID_UNTIL_BEFORE_PERFORMED_MESSAGE,
   examBadge,
+  healthExamAnnulmentSchema,
   healthExamInputSchema,
   healthExamListFiltersSchema,
   isValidUntilBeforePerformedAt,
@@ -18,6 +19,7 @@ describe("healthExamInputSchema", () => {
     examType: "periodic",
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it("aceita entrada mínima válida (doctor/validUntil opcionais)", () => {
@@ -65,12 +67,37 @@ function issuesOf(input: unknown): Record<string, string> {
   return out;
 }
 
+describe("healthExamInputSchema — modalidade do exame clínico (NOB-110)", () => {
+  const base = {
+    employeeId: EMP,
+    examType: "periodic",
+    performedAt: "2026-01-14",
+    aptitude: "fit",
+  };
+
+  it.each(["in_person", "remote"])("aceita %s", (clinicalExamModality) => {
+    expect(
+      healthExamInputSchema.parse({ ...base, clinicalExamModality }).clinicalExamModality,
+    ).toBe(clinicalExamModality);
+  });
+
+  it.each([undefined, "", "hibrido"])("recusa %p com mensagem em pt-BR", (value) => {
+    const r = healthExamInputSchema.safeParse({ ...base, clinicalExamModality: value });
+    expect(r.success).toBe(false);
+    expect(r.error?.issues[0]).toMatchObject({
+      path: ["clinicalExamModality"],
+      message: "Informe se o exame clínico foi presencial ou remoto.",
+    });
+  });
+});
+
 describe("healthExamInputSchema — vencimento × realização (Lote 02A)", () => {
   const base = {
     employeeId: EMP,
     examType: "periodic",
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it("vencimento posterior à realização → aceito", () => {
@@ -133,6 +160,7 @@ describe("healthExamInputSchema — tipo de exame (Lote 02A)", () => {
     employeeId: EMP,
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it.each([
@@ -163,6 +191,7 @@ describe("healthExamInputSchema — limites dos campos administrativos (Lote 02A
     examType: "periodic",
     performedAt: "2026-01-14",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   };
 
   it("limite planejado: certificatePath 500", () => {
@@ -289,5 +318,32 @@ describe("healthExamListFiltersSchema — examType (Lote 02A)", () => {
     const result = healthExamListFiltersSchema.safeParse({ examType: "annual" });
     expect(result.success).toBe(false);
     expect(result.error?.issues[0]?.message).toBe("Tipo de exame inválido");
+  });
+});
+
+describe("healthExamAnnulmentSchema (NOB-110, F2a)", () => {
+  it("motivo aparado com 10 a 2000 caracteres", () => {
+    expect(
+      healthExamAnnulmentSchema.parse({ reason: "  Exame duplicado aqui.  " }),
+    ).toEqual({
+      reason: "Exame duplicado aqui.",
+    });
+    expect(healthExamAnnulmentSchema.safeParse({ reason: "curto     " }).success).toBe(
+      false,
+    );
+    expect(healthExamAnnulmentSchema.safeParse({}).success).toBe(false);
+    expect(
+      healthExamAnnulmentSchema.safeParse({ reason: "x".repeat(2001) }).success,
+    ).toBe(false);
+    expect(
+      healthExamAnnulmentSchema.safeParse({ reason: "x".repeat(2000) }).success,
+    ).toBe(true);
+  });
+
+  it("filtro includeAnnulled aceita booleano e texto", () => {
+    expect(
+      healthExamListFiltersSchema.parse({ includeAnnulled: "true" }).includeAnnulled,
+    ).toBe(true);
+    expect(healthExamListFiltersSchema.parse({}).includeAnnulled ?? false).toBe(false);
   });
 });

@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { Medico } from "@/shared/db/schema/medicos";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 
+import { custodyTermFields } from "./custody-transfer";
+
 /**
  * Designação do médico responsável (coordenador) pelo PCMSO por empresa e
  * período (MED-02; NR-7 7.4.1 "c"). Regras puras: o repositório as aplica
@@ -32,6 +34,8 @@ export const coordinatorDesignationSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     reason("Justificativa inválida").optional(),
   ),
+  // NOB-110 (F6b): acervo físico informado no termo aberto pela troca (D3.5).
+  physicalArchiveNote: custodyTermFields.physicalArchiveNote,
 });
 export type CoordinatorDesignationInput = z.input<typeof coordinatorDesignationSchema>;
 export type CoordinatorDesignationValues = z.output<typeof coordinatorDesignationSchema>;
@@ -39,6 +43,8 @@ export type CoordinatorDesignationValues = z.output<typeof coordinatorDesignatio
 export const coordinatorClosingSchema = z.object({
   endsOn: isoDate,
   endReason: reason("Informe o motivo do encerramento"),
+  // NOB-110 (F6b, NR-7 7.6.1.2): o encerramento abre o termo de transferência sem sucessor.
+  ...custodyTermFields,
 });
 export type CoordinatorClosingInput = z.input<typeof coordinatorClosingSchema>;
 export type CoordinatorClosingValues = z.output<typeof coordinatorClosingSchema>;

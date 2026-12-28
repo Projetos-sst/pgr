@@ -139,6 +139,80 @@ const validCreate = JSON.stringify({
     expect((await res.json()).error.code).toBe("VALIDATION");
   });
 
+  const intolerableBody = {
+    criterion: "quantitative",
+    probability: 5,
+    severity: 5,
+    uncertaintyDegree: 0,
+    assessedAt: "2026-07-08",
+  };
+
+  it("POST intolerável sem providência imediata → 422 VALIDATION", async () => {
+    const res = await CREATE(
+      req({ method: "POST", body: JSON.stringify(intolerableBody) }),
+      ctx(PGR_IDS.riskA),
+    );
+    expect(res.status).toBe(422);
+    expect((await res.json()).error.code).toBe("VALIDATION");
+  });
+
+  it("POST intolerável com providência (201) devolve os campos novos", async () => {
+    const res = await CREATE(
+      req({
+        method: "POST",
+        body: JSON.stringify({
+          ...intolerableBody,
+          immediateAction: "activity_stopped",
+          immediateActionDescription: "Atividade paralisada",
+        }),
+      }),
+      ctx(PGR_IDS.riskA),
+    );
+    expect(res.status).toBe(201);
+    const body = await res.json();
+    expect(body.immediateAction).toBe("activity_stopped");
+    expect(body.immediateActionDescription).toBe("Atividade paralisada");
+  });
+
+  it("PUT intolerável sem providência imediata → 422; com providência → 200", async () => {
+    const rejected = await PUT_ID(
+      req({ method: "PUT", body: JSON.stringify(intolerableBody) }),
+      ctx(PGR_IDS.riskAssessmentA),
+    );
+    expect(rejected.status).toBe(422);
+    expect((await rejected.json()).error.code).toBe("VALIDATION");
+
+    const accepted = await PUT_ID(
+      req({
+        method: "PUT",
+        body: JSON.stringify({
+          ...intolerableBody,
+          immediateAction: "provisional_measure",
+          immediateActionDescription: "Isolamento da área",
+        }),
+      }),
+      ctx(PGR_IDS.riskAssessmentA),
+    );
+    expect(accepted.status).toBe(200);
+    expect((await accepted.json()).immediateAction).toBe("provisional_measure");
+  });
+
+  it("POST substancial com atividade em andamento sem medida provisória → 422", async () => {
+    const res = await CREATE(
+      req({
+        method: "POST",
+        body: JSON.stringify({
+          ...intolerableBody,
+          probability: 4,
+          severity: 4,
+          activityInProgress: true,
+        }),
+      }),
+      ctx(PGR_IDS.riskA),
+    );
+    expect(res.status).toBe(422);
+  });
+
   it("POST validação inválida → 422", async () => {
     const res = await CREATE(
       req({ method: "POST", body: JSON.stringify({ criterion: "x" }) }),

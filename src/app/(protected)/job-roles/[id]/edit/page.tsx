@@ -13,6 +13,7 @@ import { JobRoleIcon } from "../../_components/job-role-icon";
 import { DeleteJobRole } from "../../_components/delete-job-role";
 import { RequiredTrainings } from "../../_components/required-trainings";
 import { SuggestTrainingsSection } from "../../_components/suggest-trainings-section";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,12 @@ export default async function EditJobRolePage({
             variant="text"
           />
         }
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesResult],
+          ["os GES", gesResult],
+        ]}
       />
       <JobRoleForm
         companies={companies}

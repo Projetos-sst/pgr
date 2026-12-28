@@ -127,7 +127,7 @@ describe("NR-09 — rótulos e formatação", () => {
   });
 
   it("formata medição com unidade", () => {
-    expect(formatMeasurement("87.5", "db_a")).toBe("87.5 dB(A)");
+    expect(formatMeasurement("87.5", "db_a")).toBe("87,5 dB(A)");
   });
 
   it("devolve null quando não há valor medido", () => {

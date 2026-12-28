@@ -98,20 +98,20 @@ de mais tentativas.
 **Onde:** `/risks/{id}/control-measures` · **Verificado:** 5/5 execuções
 
 Percorre a hierarquia da NR-01 (eliminação → substituição → engenharia → administrativo →
-EPI) e propõe uma medida por nível, com "o quê", "como", monitoramento e justificativa.
+EPI) e propõe medidas por nível, com "o quê", "como", monitoramento e justificativa.
 
-| #   | Ajuste                                                                                                                                                                                                   |
-| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 17  | Domínio: schema, aliases de nível, ordenação pela hierarquia, deduplicação por nível                                                                                                                     |
-| 18  | `dropExistingLevels` — a UNIQUE `(org, risco, nível)` só permite uma medida por nível, então os níveis já cadastrados são descartados **antes** de responder (nunca oferecemos o que o aceite recusaria) |
-| 19  | Prompt de 10 regras, ancorado na classificação vigente do risco                                                                                                                                          |
-| 20  | Agente **sem estado**: a primeira versão carregava os níveis existentes dentro do agente e o executor faz cache por `id` — estado poderia vazar entre execuções. Passou para o core                      |
-| 21  | Repositório do contexto: risco + GES + títulos de função + avaliação vigente. **Nunca lê `employees`**                                                                                                   |
-| 22  | Core com a ordem certa: isolamento → cota → LLM → descarte. Risco de outra org recusa **antes** da chamada externa                                                                                       |
-| 23  | Aceite reusa `createControlMeasure` — regra de status pela classificação e espelho no Plano de Ação vêm de graça                                                                                         |
-| 24  | Server Action + 2 rotas REST (`POST` sugerir, `POST /accept` → 201)                                                                                                                                      |
-| 25  | Tela de revisão com seleção item a item (a IA nunca grava sozinha)                                                                                                                                       |
-| 26  | Testes: prompt, schema, ordenação, descarte de níveis                                                                                                                                                    |
+| #   | Ajuste                                                                                                                                                                                                 |
+| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 17  | Domínio: schema, aliases de nível, ordenação pela hierarquia, deduplicação por nível                                                                                                                   |
+| 18  | Desde a migration `0128` o risco aceita várias medidas por nível: só são descartadas as sugestões que repetem nível e texto de uma medida já cadastrada, e o agente recebe as existentes como contexto |
+| 19  | Prompt de 10 regras, ancorado na classificação vigente do risco                                                                                                                                        |
+| 20  | Agente **sem estado**: a primeira versão carregava os níveis existentes dentro do agente e o executor faz cache por `id` — estado poderia vazar entre execuções. Passou para o core                    |
+| 21  | Repositório do contexto: risco + GES + títulos de função + avaliação vigente. **Nunca lê `employees`**                                                                                                 |
+| 22  | Core com a ordem certa: isolamento → cota → LLM → descarte. Risco de outra org recusa **antes** da chamada externa                                                                                     |
+| 23  | Aceite reusa `createControlMeasure` — regra de status pela classificação e espelho no Plano de Ação vêm de graça                                                                                       |
+| 24  | Server Action + 2 rotas REST (`POST` sugerir, `POST /accept` → 201)                                                                                                                                    |
+| 25  | Tela de revisão com seleção item a item (a IA nunca grava sozinha)                                                                                                                                     |
+| 26  | Testes: prompt, schema, ordenação, descarte de níveis                                                                                                                                                  |
 
 ---
 

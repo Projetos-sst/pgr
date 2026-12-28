@@ -22,15 +22,22 @@ export default async function MedicalRiskCompaniesPage({
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader
-        title="Riscos para Medicina"
-        description="Fontes de riscos por empresa com Medicina habilitada."
+        title="PCMSO por empresa"
+        description="Empresas com Medicina habilitada. Abra a empresa para ver o PCMSO, a conferência, o plano de exames e o cronograma."
         backHref="/companies"
       />
       <ul className="space-y-3">
         {result.data.rows.map((company) => (
           <li key={company.id} className="glass-card rounded-xl p-4">
-            <Link href={`/companies/${company.id}/medical-risks`}>
+            {/* F8 · M2 (§5.5): o menu leva direto à seção Medicina do hub da empresa. */}
+            <Link href={`/companies/${company.id}#medicina`} className="font-medium">
               {company.razaoSocial}
+            </Link>
+            <Link
+              href={`/companies/${company.id}/medical-risks`}
+              className="text-primary ml-3 text-sm underline"
+            >
+              Fontes de riscos
             </Link>
             <Link
               href={`/companies/${company.id}/pcmso-coordinator`}

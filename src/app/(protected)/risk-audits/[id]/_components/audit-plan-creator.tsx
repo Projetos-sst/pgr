@@ -14,6 +14,7 @@ import { SelectField, TextAreaField, TextField } from "@/app/(protected)/_ui/for
 import { Skeleton } from "@/app/(protected)/_ui/skeleton";
 import { ACTION_PLAN_PRIORITY_LABELS } from "@/shared/domains/safety/action-plan";
 import type { ActionPlanOriginType } from "@/shared/domains/safety/action-plan-origin";
+import { aiSuggestionBlockedReason } from "@/shared/domains/safety/action-plan-suggestion";
 import { createActionPlanAction } from "@/shared/server/actions/safety/action-plans";
 import { suggestActionPlanAction } from "@/shared/server/actions/safety/risk-audits";
 
@@ -83,6 +84,8 @@ export function AuditPlanCreator({
   originId: string;
 }) {
   const router = useRouter();
+  // Revisão F12R (P2): incidente/acidente nunca vai à IA; o botão some e o motivo aparece.
+  const aiBlockedReason = aiSuggestionBlockedReason(originType);
   const [{ fields, aiFilled }, setState] = useState<{
     fields: Fields;
     aiFilled: ReadonlySet<FieldKey>;
@@ -169,12 +172,19 @@ export function AuditPlanCreator({
     <div className="glass-card flex flex-col gap-4 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-text text-sm font-semibold">Criar plano de ação 5W2H</h2>
-        <AiFillButton
-          onClick={warning.request}
-          pending={suggesting}
-          disabled={creating}
-        />
+        {aiBlockedReason ? null : (
+          <AiFillButton
+            onClick={warning.request}
+            pending={suggesting}
+            disabled={creating}
+          />
+        )}
       </div>
+      {aiBlockedReason ? (
+        <p role="note" className="text-text-subtle text-xs">
+          {aiBlockedReason} Preencha o plano manualmente.
+        </p>
+      ) : null}
       {info ? <p className="text-xs text-emerald-700">{info}</p> : null}
       {error ? <p className="text-xs text-red-600">{error}</p> : null}
 

@@ -12,6 +12,7 @@ import { FormSection } from "../../../_ui/form";
 import { EpiCatalogForm } from "../../_components/epi-catalog-form";
 import { EpiIcon } from "../../_components/epi-icon";
 import { DeleteEpiCatalog } from "../../_components/delete-epi-catalog";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -53,6 +54,7 @@ export default async function EditEpiCatalogPage({
           />
         }
       />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <EpiCatalogForm item={result.data} companies={companies} />
 
       {/* Histórico de alterações (issue #25): resumo do diff a cada create/update. */}

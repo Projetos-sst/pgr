@@ -9,6 +9,7 @@ import { companies } from "../schema/companies";
 import { employees } from "../schema/employees";
 import { healthExams } from "../schema/health-exams";
 import { companyModuleScope } from "../schema/module-policy";
+import { activeHealthExam } from "./health-exams";
 
 /**
  * Dados do painel da Medicina numa única transação `withOrg` (fotografia
@@ -52,7 +53,7 @@ export async function getMedicineOverviewData(
       })
       .from(healthExams)
       .innerJoin(employees, eq(employees.id, healthExams.employeeId))
-      .where(and(eq(healthExams.orgId, orgId), employeeScope))
+      .where(and(eq(healthExams.orgId, orgId), employeeScope, activeHealthExam()))
       .orderBy(
         healthExams.employeeId,
         desc(healthExams.performedAt),

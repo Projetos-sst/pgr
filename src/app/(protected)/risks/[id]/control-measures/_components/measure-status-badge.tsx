@@ -19,7 +19,7 @@ export function MeasureStatusBadge({ status }: { status: ControlMeasureStatus | 
   }
   return (
     <span
-      className={`rounded-pill px-2 py-0.5 text-xs font-medium ${STATUS_CLASS[status]}`}
+      className={`rounded-pill px-2 py-0.5 text-xs font-medium whitespace-nowrap ${STATUS_CLASS[status]}`}
     >
       {measureStatusLabel(status)}
     </span>

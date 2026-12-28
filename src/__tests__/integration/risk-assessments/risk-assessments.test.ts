@@ -50,6 +50,11 @@ function createInput(overrides: Partial<RiskAssessmentInput> = {}): RiskAssessme
   };
 }
 
+const INTOLERABLE_ACTION: Partial<RiskAssessmentInput> = {
+  immediateAction: "activity_stopped",
+  immediateActionDescription: "Atividade paralisada até a instalação da proteção",
+};
+
 (shouldRun ? describe : describe.skip)("Server Actions — risk_assessments", () => {
   let admin: ReturnType<typeof postgres>;
 
@@ -95,7 +100,12 @@ function createInput(overrides: Partial<RiskAssessmentInput> = {}): RiskAssessme
   it("getCurrent retorna a mais recente por assessedAt", async () => {
     await createRiskAssessmentAction(
       PGR_IDS.riskA,
-      createInput({ probability: 5, severity: 5, assessedAt: "2026-08-01" }),
+      createInput({
+        probability: 5,
+        severity: 5,
+        assessedAt: "2026-08-01",
+        ...INTOLERABLE_ACTION,
+      }),
     );
     const current = await getCurrentRiskAssessmentAction(PGR_IDS.riskA);
     expect(current.ok).toBe(true);
@@ -115,13 +125,130 @@ function createInput(overrides: Partial<RiskAssessmentInput> = {}): RiskAssessme
     const result = await updateRiskAssessmentAction(
       PGR_IDS.riskA,
       PGR_IDS.riskAssessmentA,
-      createInput({ probability: 5, severity: 5 }),
+      createInput({ probability: 5, severity: 5, ...INTOLERABLE_ACTION }),
     );
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.data.riskLevel).toBe(25);
       expect(result.data.result).toBe("intolerable");
     }
+  });
+
+  describe("providência imediata", () => {
+    async function rowOf(id: string) {
+      const [row] = await admin<
+        {
+          activity_in_progress: boolean | null;
+          immediate_action: string | null;
+          immediate_action_description: string | null;
+        }[]
+      >`
+        select activity_in_progress, immediate_action, immediate_action_description
+        from public.risk_assessments where id = ${id}
+      `;
+      return row;
+    }
+
+    it("intolerável sem providência → VALIDATION (create e update)", async () => {
+      const create = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({ probability: 5, severity: 5 }),
+      );
+      expect(!create.ok && create.error.code).toBe("VALIDATION");
+      const update = await updateRiskAssessmentAction(
+        PGR_IDS.riskA,
+        PGR_IDS.riskAssessmentA,
+        createInput({ probability: 5, severity: 5 }),
+      );
+      expect(!update.ok && update.error.code).toBe("VALIDATION");
+    });
+
+    it("intolerável com providência grava as três colunas", async () => {
+      const created = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({ probability: 5, severity: 5, ...INTOLERABLE_ACTION }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      expect(await rowOf(created.data.id)).toEqual({
+        activity_in_progress: null,
+        immediate_action: "activity_stopped",
+        immediate_action_description: "Atividade paralisada até a instalação da proteção",
+      });
+    });
+
+    it("substancial com atividade em andamento sem medida provisória → VALIDATION", async () => {
+      const result = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({
+          probability: 4,
+          severity: 4,
+          activityInProgress: true,
+          immediateAction: "activity_stopped",
+          immediateActionDescription: "Parar",
+        }),
+      );
+      expect(!result.ok && result.error.code).toBe("VALIDATION");
+    });
+
+    it("substancial sem resposta sobre a atividade → VALIDATION", async () => {
+      const result = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({ probability: 4, severity: 4 }),
+      );
+      expect(!result.ok && result.error.code).toBe("VALIDATION");
+    });
+
+    it("substancial com atividade em andamento e medida provisória grava os campos", async () => {
+      const created = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({
+          probability: 4,
+          severity: 4,
+          activityInProgress: true,
+          immediateAction: "provisional_measure",
+          immediateActionDescription: "Isolamento provisório da área",
+        }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      expect(created.data.result).toBe("substantial");
+      expect(await rowOf(created.data.id)).toEqual({
+        activity_in_progress: true,
+        immediate_action: "provisional_measure",
+        immediate_action_description: "Isolamento provisório da área",
+      });
+    });
+
+    it("substancial com atividade parada (Não) salva sem providência", async () => {
+      const created = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({ probability: 4, severity: 4, activityInProgress: false }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      const row = await rowOf(created.data.id);
+      expect(row.activity_in_progress).toBe(false);
+      expect(row.immediate_action).toBeNull();
+    });
+
+    it("moderado descarta os campos enviados e grava null", async () => {
+      const created = await createRiskAssessmentAction(
+        PGR_IDS.riskA,
+        createInput({
+          activityInProgress: true,
+          immediateAction: "provisional_measure",
+          immediateActionDescription: "Sobrando",
+        }),
+      );
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      expect(await rowOf(created.data.id)).toEqual({
+        activity_in_progress: null,
+        immediate_action: null,
+        immediate_action_description: null,
+      });
+    });
   });
 
   it("delete remove e get seguinte → NOT_FOUND", async () => {

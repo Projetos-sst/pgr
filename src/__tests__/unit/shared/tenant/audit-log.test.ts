@@ -1,4 +1,8 @@
-import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
+import {
+  errorSummary,
+  logTenantEvent,
+  safeErrorMessage,
+} from "@/shared/tenant/audit-log";
 
 describe("logTenantEvent", () => {
   let infoSpy: jest.SpyInstance;
@@ -88,5 +92,26 @@ describe("safeErrorMessage", () => {
   it("mantém mensagens sem params e aceita valores que não são Error", () => {
     expect(safeErrorMessage(new Error("boom"))).toBe("boom");
     expect(safeErrorMessage("texto")).toBe("texto");
+  });
+});
+
+describe("errorSummary (revisão F9, P3)", () => {
+  it("só nome e código: nunca a mensagem (pode trazer prompt ou dado do usuário)", () => {
+    const error = Object.assign(
+      new Error("prompt: Contato com peça; e-mail fulano@exemplo.test"),
+      {
+        code: "ECONNREFUSED",
+      },
+    );
+    expect(errorSummary(error)).toBe("Error (ECONNREFUSED)");
+    const wrapped = new Error("Failed query: ... params: fulano@exemplo.test", {
+      cause: { code: "57P01", message: "terminating connection" },
+    });
+    expect(errorSummary(wrapped)).toBe("Error (57P01)");
+    class ProviderError extends Error {
+      name = "ProviderError";
+    }
+    expect(errorSummary(new ProviderError("dados do prompt"))).toBe("ProviderError");
+    expect(errorSummary("texto livre")).toBe("unknown");
   });
 });

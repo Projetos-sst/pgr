@@ -8,6 +8,7 @@ import { PageHeader } from "../../../_ui/list";
 import { WorkUnitForm } from "../../_components/work-unit-form";
 import { WorkUnitIcon } from "../../_components/work-unit-icon";
 import { DeleteWorkUnit } from "../../_components/delete-work-unit";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,7 @@ export default async function EditWorkUnitPage({
           />
         }
       />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <WorkUnitForm companies={companies} workUnit={workUnitResult.data} />
     </div>
   );

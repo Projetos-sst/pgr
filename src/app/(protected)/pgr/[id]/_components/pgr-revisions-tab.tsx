@@ -13,7 +13,11 @@ import type {
 } from "@/shared/domains/pgr/pgr-revision";
 import type { ActionError } from "@/shared/server/result";
 
+import { pgrRevisionLifecycle } from "@/shared/domains/documents/lifecycle";
+
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 import { EmptyState, Table } from "../../../_ui/list";
+import { StatusBadge } from "../../../_ui/status-badge";
 import { FieldError, FormError } from "../../../_ui/form";
 
 const inputClass =
@@ -33,6 +37,8 @@ export function PgrRevisionsTab({
   const router = useRouter();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  // Erro de arquivar fica fora do `<form>` (vale também na leitura, sem formulário).
+  const [archiveError, setArchiveError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
 
   const today = new Date().toISOString().slice(0, 10);
@@ -50,14 +56,14 @@ export function PgrRevisionsTab({
   }
 
   function handleArchive(revisionId: string) {
-    setFormError(null);
+    setArchiveError(null);
     startTransition(async () => {
       const res = await archivePgrRevisionAction(pgrId, revisionId);
       if (res.ok) {
         router.refresh();
         return;
       }
-      setFormError(res.error.message);
+      setArchiveError(res.error.message);
     });
   }
 
@@ -93,20 +99,32 @@ export function PgrRevisionsTab({
         </div>
       </div>
 
-      <FormError message={formError} />
+      <FormError message={archiveError} />
 
       {!readOnly ? (
         <form
           onSubmit={handleSubmit}
           className="glass-card grid gap-4 p-6 sm:grid-cols-2"
         >
+          {/* Dentro do `<form>`: os links do resumo levam o foco ao campo (P2-2). */}
+          <div className="empty:hidden sm:col-span-2">
+            <FormError
+              message={formError}
+              fields={errors}
+              focusOnError
+              pending={pending}
+            />
+          </div>
           <label className="flex flex-col gap-1.5">
             <span className="text-text-muted text-xs font-bold tracking-wider uppercase">
               Data da revisão *
             </span>
             <input
+              id="revisedAt"
               type="date"
               name="revisedAt"
+              aria-required="true"
+              aria-invalid={errors.revisedAt ? true : undefined}
               defaultValue={today}
               className={inputClass}
             />
@@ -120,7 +138,9 @@ export function PgrRevisionsTab({
               Notas da revisão
             </span>
             <input
+              id="notes"
               name="notes"
+              aria-invalid={errors.notes ? true : undefined}
               placeholder="Descreva as alterações ou motivos desta revisão…"
               className={inputClass}
             />
@@ -148,47 +168,50 @@ export function PgrRevisionsTab({
               : ["Nº Revisão", "Data de Revisão", "Notas", "Status", "Ações"]
           }
         >
-          {revisions.map((rev) => (
-            <tr
-              key={rev.id}
-              className="border-t border-black/5 transition-colors hover:bg-white/20"
-            >
-              <td className="text-primary px-6 py-3.5 font-mono text-xs font-bold">
-                Rev. {String(rev.revisionNumber).padStart(2, "0")}
-              </td>
-              <td className="text-text px-6 py-3.5 font-mono text-xs font-medium">
-                {brDate(rev.revisedAt)}
-              </td>
-              <td className="text-text-muted px-6 py-3.5 text-sm">{rev.notes ?? "—"}</td>
-              <td className="px-6 py-3.5">
-                {rev.archivedAt ? (
-                  <span className="text-text-subtle bg-text-subtle/10 rounded-[6px] px-2 py-0.5 font-mono text-xs font-bold">
-                    Arquivada
-                  </span>
-                ) : (
-                  <span className="rounded-[6px] bg-green-500/10 px-2 py-0.5 font-mono text-xs font-bold text-green-700">
-                    Ativa
-                  </span>
-                )}
-              </td>
-              {!readOnly ? (
-                <td className="px-6 py-3.5">
-                  {!rev.archivedAt ? (
-                    <div className="flex justify-end">
-                      <button
-                        type="button"
-                        onClick={() => handleArchive(rev.id)}
-                        disabled={pending}
-                        className="glass-panel text-text-muted rounded-card hover:text-text px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50"
-                      >
-                        Arquivar
-                      </button>
-                    </div>
-                  ) : null}
+          {revisions.map((rev) => {
+            const archived = pgrRevisionLifecycle(rev.archivedAt);
+            return (
+              <tr
+                key={rev.id}
+                className="border-t border-black/5 transition-colors hover:bg-white/20"
+              >
+                <td className="text-primary px-6 py-3.5 font-mono text-xs font-bold">
+                  Rev. {String(rev.revisionNumber).padStart(2, "0")}
                 </td>
-              ) : null}
-            </tr>
-          ))}
+                <td className="text-text px-6 py-3.5 font-mono text-xs font-medium">
+                  {brDate(rev.revisedAt)}
+                </td>
+                <td className="text-text-muted px-6 py-3.5 text-sm">
+                  {rev.notes ?? "—"}
+                </td>
+                <td className="px-6 py-3.5">
+                  {/* Arquivada → "Histórico · arquivado" (§7.3). A revisão ativa não é estado de
+                    documento: segue "Ativa". */}
+                  {archived ? (
+                    <DocumentStatusBadge {...archived} subject="registro de revisão" />
+                  ) : (
+                    <StatusBadge tone="green" label="Ativa" />
+                  )}
+                </td>
+                {!readOnly ? (
+                  <td className="px-6 py-3.5">
+                    {!rev.archivedAt ? (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => handleArchive(rev.id)}
+                          disabled={pending}
+                          className="glass-panel text-text-muted rounded-card hover:text-text px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50"
+                        >
+                          Arquivar
+                        </button>
+                      </div>
+                    ) : null}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
         </Table>
       )}
     </section>

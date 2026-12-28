@@ -3,6 +3,7 @@ import { listAvailableCatalogOptionsAction } from "@/shared/server/actions/pgr/e
 
 import { EmptyState, PageHeader } from "../../_ui/list";
 import { EpiStockForm } from "../_components/epi-stock-form";
+import { SectionLoadError } from "../../_ui/section-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +19,10 @@ export default async function NewEpiStockPage() {
         title="Adicionar ao estoque"
         description="Associe um item do catálogo ao estoque e defina a quantidade mínima."
       />
-      {options.length === 0 ? (
+      {!result.ok ? (
+        // F8 · P11: falha ao ler o catálogo nunca vira "todos já têm estoque".
+        <SectionLoadError what="os itens do catálogo" retryHref="/epi-stock/new" />
+      ) : options.length === 0 ? (
         <EmptyState message="Todos os itens do catálogo já têm estoque (ou o catálogo está vazio)." />
       ) : (
         <EpiStockForm catalogOptions={options} />

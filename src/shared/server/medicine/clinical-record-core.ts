@@ -23,6 +23,14 @@ export function readClinicalRecord(ctx: TenantContext, examId: string) {
   return repo.readClinicalRecord(ctx, examUuid(examId));
 }
 
+/**
+ * NOB-110 (F2b): situação do registro clínico do examinador para a equipe (sem conteúdo). O ASO do
+ * fluxo A e a confirmação de apto/inapto dependem dele.
+ */
+export function getExaminerClinicalRecord(ctx: TenantContext, examId: string) {
+  return repo.getExaminerClinicalRecord(ctx, examUuid(examId));
+}
+
 export async function addClinicalNote(
   ctx: TenantContext,
   examId: string,

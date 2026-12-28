@@ -8,7 +8,8 @@ export function SectionLoadError({
   retryHref,
 }: {
   what: string;
-  retryHref: string;
+  /** Sem a URL (seção reutilizada em várias páginas), pede para recarregar a página. */
+  retryHref?: string;
 }) {
   return (
     <p
@@ -16,9 +17,13 @@ export function SectionLoadError({
       className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900"
     >
       Não foi possível carregar {what}. Isso não significa que não haja registros.{" "}
-      <a href={retryHref} className="font-semibold underline">
-        Tentar novamente
-      </a>
+      {retryHref ? (
+        <a href={retryHref} className="font-semibold underline">
+          Tentar novamente
+        </a>
+      ) : (
+        "Recarregue a página para tentar novamente."
+      )}
     </p>
   );
 }

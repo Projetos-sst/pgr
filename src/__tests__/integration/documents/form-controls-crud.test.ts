@@ -135,6 +135,12 @@ const base = (frmCode: string) => ({
     expect(drafts.rows.length).toBe(1);
     expect(drafts.rows[0].frmCode).toBe("FRM-DRAFT");
     expect(drafts.rows[0].statusLabel).toBe("Rascunho");
+    // §16: estado estruturado ao lado do rótulo legado (que continua no contrato).
+    expect(drafts.rows[0].lifecycleState).toEqual({
+      state: "draft",
+      reason: null,
+      label: "Rascunho",
+    });
     expect(drafts.rows[0].typeLabel).toBe("Ficha");
 
     const published = await listFormControls("org_a", { status: "published" });

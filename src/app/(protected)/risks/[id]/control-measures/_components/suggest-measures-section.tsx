@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 
 import { AgentProgress } from "@/app/(protected)/_ui/agent-progress";
 import {
@@ -21,8 +21,8 @@ import {
 import {
   controlLevelLabel,
   controlLevelSchema,
-  type ControlLevel,
 } from "@/shared/domains/pgr/control-measure";
+import { deadlineNeedsJustification } from "@/shared/domains/pgr/control-measure-deadline";
 import { aiFillErrorMessage } from "@/shared/domains/platform/ai-review";
 import {
   acceptSuggestedControlMeasures,
@@ -40,46 +40,60 @@ const MEASURE_AGENT_STAGES = [
 type MeasureCard = { id: number; values: ControlMeasureDraft };
 type CardErrors = Partial<Record<ControlMeasureDraftField, string>>;
 
-function duplicateLevelErrors(cards: MeasureCard[]): Map<number, CardErrors> {
-  const seen = new Set<string>();
-  const errors = new Map<number, CardErrors>();
-  for (const card of cards) {
-    if (seen.has(card.values.controlLevel)) {
-      errors.set(card.id, { controlLevel: "Já existe outra medida neste nível." });
-    }
-    seen.add(card.values.controlLevel);
-  }
-  return errors;
+const LEVEL_OPTIONS = controlLevelSchema.options.map((level) => ({
+  value: level,
+  label: controlLevelLabel(level),
+}));
+
+function cardTitle(cards: MeasureCard[], card: MeasureCard): string {
+  const sameLevel = cards.filter(
+    (c) => c.values.controlLevel === card.values.controlLevel,
+  );
+  const parsed = controlLevelSchema.safeParse(card.values.controlLevel);
+  const label = parsed.success ? controlLevelLabel(parsed.data) : "Medida";
+  if (sameLevel.length < 2) return label;
+  return `${label} · ${sameLevel.indexOf(card) + 1} de ${sameLevel.length}`;
 }
 
 function validateCards(
   cards: MeasureCard[],
   requiresPlan: boolean,
+  suggestedDeadline: string | null,
 ): Map<number, CardErrors> {
-  const duplicates = duplicateLevelErrors(cards);
   const errors = new Map<number, CardErrors>();
   for (const card of cards) {
-    const cardErrors = {
-      ...controlMeasureDraftErrors(card.values, requiresPlan),
-      ...duplicates.get(card.id),
-    };
+    const cardErrors = controlMeasureDraftErrors(
+      card.values,
+      requiresPlan,
+      suggestedDeadline,
+    );
     if (Object.keys(cardErrors).length > 0) errors.set(card.id, cardErrors);
   }
   return errors;
 }
 
-export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
+export function SuggestMeasuresSection({
+  riskId,
+  onSaved,
+  autoOpen = false,
+}: {
+  riskId: string;
+  onSaved?: () => void;
+  autoOpen?: boolean;
+}) {
   const router = useRouter();
+  const autoOpened = useRef(false);
   const [open, setOpen] = useState(false);
   const [cards, setCards] = useState<MeasureCard[]>([]);
   const [requiresPlan, setRequiresPlan] = useState(false);
-  const [existingLevels, setExistingLevels] = useState<ControlLevel[]>([]);
+  const [suggestedDeadline, setSuggestedDeadline] = useState<string | null>(null);
   const [cardErrors, setCardErrors] = useState<Map<number, CardErrors>>(new Map());
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [generating, startGenerate] = useTransition();
   const [pending, startAccept] = useTransition();
+  const submitting = useRef(false);
 
   function generate() {
     setError(null);
@@ -95,17 +109,23 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
         return;
       }
       setRequiresPlan(result.data.requiresResponsibleAndDeadline);
-      setExistingLevels(result.data.existingLevels);
+      setSuggestedDeadline(result.data.suggestedDeadline);
       setCards(
         result.data.suggestions.map((s, id) => ({
           id,
-          values: toControlMeasureDraft(s),
+          values: toControlMeasureDraft(s, result.data.suggestedDeadline),
         })),
       );
     });
   }
 
   const warning = useAiGenerateWarning(generate);
+
+  useEffect(() => {
+    if (!autoOpen || autoOpened.current) return;
+    autoOpened.current = true;
+    warning.request();
+  }, [autoOpen, warning]);
 
   function editCard(id: number, field: ControlMeasureDraftField, value: string) {
     setCards((prev) =>
@@ -120,7 +140,7 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
   }
 
   function requestSave() {
-    const errors = validateCards(cards, requiresPlan);
+    const errors = validateCards(cards, requiresPlan, suggestedDeadline);
     setCardErrors(errors);
     if (errors.size > 0) {
       setError("Revise os campos destacados antes de salvar.");
@@ -131,10 +151,13 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
   }
 
   function save() {
+    if (submitting.current) return;
+    submitting.current = true;
     startAccept(async () => {
       const result = await acceptSuggestedControlMeasures(riskId, {
         suggestions: cards.map((card) => card.values),
       });
+      submitting.current = false;
       setConfirming(false);
       if (!result.ok) {
         setError(result.error.message);
@@ -143,6 +166,10 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
       setOpen(false);
       setCards([]);
       setNotice(`${result.data.created} medida(s) salva(s) no risco.`);
+      if (onSaved) {
+        onSaved();
+        return;
+      }
       router.refresh();
     });
   }
@@ -170,7 +197,7 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
         <ReviewModal
           cards={cards}
           requiresPlan={requiresPlan}
-          existingLevels={existingLevels}
+          suggestedDeadline={suggestedDeadline}
           cardErrors={cardErrors}
           generating={generating}
           pending={pending}
@@ -196,7 +223,7 @@ export function SuggestMeasuresSection({ riskId }: { riskId: string }) {
 function ReviewModal({
   cards,
   requiresPlan,
-  existingLevels,
+  suggestedDeadline,
   cardErrors,
   generating,
   pending,
@@ -208,7 +235,7 @@ function ReviewModal({
 }: {
   cards: MeasureCard[];
   requiresPlan: boolean;
-  existingLevels: ControlLevel[];
+  suggestedDeadline: string | null;
   cardErrors: Map<number, CardErrors>;
   generating: boolean;
   pending: boolean;
@@ -218,9 +245,6 @@ function ReviewModal({
   onSave: () => void;
   onClose: () => void;
 }) {
-  const levelOptions = controlLevelSchema.options
-    .filter((level) => !existingLevels.includes(level))
-    .map((level) => ({ value: level, label: controlLevelLabel(level) }));
   return (
     <div
       role="dialog"
@@ -247,8 +271,8 @@ function ReviewModal({
         {generating ? <GeneratingState /> : null}
         {!generating && cards.length === 0 ? (
           <p className="text-text-subtle text-sm">
-            A IA pgr-e não preencheu medidas — ou este risco já tem medida em todos os
-            níveis, ou falta contexto (descrição, perigo e fontes geradoras).
+            A IA pgr-e não preencheu medidas — ou as medidas úteis já estão cadastradas
+            neste risco, ou falta contexto (descrição, perigo e fontes geradoras).
           </p>
         ) : null}
         {!generating && cards.length > 0 ? (
@@ -256,16 +280,18 @@ function ReviewModal({
             {requiresPlan ? (
               <p className="rounded-card border border-amber-300 bg-amber-50/70 px-3 py-2 text-sm text-amber-900">
                 Risco moderado ou superior: responsável e prazo são obrigatórios em cada
-                medida (NR-01). A IA não preenche esses dois — são compromisso de pessoa.
+                medida. A IA não preenche o responsável (compromisso de pessoa); o prazo
+                vem do padrão do sistema e pode ser trocado com justificativa.
               </p>
             ) : null}
-            {cards.map((card, index) => (
+            {cards.map((card) => (
               <MeasureCardFields
                 key={card.id}
-                title={`Medida ${index + 1}`}
+                title={cardTitle(cards, card)}
                 card={card}
-                levelOptions={levelOptions}
+                levelOptions={LEVEL_OPTIONS}
                 requiresPlan={requiresPlan}
+                suggestedDeadline={suggestedDeadline}
                 errors={cardErrors.get(card.id) ?? {}}
                 onEdit={onEdit}
                 onRemove={onRemove}
@@ -316,6 +342,7 @@ function MeasureCardFields({
   card,
   levelOptions,
   requiresPlan,
+  suggestedDeadline,
   errors,
   onEdit,
   onRemove,
@@ -324,12 +351,19 @@ function MeasureCardFields({
   card: MeasureCard;
   levelOptions: { value: string; label: string }[];
   requiresPlan: boolean;
+  suggestedDeadline: string | null;
   errors: CardErrors;
   onEdit: (id: number, field: ControlMeasureDraftField, value: string) => void;
   onRemove: (id: number) => void;
 }) {
   const { id, values } = card;
   const prefix = `measure-${id}`;
+  const needsJustification = deadlineNeedsJustification({
+    submitted: values.actionDeadline,
+    suggested: suggestedDeadline,
+    stored: null,
+    isUpdate: false,
+  });
   return (
     <fieldset className="glass-panel rounded-card flex flex-col gap-3 p-3">
       <legend className="sr-only">{title}</legend>
@@ -414,6 +448,17 @@ function MeasureCardFields({
           onChange={(v) => onEdit(id, "actionDeadline", v)}
           error={errors.actionDeadline}
         />
+        {needsJustification ? (
+          <TextAreaField
+            label="Justificativa da troca ou da remoção do prazo"
+            name={`${prefix}-deadlineJustification`}
+            required
+            rows={2}
+            value={values.deadlineJustification}
+            onChange={(v) => onEdit(id, "deadlineJustification", v)}
+            error={errors.deadlineJustification}
+          />
+        ) : null}
       </div>
     </fieldset>
   );

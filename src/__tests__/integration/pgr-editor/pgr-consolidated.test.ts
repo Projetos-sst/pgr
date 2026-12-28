@@ -58,6 +58,32 @@ function asOwner(tenantId: string) {
     expect(risk.measures[0].state).toBe("without_plan"); // controlMeasureA applicable=false
   });
 
+  it("várias medidas no mesmo nível saem na ordem estável nível, criação, id", async () => {
+    await admin.unsafe(`
+      insert into public.control_measures (id, org_id, risk_id, control_level, applicable, action_what, action_how, created_at)
+      values
+        ('33333333-3333-3333-3333-3333333333c3','org_a','${PGR_IDS.riskA}','collective_protection',true,'Terceira','x','2026-02-01T10:00:00Z'),
+        ('33333333-3333-3333-3333-3333333333c2','org_a','${PGR_IDS.riskA}','collective_protection',true,'Segunda','x','2026-02-01T10:00:00Z'),
+        ('33333333-3333-3333-3333-3333333333c1','org_a','${PGR_IDS.riskA}','collective_protection',true,'Primeira','x','2026-01-01T10:00:00Z'),
+        ('33333333-3333-3333-3333-3333333333c4','org_a','${PGR_IDS.riskA}','ppe',false,null,null,'2025-01-01T10:00:00Z');
+    `);
+    const result = await getPgrConsolidatedAction(PGR_IDS.pgrA);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const measures = result.data.ges[0].risks[0].measures;
+    expect(measures.map((measure) => measure.id)).toEqual([
+      PGR_IDS.controlMeasureA,
+      "33333333-3333-3333-3333-3333333333c1",
+      "33333333-3333-3333-3333-3333333333c2",
+      "33333333-3333-3333-3333-3333333333c3",
+      "33333333-3333-3333-3333-3333333333c4",
+    ]);
+    const again = await getPgrConsolidatedAction(PGR_IDS.pgrA);
+    expect(again.ok && again.data.ges[0].risks[0].measures.map((m) => m.id)).toEqual(
+      measures.map((measure) => measure.id),
+    );
+  });
+
   it("traz EPIs indicados por risco (seed liga epiCatalogA↔riskA)", async () => {
     const result = await getPgrConsolidatedAction(PGR_IDS.pgrA);
     expect(result.ok).toBe(true);
@@ -91,6 +117,15 @@ function asOwner(tenantId: string) {
     expect(risk.assessment?.probability).toBe(3);
     expect(risk.assessment?.severity).toBe(3);
     expect(risk.assessment?.riskLevel).toBe(9);
+  });
+
+  it("a avaliação vigente não leva o id: o consolidado entra no hash do snapshot e o id invalidaria aprovações e emissões já feitas", async () => {
+    const result = await getPgrConsolidatedAction(PGR_IDS.pgrA);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    const assessment = result.data.ges[0].risks[0].assessment;
+    expect(assessment).not.toBeNull();
+    expect(Object.keys(assessment ?? {})).not.toContain("id");
   });
 
   it("traz identificação completa da empresa e da unidade, com preposto (#47)", async () => {

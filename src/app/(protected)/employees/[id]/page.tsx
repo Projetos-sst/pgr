@@ -2,6 +2,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { getEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
@@ -30,12 +32,22 @@ import { todayInSaoPaulo } from "@/shared/dates";
 import { moduleIsEnabled } from "@/shared/domains/platform/company-modules";
 import { getCompanyModuleOverviewAction } from "@/shared/server/actions/platform/company-modules";
 import { listAbsencesAction } from "@/shared/server/actions/medicine/absences";
+import { listEmployeeCatNoticesAction } from "@/shared/server/actions/medicine/cat-notices";
+import { listAccidentsAction } from "@/shared/server/actions/safety/accidents";
 import { AbsencesSection } from "./_components/absences-section";
+import { CatNoticesSection } from "./_components/cat-notices-section";
+import { listAssignmentChangesAction } from "@/shared/server/actions/medicine/assignment-changes";
+import { AssignmentChangesSection } from "./_components/assignment-changes-section";
+import { getEmployeeImmunizationAction } from "@/shared/server/actions/medicine/immunization";
+import { ImmunizationSection } from "./_components/immunization-section";
 import { listHealthExamsAction } from "@/shared/server/actions/pgr/health-exams";
+import { getEmployeeHealthRecordGuardAction } from "@/shared/server/actions/retention/retention";
+import { HealthRecordGuardCard } from "./_components/health-record-guard-card";
 import {
   OccupationalHealthSection,
   type MedicineModuleState,
 } from "./_components/occupational-health-section";
+import { SectionLoadError } from "../../_ui/section-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -71,7 +83,7 @@ export default async function EmployeeDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const { id } = await params;
   const employeeResult = await getEmployeeAction(id);
   if (!employeeResult.ok) notFound();
@@ -107,10 +119,47 @@ export default async function EmployeeDetailPage({
     : moduleIsEnabled(moduleResult.data.modules, "medicine")
       ? "enabled"
       : "disabled";
+  // §10: o CTA de exame só aparece para quem escreve na Medicina; o escopo só é lido quando a
+  // seção é exibida (Medicina habilitada na empresa).
+  const canRegisterExam =
+    medicineState === "enabled" && (await canPerform(ctx, createInArea("health")));
 
   // Afastamentos (NOB-139): só com Medicina habilitada na empresa; sem dado clínico.
   const absencesResult =
     medicineState === "enabled" ? await listAbsencesAction(employee.id) : null;
+  // Indicações de CAT do médico (NOB-110, F6b): sem CID/diagnóstico; a nota livre só para
+  // clínicos. Listadas pela empresa da indicação: quem mudou para empresa sem Medicina continua
+  // com a indicação e o desfecho alcançáveis (link de /pending-items).
+  const catNoticesLoaded = await listEmployeeCatNoticesAction(employee.id);
+  const catNoticesResult =
+    medicineState === "enabled" ||
+    !catNoticesLoaded.ok ||
+    catNoticesLoaded.data.length > 0
+      ? catNoticesLoaded
+      : null;
+  const pendingCat =
+    catNoticesResult?.ok &&
+    catNoticesResult.data.some((n) => n.availableEvents.includes("cat_registered"));
+  const accidentsResult = pendingCat
+    ? await listAccidentsAction({ employeeId: employee.id, pageSize: 50 })
+    : null;
+  const accidentOptions = accidentsResult?.ok
+    ? accidentsResult.data.rows.map((a) => ({
+        id: a.id,
+        label: `${a.numberLabel} · ${a.typeLabel} · ${a.occurredAt.slice(0, 10).split("-").reverse().join("/")}`,
+      }))
+    : [];
+  // Histórico de lotação (NOB-110, F6a): sempre (empresa só PGR também registra a troca); a
+  // situação do exame de mudança de riscos só vem com Medicina na empresa da mudança.
+  const assignmentChangesResult = await listAssignmentChangesAction(employee.id);
+  // Imunização ocupacional (NOB-110, F6c2; NR-7 7.3.2 l): só com Medicina na empresa atual.
+  const immunizationResult =
+    medicineState === "enabled" ? await getEmployeeImmunizationAction(employee.id) : null;
+  // Guarda do prontuário (NOB-110, F2a): só datas e bases normativas.
+  const guardResult =
+    medicineState === "enabled"
+      ? await getEmployeeHealthRecordGuardAction(employee.id)
+      : null;
 
   const trainingRows = trainingRecordsResult.ok ? trainingRecordsResult.data.rows : [];
   const trainingOptions = trainingOptionsResult.ok ? trainingOptionsResult.data : [];
@@ -182,13 +231,18 @@ export default async function EmployeeDetailPage({
         />
       </section>
 
-      <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
+      <section
+        id="entregas-epi"
+        className="glass-card animate-fade-in flex scroll-mt-24 flex-col gap-4 p-4"
+      >
         <div className="flex items-center justify-between gap-4">
           <h2 className="text-text text-lg font-semibold">Entregas de EPI</h2>
           <DeliverEpi employeeId={employee.id} />
         </div>
 
-        {deliveries.length === 0 ? (
+        {!deliveriesResult.ok ? (
+          <SectionLoadError what="as entregas de EPI" retryHref={`/employees/${id}`} />
+        ) : deliveries.length === 0 ? (
           <p className="glass-card text-text-subtle px-4 py-6 text-center text-sm">
             Nenhuma entrega registrada para este funcionário.
           </p>
@@ -206,7 +260,6 @@ export default async function EmployeeDetailPage({
                   <DeliverySignature
                     deliveryId={delivery.id}
                     signatureStatus={delivery.signatureStatus}
-                    signatureLabel={delivery.signatureLabel}
                     signedAt={delivery.signedAt ? delivery.signedAt.toISOString() : null}
                   />
                   {delivery.signatureStatus === "pending" ? (
@@ -254,11 +307,15 @@ export default async function EmployeeDetailPage({
 
       <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
         <h2 className="text-text text-lg font-semibold">Ficha de EPI</h2>
-        <EpiRecordTable
-          employeeId={employee.id}
-          employeeName={employee.fullName}
-          initial={recordResult.ok ? recordResult.data : { rows: [], total: 0 }}
-        />
+        {recordResult.ok ? (
+          <EpiRecordTable
+            employeeId={employee.id}
+            employeeName={employee.fullName}
+            initial={recordResult.data}
+          />
+        ) : (
+          <SectionLoadError what="a ficha de EPI" retryHref={`/employees/${id}`} />
+        )}
       </section>
 
       <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
@@ -267,7 +324,9 @@ export default async function EmployeeDetailPage({
         </div>
         <RegisterTraining employeeId={employee.id} options={trainingOptions} />
 
-        {trainingRows.length === 0 ? (
+        {!trainingRecordsResult.ok ? (
+          <SectionLoadError what="os treinamentos" retryHref={`/employees/${id}`} />
+        ) : trainingRows.length === 0 ? (
           <p className="glass-card text-text-subtle px-4 py-6 text-center text-sm">
             Nenhum treinamento registrado para este funcionário.
           </p>
@@ -305,7 +364,12 @@ export default async function EmployeeDetailPage({
 
       <section className="glass-card animate-fade-in flex flex-col gap-4 p-4">
         <h2 className="text-text text-lg font-semibold">Treinamentos obrigatórios</h2>
-        {complianceRows.length === 0 ? (
+        {!complianceResult.ok ? (
+          <SectionLoadError
+            what="os treinamentos obrigatórios"
+            retryHref={`/employees/${id}`}
+          />
+        ) : complianceRows.length === 0 ? (
           <p className="glass-card text-text-subtle px-4 py-6 text-center text-sm">
             {jobRoleTitle
               ? "A função deste funcionário não tem treinamentos obrigatórios."
@@ -353,7 +417,15 @@ export default async function EmployeeDetailPage({
         exams={healthExamsResult}
         today={todayInSaoPaulo()}
         dismissal={dismissal}
+        canRegisterExam={canRegisterExam}
       />
+
+      {guardResult ? (
+        <HealthRecordGuardCard
+          guard={guardResult.ok ? guardResult.data : null}
+          loadError={guardResult.ok ? null : guardResult.error.message}
+        />
+      ) : null}
 
       {absencesResult ? (
         <AbsencesSection
@@ -362,6 +434,32 @@ export default async function EmployeeDetailPage({
           loadError={absencesResult.ok ? null : absencesResult.error.message}
         />
       ) : null}
+
+      {catNoticesResult ? (
+        <CatNoticesSection
+          items={catNoticesResult.ok ? catNoticesResult.data : []}
+          loadError={catNoticesResult.ok ? null : catNoticesResult.error.message}
+          accidentsError={
+            accidentsResult && !accidentsResult.ok ? accidentsResult.error.message : null
+          }
+          accidents={accidentOptions}
+        />
+      ) : null}
+
+      {immunizationResult ? (
+        <ImmunizationSection
+          employeeId={employee.id}
+          view={immunizationResult.ok ? immunizationResult.data : null}
+          loadError={immunizationResult.ok ? null : immunizationResult.error.message}
+        />
+      ) : null}
+
+      <AssignmentChangesSection
+        items={assignmentChangesResult.ok ? assignmentChangesResult.data : []}
+        loadError={
+          assignmentChangesResult.ok ? null : assignmentChangesResult.error.message
+        }
+      />
 
       <div className="grid gap-4 sm:grid-cols-2">
         <Placeholder title="Histórico" />

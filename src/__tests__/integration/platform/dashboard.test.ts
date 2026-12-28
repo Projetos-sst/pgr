@@ -9,7 +9,8 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 
-import { getDashboardSummary } from "@/shared/db/repositories/dashboard";
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
+import { getDashboardSummary } from "@/shared/server/platform/dashboard-core";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { PGR_IDS, seedPgrBase } from "../_helpers/pgr-seed";
@@ -17,6 +18,13 @@ import { PGR_IDS, seedPgrBase } from "../_helpers/pgr-seed";
 const APP_RUNTIME_URL = process.env.INTEGRATION_APP_RUNTIME_URL;
 const ADMIN_URL = process.env.INTEGRATION_DATABASE_URL;
 const shouldRun = !!APP_RUNTIME_URL && !!ADMIN_URL;
+
+const owner = (tenantId: string): TenantContext => ({
+  tenantId,
+  userId: `owner-${tenantId}`,
+  role: "owner",
+  plan: "pro",
+});
 
 function countFor(rows: { key: string; count: number }[], key: string): number {
   return rows.find((r) => r.key === key)?.count ?? 0;
@@ -36,7 +44,7 @@ function countFor(rows: { key: string; count: number }[], key: string): number {
   });
 
   it("conta apenas os dados do tenant (org_a)", async () => {
-    const s = await getDashboardSummary("org_a");
+    const s = await getDashboardSummary(owner("org_a"));
     expect(s.kpis).toEqual({
       companies: 1,
       employees: 1,
@@ -59,8 +67,8 @@ function countFor(rows: { key: string; count: number }[], key: string): number {
   });
 
   it("isola de org_b: os KPIs de org_a não incluem a empresa/risco de org_b", async () => {
-    const a = await getDashboardSummary("org_a");
-    const b = await getDashboardSummary("org_b");
+    const a = await getDashboardSummary(owner("org_a"));
+    const b = await getDashboardSummary(owner("org_b"));
     expect(a.kpis.companies).toBe(1);
     expect(b.kpis.companies).toBe(1);
     // Risco de org_b é chemical; org_a não vê esse grupo.
@@ -105,12 +113,12 @@ function countFor(rows: { key: string; count: number }[], key: string): number {
         (${stockNoBalanceId}, 'org_a', ${catalogNoBalanceId}, 0, 1)
     `;
 
-    const a = await getDashboardSummary("org_a");
+    const a = await getDashboardSummary(owner("org_a"));
     expect(a.pending.episCaExpired).toBe(1);
     expect(a.pending.episCaDueSoon).toBe(1);
 
     // org_b não tem nenhum desses itens → segue zerado (isolamento de tenant).
-    const b = await getDashboardSummary("org_b");
+    const b = await getDashboardSummary(owner("org_b"));
     expect(b.pending.episCaExpired).toBe(0);
     expect(b.pending.episCaDueSoon).toBe(0);
   });

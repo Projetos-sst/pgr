@@ -31,6 +31,12 @@ jest.mock("@/shared/server/actions/pgr/companies", () => ({
 jest.mock("@/shared/server/actions/pgr/medicos", () => ({
   listMedicosAction: jest.fn(),
 }));
+// NOB-110 F6b: termos de transferência (sem termos; a seção mostra o vazio explícito).
+jest.mock("@/shared/server/actions/medicine/custody-transfers", () => ({
+  listCustodyTransfersAction: jest.fn(async () => ({ ok: true, data: [] })),
+  listAssignmentsWithoutTransferAction: jest.fn(async () => ({ ok: true, data: [] })),
+  openCustodyTransferAction: jest.fn(),
+}));
 jest.mock("@/shared/server/actions/medicine/pcmso-coordinators", () => ({
   listPcmsoCoordinatorsAction: jest.fn(),
   designatePcmsoCoordinatorAction: jest.fn(),

@@ -1293,63 +1293,66 @@ function measuresTable(kit: Kit) {
         { children: [kit.fx("Monitoramento", HEAD)], width: widths[4] },
       ]),
       ...HIERARCHY.map(([level, question], index) =>
-        tr([
-          tc(
-            index === 0
-              ? [
-                  tp([kit.ctl("#measures"), kit.dy("riskLabel", { bold: true })], {
-                    keepNext: true,
-                  }),
-                  tp([kit.dy("riskName")], { keepNext: true }),
-                ]
-              : [tp([], { keepNext: index < HIERARCHY.length - 1 })],
-            {
-              width: widths[0],
-              vMerge: index === 0 ? "restart" : "continue",
-              fill: C.primarySofter,
-              vAlign: "top",
-            },
-          ),
-          tc([tp([kit.fx(question)], { keepNext: index < HIERARCHY.length - 1 })], {
-            width: widths[1],
-            fill: index % 2 === 0 ? C.surfaceAlt : undefined,
-          }),
-          tc(
-            [
-              tp([kit.dy(`${level}.applies`, { bold: true })], {
-                align: "center",
-                keepNext: index < HIERARCHY.length - 1,
-              }),
-            ],
-            {
-              width: widths[2],
+        tr(
+          [
+            tc(
+              index === 0
+                ? [
+                    tp([kit.ctl("#measures"), kit.dy("riskLabel", { bold: true })], {
+                      keepNext: true,
+                    }),
+                    tp([kit.dy("riskName")], { keepNext: true }),
+                  ]
+                : [tp([], { keepNext: index < HIERARCHY.length - 1 })],
+              {
+                width: widths[0],
+                vMerge: index === 0 ? "restart" : "continue",
+                fill: C.primarySofter,
+                vAlign: "top",
+              },
+            ),
+            tc([tp([kit.fx(question)], { keepNext: index < HIERARCHY.length - 1 })], {
+              width: widths[1],
               fill: index % 2 === 0 ? C.surfaceAlt : undefined,
-            },
-          ),
-          tc(
-            [
-              tp([kit.dy(`${level}.measures`)], {
-                keepNext: index < HIERARCHY.length - 1,
-              }),
-            ],
-            {
-              width: widths[3],
-              fill: index % 2 === 0 ? C.surfaceAlt : undefined,
-            },
-          ),
-          tc(
-            [
-              tp(
-                [
-                  kit.dy(`${level}.monitoring`),
-                  ...(index === HIERARCHY.length - 1 ? [kit.ctl("/measures")] : []),
-                ],
-                { keepNext: index < HIERARCHY.length - 1 },
-              ),
-            ],
-            { width: widths[4], fill: index % 2 === 0 ? C.surfaceAlt : undefined },
-          ),
-        ]),
+            }),
+            tc(
+              [
+                tp([kit.dy(`${level}.applies`, { bold: true })], {
+                  align: "center",
+                  keepNext: index < HIERARCHY.length - 1,
+                }),
+              ],
+              {
+                width: widths[2],
+                fill: index % 2 === 0 ? C.surfaceAlt : undefined,
+              },
+            ),
+            tc(
+              [
+                tp([kit.dy(`${level}.measures`)], {
+                  keepNext: index < HIERARCHY.length - 1,
+                }),
+              ],
+              {
+                width: widths[3],
+                fill: index % 2 === 0 ? C.surfaceAlt : undefined,
+              },
+            ),
+            tc(
+              [
+                tp(
+                  [
+                    kit.dy(`${level}.monitoring`),
+                    ...(index === HIERARCHY.length - 1 ? [kit.ctl("/measures")] : []),
+                  ],
+                  { keepNext: index < HIERARCHY.length - 1 },
+                ),
+              ],
+              { width: widths[4], fill: index % 2 === 0 ? C.surfaceAlt : undefined },
+            ),
+          ],
+          { cantSplit: false },
+        ),
       ),
       tr([
         tc(
@@ -1644,6 +1647,9 @@ function inventory(kit: Kit) {
       [1700, WIDTH - 1700],
       BORDERS.rows,
     ),
+    control(kit, "#psychosocial"),
+    body([kit.dy("psychosocial")], { keepNext: true }),
+    control(kit, "/psychosocial"),
     subheading([kit.fx(INVENTORY_BLOCKS[3])]),
     ...riskCard(kit),
     control(kit, "^risks"),

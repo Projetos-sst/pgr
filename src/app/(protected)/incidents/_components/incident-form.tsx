@@ -10,11 +10,14 @@ import {
   type AccidentCreateInput,
   type AccidentUpdateInput,
 } from "@/shared/domains/safety/accident";
+import { searchCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
+import { searchEmployeeOptionsAction } from "@/shared/server/actions/pgr/employees";
 import {
   createAccidentAction,
   updateAccidentAction,
 } from "@/shared/server/actions/safety/accidents";
 
+import { Combobox } from "../../_ui/combobox";
 import { FormActions, FormError, SubmitButton } from "../../_ui/form";
 
 type Option = { value: string; label: string };
@@ -175,16 +178,16 @@ const toOptions = (labels: Record<string, string>): Option[] =>
 
 export function IncidentForm({
   id,
-  companies,
-  employees,
   initial,
 }: {
   id?: string;
-  companies: Option[];
-  employees: Option[];
   initial: IncidentFormInitial;
 }) {
   const router = useRouter();
+  // §18: empresa e funcionário com busca no servidor (antes: 100 primeiros, sem aviso). O
+  // funcionário é buscado só na empresa escolhida; trocar a empresa limpa o funcionário.
+  const [companyId, setCompanyId] = useState(initial.companyId ?? "");
+  const [employeeId, setEmployeeId] = useState(initial.employeeId ?? "");
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -247,20 +250,30 @@ export function IncidentForm({
       <FormError message={formError} />
 
       <Section title="Identificação">
-        <Select
+        <Combobox
           label="Empresa"
           name="companyId"
           required
-          defaultValue={initial.companyId}
-          options={companies}
-          emptyLabel="— selecione —"
+          value={companyId}
+          onChange={(value) => {
+            if (value !== companyId) setEmployeeId("");
+            setCompanyId(value);
+          }}
+          search={searchCompanyOptionsAction}
+          placeholder="Razão social, nome fantasia ou CNPJ"
+          emptyMessage="Nenhuma empresa cadastrada no escritório."
         />
-        <Select
+        <Combobox
           label="Funcionário (opcional)"
           name="employeeId"
-          defaultValue={initial.employeeId}
-          options={employees}
-          emptyLabel="— sem funcionário —"
+          value={employeeId}
+          onChange={setEmployeeId}
+          contextKey={companyId}
+          search={(input) => searchEmployeeOptionsAction({ ...input, companyId })}
+          disabled={!companyId}
+          disabledReason="Escolha a empresa primeiro."
+          placeholder="Nome ou matrícula"
+          emptyMessage="Nenhum funcionário nesta empresa."
         />
       </Section>
 

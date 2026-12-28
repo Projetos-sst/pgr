@@ -9,7 +9,8 @@ export const dynamic = "force-dynamic";
 
 type Ctx = { params: Promise<{ id: string }> };
 
-// POST — consulta (simulada) o retorno do lote e atualiza status dos eventos.
+// POST — retorno do lote. Sem transmissão contratada → 409 `ESOCIAL_NOT_CONTRACTED` e nada muda;
+// só a simulação local (ESOCIAL_TRANSMISSION=simulation em ambiente local/teste) atualiza, rotulada.
 export function POST(req: NextRequest, { params }: Ctx) {
   return restHandler(req, async ({ tenantId }) => {
     const { id } = await params;

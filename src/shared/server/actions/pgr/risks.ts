@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { officeAction } from "@/shared/server/office-action";
@@ -12,6 +13,11 @@ import {
   type RiskListItem,
 } from "@/shared/domains/pgr/risk";
 import * as repo from "@/shared/db/repositories/risks";
+import {
+  riskOptionsQuerySchema,
+  type RiskOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import type { Risk } from "@/shared/db/schema/risks";
 
 const BASE_PATH = "/risks";
@@ -24,12 +30,33 @@ export async function listRisksAction(
   );
 }
 
+/**
+ * Seletor com busca (F8 · P11): riscos pela descrição, opcionalmente só da empresa/unidade/GES. Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchRiskOptionsAction(
+  input: RiskOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("pgr.risks.search_options", ({ tenantId }) =>
+    repo.searchRiskOptions(tenantId, riskOptionsQuerySchema.parse(input)),
+  );
+}
+
 export async function getRiskAction(id: string): Promise<ActionResult<Risk>> {
   return officeAction("pgr.risks.get", async ({ tenantId }) => {
     const row = await repo.getRiskById(tenantId, id);
     if (!row) throw new NotFoundError();
     return row;
   });
+}
+
+export async function getRiskDependentsAction(
+  id: string,
+  excludePgrId?: string,
+): Promise<ActionResult<repo.RiskDependents>> {
+  return officeAction("pgr.risks.dependents", ({ tenantId }) =>
+    repo.getRiskDependents(tenantId, id, z.guid().optional().parse(excludePgrId)),
+  );
 }
 
 export async function createRiskAction(input: RiskInput): Promise<ActionResult<Risk>> {
@@ -66,14 +93,14 @@ export async function updateRiskAction(
 
 export async function deleteRiskAction(
   id: string,
-): Promise<ActionResult<{ id: string }>> {
+): Promise<ActionResult<{ id: string; cancelledPlans: number }>> {
   return officeAction(
     "pgr.risks.delete",
     async ({ tenantId }) => {
       const deleted = await repo.deleteRisk(tenantId, id);
       if (!deleted) throw new NotFoundError();
       revalidatePath(BASE_PATH);
-      return { id };
+      return { id, cancelledPlans: deleted.cancelledPlans };
     },
     { audit: true },
   );

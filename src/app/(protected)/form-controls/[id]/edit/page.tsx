@@ -10,6 +10,7 @@ import {
 import { PageHeader } from "../../../_ui/list";
 import { DeleteFormControl } from "../../_components/delete-form-control";
 import { FormControlForm } from "../../_components/form-control-form";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,12 @@ export default async function EditFormControlPage({
         action={
           <DeleteFormControl id={control.id} redirectTo="/form-controls" hasLabel />
         }
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesResult],
+          ["os GES", gesResult],
+        ]}
       />
       <FormControlForm
         id={control.id}

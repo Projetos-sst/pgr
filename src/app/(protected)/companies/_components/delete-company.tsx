@@ -1,5 +1,6 @@
 "use client";
 
+import { SCOPE_WITH_INVENTORY_MESSAGE } from "@/shared/domains/pgr/ges";
 import {
   deleteCompanyAction,
   getCompanyDependentsAction,
@@ -12,6 +13,7 @@ const DEPENDENT_LABELS = {
   ges: "GES",
   jobRoles: "Funções",
   employees: "Funcionários",
+  serviceOrders: "Ordens de serviço",
 };
 
 export function DeleteCompany({
@@ -30,6 +32,13 @@ export function DeleteCompany({
       deleteAction={deleteCompanyAction}
       loadDependentsAction={getCompanyDependentsAction}
       dependentLabels={DEPENDENT_LABELS}
+      blockingDependent={{
+        key: "ges",
+        title: "Esta empresa não pode ser excluída",
+        message: SCOPE_WITH_INVENTORY_MESSAGE,
+        labels: { ges: "GES no inventário" },
+        action: () => null,
+      }}
       redirectTo={redirectTo}
       hasLabel={variant === "text"}
     />

@@ -102,6 +102,22 @@ export async function updateErgonomicEvaluationAction(
   );
 }
 
+export async function confirmErgonomicEvaluationAction(
+  riskId: string,
+  id: string,
+): Promise<ActionResult<ErgonomicEvaluation>> {
+  return officeAction(
+    "pgr.ergonomic_evaluations.confirm",
+    async ({ tenantId, userId }) => {
+      const row = await repo.confirmErgonomicEvaluation(tenantId, id, userId);
+      if (!row) throw new NotFoundError();
+      revalidateEvaluation(riskId, id);
+      return row;
+    },
+    { audit: true },
+  );
+}
+
 export async function deleteErgonomicEvaluationAction(
   riskId: string,
   id: string,

@@ -1,11 +1,11 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
 import { listFormControlsAction } from "@/shared/server/actions/documents/form-controls";
+import { FORM_CONTROL_STATUSES } from "@/shared/domains/documents/form-controls";
 import {
-  FORM_CONTROL_STATUSES,
-  formControlStatusLabel,
-  formControlStatusTone,
-} from "@/shared/domains/documents/form-controls";
+  formControlLifecycle,
+  formControlStatusOptionLabel,
+} from "@/shared/domains/documents/lifecycle";
 
 import {
   Cell,
@@ -18,12 +18,13 @@ import {
   ListToolbar,
   MonoCell,
   RowActions,
-  StatusBadge,
   ToolbarButton,
   ToolbarSearch,
   ToolbarSelect,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { DocumentStatusBadge } from "../_ui/document-status-badge";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteFormControl } from "./_components/delete-form-control";
 import { FormControlIcon } from "./_components/form-control-icon";
 
@@ -31,9 +32,10 @@ export const dynamic = "force-dynamic";
 
 const TEMPLATE = "1fr 1.8fr 1.2fr 1fr 1.2fr 1.1fr 84px";
 
+// Situação com o vocabulário único (§7.3): Rascunho, Disponível, Histórico · arquivado.
 const STATUS_OPTIONS = FORM_CONTROL_STATUSES.map((value) => ({
   value,
-  label: formControlStatusLabel(value),
+  label: formControlStatusOptionLabel(value),
 }));
 
 type SearchParams = Promise<{ search?: string; status?: string; page?: string }>;
@@ -82,13 +84,26 @@ export default async function FormControlsPage({
           <ToolbarButton href="/form-controls/new">Novo Controle</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os controles de formulário"
+              description="A leitura falhou; isso não quer dizer que não haja controles cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/form-controls", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
                 sp.search
                   ? "Nenhum controle encontrado para a busca."
                   : "Nenhum controle de formulário cadastrado."
+              }
+              action={
+                <EmptyStateLink href="/form-controls/new">Novo Controle</EmptyStateLink>
               }
             />
           </div>
@@ -117,9 +132,10 @@ export default async function FormControlsPage({
                   <Cell className="text-text-muted font-mono">{row.revision}</Cell>
                   <Cell className="text-text-muted font-mono">{row.issueDate}</Cell>
                   <Cell>
-                    <StatusBadge tone={formControlStatusTone(row.status)}>
-                      {row.statusLabel}
-                    </StatusBadge>
+                    <DocumentStatusBadge
+                      {...formControlLifecycle(row.status)}
+                      subject="formulário"
+                    />
                   </Cell>
                   <Cell align="right">
                     <RowActions>

@@ -45,11 +45,19 @@ const dateString = z
 
 const uuid = z.string().uuid({ message: "Identificador inválido" });
 
+/**
+ * Id obrigatório escolhido num seletor: vazio diz o que falta ("Empresa é
+ * obrigatória"), em vez de "Identificador inválido" (G-28). Id malformado continua
+ * "Identificador inválido".
+ */
+const requiredId = (missing: string) =>
+  z.string({ error: missing }).trim().min(1, missing).pipe(uuid);
+
 export const campaignInputSchema = z
   .object({
     name: requiredString("Nome da campanha é obrigatório"),
-    companyId: uuid,
-    workUnitId: uuid,
+    companyId: requiredId("Empresa é obrigatória"),
+    workUnitId: requiredId("Obra / Local é obrigatória"),
     startsAt: dateString.nullable().optional(),
     endsAt: dateString.nullable().optional(),
     themeColor: optionalString,

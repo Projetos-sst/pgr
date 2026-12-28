@@ -12,6 +12,7 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 import { listSafetyInspectionsAction } from "@/shared/server/actions/inspections/safety-inspections";
 
 import { AutoSubmitSelect } from "../_ui/auto-submit-select";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import {
   EmptyState,
   ListCard,
@@ -144,7 +145,15 @@ export default async function InspecoesSegurancaPage({
           </PrimaryLink>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!listResult.ok ? (
+          <ListErrorState
+            isFlat
+            title="Não foi possível carregar as inspeções de segurança"
+            description="A leitura falhou; isso não quer dizer que não haja inspeções registradas."
+            code={listResult.error.code}
+            retryHref={hrefWithParams("/safety-inspections", sp)}
+          />
+        ) : rows.length === 0 ? (
           <EmptyState
             isFlat
             message={

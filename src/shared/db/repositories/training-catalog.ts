@@ -13,7 +13,6 @@ import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pag
 import { withOrg, type TenantTransaction } from "../with-org";
 import {
   jobRoleRequiredTrainings,
-  orgs,
   trainingCatalog,
   trainingRecords,
   type TrainingCatalog,
@@ -135,8 +134,12 @@ export async function createTrainingCatalog(
 ): Promise<TrainingCatalog> {
   return auditedTenantWrite(orgId, AUDIT_OP, () =>
     withOrg(orgId, async (tx) => {
-      // Numeração sequencial por tenant sob lock da linha de orgs (UNIQUE(org,number) backstop).
-      await tx.execute(sql`select id from ${orgs} where id = ${orgId} for update`);
+      // Trava a numeração POR escritório (revisão F13R): `select … from orgs for update` não
+      // travava nada sob `app_runtime` (RLS sem policy em `orgs` → 0 linhas). Advisory lock da
+      // transação, por escritório e entidade: escritórios distintos não se bloqueiam. `UNIQUE(org_id, number)` segue como backstop.
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`training_catalog-number:${orgId}`}, 0))`,
+      );
       const [{ max }] = await tx
         .select({ max: sql<number | null>`max(${trainingCatalog.number})` })
         .from(trainingCatalog)

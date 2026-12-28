@@ -12,7 +12,7 @@ import {
   AI_CONTROL_MEASURE_KIND,
   acceptSuggestedMeasuresInputSchema,
   acceptedMeasuresConflict,
-  dropExistingLevels,
+  measureKey,
   toControlMeasureValuesFromSuggestion,
   type AcceptSuggestedMeasuresInput,
   type SuggestedControlMeasure,
@@ -22,14 +22,8 @@ import * as aiRepo from "@/shared/db/repositories/ai-risk-suggestion";
 import { fetchRiskControlContext } from "@/shared/db/repositories/ai-control-measures";
 import { createControlMeasure } from "@/shared/db/repositories/control-measures";
 import { isModeratePlusClassification } from "@/shared/domains/pgr/control-measure";
-import type { ControlLevel } from "@/shared/domains/pgr/risks";
-
-/**
- * Núcleo de orquestração da **sugestão de medidas de controle por IA**, compartilhado
- * entre a Server Action (`officeAction`) e o mirror REST (`restHandler`) — a regra vive
- * aqui uma única vez. Ordem: isolamento (risco no tenant) → cota → provedor → descarte dos
- * níveis já cadastrados. Nada é persistido até o usuário aceitar.
- */
+import { suggestMeasureDeadline } from "@/shared/domains/pgr/control-measure-deadline";
+import { todayInSaoPaulo } from "@/shared/dates";
 
 export type SuggestControlMeasuresResult = {
   suggestions: SuggestedControlMeasure[];
@@ -39,7 +33,7 @@ export type SuggestControlMeasuresResult = {
    * em vez de deixar o usuário perder o lote num `VALIDATION` do servidor.
    */
   requiresResponsibleAndDeadline: boolean;
-  existingLevels: ControlLevel[];
+  suggestedDeadline: string | null;
 };
 export type AcceptSuggestedMeasuresResult = { created: number };
 
@@ -51,7 +45,30 @@ export async function runSuggestControlMeasures(
   const context = await fetchRiskControlContext(ctx.tenantId, riskId);
   if (!context) throw new ReferenceNotFoundError("Risco não encontrado.");
 
-  // Cota por organização (mês corrente) — checada ANTES da chamada externa.
+  await assertControlMeasureQuota(ctx);
+
+  const proposed = await requestControlMeasureSuggestions(context);
+  const existingKeys = new Set(
+    context.existingMeasures.map((m) => measureKey(m.controlLevel, m.text)),
+  );
+  const suggestions = proposed.filter(
+    (m) => !existingKeys.has(measureKey(m.controlLevel, m.actionWhat)),
+  );
+
+  // Lista vazia não entrega valor — não consome cota (mesmo critério da sugestão de riscos).
+  if (suggestions.length > 0) {
+    await aiRepo.recordAiUsage(ctx.tenantId, AI_CONTROL_MEASURE_KIND);
+  }
+  return {
+    suggestions,
+    requiresResponsibleAndDeadline: isModeratePlusClassification(context.classification),
+    suggestedDeadline: suggestMeasureDeadline(context.classification, todayInSaoPaulo()),
+  };
+}
+
+export async function assertControlMeasureQuota(
+  ctx: Pick<TenantContext, "tenantId" | "plan">,
+): Promise<void> {
   const used = await aiRepo.countAiUsageInCurrentMonth(
     ctx.tenantId,
     AI_CONTROL_MEASURE_KIND,
@@ -61,20 +78,6 @@ export async function runSuggestControlMeasures(
       `Limite de ${FREE_AI_SUGGESTION_MONTHLY_QUOTA} sugestões de IA/mês do plano free atingido.`,
     );
   }
-
-  const proposed = await requestControlMeasureSuggestions(context);
-  // A UNIQUE (org, risco, nível) recusaria o aceite; melhor não oferecer o que já existe.
-  const suggestions = dropExistingLevels(proposed, context.existingLevels);
-
-  // Lista vazia não entrega valor — não consome cota (mesmo critério da sugestão de riscos).
-  if (suggestions.length > 0) {
-    await aiRepo.recordAiUsage(ctx.tenantId, AI_CONTROL_MEASURE_KIND);
-  }
-  return {
-    suggestions,
-    requiresResponsibleAndDeadline: isModeratePlusClassification(context.classification),
-    existingLevels: context.existingLevels,
-  };
 }
 
 /**

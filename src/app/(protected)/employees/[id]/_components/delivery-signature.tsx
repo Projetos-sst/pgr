@@ -9,7 +9,10 @@ import {
   signDeliveryManualAction,
 } from "@/shared/server/actions/pgr/epi-deliveries";
 import type { SignTokenMethod } from "@/shared/integrations/epi-signature/token";
+import { epiDeliveryLifecycle } from "@/shared/domains/documents/lifecycle";
 import type { EpiSignatureStatus } from "@/shared/domains/pgr/validation";
+
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 
 const POLL_INTERVAL_MS = 5_000;
 
@@ -23,12 +26,10 @@ type GeneratedLink = { method: SignTokenMethod; url: string; qrSvg: string | nul
 export function DeliverySignature({
   deliveryId,
   signatureStatus,
-  signatureLabel,
   signedAt,
 }: {
   deliveryId: string;
   signatureStatus: EpiSignatureStatus;
-  signatureLabel: string;
   signedAt: string | null;
 }) {
   const router = useRouter();
@@ -73,11 +74,18 @@ export function DeliverySignature({
     });
   }
 
+  // Estado do vocabulário único (§7.3): pendente → Aguardando assinatura; assinada → Entregue.
+  const lifecycle = epiDeliveryLifecycle(signatureStatus);
+
   if (signatureStatus !== "pending") {
     return (
-      <span className="w-fit rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
-        {signatureLabel}
-        {signedAt ? ` em ${new Date(signedAt).toLocaleString("pt-BR")}` : ""}
+      <span className="flex flex-wrap items-center gap-2">
+        <DocumentStatusBadge {...lifecycle} subject="registro de entrega" showDetail />
+        {signedAt ? (
+          <span className="text-text-muted text-xs">
+            Em {new Date(signedAt).toLocaleString("pt-BR")}.
+          </span>
+        ) : null}
       </span>
     );
   }
@@ -85,9 +93,7 @@ export function DeliverySignature({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="w-fit rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-700">
-          {signatureLabel}
-        </span>
+        <DocumentStatusBadge {...lifecycle} subject="registro de entrega" showDetail />
         <button
           type="button"
           onClick={signManual}

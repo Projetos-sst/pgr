@@ -10,6 +10,7 @@ import {
 } from "@/shared/domains/platform/company-modules";
 import { ModuleControls } from "./module-controls";
 import { PageHeader } from "../../../_ui/list";
+import { OnboardingTip } from "../../../_components/onboarding-tip";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,7 @@ export default async function CompanyServicesPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>;
-  searchParams: Promise<{ page?: string }>;
+  searchParams: Promise<{ page?: string; onboarding?: string }>;
 }) {
   const ctx = await requireOfficeStaffPage();
   const { id } = await params;
@@ -67,6 +68,8 @@ export default async function CompanyServicesPage({
           description="Gerencie os serviços disponíveis para esta empresa. PGR e Medicina do Trabalho podem ser habilitados separadamente; o plano Pro e as cobranças são independentes."
         />
       </div>
+      {/* Empresa recém-criada pela Trilha: a próxima etapa é habilitar o serviço aqui. */}
+      <OnboardingTip stepKey="service_enabled" show={sp.onboarding === "1"} />
       <ModuleControls
         companyId={id}
         companyName={company.data.razaoSocial}

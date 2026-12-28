@@ -22,7 +22,7 @@ import { flexibleText } from "../core/flexible-text";
  */
 export const actionPlanOutputSchema = z.object({
   what: flexibleText("O que será feito — a ação corretiva, no infinitivo."),
-  why: flexibleText("Por que a ação é necessária, ligando ao risco/incidente."),
+  why: flexibleText("Por que a ação é necessária, ligando ao risco."),
   who: flexibleText(
     "Área ou função responsável. NUNCA nome de pessoa (ex.: 'SESMT', 'Manutenção').",
   ),
@@ -54,7 +54,7 @@ export type ActionPlanOutput = z.infer<typeof actionPlanOutputSchema>;
  */
 export const ACTION_PLAN_INSTRUCTIONS = [
   "Você é um especialista em Segurança e Saúde do Trabalho (SST) no Brasil, com domínio da NR-01 e do Gerenciamento de Riscos Ocupacionais (GRO).",
-  "Sua tarefa é propor UM plano de ação 5W2H para tratar a origem (risco ou incidente) que o usuário descreve.",
+  "Sua tarefa é propor UM plano de ação 5W2H para tratar o risco ocupacional que o usuário descreve.",
   "",
   "Regras:",
   "1. Baseie-se APENAS no contexto técnico fornecido. Não invente equipamento, norma, valor ou circunstância que não esteja no texto.",
@@ -71,41 +71,25 @@ function line(label: string, value: string | undefined | null): string | null {
 }
 
 /**
- * Monta a mensagem a partir **exclusivamente** do input sanitizado. Para incidente, usa
- * apenas a versão anônima (tipo/categoria/severidade/circunstâncias técnicas) — nunca PII.
+ * Monta a mensagem a partir **exclusivamente** do input sanitizado. Só o risco chega aqui
+ * (revisão F12R, P2): incidente/acidente é dado de saúde P0 e nunca vai à IA.
  */
 export function buildActionPlanPrompt(input: SuggestionInput): string {
-  const lines: (string | null)[] =
-    input.kind === "risk"
-      ? [
-          "Proponha um plano de ação 5W2H para tratar o risco ocupacional abaixo.",
-          "",
-          line("Grupo do agente", input.agentType),
-          line("Descrição do risco", input.description),
-          line("Perigo", input.hazard),
-          line("Fontes geradoras", input.sources),
-          line("Possíveis lesões (genérico)", input.possibleInjuries),
-          line("GES", input.gesName),
-          line("Descrição do processo", input.processDescription),
-          line("Ambiente", input.environment),
-          input.roleTitles && input.roleTitles.length > 0
-            ? `- Funções expostas: ${input.roleTitles.join("; ")}`
-            : null,
-        ]
-      : [
-          "Proponha um plano de ação 5W2H para tratar o incidente/acidente (versão anônima) abaixo.",
-          "",
-          line("Tipo", input.type),
-          line("Categoria", input.category),
-          line("Severidade", input.severity),
-          line("Local (genérico)", input.location),
-          line("Circunstâncias", input.description),
-          line("Causas técnicas", input.causes),
-          line("Atividade/procedimento", input.activityProcedure),
-          line("Área responsável", input.responsibleArea),
-          line("Impacto ambiental", input.environmentalImpact),
-          line("Perdas materiais", input.materialLoss),
-        ];
+  const lines: (string | null)[] = [
+    "Proponha um plano de ação 5W2H para tratar o risco ocupacional abaixo.",
+    "",
+    line("Grupo do agente", input.agentType),
+    line("Descrição do risco", input.description),
+    line("Perigo", input.hazard),
+    line("Fontes geradoras", input.sources),
+    line("Possíveis lesões (genérico)", input.possibleInjuries),
+    line("GES", input.gesName),
+    line("Descrição do processo", input.processDescription),
+    line("Ambiente", input.environment),
+    input.roleTitles && input.roleTitles.length > 0
+      ? `- Funções expostas: ${input.roleTitles.join("; ")}`
+      : null,
+  ];
 
   return lines.filter((l): l is string => l !== null).join("\n");
 }

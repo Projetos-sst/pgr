@@ -1,17 +1,20 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { listWorkUnitsAction } from "@/shared/server/actions/pgr/work-units";
-import { listGesAction } from "@/shared/server/actions/pgr/ges";
+import { searchWorkUnitOptionsAction } from "@/shared/server/actions/pgr/work-units";
+import { searchGesOptionsAction } from "@/shared/server/actions/pgr/ges";
 import type { CompanyOption } from "@/shared/domains/pgr/companies";
 
+import { Combobox } from "../../_ui/combobox";
 import { SelectField } from "../../_ui/form";
 
-type Option = { id: string; name: string };
-
-/** Filtro dependente Empresa → Obra/Contrato → GES: navega por query params. */
+/**
+ * Filtro dependente Empresa → Obra/Contrato → GES: navega por query params. Obra e GES
+ * buscam no servidor (F8 · P11), sem o teto de 100; o contexto (empresa, obra) só
+ * restringe, e o filtro vindo da URL mostra o rótulo resolvido por id.
+ */
 export function RiskFilters({
   companies,
   companyId,
@@ -27,38 +30,6 @@ export function RiskFilters({
   const [company, setCompany] = useState(companyId ?? "");
   const [workUnit, setWorkUnit] = useState(workUnitId ?? "");
   const [ges, setGes] = useState(gesId ?? "");
-  const [workUnitOptions, setWorkUnitOptions] = useState<Option[]>([]);
-  const [gesOptions, setGesOptions] = useState<Option[]>([]);
-
-  useEffect(() => {
-    if (!company) return;
-    let active = true;
-    (async () => {
-      const result = await listWorkUnitsAction({ companyId: company, pageSize: 100 });
-      if (!active) return;
-      setWorkUnitOptions(
-        result.ok ? result.data.rows.map((w) => ({ id: w.id, name: w.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [company]);
-
-  useEffect(() => {
-    if (!workUnit) return;
-    let active = true;
-    (async () => {
-      const result = await listGesAction({ workUnitId: workUnit, pageSize: 100 });
-      if (!active) return;
-      setGesOptions(
-        result.ok ? result.data.rows.map((g) => ({ id: g.id, name: g.name })) : [],
-      );
-    })();
-    return () => {
-      active = false;
-    };
-  }, [workUnit]);
 
   function navigate(nextCompany: string, nextWorkUnit: string, nextGes: string) {
     const usp = new URLSearchParams();
@@ -73,15 +44,12 @@ export function RiskFilters({
     setCompany(value);
     setWorkUnit("");
     setGes("");
-    setWorkUnitOptions([]);
-    setGesOptions([]);
     navigate(value, "", "");
   }
 
   function onWorkUnit(value: string) {
     setWorkUnit(value);
     setGes("");
-    setGesOptions([]);
     navigate(company, value, "");
   }
 
@@ -100,23 +68,31 @@ export function RiskFilters({
         options={companies.map((c) => ({ value: c.id, label: c.razaoSocial }))}
         emptyLabel="Todas as empresas"
       />
-      <SelectField
+      <Combobox
         label="Obra/Contrato"
         name="workUnitId"
         value={workUnit}
         onChange={onWorkUnit}
-        options={workUnitOptions.map((w) => ({ value: w.id, label: w.name }))}
-        emptyLabel={
-          company && workUnitOptions.length === 0 ? "Empresa sem obras" : "Todas as obras"
-        }
+        search={(query) => searchWorkUnitOptionsAction({ ...query, companyId: company })}
+        contextKey={company}
+        disabled={!company}
+        disabledReason="Escolha a empresa para filtrar por obra."
+        placeholder="Todas as obras"
+        emptyMessage="Empresa sem obras."
       />
-      <SelectField
+      <Combobox
         label="GES"
         name="gesId"
         value={ges}
         onChange={onGes}
-        options={gesOptions.map((g) => ({ value: g.id, label: g.name }))}
-        emptyLabel={workUnit && gesOptions.length === 0 ? "Obra sem GES" : "Todos os GES"}
+        search={(query) =>
+          searchGesOptionsAction({ ...query, companyId: company, workUnitId: workUnit })
+        }
+        contextKey={`${company}:${workUnit}`}
+        disabled={!workUnit}
+        disabledReason="Escolha a obra para filtrar por GES."
+        placeholder="Todos os GES"
+        emptyMessage="Obra sem GES."
       />
     </div>
   );

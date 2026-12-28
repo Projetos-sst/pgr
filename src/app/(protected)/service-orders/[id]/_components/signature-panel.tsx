@@ -11,23 +11,10 @@ import type {
   ServiceOrderSignatureView,
 } from "@/shared/domains/safety/service-order-signature";
 import { isServiceOrderSigned } from "@/shared/domains/safety/service-order-signature";
+import { serviceOrderLifecycle } from "@/shared/domains/documents/lifecycle";
 import { QrCode } from "@/shared/ui/signature/QrCode";
 
-const STATE_LABEL: Record<ServiceOrderSignatureState, string> = {
-  none: "Sem solicitação",
-  pending: "Aguardando assinatura",
-  signed: "Documento assinado",
-  expired: "Solicitação expirada",
-  cancelled: "Solicitação cancelada",
-};
-
-const STATE_CLASS: Record<ServiceOrderSignatureState, string> = {
-  none: "bg-black/5 text-text-muted",
-  pending: "bg-amber-100 text-amber-800",
-  signed: "bg-green-100 text-green-800",
-  expired: "bg-red-50 text-red-700",
-  cancelled: "bg-black/5 text-text-muted",
-};
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
 
 const brDateTime = (iso: string | null) =>
   iso ? new Date(iso).toLocaleString("pt-BR") : null;
@@ -105,18 +92,23 @@ export function ServiceOrderSignaturePanel({
     <section className="glass-card flex flex-col gap-3 p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-text text-sm font-semibold">Assinatura da OS</h3>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-medium ${STATE_CLASS[state]}`}
-        >
-          {STATE_LABEL[state]}
-          {signed && signerName ? ` · ${signerName}` : ""}
+        <span className="flex flex-wrap items-center gap-2">
+          <DocumentStatusBadge
+            {...serviceOrderLifecycle(state)}
+            subject="documento da OS"
+            showDetail
+            data-testid="service-order-signature-state"
+          />
+          {signed && signerName ? (
+            <span className="text-text-muted text-xs font-medium">{signerName}</span>
+          ) : null}
         </span>
       </div>
 
       {signed ? (
         <p className="text-text-muted text-xs">
-          Assinada{signedAt ? ` em ${brDateTime(signedAt)}` : ""}. A OS ficou imutável:
-          não pode ser editada nem excluída.
+          Assinatura registrada{signedAt ? ` em ${brDateTime(signedAt)}` : ""}. A OS ficou
+          imutável: não pode ser editada nem excluída.
         </p>
       ) : state === "pending" && expiresAt ? (
         <p className="text-text-muted text-xs">

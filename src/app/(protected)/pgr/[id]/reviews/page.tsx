@@ -6,9 +6,11 @@ import { getDocumentApprovalAction } from "@/shared/server/actions/pgr/document-
 import { listTeamMembers } from "@/shared/server/actions/platform/team";
 import { resolvePageParams } from "@/shared/pagination";
 import { PageHeader } from "../../../_ui/list";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 import { NewSampleForm } from "./forms";
 import { DocumentApprovalPanel } from "./document-approval-panel";
 export const dynamic = "force-dynamic";
+const TEAM_PAGE = 100;
 export default async function ReviewSamplesPage({
   params,
   searchParams,
@@ -21,7 +23,10 @@ export default async function ReviewSamplesPage({
   const { page } = resolvePageParams({ page: Number((await searchParams).page) });
   const result = await listReviewSamplesAction(id, { page });
   const approval = await getDocumentApprovalAction(id);
-  const team = await listTeamMembers({ pageSize: 100 });
+  const team = await listTeamMembers({ pageSize: TEAM_PAGE });
+  // F8 · P11: o seletor de revisores lê uma página só (sem paginação no seletor). Com mais
+  // membros do que cabem, avisa que a lista foi truncada em vez de esconder quem ficou fora.
+  const teamTruncated = team.ok && team.data.total > team.data.rows.length;
   const members = (team.ok ? team.data.rows : [])
     .filter((member) => member.role !== "client")
     .map((member) => ({ value: member.userId, label: member.name }));
@@ -38,6 +43,14 @@ export default async function ReviewSamplesPage({
         backHref={`/pgr/${id}`}
         description="Preserve a versão analisada, registre pareceres recebidos e acompanhe correções e revalidações."
       />
+      <OptionsLoadError results={[["os membros da equipe", team]]} />
+      {teamTruncated ? (
+        <p role="status" className="text-text-muted text-sm">
+          A lista de revisores mostra os {team.data.rows.length} primeiros membros da
+          equipe, de {team.data.total}. Se a pessoa não aparecer, fale com o
+          administrador.
+        </p>
+      ) : null}
       {approval.ok ? (
         <DocumentApprovalPanel pgrId={id} view={approval.data} members={members} />
       ) : (

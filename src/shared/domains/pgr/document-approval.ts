@@ -56,12 +56,19 @@ export type ApprovalState =
   | { status: "stale"; assignment: ApprovalEvent; decision: ApprovalEvent };
 export type ApprovalStatus = ApprovalState["status"];
 
-type Review = {
+/** Campos de um evento que o redutor da revisão lê. */
+export type ApprovalReviewEvent = Pick<
+  ApprovalEvent,
+  "id" | "seq" | "kind" | "assignmentId"
+>;
+
+export type ApprovalReview<E extends ApprovalReviewEvent = ApprovalEvent> = {
   required: boolean;
-  assignment: ApprovalEvent | null;
-  decision: ApprovalEvent | null;
+  assignment: E | null;
+  decision: E | null;
 };
-type Reducer = (review: Review, event: ApprovalEvent) => Review;
+type Review = ApprovalReview<ApprovalReviewEvent>;
+type Reducer = (review: Review, event: ApprovalReviewEvent) => Review;
 
 const keep: Reducer = (review) => review;
 const decide: Reducer = (review, event) =>
@@ -81,19 +88,31 @@ const REDUCERS: Record<ApprovalEventKind, Reducer> = {
   issue_cancelled: keep,
 };
 
-const bySeq = (a: ApprovalEvent, b: ApprovalEvent) => a.seq - b.seq;
+const bySeq = (a: ApprovalReviewEvent, b: ApprovalReviewEvent) => a.seq - b.seq;
 
-export function deriveApprovalState(
-  events: readonly ApprovalEvent[],
-  current: DocumentVersion,
-): ApprovalState {
-  const { required, assignment, decision } = [...events]
+/**
+ * Revisão exigida, designação em vigor e parecer dela, na ordem dos eventos. Sem a versão do
+ * documento: quem precisa saber se o parecer ainda vale usa `deriveApprovalState`. A Trilha
+ * (F8 · P4) usa só esta parte, para não montar o snapshot do PGR a cada leitura.
+ */
+export function reduceApprovalReview<E extends ApprovalReviewEvent>(
+  events: readonly E[],
+): ApprovalReview<E> {
+  // Os redutores só guardam o próprio evento recebido; o tipo `E` se mantém.
+  return [...events]
     .sort(bySeq)
     .reduce<Review>((review, event) => REDUCERS[event.kind](review, event), {
       required: false,
       assignment: null,
       decision: null,
-    });
+    }) as ApprovalReview<E>;
+}
+
+export function deriveApprovalState(
+  events: readonly ApprovalEvent[],
+  current: DocumentVersion,
+): ApprovalState {
+  const { required, assignment, decision } = reduceApprovalReview(events);
   if (!required) return { status: "not_required" };
   if (!assignment) return { status: "awaiting_reviewer" };
   if (!decision) return { status: "awaiting_review", assignment };

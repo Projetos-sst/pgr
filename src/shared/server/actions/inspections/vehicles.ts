@@ -4,6 +4,11 @@ import { revalidatePath } from "next/cache";
 
 import type { Vehicle } from "@/shared/db/schema";
 import * as repo from "@/shared/db/repositories/vehicles";
+import {
+  vehicleOptionsQuerySchema,
+  type VehicleOptionsInput,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 import { listCompanies } from "@/shared/db/repositories/companies";
 import { listWorkUnits } from "@/shared/db/repositories/work-units";
 import { listPlans } from "@/shared/db/repositories/inspection-plans";
@@ -22,6 +27,18 @@ import {
   getVehiclePhotoUrl,
   uploadVehiclePhoto,
 } from "@/shared/server/inspections/vehicle-photo-core";
+
+/**
+ * Seletor com busca (F8 · P11): veículos por placa, marca ou modelo. Só leitura, pelo gate de escritório; tenant e
+ * escopo do colaborador como na listagem; no máximo 20 opções + `hasMore`.
+ */
+export async function searchVehicleOptionsAction(
+  input: VehicleOptionsInput = {},
+): Promise<ActionResult<SelectOptionsPage>> {
+  return officeAction("inspections.vehicles.search_options", ({ tenantId }) =>
+    repo.searchVehicleOptions(tenantId, vehicleOptionsQuerySchema.parse(input)),
+  );
+}
 
 export async function uploadVehiclePhotoAction(
   formData: FormData,

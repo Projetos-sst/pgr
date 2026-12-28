@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readJsonBody } from "@/shared/api/read-json-body";
 import { restHandler, pageParamsFrom } from "@/shared/api/rest";
 import { medicoInputSchema, MEDICO_STATUSES } from "@/shared/domains/pgr/medicos";
 import type { MedicoStatus } from "@/shared/domains/pgr/medicos";
@@ -30,7 +31,7 @@ export function POST(req: NextRequest) {
   return restHandler(
     req,
     async ({ tenantId }) => {
-      const input = medicoInputSchema.parse(await req.json());
+      const input = medicoInputSchema.parse(await readJsonBody(req));
       return repo.createMedico(tenantId, input);
     },
     { status: 201 },

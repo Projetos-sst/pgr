@@ -21,6 +21,7 @@ export function GET(req: NextRequest) {
       employeeId: sp.get("employeeId") ?? undefined,
       companyId: sp.get("companyId") ?? undefined,
       examType: sp.get("examType") ?? undefined,
+      includeAnnulled: sp.get("includeAnnulled") ?? undefined,
     });
     return repo.listHealthExams(tenantId, {
       ...pageParamsFrom(req),

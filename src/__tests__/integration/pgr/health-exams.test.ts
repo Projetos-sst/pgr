@@ -14,7 +14,9 @@ import {
   getHealthExamAction,
   createHealthExamAction,
   updateHealthExamAction,
-  deleteHealthExamAction,
+  annulHealthExamAction,
+  reinstateHealthExamAction,
+  listHealthExamLifecycleAction,
 } from "@/shared/server/actions/pgr/health-exams";
 import { createMedicoAction } from "@/shared/server/actions/pgr/medicos";
 
@@ -41,11 +43,14 @@ const asOwner = (tenantId: string) =>
   });
   beforeEach(async () => {
     await seedPgrBase(admin);
+    // Ator da anulação (policy de health_record_lifecycle_events confere o vínculo).
+    await admin`insert into users (id, email) values ('u', 'u@example.test')`;
+    await admin`insert into org_memberships (org_id, user_id, role) values ('org_a', 'u', 'owner'), ('org_b', 'u', 'owner')`;
     mockedGate.mockReset();
     asOwner("org_a");
   });
 
-  it("cria (com médico), lista, detalha, edita e exclui (escopado ao tenant)", async () => {
+  it("cria (com médico), lista, detalha, edita e anula (escopado ao tenant)", async () => {
     const doctor = await createMedicoAction({
       name: "Dra. Helena",
       crm: "CRM 12/MA",
@@ -61,6 +66,7 @@ const asOwner = (tenantId: string) =>
       performedAt: "2026-01-14",
       validUntil: "2027-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(created.ok).toBe(true);
     if (!created.ok) return;
@@ -78,15 +84,38 @@ const asOwner = (tenantId: string) =>
       examType: "periodic",
       performedAt: "2026-02-03",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
     });
     expect(updated.ok && updated.data.aptitude).toBe("fit_with_restrictions");
     expect(updated.ok && updated.data.doctorId).toBeNull();
 
-    const del = await deleteHealthExamAction(created.data.id);
-    expect(del.ok).toBe(true);
+    // NOB-110 (F2a): o exame é prontuário e não é excluído; anulado, sai da lista padrão, continua
+    // na lista com `includeAnnulled` e o histórico guarda quem, quando e por quê.
+    const annulled = await annulHealthExamAction(created.data.id, {
+      reason: "Exame registrado em duplicidade.",
+    });
+    expect(annulled).toMatchObject({
+      ok: true,
+      data: { action: "annulled", actorUserId: "u" },
+    });
 
     const after = await listHealthExamsAction({});
     expect(after.ok && after.data.total).toBe(0);
+    const withAnnulled = await listHealthExamsAction({ includeAnnulled: true });
+    expect(withAnnulled.ok && withAnnulled.data.total).toBe(1);
+    expect(withAnnulled.ok && withAnnulled.data.rows[0].annulledAt).toBeInstanceOf(Date);
+
+    const reinstated = await reinstateHealthExamAction(created.data.id, {
+      reason: "Duplicidade não confirmada.",
+    });
+    expect(reinstated.ok).toBe(true);
+    const events = await listHealthExamLifecycleAction(created.data.id);
+    expect(events.ok && events.data.map((e) => e.action)).toEqual([
+      "annulled",
+      "reinstated",
+    ]);
+    const back = await listHealthExamsAction({});
+    expect(back.ok && back.data.total).toBe(1);
   });
 
   it("busca por funcionário e filtra por tipo", async () => {
@@ -95,12 +124,14 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     await createHealthExamAction({
       employeeId: PGR_IDS.employeeA,
       examType: "periodic",
       performedAt: "2026-03-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
 
     const byType = await listHealthExamsAction({ examType: "periodic" });
@@ -132,6 +163,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("FK_NOT_FOUND");
@@ -143,6 +175,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("FK_NOT_FOUND");
@@ -154,6 +187,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2999-01-01",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.error.code).toBe("VALIDATION");
@@ -165,6 +199,7 @@ const asOwner = (tenantId: string) =>
       examType: "admissional",
       performedAt: "2026-01-14",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
     });
     expect(created.ok).toBe(true);
     if (!created.ok) return;

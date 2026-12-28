@@ -14,6 +14,13 @@ const mockRefresh = jest.fn();
 jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: mockPush, refresh: mockRefresh }),
 }));
+jest.mock("@/shared/server/actions/pgr/employees", () => ({
+  // §18: o funcionário vem da busca no servidor (Combobox), não de uma lista com teto.
+  searchEmployeeOptionsAction: jest.fn(async () => ({
+    ok: true,
+    data: { items: [], hasMore: false },
+  })),
+}));
 jest.mock("@/shared/server/actions/pgr/health-exams", () => ({
   createHealthExamAction: jest.fn(),
   updateHealthExamAction: jest.fn(),
@@ -30,13 +37,7 @@ const form = () => document.querySelector("form")!;
 const field = (name: string) =>
   form().querySelector(`[name="${name}"]`) as HTMLInputElement;
 function renderNew() {
-  render(
-    <HealthExamForm
-      employees={[EMPLOYEE]}
-      doctors={[]}
-      defaultEmployeeId={EMPLOYEE.id}
-    />,
-  );
+  render(<HealthExamForm doctors={[]} defaultEmployeeId={EMPLOYEE.id} />);
 }
 
 describe("HealthExamForm: retorno de erro", () => {

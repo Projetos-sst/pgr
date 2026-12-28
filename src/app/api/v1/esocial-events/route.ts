@@ -1,10 +1,9 @@
 import type { NextRequest } from "next/server";
 
+import { readJsonBody } from "@/shared/api/read-json-body";
 import { pageParamsFrom, restHandler } from "@/shared/api/rest";
 import * as repo from "@/shared/db/repositories/esocial-events";
-import { buildEsocialXml } from "@/shared/domains/esocial/builders";
-import { eventTypeSchema } from "@/shared/domains/esocial/events";
-import type { EsocialEventType } from "@/shared/db/schema";
+import { generateGenericEvent } from "@/shared/server/esocial/esocial-events-core";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,23 +21,18 @@ export function GET(req: NextRequest) {
   });
 }
 
-// POST { type, input, referenceId? } — gera e persiste um evento (status pending).
+// POST { type, input, referenceId? } — gera e persiste um evento (status pending). S-2220 → 422:
+// só nasce do ASO assinado (NOB-110, auditoria C-08).
 export function POST(req: NextRequest) {
   return restHandler(
     req,
-    async ({ tenantId }) => {
-      const body = (await req.json()) as {
+    async (ctx) => {
+      const body = ((await readJsonBody(req)) ?? {}) as {
         type?: unknown;
         input?: unknown;
         referenceId?: string;
       };
-      const eventType = eventTypeSchema.parse(body.type) as EsocialEventType;
-      const payload = buildEsocialXml(eventType, body.input);
-      return repo.createEvent(tenantId, {
-        eventType,
-        payload,
-        referenceId: body.referenceId ?? null,
-      });
+      return generateGenericEvent(ctx, body.type, body.input, body.referenceId ?? null);
     },
     { status: 201 },
   );

@@ -82,7 +82,12 @@ function largeRisk(ges: number, number: number): PgrDocxRisk {
     probability: "3 - Exposição moderada",
     severity: "2 - Lesão ou doenças sérias reversíveis",
     controlNeed: "Informação adicional necessária",
-    result: number % 2 === 0 ? `${70 + number} dB(A)` : "",
+    result:
+      number === 2
+        ? "90 dB(A) (Acima do limite de tolerância)"
+        : number % 2 === 0
+          ? `${70 + number} dB(A)`
+          : "",
     toleranceLimit: number % 2 === 0 ? "85 dB(A)" : "",
   };
 }
@@ -135,12 +140,47 @@ function largeGes(index: number): PgrDocxGes {
       { name: `FUNÇÃO FICTÍCIA ${pad(index)}`, description: "" },
       { name: `FUNÇÃO FICTÍCIA ${pad(index + LARGE_GES_COUNT)}`, description: "" },
     ],
+    psychosocial: "Fatores psicossociais: identificados no inventário",
     risks,
     measures: risks.map(largeMeasures),
     epis: risks.map(largeEpi),
     actions: risks.map(largeAction),
   };
 }
+
+const sharedLevelOff: PgrDocxMeasureLevel = {
+  applies: "Não",
+  measures: "Não aplicável",
+  monitoring: "Não aplicável",
+};
+
+const sharedLevelRisk: PgrDocxRisk = {
+  ...base.ges[0].risks[0],
+  number: 2,
+  hazard: "Ruído contínuo em área de corte fictícia",
+  risk: "Perda auditiva induzida por ruído fictício",
+};
+
+const sharedLevelMeasures: PgrDocxRiskMeasures = {
+  riskLabel: "RISCO 2",
+  riskName: sharedLevelRisk.risk,
+  elimination: sharedLevelOff,
+  substitution: sharedLevelOff,
+  collective: {
+    applies: "Sim",
+    measures:
+      "1. Enclausuramento fictício da fonte de ruído\n2. Barreira acústica fictícia junto à bancada\n3. Não aplicável: cabine fechada inexistente no ambiente fictício",
+    monitoring: "1. Dosimetria trimestral fictícia\n2. —\n3. —",
+  },
+  administrative: sharedLevelOff,
+  individual: sharedLevelOff,
+};
+
+const withSharedLevelRisk = (ges: PgrDocxGes): PgrDocxGes => ({
+  ...ges,
+  risks: [...ges.risks, sharedLevelRisk],
+  measures: [...ges.measures, sharedLevelMeasures],
+});
 
 const largeJobRoles = Array.from({ length: LARGE_JOB_ROLE_COUNT }, (_, at) => ({
   name: `FUNÇÃO FICTÍCIA ${pad(at + 1)}`,
@@ -289,6 +329,7 @@ export const PGR_DOCX_SAMPLE_CASES: readonly PgrDocxSampleCase[] = [
           processDescription: "",
           construction: emptyConstruction,
           jobRoles: [],
+          psychosocial: "",
           risks: [],
           measures: [],
           epis: [],
@@ -299,6 +340,7 @@ export const PGR_DOCX_SAMPLE_CASES: readonly PgrDocxSampleCase[] = [
           processDescription: "",
           construction: emptyConstruction,
           jobRoles: [],
+          psychosocial: "",
           risks: [emptyRisk],
           measures: [],
           epis: [],
@@ -315,6 +357,7 @@ export const PGR_DOCX_SAMPLE_CASES: readonly PgrDocxSampleCase[] = [
     content: {
       ...base,
       emissionNotice: SAMPLE_NOTICE,
+      ges: [withSharedLevelRisk(base.ges[0]), ...base.ges.slice(1)],
       machines: [
         {
           name: "Betoneira fictícia 400 L",

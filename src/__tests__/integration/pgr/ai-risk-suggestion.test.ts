@@ -20,12 +20,17 @@ import { requestRiskFill, requestRiskSuggestions } from "@/shared/integrations/a
 import {
   acceptSuggestedRisks,
   fillRisk,
+  listGesKnownRisksAction,
   suggestRisks,
 } from "@/shared/server/actions/pgr/ai-risk-suggestion";
 import {
   AI_RISK_SUGGESTION_KIND,
+  toRiskValuesFromSuggestion,
   type SuggestedRisk,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
+import { OBSERVED_RISKS } from "@/shared/domains/pgr/risk-agent-catalog";
+import { createRisks } from "@/shared/db/repositories/risks";
+import { getPgrConsolidatedAction } from "@/shared/server/actions/pgr/pgr-consolidated";
 import { FREE_AI_SUGGESTION_MONTHLY_QUOTA } from "@/shared/tenant/plan";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -49,6 +54,18 @@ const TWO: SuggestedRisk[] = [
   { agentType: "physical", description: "IA Ruído contínuo" },
   { agentType: "chemical", description: "IA Poeira de sílica", sources: "Lixadeira" },
 ];
+
+const TWELVE = OBSERVED_RISKS.flatMap((group) =>
+  group.hazards.map((hazard) => ({ agentType: group.agentType, hazard })),
+).slice(0, 12);
+
+const modelItems = (selected: typeof TWELVE) =>
+  selected.map((risk, index) => ({
+    item: String(index + 1),
+    agentType: risk.agentType,
+    hazard: risk.hazard,
+    description: `Descrição de ${risk.hazard}`,
+  }));
 
 async function countUsage(
   admin: ReturnType<typeof postgres>,
@@ -250,6 +267,203 @@ async function countRisksLike(
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error.code).toBe("VALIDATION");
       expect(mockedFill).not.toHaveBeenCalled();
+    });
+
+    it("suggest: devolve missing e hasPsychosocial no formato novo", async () => {
+      mockedModel.mockResolvedValue(TWO);
+      const res = await suggestRisks(PGR_IDS.gesA);
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.data.missing).toEqual([]);
+        expect(res.data.hasPsychosocial).toBe(false);
+      }
+    });
+
+    it("suggest: seleção vazia usa o modo livre com known e limit", async () => {
+      mockedModel.mockResolvedValue(TWO);
+      const res = await suggestRisks(PGR_IDS.gesA, { selected: [], drafts: [] });
+      expect(res.ok).toBe(true);
+      expect(mockedModel).toHaveBeenCalledWith(
+        expect.any(Object),
+        expect.objectContaining({ limit: 12 }),
+      );
+    });
+
+    it("suggest: seleção parcial devolve missing e consome 1 uso", async () => {
+      const selected = [TWELVE[0], TWELVE[1]];
+      mockedModel.mockResolvedValue(modelItems([TWELVE[0]]));
+      const res = await suggestRisks(PGR_IDS.gesA, { selected });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.data.suggestions).toHaveLength(1);
+        expect(res.data.suggestions[0].hazard).toBe(TWELVE[0].hazard);
+        expect(res.data.missing).toEqual([TWELVE[1]]);
+      }
+      expect(await countUsage(admin, "org_a")).toBe(1);
+    });
+
+    it("suggest: seleção sem nenhum resultado não consome cota", async () => {
+      mockedModel.mockResolvedValue([]);
+      const res = await suggestRisks(PGR_IDS.gesA, { selected: TWELVE.slice(0, 2) });
+      expect(res.ok).toBe(true);
+      if (res.ok) {
+        expect(res.data.suggestions).toEqual([]);
+        expect(res.data.missing).toHaveLength(2);
+      }
+      expect(await countUsage(admin, "org_a")).toBe(0);
+    });
+
+    it("suggest: 12 marcados consomem 1 uso", async () => {
+      mockedModel.mockResolvedValue(modelItems(TWELVE));
+      const res = await suggestRisks(PGR_IDS.gesA, { selected: TWELVE });
+      expect(res.ok).toBe(true);
+      if (res.ok) expect(res.data.suggestions).toHaveLength(12);
+      expect(await countUsage(admin, "org_a")).toBe(1);
+    });
+
+    it("suggest: marcados + rascunhos acima do teto → VALIDATION sem chamar o modelo", async () => {
+      const res = await suggestRisks(PGR_IDS.gesA, {
+        selected: TWELVE.slice(0, 11),
+        drafts: [{ description: "Rascunho 1" }, { hazard: "Rascunho 2" }],
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("VALIDATION");
+      expect(mockedModel).not.toHaveBeenCalled();
+      expect(await countUsage(admin, "org_a")).toBe(0);
+    });
+
+    it("suggest: mais de 12 marcados → VALIDATION sem chamar o modelo", async () => {
+      const res = await suggestRisks(PGR_IDS.gesA, {
+        selected: [...TWELVE, { agentType: "physical", hazard: "Pressão anormal" }],
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("VALIDATION");
+      expect(mockedModel).not.toHaveBeenCalled();
+      expect(await countUsage(admin, "org_a")).toBe(0);
+    });
+
+    it("suggest: revisão cheia sem marcados → VALIDATION com a mensagem, sem modelo", async () => {
+      const res = await suggestRisks(PGR_IDS.gesA, {
+        drafts: Array.from({ length: 12 }, (_, index) => ({
+          description: `Rascunho ${index}`,
+        })),
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe("VALIDATION");
+        expect(res.error.message).toBe(
+          "Você já tem 12 riscos nesta revisão. Salve antes de pedir mais.",
+        );
+      }
+      expect(mockedModel).not.toHaveBeenCalled();
+      expect(await countUsage(admin, "org_a")).toBe(0);
+    });
+
+    it("suggest: riscos salvos vão em known no prompt e não voltam na resposta", async () => {
+      mockedModel.mockResolvedValue([
+        { agentType: "physical", description: "Ruído contínuo" },
+        { agentType: "chemical", description: "Poeira de solda" },
+      ]);
+      const res = await suggestRisks(PGR_IDS.gesA);
+      expect(res.ok).toBe(true);
+      const [, options] = mockedModel.mock.calls[0];
+      expect(options).toEqual(
+        expect.objectContaining({
+          known: expect.arrayContaining([
+            expect.objectContaining({
+              agentType: "physical",
+              description: "Ruído contínuo",
+            }),
+          ]),
+        }),
+      );
+      if (res.ok) {
+        expect(res.data.suggestions.map((s) => s.description)).toEqual([
+          "Poeira de solda",
+        ]);
+      }
+    });
+
+    it("suggest: hasPsychosocial reflete risco psicossocial já salvo", async () => {
+      await admin.unsafe(
+        `insert into public.risks (org_id, ges_id, agent_type, description)
+         values ('org_a','${PGR_IDS.gesA}','psychosocial','Assédio')`,
+      );
+      mockedModel.mockResolvedValue(TWO);
+      const res = await suggestRisks(PGR_IDS.gesA);
+      expect(res.ok).toBe(true);
+      if (res.ok) expect(res.data.hasPsychosocial).toBe(true);
+    });
+
+    it("suggest: seleção de GES de outra org → FK_NOT_FOUND sem chamar o modelo", async () => {
+      const res = await suggestRisks(PGR_IDS.gesB, { selected: TWELVE.slice(0, 2) });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("FK_NOT_FOUND");
+      expect(mockedModel).not.toHaveBeenCalled();
+      expect(await countUsage(admin, "org_a")).toBe(0);
+    });
+
+    it("suggest: serviço PGR desligado na empresa → FORBIDDEN sem chamar o modelo", async () => {
+      await admin.unsafe(
+        `update public.company_modules set enabled = false
+         where company_id = '${PGR_IDS.companyA}' and module = 'pgr'`,
+      );
+      const res = await suggestRisks(PGR_IDS.gesA, { selected: TWELVE.slice(0, 2) });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("FORBIDDEN");
+      expect(mockedModel).not.toHaveBeenCalled();
+      expect(await countUsage(admin, "org_a")).toBe(0);
+    });
+
+    it("known: serviço PGR desligado na empresa → FORBIDDEN", async () => {
+      await admin.unsafe(
+        `update public.company_modules set enabled = false
+         where company_id = '${PGR_IDS.companyA}' and module = 'pgr'`,
+      );
+      const res = await listGesKnownRisksAction(PGR_IDS.gesA);
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("FORBIDDEN");
+    });
+
+    it("accept: segundo item inválido → VALIDATION e nenhum risco gravado", async () => {
+      const res = await acceptSuggestedRisks(PGR_IDS.gesA, {
+        suggestions: [TWO[0], { agentType: "chemical", description: "" }],
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) expect(res.error.code).toBe("VALIDATION");
+      expect(await countRisksLike(admin, PGR_IDS.gesA, "IA ")).toBe(0);
+    });
+
+    it("createRisks: item com GES de outro escritório derruba o lote inteiro", async () => {
+      await expect(
+        createRisks("org_a", [
+          toRiskValuesFromSuggestion(PGR_IDS.gesA, TWO[0]),
+          toRiskValuesFromSuggestion(PGR_IDS.gesB, TWO[1]),
+        ]),
+      ).rejects.toBeDefined();
+      expect(await countRisksLike(admin, PGR_IDS.gesA, "IA ")).toBe(0);
+      expect(await countRisksLike(admin, PGR_IDS.gesB, "IA ")).toBe(0);
+    });
+
+    it("accept: risco psicossocial aceito aparece no consolidado do PGR", async () => {
+      const res = await acceptSuggestedRisks(PGR_IDS.gesA, {
+        suggestions: [
+          {
+            agentType: "psychosocial",
+            hazard: "Turno noturno",
+            description: "IA Turno noturno prolongado",
+          },
+        ],
+      });
+      expect(res.ok).toBe(true);
+      const consolidated = await getPgrConsolidatedAction(PGR_IDS.pgrA);
+      expect(consolidated.ok).toBe(true);
+      if (consolidated.ok) {
+        const found = consolidated.data.ges
+          .flatMap((g) => g.risks)
+          .find((risk) => risk.description === "IA Turno noturno prolongado");
+        expect(found?.agentType).toBe("psychosocial");
+      }
     });
   },
 );

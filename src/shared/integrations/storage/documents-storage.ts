@@ -236,6 +236,19 @@ export async function putAsoDeliveryEvidence(
   if (error) throw new Error(`ASO delivery evidence upload failed: ${error.message}`);
 }
 
+/**
+ * Caminho do comprovante do recibo de entrega do resultado de complementar sem exame clínico
+ * (NOB-110, F2d): tenant da sessão, complementar e id do registro; nunca do cliente.
+ */
+export function resultReceiptEvidencePath(
+  orgId: string,
+  procedureId: string,
+  id: string,
+  extension: string,
+): string {
+  return `${orgId}/recibos-complementares/${procedureId}/${id}.${extension}`;
+}
+
 /** Caminho do PCMSO assinado (NOB-166): tenant da sessão, empresa e id do registro. */
 export function signedPcmsoPath(orgId: string, companyId: string, id: string): string {
   return `${orgId}/pcmso-assinados/${companyId}/${id}.pdf`;

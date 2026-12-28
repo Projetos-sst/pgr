@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import {
   formatTrainingCode,
@@ -9,7 +11,8 @@ import {
   listTrainingNormsAction,
 } from "@/shared/server/actions/pgr/training-catalog";
 
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -35,12 +38,16 @@ const TEMPLATE = "0.9fr 1.8fr 1fr 1fr 1.1fr 1fr 84px";
 
 type SearchParams = Promise<{ search?: string; norm?: string; page?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function TrainingCatalogPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -59,7 +66,7 @@ export default async function TrainingCatalogPage({
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
       <PageHeader
         icon={<TrainingIcon />}
-        title="Treinamentos"
+        title="Catálogo de treinamentos"
         description="Cursos e capacitações obrigatórias por Norma Regulamentadora"
       />
 
@@ -79,16 +86,37 @@ export default async function TrainingCatalogPage({
             emptyLabel="Todas as NRs"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/training-catalog/new">Novo Treinamento</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/training-catalog/new">Novo Treinamento</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar o catálogo de treinamentos"
+              description="A leitura falhou; isso não quer dizer que não haja treinamentos cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/training-catalog", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
                 sp.search || sp.norm
                   ? "Nenhum treinamento encontrado para o filtro."
-                  : "Nenhum treinamento cadastrado."
+                  : canCreate
+                    ? "Nenhum treinamento cadastrado."
+                    : `Nenhum treinamento cadastrado. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/training-catalog/new">
+                    Novo Treinamento
+                  </EmptyStateLink>
+                ) : undefined
               }
             />
           </div>

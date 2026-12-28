@@ -45,6 +45,7 @@ import {
   GET as QUEUE,
   POST as APPROVE,
 } from "@/app/api/v1/admin/identity-verifications/route";
+import { approveIdentityVerificationAction } from "@/shared/server/actions/medicine/professional-identity";
 import { POST as REJECT } from "@/app/api/v1/admin/identity-verifications/requests/[id]/reject/route";
 import { POST as REVOKE } from "@/app/api/v1/admin/identity-verifications/[id]/revoke/route";
 import { adminClient, applyMigrations } from "../_helpers/db";
@@ -171,6 +172,7 @@ const req = (
     crm: "90001",
     registrationUf: "MA",
     registrySource: "Consulta pública fictícia do CFM",
+    evidenceRef: "Ata fictícia da chamada de vídeo",
     challengeCode: currentChallengeCode(requestId, userId),
     checklist: CHECKLIST,
     ...overrides,
@@ -255,8 +257,8 @@ const req = (
         asRuntime(
           actor,
           (tx) =>
-            tx`insert into professional_identity_verifications (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, verified_by, expires_at)
-              select 'org_a', id, medico_id, user_id, '90001', 'MA', 'in_person', ${tx.json(CHECKLIST)}, 'Forjada', ${actor}, now() + interval '1 month'
+            tx`insert into professional_identity_verifications (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, evidence_ref, verified_by, expires_at)
+              select 'org_a', id, medico_id, user_id, '90001', 'MA', 'in_person', ${tx.json(CHECKLIST)}, 'Forjada', 'Ref. forjada', ${actor}, now() + interval '1 month'
               from professional_identity_requests limit 1`,
         ),
       ).rejects.toMatchObject({ code: "42501" });
@@ -597,11 +599,20 @@ const req = (
       { max: 1, prepare: false },
     );
     try {
-      const insertAsVerifier = (validity: string) =>
+      const insertAsVerifier = (
+        validity: string,
+        evidenceRef: string | null = "Ata fictícia",
+      ) =>
         verifierDb.begin(async (tx) => {
           await tx`select set_config('app.current_actor', ${VERIFIER}, true)`;
-          await tx`insert into professional_identity_verifications (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, verified_by, expires_at)
-            values ('org_a', ${requestId}, ${M1}, 'doctor', '90001', 'MA', 'in_person', ${tx.json(CHECKLIST)}, 'Consulta fictícia', ${VERIFIER}, now() + ${validity}::interval)`;
+          await tx`insert into professional_identity_verifications (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, evidence_ref, verified_by, expires_at)
+            values ('org_a', ${requestId}, ${M1}, 'doctor', '90001', 'MA', 'in_person', ${tx.json(CHECKLIST)}, 'Consulta fictícia', ${evidenceRef}, ${VERIFIER}, now() + ${validity}::interval)`;
+        });
+      // Referência de auditoria (decisão C): sem ela ou em branco, o banco recusa (0125).
+      for (const missing of [null, "   "])
+        await expect(insertAsVerifier("12 months", missing)).rejects.toMatchObject({
+          code: "23514",
+          constraint_name: "ck_identity_verifications_evidence_ref",
         });
       await expect(insertAsVerifier("13 months")).rejects.toMatchObject({
         code: "23514",
@@ -680,6 +691,43 @@ const req = (
     const [kept] =
       await admin`select expires_at > now() as still_future from professional_identity_verifications where id = ${verificationId}`;
     expect(kept.still_future).toBe(true);
+  });
+
+  it("referência de auditoria obrigatória (decisão C): Action e REST → VALIDATION, nada gravado; legado sem referência preservado", async () => {
+    await linkDoctor();
+    const { id: requestId } = await requestVerification(doctor, { medicoId: M1 });
+    (requireMaster as jest.Mock).mockResolvedValue({ userId: VERIFIER });
+    const { evidenceRef: _omit, ...withoutRef } = approval(requestId, "doctor");
+    void _omit;
+    for (const input of [withoutRef, { ...withoutRef, evidenceRef: "  " }]) {
+      const result = await approveIdentityVerificationAction(input);
+      expect(result).toMatchObject({
+        ok: false,
+        error: {
+          code: "VALIDATION",
+          fields: { evidenceRef: "Informe a referência de auditoria." },
+        },
+      });
+      const res = await APPROVE(req(VERIFIER, "owner", "POST", input, "org_b"));
+      expect(res.status).toBe(422);
+      expect((await res.json()).error.fields).toMatchObject({
+        evidenceRef: "Informe a referência de auditoria.",
+      });
+    }
+    const [{ total }] =
+      await admin`select count(*)::int as total from professional_identity_verifications`;
+    expect(total).toBe(0);
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+    // Com a referência, aprova; ela fica gravada (sem documento).
+    const ok = await approveIdentityVerificationAction(approval(requestId, "doctor"));
+    expect(ok.ok).toBe(true);
+    const [row] =
+      await admin`select evidence_ref from professional_identity_verifications where request_id = ${requestId}`;
+    expect(row.evidence_ref).toBe("Ata fictícia da chamada de vídeo");
+    // NOT VALID: linhas anteriores à 0125 sem referência continuam gravadas e valendo.
+    const [constraint] =
+      await admin`select convalidated from pg_constraint where conname = 'ck_identity_verifications_evidence_ref'`;
+    expect(constraint.convalidated).toBe(false);
   });
 
   it("REST: área do profissional e fila do operador com códigos HTTP", async () => {

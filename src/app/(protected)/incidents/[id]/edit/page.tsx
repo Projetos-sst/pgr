@@ -2,11 +2,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { isTerminalIncidentStatus } from "@/shared/domains/safety/incident-lifecycle";
-import {
-  getAccidentAction,
-  listCompanyOptionsAction,
-  listEmployeeOptionsAction,
-} from "@/shared/server/actions/safety/accidents";
+import { getAccidentAction } from "@/shared/server/actions/safety/accidents";
 
 import { PageHeader } from "../../../_ui/list";
 import { IncidentForm } from "../../_components/incident-form";
@@ -20,19 +16,13 @@ export default async function EditIncidentPage({
 }) {
   await requireOfficeStaffPage();
   const { id } = await params;
-  const [result, companiesResult, employeesResult] = await Promise.all([
-    getAccidentAction(id),
-    listCompanyOptionsAction(),
-    listEmployeeOptionsAction(),
-  ]);
+  // §18: empresa e funcionário com busca no servidor; os rótulos atuais são lidos por id.
+  const result = await getAccidentAction(id);
   if (!result.ok) notFound();
   const a = result.data;
 
   // Estado terminal é imutável (state machine): o repositório rejeita a edição; a UI antecipa.
   if (isTerminalIncidentStatus(a.status)) redirect(`/incidents/${id}`);
-
-  const companies = companiesResult.ok ? companiesResult.data : [];
-  const employees = employeesResult.ok ? employeesResult.data : [];
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -43,8 +33,6 @@ export default async function EditIncidentPage({
       />
       <IncidentForm
         id={id}
-        companies={companies}
-        employees={employees}
         initial={{
           companyId: a.companyId,
           employeeId: a.employeeId,

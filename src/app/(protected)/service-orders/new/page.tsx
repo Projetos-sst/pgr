@@ -1,8 +1,4 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
-import {
-  listEmployeeOptionsAction,
-  listWorkUnitOptionsAction,
-} from "@/shared/server/actions/safety/service-orders";
 import { todayInSaoPaulo } from "@/shared/dates";
 
 import { PageHeader } from "../../_ui/list";
@@ -19,13 +15,9 @@ export default async function NewServiceOrderPage({
   searchParams: SearchParams;
 }) {
   await requireOfficeStaffPage();
-  const [employeesResult, workUnitsResult, sp] = await Promise.all([
-    listEmployeeOptionsAction(),
-    listWorkUnitOptionsAction(),
-    searchParams,
-  ]);
-  const employees = employeesResult.ok ? employeesResult.data : [];
-  const workUnits = workUnitsResult.ok ? workUnitsResult.data : [];
+  // Funcionário e unidade: busca no servidor dentro do formulário (G-21, F8 · P11); o
+  // `?employeeId=` continua pré-selecionando (o rótulo vem da mesma busca, por id).
+  const sp = await searchParams;
 
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
@@ -36,8 +28,7 @@ export default async function NewServiceOrderPage({
       />
       <OnboardingTip stepKey="serviceOrders" show={sp.onboarding === "1"} />
       <ServiceOrderForm
-        employees={employees}
-        workUnits={workUnits}
+        onboarding={sp.onboarding === "1"}
         initial={{
           title: "",
           osType: null,

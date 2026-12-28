@@ -1,7 +1,20 @@
 import "server-only";
 
-import { and, desc, eq, ilike, inArray, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  or,
+  sql,
+  type SQL,
+} from "drizzle-orm";
 
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
+import { ForbiddenError } from "@/shared/auth/errors";
 import {
   EMPLOYEE_CHANGE_MESSAGE,
   EXAM_TYPES,
@@ -11,6 +24,10 @@ import {
   type HealthExamValues,
 } from "@/shared/domains/pgr/health-exams";
 import type { LatestExam } from "@/shared/domains/medicine/employees";
+import {
+  admissionalTiming,
+  type AdmissionalTiming,
+} from "@/shared/domains/medicine/nr7-schedule-rules";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import { EntityInUseError } from "@/shared/errors/entity-in-use-error";
@@ -19,12 +36,16 @@ import { ValidationError } from "@/shared/errors/validation-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
 import { asoExaminerConclusions } from "../schema/aso-documents";
-import { healthExams, type HealthExamRecord } from "../schema/health-exams";
+import {
+  healthExams,
+  healthRecordLifecycleEvents,
+  type HealthExamRecord,
+  type HealthRecordLifecycleEvent,
+} from "../schema/health-exams";
 import { employees } from "../schema/employees";
 import { medicos } from "../schema/medicos";
 import { auditedTenantWrite } from "./audited-write";
-import { hasAsoDocumentsTx } from "./aso";
-import { isClinicalHistoryFkViolation } from "./clinical-records";
+import { hasAsoDocumentsTx, lockExamForLifecycleTx } from "./aso";
 import { assertCompanyModuleTx } from "./company-modules";
 
 export const EXAM_DOCTOR_NOT_PHYSICIAN_MESSAGE =
@@ -79,16 +100,29 @@ const examColumns = {
   performedAt: healthExams.performedAt,
   validUntil: healthExams.validUntil,
   aptitude: healthExams.aptitude,
+  clinicalExamModality: healthExams.clinicalExamModality,
   certificatePath: healthExams.certificatePath,
+  annulledAt: healthExams.annulledAt,
+  annulledBy: healthExams.annulledBy,
+  annulmentReason: healthExams.annulmentReason,
   createdAt: healthExams.createdAt,
   updatedAt: healthExams.updatedAt,
 } satisfies Record<keyof HealthExamRecord, unknown>;
 
-export const EXAM_WITH_CLINICAL_HISTORY_MESSAGE =
-  "Exame com prontuário clínico ou comunicação de restrição registrados não pode ser excluído: o histórico médico é preservado.";
+/**
+ * Exame ativo (NOB-110, F2a): registro não anulado. Predicado único dos leitores de fluxo ativo
+ * (cronograma, painel, relatórios, retorno de afastamento, fadiga, eSocial, ASO). O histórico do
+ * médico (medicos) e o prontuário continuam vendo o exame anulado.
+ */
+export function activeHealthExam(): SQL {
+  return isNull(healthExams.annulledAt);
+}
 
-export const EXAM_WITH_ASO_MESSAGE =
-  "Exame com prévia de ASO arquivada não pode ser excluído: o histórico do ASO é preservado.";
+export const EXAM_ANNULLED_EDIT_MESSAGE =
+  "O registro deste exame foi anulado e não é editado. Só o administrador do escritório reativa o registro.";
+
+export const REINSTATE_OWNER_ONLY_MESSAGE =
+  "Somente o administrador do escritório reativa o registro anulado de um exame.";
 
 export const EXAMINER_REQUIRED_MESSAGE =
   "O exame já tem prévia de ASO, ASO assinado ou confirmação do médico examinador: o médico responsável não pode ser removido. Para corrigir, escolha o médico certo.";
@@ -122,6 +156,8 @@ export type ListHealthExamsParams = PageParams & {
    * (`health_exams.company_id`, MED-07) é usada pelo ASO.
    */
   companyId?: string;
+  /** Inclui os registros anulados (NOB-110, F2a). Padrão: só os ativos. */
+  includeAnnulled?: boolean;
 };
 
 export async function listHealthExams(
@@ -153,6 +189,7 @@ export async function listHealthExams(
   // O innerJoin(employees) da lista e da contagem serve ao filtro por empresa.
   if (params.employeeId) filters.push(eq(healthExams.employeeId, params.employeeId));
   if (params.companyId) filters.push(eq(employees.companyId, params.companyId));
+  if (!params.includeAnnulled) filters.push(activeHealthExam());
   const where = and(...filters);
 
   return withOrg(orgId, async (tx) => {
@@ -167,6 +204,7 @@ export async function listHealthExams(
         performedAt: healthExams.performedAt,
         validUntil: healthExams.validUntil,
         aptitude: healthExams.aptitude,
+        annulledAt: healthExams.annulledAt,
       })
       .from(healthExams)
       .innerJoin(employees, eq(employees.id, healthExams.employeeId))
@@ -206,7 +244,13 @@ export async function listLatestHealthExamsByEmployee(
         aptitude: healthExams.aptitude,
       })
       .from(healthExams)
-      .where(and(eq(healthExams.orgId, orgId), inArray(healthExams.employeeId, ids)))
+      .where(
+        and(
+          eq(healthExams.orgId, orgId),
+          inArray(healthExams.employeeId, ids),
+          activeHealthExam(),
+        ),
+      )
       .orderBy(
         healthExams.employeeId,
         desc(healthExams.performedAt),
@@ -215,17 +259,38 @@ export async function listLatestHealthExamsByEmployee(
   );
 }
 
+/** Exame com o momento do admissional em relação à admissão (NOB-110, F6a; NR-7 7.5.8 I). */
+export type HealthExamDetail = HealthExamRecord & {
+  /** Só no exame admissional; `null` nos demais tipos. Aviso, nunca bloqueio. */
+  admissionalTiming: AdmissionalTiming | null;
+};
+
 export async function getHealthExamById(
   orgId: string,
   id: string,
-): Promise<HealthExamRecord | null> {
+): Promise<HealthExamDetail | null> {
   return withOrg(orgId, async (tx) => {
     const [row] = await tx
-      .select(examColumns)
+      .select({ ...examColumns, admissionDate: employees.admissionDate })
       .from(healthExams)
+      .leftJoin(
+        employees,
+        and(
+          eq(employees.id, healthExams.employeeId),
+          eq(employees.orgId, healthExams.orgId),
+        ),
+      )
       .where(and(eq(healthExams.orgId, orgId), eq(healthExams.id, id)))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    const { admissionDate, ...exam } = row;
+    return {
+      ...exam,
+      admissionalTiming:
+        exam.examType === "admissional"
+          ? admissionalTiming({ admissionDate, performedAt: exam.performedAt })
+          : null,
+    };
   });
 }
 
@@ -249,6 +314,7 @@ export async function createHealthExam(
           performedAt: input.performedAt,
           validUntil: input.validUntil ?? null,
           aptitude: input.aptitude,
+          clinicalExamModality: input.clinicalExamModality,
           certificatePath: input.certificatePath ?? null,
         })
         .returning(examColumns);
@@ -268,12 +334,18 @@ export async function updateHealthExam(
       // RLS: empresa sem Medicina → invisível → NOT_FOUND) antes de olhar o
       // funcionário pedido, para não revelar nada sobre ele.
       const [current] = await tx
-        .select({ employeeId: healthExams.employeeId, doctorId: healthExams.doctorId })
+        .select({
+          employeeId: healthExams.employeeId,
+          doctorId: healthExams.doctorId,
+          annulledAt: healthExams.annulledAt,
+        })
         .from(healthExams)
         .where(and(eq(healthExams.orgId, orgId), eq(healthExams.id, id)))
         .limit(1)
         .for("update");
       if (!current) return null;
+      // Exame anulado não é editado (gatilho health_exams_annulment_freeze, 0108).
+      if (current.annulledAt) throw new ValidationError(EXAM_ANNULLED_EDIT_MESSAGE);
       if (current.employeeId !== input.employeeId) {
         throw new ValidationError(EMPLOYEE_CHANGE_MESSAGE);
       }
@@ -294,6 +366,7 @@ export async function updateHealthExam(
           performedAt: input.performedAt,
           validUntil: input.validUntil ?? null,
           aptitude: input.aptitude,
+          clinicalExamModality: input.clinicalExamModality,
           certificatePath: input.certificatePath ?? null,
           updatedAt: new Date(),
         })
@@ -310,23 +383,97 @@ export async function updateHealthExam(
   );
 }
 
-export async function deleteHealthExam(orgId: string, id: string): Promise<boolean> {
-  return auditedTenantWrite(orgId, "pgr.health-exams.write_rejected", async () => {
+// ── Anulação auditada (NOB-110, F2a) ─────────────────────────────────────────
+// O exame é prontuário (NR-7 7.6.1 e 7.6.1.1): não há DELETE para o app (REVOKE na 0108). A correção
+// é um evento só de inclusão em `health_record_lifecycle_events`; o gatilho do banco confere o
+// estado (D2.6) e aplica `annulled_*`. A transação trava o exame pelo mesmo protocolo do ASO (F1).
+
+export type HealthExamLifecycleAction = "annulled" | "reinstated";
+
+async function recordLifecycleEvent(
+  ctx: TenantContext,
+  examId: string,
+  action: HealthExamLifecycleAction,
+  reason: string,
+): Promise<HealthRecordLifecycleEvent> {
+  if (action === "reinstated" && ctx.role !== "owner")
+    throw new ForbiddenError(REINSTATE_OWNER_ONLY_MESSAGE);
+  return auditedTenantWrite(ctx.tenantId, "pgr.health-exams.write_rejected", async () => {
     try {
-      return await withOrg(orgId, async (tx) => {
-        if (await hasAsoDocumentsTx(tx, orgId, { examId: id }))
-          throw new EntityInUseError(EXAM_WITH_ASO_MESSAGE);
-        const rows = await tx
-          .delete(healthExams)
-          .where(and(eq(healthExams.orgId, orgId), eq(healthExams.id, id)))
-          .returning({ id: healthExams.id });
-        return rows.length > 0;
+      return await withOrg(ctx.tenantId, async (tx) => {
+        await tx.execute(
+          sql`select set_config('app.current_actor', ${ctx.userId}, true)`,
+        );
+        const exam = await lockExamForLifecycleTx(tx, ctx.tenantId, examId);
+        const [event] = await tx
+          .insert(healthRecordLifecycleEvents)
+          .values({
+            orgId: ctx.tenantId,
+            companyId: exam.companyId,
+            entityType: "health_exam",
+            entityId: exam.id,
+            action,
+            reason,
+            actorUserId: ctx.userId,
+          })
+          .returning();
+        return event;
       });
     } catch (error) {
-      // O RH não lê o prontuário (RLS): a FK RESTRICT do banco é quem barra a exclusão.
-      if (isClinicalHistoryFkViolation(error))
-        throw new EntityInUseError(EXAM_WITH_CLINICAL_HISTORY_MESSAGE);
-      throw error;
+      throw lifecycleRejected(error);
     }
   });
+}
+
+export function annulHealthExam(ctx: TenantContext, examId: string, reason: string) {
+  return recordLifecycleEvent(ctx, examId, "annulled", reason);
+}
+
+export function reinstateHealthExam(ctx: TenantContext, examId: string, reason: string) {
+  return recordLifecycleEvent(ctx, examId, "reinstated", reason);
+}
+
+/** Histórico de anulação/reativação do exame (mais antigo primeiro). Exame invisível → null. */
+export async function listHealthExamLifecycleEvents(
+  orgId: string,
+  examId: string,
+): Promise<HealthRecordLifecycleEvent[] | null> {
+  return withOrg(orgId, async (tx) => {
+    const [exam] = await tx
+      .select({ id: healthExams.id })
+      .from(healthExams)
+      .where(and(eq(healthExams.orgId, orgId), eq(healthExams.id, examId)))
+      .limit(1);
+    if (!exam) return null;
+    return tx
+      .select()
+      .from(healthRecordLifecycleEvents)
+      .where(
+        and(
+          eq(healthRecordLifecycleEvents.orgId, orgId),
+          eq(healthRecordLifecycleEvents.entityType, "health_exam"),
+          eq(healthRecordLifecycleEvents.entityId, examId),
+        ),
+      )
+      .orderBy(
+        asc(healthRecordLifecycleEvents.occurredAt),
+        asc(healthRecordLifecycleEvents.id),
+      );
+  });
+}
+
+/** Erros do gatilho e da RLS da anulação → erros de domínio (mensagem do banco, sem dado clínico). */
+function lifecycleRejected(error: unknown): unknown {
+  let current: unknown = error;
+  for (let depth = 0; depth <= 5 && current; depth += 1) {
+    const e = current as { code?: string; constraint_name?: string; message?: string };
+    if (e.code === "23514" && e.constraint_name === "health_exam_annul_blocked")
+      return new EntityInUseError(e.message);
+    if (e.code === "23514" && e.constraint_name === "health_exam_reinstate_blocked")
+      return new ValidationError(e.message ?? "O registro do exame não está anulado.");
+    // RLS da tabela de eventos: papel sem permissão para a ação (ex.: colaborador reativando).
+    if (e.code === "42501") return new ForbiddenError();
+    current = (current as { cause?: unknown }).cause;
+  }
+  return error;
 }

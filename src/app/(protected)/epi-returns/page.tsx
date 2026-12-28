@@ -2,6 +2,7 @@ import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { resolvePageParams } from "@/shared/pagination";
 import { listPendingReturnsAction } from "@/shared/server/actions/pgr/epi-returns";
 
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import { EmptyState, PageHeader, Pagination, SearchForm, Table } from "../_ui/list";
 import { ReturnItemButton } from "./_components/return-item-button";
 
@@ -43,7 +44,14 @@ export default async function EpiReturnsPage({
         defaultValue={search}
       />
 
-      {rows.length === 0 ? (
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar as devoluções pendentes"
+          description="A leitura falhou; isso não quer dizer que não haja devoluções pendentes."
+          code={result.error.code}
+          retryHref={hrefWithParams("/epi-returns", sp)}
+        />
+      ) : rows.length === 0 ? (
         <EmptyState
           message={
             search

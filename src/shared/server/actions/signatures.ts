@@ -14,6 +14,7 @@ import {
 import { isExpired } from "@/shared/domains/signatures/token";
 import type { SignatureStatusView } from "@/shared/domains/signatures/types";
 import { createSignatureRequestCore } from "@/shared/server/signatures/create-request-core";
+import { assertSignatureTargetVisible } from "@/shared/server/signatures/target-guard";
 import * as repo from "@/shared/db/repositories/signature-requests";
 
 const BASE_PATH = "/signatures";
@@ -31,6 +32,7 @@ export async function createSignatureRequest(
     "signatures.create",
     async (ctx) => {
       const data = createSignatureRequestSchema.parse(input);
+      await assertSignatureTargetVisible(ctx.tenantId, data.targetType, data.targetId);
       // Cota, token, hash, TTL, persistência e URL vivem no núcleo compartilhado (regra única).
       const result = await createSignatureRequestCore(ctx, {
         targetType: data.targetType,
@@ -56,6 +58,7 @@ export async function getSignatureStatus(
   return officeAction("signatures.get_status", async ({ tenantId }) => {
     const row = await repo.getRequestStatusById(tenantId, requestId);
     if (!row) throw new NotFoundError();
+    await assertSignatureTargetVisible(tenantId, row.targetType, row.targetId);
     const status: SignatureStatusView = isExpired(row.expiresAt, row.status)
       ? "expired"
       : row.status;
@@ -71,6 +74,10 @@ export async function signManually(
     "signatures.sign_manually",
     async ({ tenantId }) => {
       const data = signManuallySchema.parse(input);
+      // O alvo vem da solicitação gravada, nunca do cliente: OS fora do escopo → 404.
+      const target = await repo.getRequestStatusById(tenantId, requestId);
+      if (!target) throw new NotFoundError();
+      await assertSignatureTargetVisible(tenantId, target.targetType, target.targetId);
       const done = await repo.signManually(tenantId, {
         requestId,
         signerName: data.signerName,

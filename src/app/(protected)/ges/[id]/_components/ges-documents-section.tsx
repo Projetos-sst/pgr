@@ -1,4 +1,5 @@
 import { DocumentAttachmentsSection } from "../../../documents/_components/document-attachments-section";
+import { withReturnTo } from "../../../_ui/return-to";
 
 /**
  * Anexos do GED vinculados a este GES pela relação polimórfica
@@ -7,13 +8,15 @@ import { DocumentAttachmentsSection } from "../../../documents/_components/docum
 export function GesDocumentsSection({
   gesId,
   gesName,
+  returnTo,
 }: {
   gesId: string;
   gesName: string;
+  returnTo?: string | null;
 }) {
   const attachHref =
     `/documents/new?relatedEntityType=ges&relatedEntityId=${gesId}` +
-    `&returnTo=${encodeURIComponent(`/ges/${gesId}/edit`)}` +
+    `&returnTo=${encodeURIComponent(withReturnTo(`/ges/${gesId}/edit`, returnTo ?? null))}` +
     `&returnLabel=${encodeURIComponent(gesName)}`;
 
   return (

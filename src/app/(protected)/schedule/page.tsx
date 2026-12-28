@@ -5,7 +5,15 @@ import { SCHEDULE_EVENT_TYPE_LABELS } from "@/shared/domains/platform/scheduling
 import { resolvePageParams } from "@/shared/pagination";
 import { listScheduleEventsAction } from "@/shared/server/actions/platform/scheduling";
 
-import { EmptyState, PageHeader, Pagination, PrimaryLink, Table } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import {
+  EmptyState,
+  EmptyStateLink,
+  PageHeader,
+  Pagination,
+  PrimaryLink,
+  Table,
+} from "../_ui/list";
 import { EditRowAction, RowActions } from "../_ui/row-actions";
 import { DeleteScheduleEvent } from "./_components/delete-schedule-event";
 
@@ -55,8 +63,18 @@ export default async function AgendaPage({
         </button>
       </form>
 
-      {rows.length === 0 ? (
-        <EmptyState message="Nenhum evento na agenda." />
+      {!result.ok ? (
+        <ListErrorState
+          title="Não foi possível carregar a agenda"
+          description="A leitura falhou; isso não quer dizer que não haja eventos na agenda."
+          code={result.error.code}
+          retryHref={hrefWithParams("/schedule", sp)}
+        />
+      ) : rows.length === 0 ? (
+        <EmptyState
+          message="Nenhum evento na agenda."
+          action={<EmptyStateLink href="/schedule/new">Novo evento</EmptyStateLink>}
+        />
       ) : (
         <Table headers={["Data", "Tipo", "Título", ""]}>
           {rows.map((row) => (

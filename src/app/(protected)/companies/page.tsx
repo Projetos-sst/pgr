@@ -7,6 +7,11 @@ import {
 import { resolvePageParams } from "@/shared/pagination";
 import Link from "next/link";
 import { listCompaniesAction } from "@/shared/server/actions/pgr/companies";
+import { canPerform } from "@/shared/server/platform/capabilities";
+import {
+  CREATE_COMPANY,
+  noWriteAccessHint,
+} from "@/shared/domains/platform/capabilities";
 
 import {
   AvatarBadge,
@@ -24,7 +29,8 @@ import {
   ToolbarSearch,
   ToolbarSelect,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
+import { OnboardingTip } from "../_components/onboarding-tip";
 import { CompanyIcon } from "./_components/company-icon";
 import { DeleteCompany } from "./_components/delete-company";
 import { CompanyServicesSummary } from "./_components/service-status";
@@ -64,14 +70,19 @@ const UF_OPTIONS = [
   "TO",
 ].map((uf) => ({ value: uf, label: uf }));
 
-type SearchParams = Promise<{ search?: string; state?: string; page?: string }>;
+type SearchParams = Promise<{
+  search?: string;
+  state?: string;
+  page?: string;
+  onboarding?: string;
+}>;
 
 export default async function CompaniesPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -81,6 +92,10 @@ export default async function CompaniesPage({
     state: sp.state,
     page,
   });
+  // "Nova Empresa" só para quem pode criar (F8 · P10, P2-4; §10): o colaborador com escopo
+  // restrito não cria empresa (`companies_actor_scope` barra o INSERT). Owner não consulta
+  // escopo; se a leitura falhar, o botão não aparece.
+  const canCreate = await canPerform(ctx, CREATE_COMPANY);
   // Falha de consulta nunca vira "nenhuma empresa" nem "sem serviços" (NOB-170).
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
 
@@ -89,8 +104,13 @@ export default async function CompaniesPage({
       <PageHeader
         icon={<CompanyIcon />}
         title="Empresas"
-        description={`Empresas-cliente do escritório — ${total} cadastrada(s)`}
+        description={
+          result.ok
+            ? `Empresas-cliente do escritório — ${total} cadastrada(s)`
+            : "Empresas-cliente do escritório — total: —"
+        }
       />
+      <OnboardingTip stepKey="service_enabled" show={sp.onboarding === "1"} />
 
       <ListCard>
         <ListToolbar>
@@ -108,7 +128,9 @@ export default async function CompaniesPage({
             emptyLabel="Todos os Estados"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/companies/new">Nova Empresa</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/companies/new">Nova Empresa</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
         {!result.ok ? (
@@ -129,7 +151,14 @@ export default async function CompaniesPage({
               message={
                 sp.search || sp.state
                   ? "Nenhuma empresa encontrada para os filtros."
-                  : "Nenhuma empresa cadastrada."
+                  : canCreate
+                    ? "Nenhuma empresa cadastrada."
+                    : `Nenhuma empresa cadastrada. ${noWriteAccessHint(CREATE_COMPANY)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/companies/new">Nova Empresa</EmptyStateLink>
+                ) : undefined
               }
             />
           </div>
@@ -154,7 +183,13 @@ export default async function CompaniesPage({
                     <span className="flex items-center gap-3">
                       <AvatarBadge name={row.razaoSocial} />
                       <span className="flex flex-col">
-                        <span className="text-text font-semibold">{row.razaoSocial}</span>
+                        {/* O nome abre o hub da empresa (F8 · P5, D-6); editar é ação da linha. */}
+                        <Link
+                          href={`/companies/${row.id}`}
+                          className="text-text hover:text-primary font-semibold underline-offset-2 hover:underline"
+                        >
+                          {row.razaoSocial}
+                        </Link>
                         <span className="mt-1 flex flex-wrap items-center gap-1.5">
                           <CompanyServicesSummary
                             pgrEnabled={row.pgrEnabled}
@@ -170,7 +205,11 @@ export default async function CompaniesPage({
                       </span>
                     </span>
                   </Cell>
-                  <Cell className="text-text-muted">{formatCnpj(row.cnpj)}</Cell>
+                  <Cell className="text-text-muted">
+                    {row.registrationType === "caepf"
+                      ? `CAEPF ${row.caepf ?? ""}`
+                      : formatCnpj(row.cnpj)}
+                  </Cell>
                   <Cell>{[row.city, row.state].filter(Boolean).join(" / ") || "—"}</Cell>
                   <Cell className={row.employeeCount ? undefined : "text-text-subtle"}>
                     {row.employeeCount}

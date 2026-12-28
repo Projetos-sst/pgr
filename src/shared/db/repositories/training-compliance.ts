@@ -12,6 +12,7 @@ import {
 import { NotFoundError } from "@/shared/errors/not-found-error";
 
 import { withOrg, type TenantTransaction } from "../with-org";
+import { readPending } from "./pending-items";
 import {
   employees,
   jobRoleRequiredTrainings,
@@ -235,18 +236,20 @@ export async function listNonCompliance(orgId: string): Promise<TrainingStatusRo
   });
 }
 
-const SUMMARY_DUE_WINDOW_DAYS = 30;
-
 /**
- * Resumo `{expired, dueSoon}` para o dashboard (US3, D7 — sem cron/notificação).
- * Janela fixa de 30 dias para "a vencer".
+ * Resumo `{expired, dueSoon}` da tela `/training-expiry` (US3, D7 — sem cron/notificação).
+ * §17: lido do MESMO provedor `trainings_validity` das Pendências e do dashboard (último
+ * registro por par, janela de `PENDING_DUE_WINDOW_DAYS` = 30 dias, ator na RLS), numa contagem
+ * só no banco, em vez de listar e contar em memória. A tela não tem gate de área (o plano das
+ * Pendências não entra aqui): conta o que a RLS do ator deixa ver, como a lista ao lado.
  */
-export async function getTrainingDueSummary(orgId: string): Promise<TrainingDueSummary> {
-  const rows = await listTrainingExpiry(orgId, {
-    dueWithinDays: SUMMARY_DUE_WINDOW_DAYS,
-  });
-  return {
-    expired: rows.filter((row) => row.status === "expired").length,
-    dueSoon: rows.filter((row) => row.status === "due_soon").length,
-  };
+export async function getTrainingDueSummary(
+  orgId: string,
+  userId: string,
+): Promise<TrainingDueSummary> {
+  const counts = await readPending(orgId, userId, (reader) =>
+    reader.countMany(["trainings_validity"]),
+  );
+  const read = counts.get("trainings_validity") ?? { count: 0, overdue: 0 };
+  return { expired: read.overdue, dueSoon: read.count - read.overdue };
 }

@@ -31,6 +31,11 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/shared/auth/page-guards", () => ({
   requireOfficeStaffPage: jest.fn(),
 }));
+// A lista de Empresas lê o escopo do colaborador para "Nova Empresa" (P10, P2-4):
+// sem escopo = acesso ao escritório todo, o comportamento destes testes.
+jest.mock("@/shared/server/actions/platform/access-scopes", () => ({
+  listAccessScopesAction: jest.fn(async () => ({ ok: true, data: [] })),
+}));
 jest.mock("@/shared/server/actions/pgr/companies", () => ({
   getCompanyAction: jest.fn(),
   listCompaniesAction: jest.fn(),
@@ -349,6 +354,11 @@ describe("Listagem de empresas — serviços", () => {
     expect(screen.getByRole("link", { name: "Gerenciar serviços" })).toHaveAttribute(
       "href",
       `/companies/${COMPANY}/services`,
+    );
+    // F8 · P5 (D-6): o nome abre o hub da empresa; editar continua como ação da linha.
+    expect(screen.getByRole("link", { name: "Casa Fictícia Ltda" })).toHaveAttribute(
+      "href",
+      `/companies/${COMPANY}`,
     );
   });
 });

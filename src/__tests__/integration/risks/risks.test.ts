@@ -21,7 +21,9 @@ import {
   updateRiskAction,
   deleteRiskAction,
 } from "@/shared/server/actions/pgr/risks";
-import type { RiskInput } from "@/shared/domains/pgr/risk";
+import { createRisks } from "@/shared/db/repositories/risks";
+import { ValidationError } from "@/shared/errors/validation-error";
+import { riskInputSchema, type RiskInput } from "@/shared/domains/pgr/risk";
 
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS } from "../_helpers/pgr-seed";
@@ -171,6 +173,114 @@ function createInput(overrides: Partial<RiskInput> = {}): RiskInput {
     const after = await getRiskAction(PGR_IDS.riskA);
     expect(after.ok && after.data.description).toBe("Descrição atualizada");
     expect(after.ok && after.data.agentType).toBe("chemical");
+  });
+
+  it("create com código da Tabela 24 do grupo persiste o código", async () => {
+    const created = await createRiskAction(
+      createInput({ noxiousAgentCode: "02.01.014" }),
+    );
+    expect(created.ok && created.data.noxiousAgentCode).toBe("02.01.014");
+  });
+
+  it.each([
+    ["physical", "01.01.001"],
+    ["physical", "99.99.999"],
+    ["chemical", "02.01.001"],
+    ["ergonomic", "02.01.001"],
+  ] as const)(
+    "create %s com código %s fora da Tabela 24 do grupo → VALIDATION (noxiousAgentCode)",
+    async (agentType, code) => {
+      const result = await createRiskAction(
+        createInput({ agentType, noxiousAgentCode: code }),
+      );
+      expect(!result.ok && result.error.code).toBe("VALIDATION");
+      expect(!result.ok && result.error.fields?.noxiousAgentCode).toBe(
+        "Código fora da Tabela 24 do eSocial para este grupo.",
+      );
+    },
+  );
+
+  it.each(["physical", "ergonomic"] as const)(
+    "create %s sem código continua válido",
+    async (agentType) => {
+      const created = await createRiskAction(createInput({ agentType }));
+      expect(created.ok && created.data.noxiousAgentCode).toBeNull();
+    },
+  );
+
+  it("update mantendo código antigo fora da Tabela 24 passa", async () => {
+    await admin`update risks set noxious_agent_code = 'LEGADO-1' where id = ${PGR_IDS.riskA}`;
+    const result = await updateRiskAction(PGR_IDS.riskA, {
+      gesId: PGR_IDS.gesA,
+      agentType: "physical",
+      description: "Editado sem mexer no código",
+      noxiousAgentCode: "LEGADO-1",
+    });
+    expect(result.ok && result.data.noxiousAgentCode).toBe("LEGADO-1");
+  });
+
+  it("update trocando para código inválido → VALIDATION e não altera o registro", async () => {
+    await admin`update risks set noxious_agent_code = 'LEGADO-1' where id = ${PGR_IDS.riskA}`;
+    const result = await updateRiskAction(PGR_IDS.riskA, {
+      gesId: PGR_IDS.gesA,
+      agentType: "physical",
+      description: "Troca inválida",
+      noxiousAgentCode: "01.01.001",
+    });
+    expect(!result.ok && result.error.code).toBe("VALIDATION");
+    const after = await getRiskAction(PGR_IDS.riskA);
+    expect(after.ok && after.data.noxiousAgentCode).toBe("LEGADO-1");
+  });
+
+  it("update trocando o grupo e mantendo o código do grupo antigo → VALIDATION", async () => {
+    await admin`update risks set agent_type = 'physical', noxious_agent_code = '02.01.001' where id = ${PGR_IDS.riskA}`;
+    const result = await updateRiskAction(PGR_IDS.riskA, {
+      gesId: PGR_IDS.gesA,
+      agentType: "chemical",
+      description: "Grupo trocado sem trocar o código",
+      noxiousAgentCode: "02.01.001",
+    });
+    expect(!result.ok && result.error.code).toBe("VALIDATION");
+  });
+
+  it("create aceita 09.01.001 (ausência de agente nocivo) em grupo sem agente na Tabela 24", async () => {
+    const result = await createRiskAction(
+      createInput({ agentType: "ergonomic", noxiousAgentCode: "09.01.001" }),
+    );
+    expect(result.ok && result.data.noxiousAgentCode).toBe("09.01.001");
+  });
+
+  it("create aceita 09.01.001 em grupo com agentes na Tabela 24", async () => {
+    const result = await createRiskAction(createInput({ noxiousAgentCode: "09.01.001" }));
+    expect(result.ok && result.data.noxiousAgentCode).toBe("09.01.001");
+  });
+
+  it("lote com um código fora do grupo recusa tudo e não grava nenhum risco", async () => {
+    const before =
+      await admin`select count(*)::int as n from risks where org_id = 'org_a'`;
+    await expect(
+      createRisks("org_a", [
+        riskInputSchema.parse(
+          createInput({ description: "Válido", noxiousAgentCode: "02.01.001" }),
+        ),
+        riskInputSchema.parse(
+          createInput({ description: "Inválido", noxiousAgentCode: "01.18.001" }),
+        ),
+      ]),
+    ).rejects.toBeInstanceOf(ValidationError);
+    const after =
+      await admin`select count(*)::int as n from risks where org_id = 'org_a'`;
+    expect(after[0].n).toBe(before[0].n);
+  });
+
+  it("update trocando para código válido do grupo passa", async () => {
+    const result = await updateRiskAction(PGR_IDS.riskA, {
+      gesId: PGR_IDS.gesA,
+      agentType: "physical",
+      description: "Troca válida",
+      noxiousAgentCode: "02.01.001",
+    });
+    expect(result.ok && result.data.noxiousAgentCode).toBe("02.01.001");
   });
 
   it("delete remove e getById seguinte → NOT_FOUND", async () => {

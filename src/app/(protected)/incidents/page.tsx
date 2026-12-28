@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import {
   ACCIDENT_SEVERITY_LABELS,
   accidentFiltersSchema,
@@ -23,7 +25,8 @@ import {
   ToolbarSelect,
   type StatusTone,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteIncident } from "./_components/delete-incident";
 import { IncidentIcon } from "./_components/incident-icon";
 
@@ -59,12 +62,16 @@ function formatDate(iso: string): string {
   return new Date(iso).toLocaleDateString("pt-BR");
 }
 
+// Incidentes e campanhas psicossociais aparecem nas duas áreas do menu: basta uma (§10).
+const WRITE = createInArea("safety", "health");
+
 export default async function IncidentsPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -100,12 +107,36 @@ export default async function IncidentsPage({
             emptyLabel="Todas as Gravidades"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href="/incidents/new">Novo Registro</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href="/incidents/new">Novo Registro</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState isFlat message="Nenhum incidente/acidente encontrado." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os incidentes"
+              description="A leitura falhou; isso não quer dizer que não haja incidentes registrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/incidents", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              isFlat
+              message={
+                canCreate
+                  ? "Nenhum incidente/acidente encontrado."
+                  : `Nenhum incidente/acidente encontrado. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/incidents/new">Novo Registro</EmptyStateLink>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
           <>

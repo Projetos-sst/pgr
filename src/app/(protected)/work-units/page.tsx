@@ -23,7 +23,8 @@ import {
   ToolbarSearch,
   ToolbarSelect,
 } from "../_ui/data-list";
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import { DeleteWorkUnit } from "./_components/delete-work-unit";
 import { WorkUnitIcon } from "./_components/work-unit-icon";
 
@@ -77,13 +78,26 @@ export default async function WorkUnitsPage({
           <ToolbarButton href="/work-units/new">Nova Unidade</ToolbarButton>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar as unidades de obra"
+              description="A leitura falhou; isso não quer dizer que não haja unidades cadastradas."
+              code={result.error.code}
+              retryHref={hrefWithParams("/work-units", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
                 sp.search || sp.companyId
                   ? "Nenhuma unidade de obra encontrada para os filtros."
                   : "Nenhuma unidade de obra cadastrada."
+              }
+              action={
+                <EmptyStateLink href="/work-units/new">Nova Unidade</EmptyStateLink>
               }
             />
           </div>

@@ -56,13 +56,24 @@ const describeReviewPath = pathDescriber({
  * Sem comprovante, a entrega fica só "registrada"; o recibo assinado pelo trabalhador é o que
  * confirma a ciência. Nada aqui marca recebimento por um clique.
  */
-export function AsoDeliveryForm({ examId }: { examId: string }) {
+export function AsoDeliveryForm({
+  examId,
+  handOverBlocked = null,
+}: {
+  examId: string;
+  /**
+   * NOB-110 (auditoria C-04): motivo pelo qual o ASO vigente ainda não pode ser entregue. Com ele,
+   * só o pedido de via física é oferecido (o pedido é sempre registrado; não torna o ASO válido).
+   */
+  handOverBlocked?: string | null;
+}) {
   const { pending, feedback, run } = useActionFeedback({
     describe: describeDeliveryPath,
   });
   const fields = feedback.fields;
   const [kind, setKind] = useState<Kind>("");
   const [method, setMethod] = useState("");
+  const [notice, setNotice] = useState<string | null>(null);
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -79,10 +90,13 @@ export function AsoDeliveryForm({ examId }: { examId: string }) {
     ];
     run(() => registerAsoDeliveryAction(examId, data), {
       slots,
-      onOk: () => {
+      onOk: (result) => {
         form.reset();
         setKind("");
         setMethod("");
+        setNotice(
+          (result.data as { pendingNotice?: string } | undefined)?.pendingNotice ?? null,
+        );
       },
     });
   }
@@ -90,6 +104,12 @@ export function AsoDeliveryForm({ examId }: { examId: string }) {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-3">
       <FormError message={feedback.formError} details={feedback.details} />
+      {notice ? (
+        <p role="status" className="text-amber-900">
+          {notice}
+        </p>
+      ) : null}
+      {handOverBlocked ? <p className="text-amber-900">{handOverBlocked}</p> : null}
       <SelectField
         label="O que registrar"
         name="kind"
@@ -97,7 +117,9 @@ export function AsoDeliveryForm({ examId }: { examId: string }) {
         value={kind}
         onChange={(v) => setKind(v as Kind)}
         options={[
-          { value: "made_available", label: "Entrega do ASO ao trabalhador" },
+          ...(handOverBlocked
+            ? []
+            : [{ value: "made_available", label: "Entrega do ASO ao trabalhador" }]),
           {
             value: "physical_copy_requested",
             label: "Pedido de via física pelo trabalhador",

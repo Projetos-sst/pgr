@@ -1,8 +1,8 @@
 import {
-  parseModelSuggestions,
+  MAX_SUGGESTIONS,
+  suggestedRiskSchema,
   type GesRiskContext,
-  type RiskFillFocus,
-  type SuggestedRisk,
+  type ModelRiskItem,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 
 import { SstAgent } from "../core/sst-agent";
@@ -11,9 +11,10 @@ import {
   buildRiskSuggestionPrompt,
   riskSuggestionOutputSchema,
   type RiskSuggestionOutput,
+  type RiskSuggestionPromptOptions,
 } from "./prompt";
 
-export type RiskSuggestionRequest = GesRiskContext & { focus?: RiskFillFocus };
+export type RiskSuggestionRequest = GesRiskContext & RiskSuggestionPromptOptions;
 
 /**
  * **Agente "sugestão de riscos" (NR-01/GRO).** Recebe o contexto **não-PII** de um GES
@@ -23,23 +24,27 @@ export type RiskSuggestionRequest = GesRiskContext & { focus?: RiskFillFocus };
 export class RiskSuggestionAgent extends SstAgent<
   RiskSuggestionRequest,
   RiskSuggestionOutput,
-  SuggestedRisk[]
+  ModelRiskItem[]
 > {
   readonly id = "risk-suggestion";
   readonly name = "Sugestão de riscos ocupacionais";
   readonly instructions = RISK_SUGGESTION_INSTRUCTIONS;
   readonly outputSchema = riskSuggestionOutputSchema;
 
-  readonly maxOutputTokens = 4096;
+  readonly maxOutputTokens = 8192;
   readonly timeoutMs = 60_000;
 
   buildPrompt(request: RiskSuggestionRequest): string {
-    return buildRiskSuggestionPrompt(request, request.focus);
+    return buildRiskSuggestionPrompt(request, request);
   }
 
-  /** O domínio descarta item inválido sem derrubar o lote e aplica o teto de sugestões. */
-  parseOutput(raw: RiskSuggestionOutput): SuggestedRisk[] {
-    return parseModelSuggestions(raw);
+  parseOutput(raw: RiskSuggestionOutput): ModelRiskItem[] {
+    return raw.risks
+      .flatMap((risk) => {
+        const parsed = suggestedRiskSchema.safeParse(risk);
+        return parsed.success ? [{ ...parsed.data, item: risk.item }] : [];
+      })
+      .slice(0, MAX_SUGGESTIONS);
   }
 }
 

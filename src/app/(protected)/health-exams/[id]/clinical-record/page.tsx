@@ -1,10 +1,13 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
+import { EXAMINER_CLINICAL_RECORD_REFERENCE } from "@/shared/domains/medicine/aso-clinical-record";
 import {
   CLINICAL_ACCESS_BASIS_LABELS,
   CLINICAL_NOTE_ORIGIN_LABELS,
+  WORK_RESTRICTION_KIND_LABELS,
 } from "@/shared/domains/medicine/clinical-record";
 import { EXAM_TYPE_LABELS } from "@/shared/domains/pgr/health-exams";
 import { getHealthExamAction } from "@/shared/server/actions/pgr/health-exams";
@@ -12,9 +15,12 @@ import {
   listWorkRestrictionsAction,
   readClinicalRecordAction,
 } from "@/shared/server/actions/medicine/clinical-record";
+import { listChronicConditionsAction } from "@/shared/server/actions/medicine/chronic-conditions";
 
 import { PageHeader } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
+import { CatNoticeForm } from "./cat-notice-form";
+import { ChronicConditionsSection } from "./chronic-conditions-section";
 import { ClinicalNoteForm, WorkRestrictionForm } from "./clinical-record-controls";
 
 export const dynamic = "force-dynamic";
@@ -56,6 +62,10 @@ export default async function ClinicalRecordPage({
   const restrictions = await listWorkRestrictionsAction(id);
   const restrictionRows = restrictions.ok ? restrictions.data : [];
   const current = restrictionRows[0];
+  // NOB-143: condições crônicas do trabalhador na empresa do exame. NOB-110 F2c: acesso mínimo
+  // (coordenador em vigor ou examinador na janela de 30 dias); fora dele, só o aviso, sem lista
+  // nem contagem.
+  const chronic = await listChronicConditionsAction(id);
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-6 px-6 py-8">
@@ -64,6 +74,13 @@ export default async function ClinicalRecordPage({
         Acesso como {CLINICAL_ACCESS_BASIS_LABELS[record.data.basis].toLowerCase()}. Esta
         leitura fica registrada na trilha de acesso, sem o conteúdo.
       </p>
+      {record.data.basis === "examiner" && record.data.examinerRecordAt === null ? (
+        <p role="status" className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+          Registre o atendimento: o ASO não é assinado sem ele. A confirmação de apto ou
+          inapto e o registro do ASO assinado por você dependem da sua observação clínica
+          deste exame ({EXAMINER_CLINICAL_RECORD_REFERENCE}).
+        </p>
+      ) : null}
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">Observações clínicas</h2>
         {record.data.notes.length ? (
@@ -86,6 +103,24 @@ export default async function ClinicalRecordPage({
         )}
         <ClinicalNoteForm examId={id} />
       </section>
+      {record.data.basis === "coordinator" && exam.data.companyId ? (
+        // NOB-110 (F6b, D9.6): atalho do coordenador, sem nada inferido nem preenchido a partir
+        // deste exame. A comunicação é sobre o grupo, nunca sobre o trabalhador.
+        <p role="note" className="glass-card rounded-xl p-5 text-sm">
+          <Link
+            href={`/companies/${exam.data.companyId}/pgr-communications/new`}
+            className="underline"
+          >
+            Comunicar ao PGR
+          </Link>{" "}
+          <span className="text-text-subtle">
+            — se este e outros resultados indicam inconsistência no inventário de riscos,
+            possível exposição excessiva ou necessidade de reavaliar o PGR (NR-7 7.5.5,
+            7.5.19.4, 7.5.19.5 d). Escreva sobre o grupo e o risco, sem dado deste
+            trabalhador.
+          </span>
+        </p>
+      ) : null}
       <section className="glass-card flex flex-col gap-3 rounded-xl p-5 text-sm">
         <h2 className="text-text text-base font-semibold">
           Restrição necessária ao trabalho (comunicação ao RH)
@@ -101,18 +136,39 @@ export default async function ClinicalRecordPage({
         ) : current ? (
           <p role="status">
             Vigente:{" "}
-            {current.kind === "restriction"
-              ? current.restriction
-              : "sem restrições (retiradas)"}{" "}
+            {current.kind === "withdrawal"
+              ? "sem restrições (retiradas)"
+              : `${WORK_RESTRICTION_KIND_LABELS[current.kind]}: ${current.restriction}`}{" "}
             · {formatInstantDate(current.recordedAt)}
           </p>
         ) : (
           <p className="text-text-subtle">Nenhuma restrição comunicada.</p>
         )}
         {restrictions.ok ? (
-          <WorkRestrictionForm examId={id} hasCurrent={current?.kind === "restriction"} />
+          <WorkRestrictionForm
+            examId={id}
+            hasCurrent={!!current && current.kind !== "withdrawal"}
+          />
         ) : null}
       </section>
+      {exam.data.companyId ? (
+        // NOB-110 (F6b, lacuna 10): o clínico do exame indica a CAT; nada vem pré-preenchido.
+        <CatNoticeForm examId={id} employeeId={exam.data.employeeId} />
+      ) : null}
+      {chronic.ok ? (
+        <ChronicConditionsSection
+          examId={id}
+          items={chronic.data.conditions}
+          accessUntil={chronic.data.accessUntil}
+        />
+      ) : (
+        <section className="glass-card rounded-xl p-5 text-sm">
+          <h2 className="text-text text-base font-semibold">Condições crônicas</h2>
+          <p role="alert" className="mt-2 text-amber-900">
+            {chronic.error.message}
+          </p>
+        </section>
+      )}
     </div>
   );
 }

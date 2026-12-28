@@ -13,6 +13,13 @@ export const rowActionClass = `${rowActionBaseClass} hover:text-primary`;
 
 export const rowActionDangerClass = `${rowActionBaseClass} hover:text-danger hover:bg-red-50/80`;
 
+const dangerButtonBaseClass =
+  "cursor-pointer border border-red-300/50 bg-red-500/10 text-xs font-bold text-red-700 transition-colors hover:bg-red-500/20 disabled:opacity-50";
+
+export const dangerButtonClass = `${dangerButtonBaseClass} rounded-[12px] px-4 py-2 sm:text-sm`;
+
+export const compactDangerButtonClass = `${dangerButtonBaseClass} rounded-card px-3 py-1.5`;
+
 export function RowActions({ children }: { children: ReactNode }) {
   return <div className="flex items-center justify-end gap-1.5">{children}</div>;
 }

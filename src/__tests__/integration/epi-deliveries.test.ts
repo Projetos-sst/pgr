@@ -153,6 +153,14 @@ async function seedSecondStock(admin: ReturnType<typeof postgres>): Promise<void
       const [row] = await admin<{ signature_status: string }[]>`
       select signature_status from public.epi_deliveries where id = ${I.epiDeliveryA}`;
       expect(row.signature_status).toBe("signed_manual");
+      const signed = await getDeliveryAction(I.epiDeliveryA);
+      if (signed.ok)
+        expect(signed.data.lifecycleState).toEqual({
+          state: "delivered",
+          reason: null,
+          label: "Entregue",
+        });
+      expect(signed.ok).toBe(true);
 
       const second = await signDeliveryManualAction(I.epiDeliveryA);
       expect(second.ok).toBe(false);
@@ -212,6 +220,13 @@ async function seedSecondStock(admin: ReturnType<typeof postgres>): Promise<void
         expect(detail.data.employeeName).toBe("Func A");
         expect(detail.data.items).toHaveLength(1);
         expect(detail.data.signedAt).toBeNull(); // pendente → sem timestamp legal
+        // §16: estado estruturado ao lado do rótulo legado (`signatureLabel` continua).
+        expect(detail.data.signatureLabel).toBe("Pendente de assinatura");
+        expect(detail.data.lifecycleState).toEqual({
+          state: "awaiting_signature",
+          reason: null,
+          label: "Aguardando assinatura",
+        });
       }
 
       const crossTenant = await getDeliveryAction(I.epiDeliveryB);
@@ -223,6 +238,7 @@ async function seedSecondStock(admin: ReturnType<typeof postgres>): Promise<void
       if (list.ok) {
         expect(list.data.total).toBe(1);
         expect(list.data.rows[0].itemCount).toBe(1);
+        expect(list.data.rows[0].lifecycleState.state).toBe("awaiting_signature");
       }
     });
 

@@ -1,4 +1,6 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import { resolvePageParams } from "@/shared/pagination";
 import {
   PSYCHOSOCIAL_RISK_LEVELS,
@@ -10,7 +12,8 @@ import {
 } from "@/shared/domains/psychosocial/risk-factors";
 import { listPsychosocialRiskFactorsAction } from "@/shared/server/actions/psychosocial/risk-factors";
 
-import { EmptyState, PageHeader } from "../../_ui/list";
+import { hrefWithParams, ListErrorState } from "../../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -42,12 +45,16 @@ const LEVEL_OPTIONS = PSYCHOSOCIAL_RISK_LEVELS.map((value) => ({
 
 type SearchParams = Promise<{ search?: string; level?: string; page?: string }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function PsychosocialRiskFactorsPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -64,7 +71,7 @@ export default async function PsychosocialRiskFactorsPage({
     <div className="flex flex-col gap-[22px] px-[30px] pt-8 pb-10">
       <PageHeader
         icon={<PsychosocialIcon />}
-        title="Gestão de Riscos Psicossociais"
+        title="Fatores de risco psicossociais"
         description="Fatores psicossociais mapeados por GES, conforme NR-01"
       />
 
@@ -84,16 +91,35 @@ export default async function PsychosocialRiskFactorsPage({
             emptyLabel="Todos os Níveis"
             hidden={{ search: sp.search }}
           />
-          <ToolbarButton href={`${BASE_PATH}/new`}>Novo Fator</ToolbarButton>
+          {canCreate ? (
+            <ToolbarButton href={`${BASE_PATH}/new`}>Novo Fator</ToolbarButton>
+          ) : null}
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <div className="p-6">
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os fatores de risco psicossociais"
+              description="A leitura falhou; isso não quer dizer que não haja fatores cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/psychosocial/risk-factors", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
           <div className="p-6">
             <EmptyState
               message={
                 sp.search || sp.level
                   ? "Nenhum fator de risco encontrado para o filtro."
-                  : "Nenhum fator de risco psicossocial cadastrado."
+                  : canCreate
+                    ? "Nenhum fator de risco psicossocial cadastrado."
+                    : `Nenhum fator de risco psicossocial cadastrado. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href={`${BASE_PATH}/new`}>Novo Fator</EmptyStateLink>
+                ) : undefined
               }
             />
           </div>

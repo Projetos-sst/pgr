@@ -77,6 +77,7 @@ function renderSection(
       moduleState="enabled"
       exams={okExams([])}
       today={TODAY}
+      canRegisterExam
       {...props}
     />,
   );
@@ -146,6 +147,22 @@ describe("OccupationalHealthSection", () => {
     );
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("list")).toBeNull();
+  });
+
+  it("§10: sem acesso à Medicina → sem CTA (vazio, erro e lista) e o vazio diz quem registra", () => {
+    const { unmount } = renderSection({ exams: okExams([]), canRegisterExam: false });
+    expect(screen.queryByRole("link", { name: "Registrar exame" })).toBeNull();
+    expect(
+      screen.getByText(
+        "Nenhum exame registrado para este funcionário. O cadastro é feito por quem tem acesso à Medicina do Trabalho.",
+      ),
+    ).toBeInTheDocument();
+    unmount();
+    renderSection({
+      exams: { ok: false, error: { code: "INTERNAL", message: "x" } },
+      canRegisterExam: false,
+    });
+    expect(screen.queryByRole("link", { name: "Registrar exame" })).toBeNull();
   });
 
   it("lista em <ol> na ordem do servidor, com validade informada e badge com texto", () => {

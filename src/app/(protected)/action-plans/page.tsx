@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { createInArea, noWriteAccessHint } from "@/shared/domains/platform/capabilities";
+import { canPerform } from "@/shared/server/platform/capabilities";
 import {
   ACTION_PLAN_TYPE_LABELS,
   actionPlanFiltersSchema,
@@ -11,7 +13,8 @@ import {
   listActionPlansAction,
 } from "@/shared/server/actions/safety/action-plans";
 
-import { EmptyState, PageHeader } from "../_ui/list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
+import { EmptyState, EmptyStateLink, PageHeader } from "../_ui/list";
 import {
   Cell,
   DataGrid,
@@ -53,7 +56,8 @@ function KpiTile({
   filled,
 }: {
   label: string;
-  value: number;
+  /** `null` = leitura dos indicadores falhou: "—", nunca 0. */
+  value: number | null;
   tone: "indigo" | "amber" | "green";
   filled?: boolean;
 }) {
@@ -74,7 +78,7 @@ function KpiTile({
         className="font-mono text-[28px] leading-none font-extrabold"
         style={filled ? undefined : { color: toneColor }}
       >
-        {value}
+        {value ?? "—"}
       </div>
       <div
         className={`mt-2 text-[11px] font-semibold tracking-wide uppercase ${
@@ -94,12 +98,16 @@ type SearchParams = Promise<{
   type?: string;
 }>;
 
+// CTAs de criação só para quem escreve na Segurança do Trabalho (§10).
+const WRITE = createInArea("safety");
+
 export default async function ActionPlansPage({
   searchParams,
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
+  const canCreate = await canPerform(ctx, WRITE);
   const sp = await searchParams;
   const { page, pageSize } = resolvePageParams({
     page: sp.page ? Number(sp.page) : undefined,
@@ -117,17 +125,16 @@ export default async function ActionPlansPage({
     listActionPlanKpisAction(),
   ]);
   const { rows, total } = result.ok ? result.data : { rows: [], total: 0 };
-  const kpis = kpisResult.ok
-    ? kpisResult.data
-    : { planned: 0, inProgress: 0, completed: 0, cancelled: 0, dueSoon: 0, total: 0 };
+  // Erro ≠ vazio: indicadores que falharam aparecem como "—", nunca como 0.
+  const kpis = kpisResult.ok ? kpisResult.data : null;
   const params = { search: sp.search, status: sp.status, type: sp.type };
 
   const statusPills = [
-    { key: undefined as string | undefined, label: "Todos", count: kpis.total },
-    { key: "planned", label: "Planejado", count: kpis.planned },
-    { key: "in_progress", label: "Em andamento", count: kpis.inProgress },
-    { key: "completed", label: "Concluído", count: kpis.completed },
-    { key: "cancelled", label: "Cancelado", count: kpis.cancelled },
+    { key: undefined as string | undefined, label: "Todos", count: kpis?.total },
+    { key: "planned", label: "Planejado", count: kpis?.planned },
+    { key: "in_progress", label: "Em andamento", count: kpis?.inProgress },
+    { key: "completed", label: "Concluído", count: kpis?.completed },
+    { key: "cancelled", label: "Cancelado", count: kpis?.cancelled },
   ];
   const pillHref = (key: string | undefined) => {
     const qs = new URLSearchParams();
@@ -147,10 +154,15 @@ export default async function ActionPlansPage({
       />
 
       <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-        <KpiTile label="Planejados" value={kpis.planned} tone="indigo" />
-        <KpiTile label="Em andamento" value={kpis.inProgress} tone="amber" />
-        <KpiTile label="Concluídos" value={kpis.completed} tone="green" />
-        <KpiTile label="Próx. vencer (30d)" value={kpis.dueSoon} tone="indigo" filled />
+        <KpiTile label="Planejados" value={kpis?.planned ?? null} tone="indigo" />
+        <KpiTile label="Em andamento" value={kpis?.inProgress ?? null} tone="amber" />
+        <KpiTile label="Concluídos" value={kpis?.completed ?? null} tone="green" />
+        <KpiTile
+          label="Próx. vencer (30d)"
+          value={kpis?.dueSoon ?? null}
+          tone="indigo"
+          filled
+        />
       </div>
 
       <ListCard>
@@ -184,16 +196,44 @@ export default async function ActionPlansPage({
                     : "text-text-muted hover:text-text border border-white/70 bg-white/50"
                 }`}
               >
-                {p.label}{" "}
-                <span className="font-mono text-xs opacity-80">({p.count})</span>
+                {p.label}
+                {p.count === undefined ? null : (
+                  <>
+                    {" "}
+                    <span className="font-mono text-xs opacity-80">({p.count})</span>
+                  </>
+                )}
               </Link>
             );
           })}
         </div>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
           <div className="p-6">
-            <EmptyState message="Nenhum plano de ação encontrado." />
+            <ListErrorState
+              isFlat
+              title="Não foi possível carregar os planos de ação"
+              description="A leitura falhou; isso não quer dizer que não haja planos cadastrados."
+              code={result.error.code}
+              retryHref={hrefWithParams("/action-plans", sp)}
+            />
+          </div>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState
+              message={
+                canCreate
+                  ? "Nenhum plano de ação encontrado."
+                  : `Nenhum plano de ação encontrado. ${noWriteAccessHint(WRITE)}`
+              }
+              action={
+                canCreate ? (
+                  <EmptyStateLink href="/action-plans/new">
+                    Novo plano de ação
+                  </EmptyStateLink>
+                ) : undefined
+              }
+            />
           </div>
         ) : (
           <>

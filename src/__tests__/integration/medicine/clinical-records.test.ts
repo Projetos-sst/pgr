@@ -21,7 +21,6 @@ import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import {
   createHealthExam,
-  deleteHealthExam,
   getHealthExamById,
   listHealthExams,
 } from "@/shared/db/repositories/health-exams";
@@ -147,6 +146,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
     });
 
   /** Executa SQL como `app_runtime`, no tenant e com o ator informados (sem a aplicação). */
@@ -456,9 +456,28 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(Object.keys(forHr[0]).sort()).toEqual(
       ["authorName", "id", "kind", "recordedAt", "restriction"].sort(),
     );
+    // NOB-110 (F6a, D6.4): retorno gradativo é comunicação do médico, como a restrição; RH não grava.
+    await expect(
+      recordWorkRestriction(staff, exam.id, {
+        kind: "gradual_return",
+        restriction: "Jornada de 4 horas nas duas primeiras semanas.",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await recordWorkRestriction(examiner, exam.id, {
+      kind: "gradual_return",
+      restriction: "Jornada de 4 horas nas duas primeiras semanas.",
+    });
+    expect((await listWorkRestrictions(staff, exam.id))[0]).toMatchObject({
+      kind: "gradual_return",
+      restriction: "Jornada de 4 horas nas duas primeiras semanas.",
+    });
     await recordWorkRestriction(coordinator, exam.id, { kind: "withdrawal" });
     const history = await listWorkRestrictions(owner, exam.id);
-    expect(history.map((r) => r.kind)).toEqual(["withdrawal", "restriction"]);
+    expect(history.map((r) => r.kind)).toEqual([
+      "withdrawal",
+      "gradual_return",
+      "restriction",
+    ]);
     // REST: RH lê (200), não grava (403); cliente e outro tenant fora.
     const p = params(exam.id);
     expect((await LIST_RESTRICTIONS(req(staff), p)).status).toBe(200);
@@ -503,6 +522,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-10-21",
       aptitude: "fit",
+      clinicalExamModality: "in_person",
       notes: "EXEMPLO-PRONTUARIO no cadastro",
     });
     expect(rejected).toMatchObject({
@@ -524,6 +544,7 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
       notes: "EXEMPLO-PRONTUARIO pelo REST",
     };
     expect((await UPDATE_EXAM(req(owner, "PUT", body), p)).status).toBe(422);
@@ -531,10 +552,11 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     const updated = await UPDATE_EXAM(req(owner, "PUT", { ...body, notes: "" }), p);
     expect(updated.status).toBe(200);
     expect(JSON.stringify(await updated.json())).not.toMatch(/"notes"\s*:/);
-    // Exame e funcionário com prontuário não são apagados; o prontuário fica íntegro.
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
-      code: "IN_USE",
-    });
+    // Exame e funcionário com prontuário não são apagados; o prontuário fica íntegro. NOB-110 (F2a):
+    // exame nenhum é excluído pelo app (REVOKE DELETE, 0108; antes: IN_USE pela FK do prontuário).
+    await expect(
+      asRuntime("staff", (tx) => tx`delete from health_exams where id = ${exam.id}`),
+    ).rejects.toMatchObject({ code: "42501" });
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
       code: "IN_USE",
     });

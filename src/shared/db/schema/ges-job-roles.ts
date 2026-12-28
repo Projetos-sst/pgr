@@ -46,6 +46,12 @@ export const gesJobRoles = pgTable(
       table.jobRoleId,
     ),
     check("ges_job_roles_worker_count_check", sql`worker_count > 0`),
+    pgPolicy("ges_job_roles_live_ges", {
+      as: "restrictive",
+      for: "select",
+      to: appRuntimeRole,
+      using: sql`exists (select 1 from public.ges g where g.id = ${table.gesId})`,
+    }),
     pgPolicy("ges_job_roles_isolation", {
       for: "all",
       to: appRuntimeRole,

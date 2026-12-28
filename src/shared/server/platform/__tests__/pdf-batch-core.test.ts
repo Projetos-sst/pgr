@@ -37,8 +37,9 @@ jest.mock("@/shared/db/with-org", () => ({
         },
       }),
       delete: (table: unknown) => ({
-        where: async (condition: unknown) => {
+        where: (condition: unknown) => {
           deleteCalls.push({ table, condition });
+          return { returning: async () => [{ id: "deleted" }] };
         },
       }),
     });
@@ -184,7 +185,7 @@ describe("processPdfBatchJob (documento do PGR pelo template DOCX)", () => {
 
 describe("discardPdfBatchDocument (falha final do job)", () => {
   it("apaga só a linha pré-criada em generating do documento do job", async () => {
-    await discardPdfBatchDocument(makeJob());
+    await expect(discardPdfBatchDocument(makeJob())).resolves.toBe(true);
 
     expect(withOrgCalls).toEqual(["org_a"]);
     expect(deleteCalls).toHaveLength(1);
@@ -196,7 +197,9 @@ describe("discardPdfBatchDocument (falha final do job)", () => {
   });
 
   it("payload inválido não apaga nada", async () => {
-    await discardPdfBatchDocument({ ...makeJob(), payload: {} } as Job);
+    await expect(
+      discardPdfBatchDocument({ ...makeJob(), payload: {} } as Job),
+    ).resolves.toBe(false);
 
     expect(withOrgCalls).toEqual([]);
     expect(deleteCalls).toEqual([]);

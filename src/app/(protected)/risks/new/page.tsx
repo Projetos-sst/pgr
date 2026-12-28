@@ -1,16 +1,18 @@
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { pgrCompanyAvailability } from "@/shared/domains/pgr/company-availability";
 import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
 import { getGesAction } from "@/shared/server/actions/pgr/ges";
 import type { Risk } from "@/shared/domains/pgr/risk";
 
 import { PageHeader } from "../../_ui/list";
+import { CompanyAvailabilityNotice } from "../../_components/company-availability-notice";
 import { OnboardingTip } from "../../_components/onboarding-tip";
 import { RiskForm, type RiskFormInitial } from "../_components/risk-form";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ from?: string; onboarding?: string }>;
+type SearchParams = Promise<{ companyId?: string; from?: string; onboarding?: string }>;
 
 /**
  * Reutilização por prefill: com `?from=<id>`, lê o risco de origem (mesmo tenant) e o
@@ -43,13 +45,27 @@ export default async function NewRiskPage({
 }: {
   searchParams: SearchParams;
 }) {
-  await requireOfficeStaffPage();
+  const ctx = await requireOfficeStaffPage();
   const sp = await searchParams;
-  const [companyOptions, initial] = await Promise.all([
+  // Mesmo tenant e mesma sessão: as habilitadas para PGR (seletor) e todas as do escritório
+  // (para explicar as que não aparecem — G-07/U-02).
+  const [companyOptions, allCompanies, prefill] = await Promise.all([
     listCompanyOptionsAction("pgr"),
+    listCompanyOptionsAction(),
     sp.from ? buildPrefill(sp.from) : Promise.resolve(undefined),
   ]);
   const companies = companyOptions.ok ? companyOptions.data : [];
+  // `?companyId=` (da Trilha de Sucesso) só pré-seleciona empresa habilitada que a sessão já
+  // enxerga; a reutilização (`?from=`) tem precedência.
+  const initial =
+    prefill ??
+    (companies.some((c) => c.id === sp.companyId)
+      ? { companyId: sp.companyId }
+      : undefined);
+  const availability = pgrCompanyAvailability(
+    allCompanies.ok ? allCompanies.data : null,
+    companyOptions.ok ? companyOptions.data : null,
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
@@ -57,13 +73,22 @@ export default async function NewRiskPage({
         backHref="/risks"
         title="Novo risco"
         description={
-          initial
+          prefill
             ? "Reutilizando um risco existente — ajuste o GES de destino e os campos conforme necessário."
             : "Cadastro de risco de um Grupo de Exposição Similar (NR-01/GRO / eSocial S-2240)."
         }
       />
       <OnboardingTip stepKey="risks" show={sp.onboarding === "1"} />
-      <RiskForm companies={companies} initial={initial} />
+      <CompanyAvailabilityNotice
+        availability={availability}
+        canManageServices={ctx.role === "owner"}
+        purpose="risk"
+      />
+      <RiskForm
+        companies={companies}
+        initial={initial}
+        onboarding={sp.onboarding === "1"}
+      />
     </div>
   );
 }

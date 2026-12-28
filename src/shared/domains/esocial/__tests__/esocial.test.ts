@@ -70,6 +70,12 @@ describe("builders eSocial", () => {
 
   it("escapa caracteres reservados", () => {
     expect(xmlEscape("a<b>&\"'")).toBe("a&lt;b&gt;&amp;&quot;&apos;");
+    // Controle inválido no XML 1.0 e surrogate solto saem; tab, LF e CR ficam.
+    expect(xmlEscape("a\u0000b\u0008c\u000Bd\u000Ce\u001Ff\uFFFEg\uD800h")).toBe(
+      "abcdefgh",
+    );
+    expect(xmlEscape("a\tb\nc\rd")).toBe("a\tb\nc\rd");
+    expect(xmlEscape("emoji 😀")).toBe("emoji 😀");
     const xml = buildEsocialXml("S-2210", {
       cpf: "12345678901",
       dataAcidente: "2026-02-01",
@@ -104,7 +110,13 @@ describe("regras de status e filtros", () => {
 describe("labels e projeção", () => {
   it("rótulos", () => {
     expect(eventTypeLabel("S-2240")).toContain("Agentes Nocivos");
-    expect(eventStatusLabel("accepted")).toBe("Aceito");
+    // Revisão F12R: não há transmissão ao eSocial, então nenhum rótulo de status afirma envio ou
+    // aceite do governo (a expectativa antiga, "Aceito", descrevia o fluxo simulado removido).
+    expect(eventStatusLabel("accepted")).toBe("Retorno registrado (não transmitido)");
+    for (const status of ["sent", "accepted", "rejected", "error"])
+      expect(eventStatusLabel(status)).toMatch(/não transmitido/);
+    for (const status of ["draft", "pending", "sent", "accepted", "rejected", "error"])
+      expect(eventStatusLabel(status)).not.toMatch(/^(Aceito|Enviado)$/);
   });
 
   it("projeta linha", () => {

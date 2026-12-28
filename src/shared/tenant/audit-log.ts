@@ -36,3 +36,21 @@ export function safeErrorMessage(error: unknown): string {
   const paramsAt = message.indexOf("\nparams:");
   return paramsAt === -1 ? message : `${message.slice(0, paramsAt)}\nparams: [omitidos]`;
 }
+
+/**
+ * Resumo do erro para log quando nem a mensagem é segura (revisão F9, P3): só o nome e o código
+ * (do erro ou da primeira causa que tiver um). A mensagem e o corpo podem trazer o prompt da IA
+ * ou dados digitados pelo visitante (parâmetros da query).
+ */
+export function errorSummary(error: unknown): string {
+  if (!(error instanceof Error)) return "unknown";
+  let current: unknown = error;
+  let code: string | null = null;
+  for (let depth = 0; depth < 5 && current && !code; depth += 1) {
+    const candidate = (current as { code?: unknown }).code;
+    if (typeof candidate === "string" || typeof candidate === "number")
+      code = String(candidate);
+    current = (current as { cause?: unknown }).cause;
+  }
+  return code ? `${error.name} (${code})` : error.name;
+}

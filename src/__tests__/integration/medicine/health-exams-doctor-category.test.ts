@@ -35,6 +35,7 @@ const exam = (doctorId: string | null) =>
     examType: "admissional",
     performedAt: "2026-11-10",
     aptitude: "fit",
+    clinicalExamModality: "in_person",
   }) as Parameters<typeof createHealthExam>[1];
 
 const post = (body: unknown) =>

@@ -34,7 +34,11 @@ jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
 }));
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { adminClient, applyMigrations } from "../_helpers/db";
-import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
+import {
+  seedPgrBase,
+  seedPsychosocialEvaluationA,
+  PGR_IDS as I,
+} from "../_helpers/pgr-seed";
 import {
   assignDocumentReviewer,
   cancelFinalIssue,
@@ -50,6 +54,8 @@ import {
   type GeneratePgrDocxOptions,
 } from "@/shared/server/platform/pgr-docx-core";
 import { getPgrReadiness } from "@/shared/server/pgr/pgr-readiness-core";
+import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
 import { deleteDocument } from "@/shared/db/repositories/documents";
 import { extractDocxText } from "@/shared/integrations/docx/template-engine";
 import {
@@ -158,6 +164,7 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
   });
   beforeEach(async () => {
     await seedPgrBase(admin);
+    await seedPsychosocialEvaluationA(admin);
     await admin.unsafe(`
       insert into users (id,email) values ('owner','owner@example.test'),
         ('author','author@example.test'), ('reviewer','reviewer@example.test'),
@@ -301,6 +308,23 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
     expect(await status()).toBe("approved");
   });
 
+  it("records the informed exposed workers on approval and keeps the approval current", async () => {
+    await admin`update ges set exposed_workers_informed = 12,
+      exposed_workers_reason = 'Turnos alternados fictícios', exposed_workers_informed_by = 'owner',
+      exposed_workers_informed_at = now() where id = ${I.gesA}`;
+    await reviewed();
+    expect(await status()).toBe("approved");
+    expect(
+      await admin`select computed, effective from pgr_ges_exposed_snapshots where pgr_id = ${I.pgrA}`,
+    ).toEqual([{ computed: 3, effective: 12 }]);
+    await admin`update ges set exposed_workers_informed = 40 where id = ${I.gesA}`;
+    const generated = await issuePgrDocument(author, I.pgrA, await issueOptions());
+    expect(generated.issue).toMatchObject({ kind: "issued" });
+    expect(
+      await admin`select effective from pgr_ges_exposed_snapshots where pgr_id = ${I.pgrA}`,
+    ).toEqual([{ effective: 12 }]);
+  });
+
   it("makes the approval stale when the data changes and keeps the old opinion", async () => {
     const first = await reviewed();
     await admin`update risks set description='Alteração relevante' where id=${I.riskA}`;
@@ -316,6 +340,78 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
     expect(await status()).toBe("approved");
     const kinds = (await getDocumentApproval(owner, I.pgrA)).history.map((e) => e.kind);
     expect(kinds.filter((kind) => kind === "approved")).toHaveLength(2);
+  });
+
+  it("keeps an approved PGR approved when a tolerable or trivial risk has no measure", async () => {
+    for (const result of ["tolerable", "trivial"]) {
+      await admin`delete from control_measures where risk_id = ${I.riskA}`;
+      await admin`update risk_assessments set result = ${result} where id = ${I.riskAssessmentA}`;
+      const readiness = await getPgrReadiness("org_a", I.pgrA);
+      expect(readiness.issues.map((issue) => issue.code)).not.toContain(
+        "plan_incomplete",
+      );
+      const snapshot = await getPgrGenerationSnapshot("org_a", I.pgrA);
+      const risk = snapshot?.consolidated.ges
+        .flatMap((group) => group.risks)
+        .find((r) => r.id === I.riskA);
+      expect(risk?.planCoverage).toBe("no_measure");
+      if (result === "tolerable") await reviewed();
+      else await approve();
+      expect(await status()).toBe("approved");
+      expect(await version()).toBe(readiness.sourceSha256);
+    }
+  });
+
+  it("prints the neutral plan state only while the PGR is still being drafted", async () => {
+    await admin`delete from control_measures where risk_id = ${I.riskA}`;
+    await admin`update risk_assessments set result = 'tolerable' where id = ${I.riskAssessmentA}`;
+    const printed = async () => {
+      expect((await LEGACY_PDF(request(asOwner, undefined, "GET"), params)).status).toBe(
+        200,
+      );
+      return String(jest.mocked(htmlToPdf).mock.calls.at(-1)?.[0]);
+    };
+    expect(await printed()).toContain("Só acompanhamento");
+    await reviewed();
+    const approved = await printed();
+    expect(approved).toContain("Sem medida");
+    expect(approved).not.toContain("Só acompanhamento");
+  });
+
+  it("keeps an approved PGR approved while its psychosocial evaluation is missing", async () => {
+    await admin`delete from pgr_ges_psychosocial_evaluations where pgr_id = ${I.pgrA}`;
+    const snapshot = await getPgrGenerationSnapshot("org_a", I.pgrA);
+    expect(
+      snapshot?.consolidated.ges.some((group) => "psychosocialEvaluation" in group),
+    ).toBe(false);
+    await reviewed();
+    const readiness = await getPgrReadiness("org_a", I.pgrA);
+    expect(
+      readiness.issues.find((issue) => issue.code === "psychosocial_evaluation_missing")
+        ?.severity,
+    ).toBe("blocking");
+    expect(await status()).toBe("approved");
+    expect(await version()).toBe(readiness.sourceSha256);
+  });
+
+  it("leaves the document of a published PGR without the new psychosocial line or blocking pendency", async () => {
+    await admin`delete from pgr_ges_psychosocial_evaluations where pgr_id = ${I.pgrA}`;
+    await admin`update risks set agent_type = 'psychosocial' where id = ${I.riskA}`;
+    const printed = async () => {
+      expect((await LEGACY_PDF(request(asOwner, undefined, "GET"), params)).status).toBe(
+        200,
+      );
+      return String(jest.mocked(htmlToPdf).mock.calls.at(-1)?.[0]);
+    };
+    expect(await printed()).toContain("Fatores psicossociais:");
+    await admin`update pgr set published_at = now() where id = ${I.pgrA}`;
+    expect(await printed()).not.toContain("Fatores psicossociais:");
+    await admin`update risks set agent_type = 'physical' where id = ${I.riskA}`;
+    const readiness = await getPgrReadiness("org_a", I.pgrA);
+    expect(
+      readiness.issues.find((issue) => issue.code === "psychosocial_evaluation_missing")
+        ?.severity,
+    ).toBe("warning");
   });
 
   it("drops the opinion on reassignment and on revocation", async () => {

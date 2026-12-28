@@ -4,13 +4,15 @@ import { notFound } from "next/navigation";
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
 import { formatInstantDate } from "@/shared/dates";
 import {
+  admissionalTimingMessage,
+  type AdmissionalTiming,
+} from "@/shared/domains/medicine/nr7-schedule-rules";
+import {
   CLINICAL_ACCESS_ACTION_LABELS,
   CLINICAL_ACCESS_BASIS_LABELS,
+  WORK_RESTRICTION_KIND_LABELS,
 } from "@/shared/domains/medicine/clinical-record";
-import {
-  getEmployeeAction,
-  listEmployeesAction,
-} from "@/shared/server/actions/pgr/employees";
+import { getEmployeeAction } from "@/shared/server/actions/pgr/employees";
 import {
   getMedicoAction,
   listMedicoOptionsAction,
@@ -26,6 +28,29 @@ import { PageHeader, PrimaryLink } from "../../../_ui/list";
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import { HealthExamForm } from "../../_components/health-exam-form";
 import { HealthExamIcon } from "../../_components/health-exam-icon";
+import { AnnulHealthExam } from "../../_components/annul-health-exam";
+import { AnnulledExamBanner } from "../../_components/annulled-exam-banner";
+
+/**
+ * Momento do admissional em relação à admissão (NOB-110, F6a; NR-7 7.5.8 I). Aviso, nunca
+ * bloqueio; antes da admissão não aparece nada.
+ */
+function AdmissionalTimingNotice({ timing }: { timing: AdmissionalTiming | null }) {
+  const message = timing ? admissionalTimingMessage(timing) : null;
+  if (!message) return null;
+  return (
+    <p
+      role="status"
+      className={`rounded-lg border px-3 py-2 text-sm ${
+        timing?.status === "after"
+          ? "border-amber-200 bg-amber-50 text-amber-900"
+          : "border-slate-200 bg-slate-50 text-slate-700"
+      }`}
+    >
+      {message}
+    </p>
+  );
+}
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +61,8 @@ export default async function EditHealthExamPage({
 }) {
   const { role } = await requireOfficeStaffPage();
   const { id } = await params;
-  const [examResult, employeesResult, doctorsResult] = await Promise.all([
+  const [examResult, doctorsResult] = await Promise.all([
     getHealthExamAction(id),
-    listEmployeesAction({ pageSize: 200, module: "medicine" }),
     listMedicoOptionsAction(),
   ]);
   if (!examResult.ok) notFound();
@@ -52,12 +76,6 @@ export default async function EditHealthExamPage({
   const canOpenRecord = access.ok && access.data.allowed;
   const currentRestriction = restrictions.ok ? restrictions.data[0] : undefined;
   const eventRows = accessEvents?.ok ? accessEvents.data : [];
-  const employees = employeesResult.ok
-    ? employeesResult.data.rows.map((e) => ({
-        id: e.id,
-        fullName: `${e.fullName} — ${e.companyName}`,
-      }))
-    : [];
   const doctors = doctorsResult.ok ? [...doctorsResult.data] : [];
   // As opções trazem só médicos ativos. O médico gravado no exame (inativo, por exemplo) entra
   // como opção própria: sem ela, o select mostraria "sem médico" e salvar apagaria o examinador.
@@ -76,16 +94,17 @@ export default async function EditHealthExamPage({
         : { id: exam.doctorId, name: "Médico registrado no exame", crm: "—" },
     );
   }
-  // O funcionário do exame é fixo na edição; a lista tem teto de 200, então ele
-  // é buscado direto quando não está nela (mesmo tenant, já validado pelo exame).
-  let lockedEmployee = employees.find((e) => e.id === exam.employeeId);
-  if (!lockedEmployee) {
-    const employeeResult = await getEmployeeAction(exam.employeeId);
-    lockedEmployee = {
-      id: exam.employeeId,
-      fullName: employeeResult.ok ? employeeResult.data.fullName : "Funcionário do exame",
-    };
-  }
+  // O funcionário do exame é fixo na edição (só leitura): lido pelo id (mesmo tenant, já
+  // validado pelo exame). §18: antes vinha de uma lista de funcionários cortada em 100.
+  const employeeResult = await getEmployeeAction(exam.employeeId);
+  const lockedEmployee = {
+    id: exam.employeeId,
+    // Falha na leitura: o campo diz isso e um alerta oferece "Tentar novamente" (o exame continua
+    // editável; o servidor usa o funcionário gravado no exame).
+    fullName: employeeResult.ok
+      ? employeeResult.data.fullName
+      : "Não foi possível carregar o nome",
+  };
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
@@ -100,9 +119,23 @@ export default async function EditHealthExamPage({
           </PrimaryLink>
         }
       />
+      <AnnulledExamBanner annulledAt={exam.annulledAt} reason={exam.annulmentReason} />
+      <AdmissionalTimingNotice timing={exam.admissionalTiming} />
+      {!employeeResult.ok ? (
+        <SectionLoadError
+          what="o funcionário do exame"
+          retryHref={`/health-exams/${exam.id}/edit`}
+        />
+      ) : null}
+      <div className="flex justify-end">
+        <AnnulHealthExam
+          id={exam.id}
+          annulledAt={exam.annulledAt}
+          canReinstate={role === "owner"}
+        />
+      </div>
       <HealthExamForm
         id={exam.id}
-        employees={employees}
         doctors={doctors}
         lockedEmployee={lockedEmployee}
         initial={{
@@ -112,6 +145,7 @@ export default async function EditHealthExamPage({
           performedAt: exam.performedAt,
           validUntil: exam.validUntil,
           aptitude: exam.aptitude,
+          clinicalExamModality: exam.clinicalExamModality,
           certificatePath: exam.certificatePath,
         }}
       />
@@ -124,8 +158,9 @@ export default async function EditHealthExamPage({
             what="as restrições comunicadas"
             retryHref={`/health-exams/${exam.id}/edit`}
           />
-        ) : currentRestriction?.kind === "restriction" ? (
+        ) : currentRestriction && currentRestriction.kind !== "withdrawal" ? (
           <p role="status">
+            {WORK_RESTRICTION_KIND_LABELS[currentRestriction.kind]}:{" "}
             {currentRestriction.restriction} · comunicada em{" "}
             {formatInstantDate(currentRestriction.recordedAt)}
             {currentRestriction.authorName ? ` por ${currentRestriction.authorName}` : ""}

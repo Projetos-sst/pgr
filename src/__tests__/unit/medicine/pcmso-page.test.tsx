@@ -2,7 +2,7 @@
  * Tela do PCMSO (NOB-151): com pendências na conferência não oferece geração; sem pendências
  * oferece a prévia; a última versão aparece com o aviso de prévia e o hash. Fictício.
  */
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 
 import PcmsoPage from "@/app/(protected)/companies/[id]/pcmso/page";
 import { composePcmso } from "@/shared/domains/medicine/pcmso-composition";
@@ -223,8 +223,15 @@ describe("PcmsoPage", () => {
       },
     });
     await renderPage();
-    expect(screen.getByText(/^Vigente/)).toBeInTheDocument();
-    expect(screen.getByText(/^Substituído/)).toBeInTheDocument();
+    // F8 · M3: versões assinadas na linha do tempo, com o estado do vocabulário único.
+    const versions = screen.getByRole("list", { name: "Versões do PCMSO assinado" });
+    expect(
+      within(versions).getByRole("img", { name: /^Estado do documento: Disponível\./ }),
+    ).toBeInTheDocument();
+    expect(
+      within(versions).getByRole("img", { name: /^Estado do documento: Substituído\./ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^Vigente/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/conferida documentalmente/)).toHaveLength(2);
     expect(screen.queryByText(/assinatura digital validada/i)).not.toBeInTheDocument();
     expect(

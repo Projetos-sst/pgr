@@ -7,7 +7,13 @@ import { createPortal } from "react-dom";
 
 import { ACCESS_AREAS, type AccessArea } from "@/shared/domains/platform/access-scopes";
 
-import { NAV, visibleNav, type MenuItem, type NavEntry } from "./nav-config";
+import {
+  isOfficeRole,
+  NAV,
+  visibleNav,
+  type MenuItem,
+  type NavEntry,
+} from "./nav-config";
 
 function NavIcon({ name, className = "w-4 h-4" }: { name?: string; className?: string }) {
   if (!name) return null;
@@ -324,14 +330,19 @@ function isGroupExpanded(
 }
 
 export function NavMenu({
+  role,
   showOnboardingBadge = false,
   areas = ACCESS_AREAS,
 }: {
+  /** Papel da sessão (`requireTenantContext`), passado pelo layout; nunca de input. */
+  role: string;
   showOnboardingBadge?: boolean;
   areas?: readonly AccessArea[];
 }) {
   const pathname = usePathname();
-  const nav = visibleNav(areas);
+  const nav = visibleNav(areas, role);
+  // Trilha e Pendências são do escritório (G-03): o `client` levaria 403.
+  const showOfficeShortcuts = isOfficeRole(role);
   const [openGroup, setOpenGroup] = useState<string | null>(null);
   const [activeSubmenu, setActiveSubmenu] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -379,7 +390,7 @@ export function NavMenu({
 
   return (
     <div ref={containerRef} className="flex items-center">
-      <nav className="hidden items-center gap-1 xl:flex">
+      <nav className="hidden items-center gap-1 min-[1440px]:flex">
         {nav.map((entry) => {
           if (entry.kind === "link") {
             const active = isActive(pathname, entry.href);
@@ -520,7 +531,7 @@ export function NavMenu({
         })}
       </nav>
 
-      <div className="xl:hidden">
+      <div className="min-[1440px]:hidden">
         <button
           type="button"
           aria-expanded={mobileOpen}
@@ -556,13 +567,13 @@ export function NavMenu({
           ? createPortal(
               <>
                 <div
-                  className="animate-fade-in fixed inset-0 z-[999] bg-black/60 backdrop-blur-xs xl:hidden"
+                  className="animate-fade-in fixed inset-0 z-[999] bg-black/60 backdrop-blur-xs min-[1440px]:hidden"
                   onClick={closeAll}
                 />
 
                 <div
                   id="nav-mobile-panel"
-                  className="animate-drawer-slide-left fixed inset-y-0 left-0 z-[999] flex w-[340px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white text-[#1b1f2e] shadow-2xl sm:w-[380px] xl:hidden"
+                  className="animate-drawer-slide-left fixed inset-y-0 left-0 z-[999] flex w-[340px] max-w-[90vw] flex-col overflow-hidden border-r border-slate-200 bg-white text-[#1b1f2e] shadow-2xl min-[1440px]:hidden sm:w-[380px]"
                 >
                   <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-slate-100 bg-white px-5">
                     <Link
@@ -590,69 +601,71 @@ export function NavMenu({
                   {/* Drawer Scrollable Content */}
                   <div className="flex-1 overflow-y-auto bg-white p-4">
                     {/* Ações Rápidas (Exibidas no celular quando ocultas da barra superior) */}
-                    <div className="mb-4 flex flex-col gap-2 border-b border-slate-100 pb-4 md:hidden">
-                      <span className="text-[10px] font-extrabold tracking-wider text-[#9095ad] uppercase">
-                        Acesso Rápido
-                      </span>
-                      <Link
-                        href="/getting-started"
-                        onClick={closeAll}
-                        className={`flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-xs font-semibold transition-all ${
-                          pathname === "/getting-started"
-                            ? "bg-[#5b63f5]/10 font-bold text-[#5b63f5]"
-                            : "text-[#52576e] hover:bg-slate-100 hover:text-[#1b1f2e]"
-                        }`}
-                      >
-                        <svg
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          className="text-[#5b63f5]"
+                    {showOfficeShortcuts ? (
+                      <div className="mb-4 flex flex-col gap-2 border-b border-slate-100 pb-4 md:hidden">
+                        <span className="text-[10px] font-extrabold tracking-wider text-[#9095ad] uppercase">
+                          Acesso Rápido
+                        </span>
+                        <Link
+                          href="/getting-started"
+                          onClick={closeAll}
+                          className={`flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-xs font-semibold transition-all ${
+                            pathname === "/getting-started"
+                              ? "bg-[#5b63f5]/10 font-bold text-[#5b63f5]"
+                              : "text-[#52576e] hover:bg-slate-100 hover:text-[#1b1f2e]"
+                          }`}
                         >
-                          <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
-                          <line x1="8" y1="2" x2="8" y2="18" />
-                          <line x1="16" y1="6" x2="16" y2="22" />
-                        </svg>
-                        <span>Trilha do Sucesso — PGR-e</span>
-                        {showOnboardingBadge ? (
-                          <span
-                            className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[#f5a524]"
-                            aria-label="Trilha de Sucesso pendente"
-                          />
-                        ) : null}
-                      </Link>
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="text-[#5b63f5]"
+                          >
+                            <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                            <line x1="8" y1="2" x2="8" y2="18" />
+                            <line x1="16" y1="6" x2="16" y2="22" />
+                          </svg>
+                          <span>Trilha do Sucesso — PGR-e</span>
+                          {showOnboardingBadge ? (
+                            <span
+                              className="ml-auto h-2 w-2 shrink-0 rounded-full bg-[#f5a524]"
+                              aria-label="Trilha de Sucesso pendente"
+                            />
+                          ) : null}
+                        </Link>
 
-                      <Link
-                        href="/pending-items"
-                        onClick={closeAll}
-                        className={`flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-xs font-semibold transition-all ${
-                          pathname === "/pending-items"
-                            ? "bg-[#5b63f5]/10 font-bold text-[#5b63f5]"
-                            : "text-[#52576e] hover:bg-slate-100 hover:text-[#1b1f2e]"
-                        }`}
-                      >
-                        <svg
-                          width="16"
-                          height="16"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="1.8"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          className="text-[#5b63f5]"
+                        <Link
+                          href="/pending-items"
+                          onClick={closeAll}
+                          className={`flex items-center gap-2.5 rounded-[12px] px-3 py-2 text-xs font-semibold transition-all ${
+                            pathname === "/pending-items"
+                              ? "bg-[#5b63f5]/10 font-bold text-[#5b63f5]"
+                              : "text-[#52576e] hover:bg-slate-100 hover:text-[#1b1f2e]"
+                          }`}
                         >
-                          <path d="M9 11l3 3L22 4" />
-                          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-                        </svg>
-                        <span>Minhas Tarefas e Pendências</span>
-                      </Link>
-                    </div>
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.8"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="text-[#5b63f5]"
+                          >
+                            <path d="M9 11l3 3L22 4" />
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+                          </svg>
+                          <span>Pendências</span>
+                        </Link>
+                      </div>
+                    ) : null}
 
                     <div className="mb-2">
                       <span className="text-[10px] font-extrabold tracking-wider text-[#9095ad] uppercase">

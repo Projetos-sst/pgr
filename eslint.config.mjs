@@ -2,6 +2,8 @@ import { defineConfig, globalIgnores } from "eslint/config";
 import nextVitals from "eslint-config-next/core-web-vitals";
 import nextTs from "eslint-config-next/typescript";
 
+import browserStorage from "./eslint.browser-storage.cjs";
+
 const noDbInClientBundle = {
   patterns: [
     {
@@ -46,6 +48,8 @@ const eslintConfig = defineConfig([
       "@typescript-eslint/no-require-imports": "off",
     },
   },
+  // F8 · P10: sem localStorage/sessionStorage fora da allowlist justificada.
+  browserStorage.browserStorageConfig(),
   // Prefixo `_` marca parâmetro/variável intencionalmente não usado.
   {
     rules: {

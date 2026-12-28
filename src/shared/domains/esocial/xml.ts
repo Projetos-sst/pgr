@@ -7,9 +7,17 @@
 export const ESOCIAL_AMBIENTE = "Producao";
 export const ESOCIAL_VERSAO = "S-1.3";
 
-// Escapa caracteres reservados de XML.
+/**
+ * Caracteres que o XML 1.0 não aceita: controle (exceto tab, LF e CR), U+FFFE/U+FFFF e
+ * surrogates soltos. São removidos, porque qualquer um deles deixaria o XML malformado.
+ */
+const XML_INVALID_CHARS =
+  /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+// Escapa caracteres reservados de XML (e remove os inválidos no XML 1.0).
 export function xmlEscape(value: string): string {
   return value
+    .replace(XML_INVALID_CHARS, "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")

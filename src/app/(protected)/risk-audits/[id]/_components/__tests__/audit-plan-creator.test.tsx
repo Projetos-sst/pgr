@@ -144,3 +144,15 @@ describe("AuditPlanCreator — 5W2H preenchido pela IA pgr-e", () => {
     ).toHaveLength(0);
   });
 });
+
+describe("AuditPlanCreator — origem incidente (revisão F12R, P2)", () => {
+  it("sem botão de IA, com o motivo; o preenchimento manual continua", () => {
+    render(<AuditPlanCreator originType="incident" originId={ORIGIN_ID} />);
+    expect(screen.queryByRole("button", { name: "Preencher com IA pgr-e" })).toBeNull();
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "A sugestão por IA não está disponível para planos de ação originados de incidentes.",
+    );
+    expect(screen.getByRole("button", { name: "Criar plano" })).toBeEnabled();
+    expect(mockedSuggest).not.toHaveBeenCalled();
+  });
+});

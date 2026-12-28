@@ -9,6 +9,7 @@ import { resolvePageParams } from "@/shared/pagination";
 import { listVehicularInspectionsAction } from "@/shared/server/actions/inspections/vehicular-inspections";
 
 import { ToolbarSearch, ToolbarSelect } from "../_ui/data-list";
+import { hrefWithParams, ListErrorState } from "../_ui/list-error-state";
 import {
   EmptyState,
   ListCard,
@@ -102,7 +103,15 @@ export default async function InspecoesVeicularesPage({
           </PrimaryLink>
         </ListToolbar>
 
-        {rows.length === 0 ? (
+        {!result.ok ? (
+          <ListErrorState
+            isFlat
+            title="Não foi possível carregar as inspeções veiculares"
+            description="A leitura falhou; isso não quer dizer que não haja inspeções registradas."
+            code={result.error.code}
+            retryHref={hrefWithParams("/vehicular-inspections", sp)}
+          />
+        ) : rows.length === 0 ? (
           <EmptyState
             isFlat
             message={

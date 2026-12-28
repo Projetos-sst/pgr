@@ -9,7 +9,11 @@ jest.mock("@/shared/tenant/provision-personal-tenant", () => ({
 
 import type { TenantMembershipRow } from "@/shared/db/repositories/org-memberships";
 import { selectActiveTenant } from "@/shared/tenant/active-tenant";
-import { isTeamManagementAvailable } from "@/shared/tenant/plan";
+import {
+  aiSuggestionMonthlyLimit,
+  FREE_AI_SUGGESTION_MONTHLY_QUOTA,
+  isTeamManagementAvailable,
+} from "@/shared/tenant/plan";
 
 function membership(over: Partial<TenantMembershipRow>): TenantMembershipRow {
   return {
@@ -45,5 +49,12 @@ describe("plano resolvido pelo tenant ATIVO (Inv-1), não por plano global do us
     expect(
       selectActiveTenant([membership({ orgId: "t1", plan: "free" })], null)?.plan,
     ).toBe("free");
+  });
+});
+
+describe("aiSuggestionMonthlyLimit", () => {
+  it("pro não tem limite e free tem a cota mensal", () => {
+    expect(aiSuggestionMonthlyLimit("pro")).toBeNull();
+    expect(aiSuggestionMonthlyLimit("free")).toBe(FREE_AI_SUGGESTION_MONTHLY_QUOTA);
   });
 });

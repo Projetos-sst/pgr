@@ -1,6 +1,6 @@
 import "server-only";
 
-import * as dashboardRepo from "@/shared/db/repositories/dashboard";
+import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { listEsocialEventsForReport } from "@/shared/db/repositories/esocial-events";
 import {
   buildEsocialEventsHtml,
@@ -13,6 +13,8 @@ import { ReportUnavailableError } from "@/shared/errors/report-unavailable-error
 import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
 import { todayInSaoPaulo } from "@/shared/dates";
 
+import { getDashboardSummary } from "./dashboard-core";
+
 export type GeneratedReport = { fileName: string; pdf: Buffer };
 
 /**
@@ -21,7 +23,7 @@ export type GeneratedReport = { fileName: string; pdf: Buffer };
  * implementado ou serviço ausente → REPORT_UNAVAILABLE (503).
  */
 export async function generateReport(
-  orgId: string,
+  ctx: TenantContext,
   orgName: string,
   type: string,
 ): Promise<GeneratedReport> {
@@ -32,13 +34,14 @@ export async function generateReport(
   const today = todayInSaoPaulo();
 
   if (type === "organization-summary") {
-    const summary = await dashboardRepo.getDashboardSummary(orgId);
+    // §17: o mesmo resumo do dashboard da sessão (pendências pelo plano do ator).
+    const summary = await getDashboardSummary(ctx);
     const html = buildOrgSummaryHtml(orgName, summary, today);
     return { fileName: `resumo-organizacao-${today}.pdf`, pdf: await htmlToPdf(html) };
   }
 
   if (type === "esocial-events") {
-    const events = await listEsocialEventsForReport(orgId);
+    const events = await listEsocialEventsForReport(ctx.tenantId);
     const html = buildEsocialEventsHtml(orgName, events, today);
     return { fileName: `eventos-esocial-${today}.pdf`, pdf: await htmlToPdf(html) };
   }

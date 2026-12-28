@@ -124,7 +124,9 @@ export async function listEpiStock(
         and(eq(epiCatalog.id, epiStock.catalogId), eq(epiCatalog.orgId, orgId)),
       )
       .where(where)
-      .orderBy(desc(epiStock.createdAt))
+      // Desempate por id: itens criados na mesma transação têm o mesmo `created_at`, e sem ele a
+      // paginação por offset (entrega de EPI, "Carregar mais") repetia ou pulava itens.
+      .orderBy(desc(epiStock.createdAt), desc(epiStock.id))
       .limit(limit)
       .offset(offset);
 

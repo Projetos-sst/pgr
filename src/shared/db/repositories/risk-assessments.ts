@@ -1,11 +1,15 @@
 import "server-only";
 
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
-import type {
-  RiskAssessmentListItem,
-  RiskAssessmentWriteValues,
-  RiskClassification,
+import {
+  deriveAssessmentResult,
+  immediateActionErrors,
+  immediateActionSummary,
+  normalizeImmediateAction,
+  type RiskAssessmentListItem,
+  type RiskAssessmentWriteValues,
+  type RiskClassification,
 } from "@/shared/domains/pgr/risk-assessment";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
@@ -17,6 +21,7 @@ import { ValidationError } from "@/shared/errors/validation-error";
 
 import { riskAssessments, risks, type RiskAssessment } from "../schema/risks";
 import { auditedTenantWrite } from "./audited-write";
+import { getRiskMethodologyView } from "./risk-methodology";
 
 export type ListRiskAssessmentsParams = PageParams;
 
@@ -37,7 +42,14 @@ function toColumns(values: RiskAssessmentWriteValues) {
     measuredUnit: values.measuredUnit ?? null,
     toleranceLimitValue: values.toleranceLimitValue ?? null,
     nr09Conclusion: values.nr09Conclusion ?? null,
+    ...normalizeImmediateAction(values, values.result),
   };
+}
+
+function assertImmediateAction(values: RiskAssessmentWriteValues): void {
+  const errors = immediateActionErrors(values, values.result);
+  if (Object.keys(errors).length === 0) return;
+  throw new ValidationError(immediateActionSummary(values.result), errors);
 }
 
 /** Ordena o histórico: mais recente por data de avaliação, desempate por criação. */
@@ -115,6 +127,11 @@ export async function listRiskAssessments(
         measuredUnit: riskAssessments.measuredUnit,
         toleranceLimitValue: riskAssessments.toleranceLimitValue,
         nr09Conclusion: riskAssessments.nr09Conclusion,
+        activityInProgress: riskAssessments.activityInProgress,
+        immediateAction: riskAssessments.immediateAction,
+        immediateActionDescription: riskAssessments.immediateActionDescription,
+        pendingValidation: riskAssessments.pendingValidation,
+        validatedAt: riskAssessments.validatedAt,
       })
       .from(riskAssessments)
       .where(where)
@@ -158,11 +175,82 @@ export async function getCurrentRiskAssessment(
     const [row] = await tx
       .select()
       .from(riskAssessments)
-      .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.riskId, riskId)))
+      .where(
+        and(
+          eq(riskAssessments.orgId, orgId),
+          eq(riskAssessments.riskId, riskId),
+          eq(riskAssessments.pendingValidation, false),
+        ),
+      )
       .orderBy(...ORDER)
       .limit(1);
     return row ?? null;
   });
+}
+
+export async function getPendingOnlyAssessmentRiskIdsTx(
+  tx: TenantTransaction,
+  orgId: string,
+  riskIds: string[],
+): Promise<Set<string>> {
+  if (riskIds.length === 0) return new Set();
+  const rows = await tx
+    .select({
+      riskId: riskAssessments.riskId,
+      pending: sql<number>`count(*) filter (where ${riskAssessments.pendingValidation})::int`,
+      total: sql<number>`count(*)::int`,
+    })
+    .from(riskAssessments)
+    .where(
+      and(eq(riskAssessments.orgId, orgId), inArray(riskAssessments.riskId, riskIds)),
+    )
+    .groupBy(riskAssessments.riskId);
+  return new Set(
+    rows
+      .filter((row) => row.pending > 0 && row.pending === row.total)
+      .map((row) => row.riskId),
+  );
+}
+
+export async function confirmRiskAssessment(
+  orgId: string,
+  id: string,
+  actorUserId: string,
+): Promise<RiskAssessment | null> {
+  return auditedTenantWrite(orgId, "risk_assessments.write_rejected", () =>
+    withOrg(orgId, async (tx) => {
+      const [current] = await tx
+        .select()
+        .from(riskAssessments)
+        .where(and(eq(riskAssessments.orgId, orgId), eq(riskAssessments.id, id)))
+        .limit(1);
+      if (!current?.pendingValidation) return current ?? null;
+      const { classificationBands } = await getRiskMethodologyView(orgId, tx);
+      const derived = deriveAssessmentResult(current, classificationBands);
+      const errors = immediateActionErrors(current, derived.result);
+      if (Object.keys(errors).length > 0) {
+        throw new ValidationError(immediateActionSummary(derived.result), errors);
+      }
+      const [updated] = await tx
+        .update(riskAssessments)
+        .set({
+          ...derived,
+          pendingValidation: false,
+          validatedAt: new Date(),
+          validatedBy: actorUserId,
+          updatedAt: new Date(),
+        })
+        .where(
+          and(
+            eq(riskAssessments.orgId, orgId),
+            eq(riskAssessments.id, id),
+            eq(riskAssessments.pendingValidation, true),
+          ),
+        )
+        .returning();
+      return updated ?? current;
+    }),
+  );
 }
 
 export async function createRiskAssessment(
@@ -174,6 +262,7 @@ export async function createRiskAssessment(
     withOrg(orgId, async (tx) => {
       const agentType = await assertRiskInTenant(tx, orgId, riskId);
       assertNr09Eligible(agentType, values);
+      assertImmediateAction(values);
       const [row] = await tx
         .insert(riskAssessments)
         .values({ orgId, riskId, ...toColumns(values) })
@@ -190,6 +279,7 @@ export async function updateRiskAssessment(
 ): Promise<RiskAssessment | null> {
   return auditedTenantWrite(orgId, "risk_assessments.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      assertImmediateAction(values);
       if (hasNr09Fields(values)) {
         const [current] = await tx
           .select({ agentType: risks.agentType })

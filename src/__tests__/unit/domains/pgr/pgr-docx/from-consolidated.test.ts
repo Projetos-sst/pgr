@@ -11,6 +11,7 @@ import {
   riskLevelText,
   type PgrDocxExtras,
 } from "@/shared/domains/pgr/pgr-docx/from-consolidated";
+import { buildPgrHtml } from "@/shared/domains/pgr/pgr-pdf-template";
 
 const address = {
   zipCode: "13000-000",
@@ -399,11 +400,75 @@ describe("buildPgrDocxContent", () => {
       uncertainty: "1 - Incerta",
       probability: "3 - Exposição moderada",
       severity: "2 - Lesão ou doenças sérias reversíveis",
-      controlNeed: "Informação adicional necessária",
-      result: "83,4 dB(A)",
+      controlNeed:
+        "Informação adicional necessária Revisar o risco até 28/02/2027 (180 dias da avaliação, sem ação obrigatória).",
+      result: "83,4 dB(A) — Método: Dosimetria",
       toleranceLimit: "85 dB(A)",
     });
     expect(ges.risks[0]).not.toHaveProperty("assessmentDetails");
+  });
+
+  it("resultado traz a conclusão da NR-09 quando há valor medido e conclusão", () => {
+    const withConclusion: ConsolidatedRisk = {
+      ...noise,
+      id: "r8",
+      assessment: noise.assessment
+        ? {
+            ...noise.assessment,
+            measuredValue: "90",
+            nr09Conclusion: "above_limit",
+          }
+        : null,
+    };
+    const withoutValue: ConsolidatedRisk = {
+      ...noise,
+      id: "r9",
+      assessment: noise.assessment
+        ? {
+            ...noise.assessment,
+            measuredValue: null,
+            nr09Conclusion: "above_limit",
+          }
+        : null,
+    };
+    const [ges] = buildPgrDocxContent(
+      {
+        ...data,
+        ges: [{ id: "g1", name: "X", risks: [withConclusion, noise, withoutValue] }],
+      },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].result).toBe(
+      "90 dB(A) (Acima do limite de tolerância) — Método: Dosimetria",
+    );
+    expect(ges.risks[1].result).toBe("83,4 dB(A) — Método: Dosimetria");
+    expect(ges.risks[2].result).toBe("Método: Dosimetria");
+  });
+
+  it("resultado sem método de avaliação não acrescenta o trecho Método", () => {
+    const noMethod: ConsolidatedRisk = {
+      ...noise,
+      assessment: noise.assessment
+        ? { ...noise.assessment, evaluationMethod: null }
+        : null,
+    };
+    const [ges] = buildPgrDocxContent(
+      { ...data, ges: [{ id: "g1", name: "X", risks: [noMethod] }] },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].result).toBe("83,4 dB(A)");
+  });
+
+  it("unidade do eSocial usa a unidade da avaliação quando o risco não tem unidade", () => {
+    const noUnit: ConsolidatedRisk = { ...noise, measurementUnit: null };
+    const [ges] = buildPgrDocxContent(
+      { ...data, ges: [{ id: "g1", name: "X", risks: [noUnit] }] },
+      extras,
+      { emittedAt: "x" },
+    ).ges;
+    expect(ges.risks[0].unitValue).toBe("4 - decibel (A) (dB(A))");
   });
 
   it("unidade do eSocial com código e grupo ergonômico sem a unidade de medida", () => {
@@ -553,5 +618,216 @@ describe("buildPgrDocxContent", () => {
         status: "Planejada",
       },
     ]);
+  });
+});
+
+function levelOf(measures: ConsolidatedMeasure[]) {
+  const risk: ConsolidatedRisk = { ...noise, measures };
+  const [ges] = buildPgrDocxContent(
+    { ...data, ges: [{ id: "g1", name: "X", risks: [risk] }] },
+    extras,
+    { emittedAt: "x" },
+  ).ges;
+  return { collective: ges.measures[0].collective, actions: ges.actions };
+}
+
+describe("várias medidas no mesmo nível NR-01", () => {
+  const first = measure({
+    id: "a",
+    actionWhat: "Enclausurar a fonte",
+    monitoring: "Dosimetria anual",
+    actionResponsible: "SESMT",
+  });
+  const second = measure({ id: "b", actionWhat: "Barreira acústica", monitoring: null });
+  const third = measure({
+    id: "c",
+    actionWhat: "Cabine fechada",
+    monitoring: "Inspeção mensal",
+  });
+
+  it("três medidas: texto e monitoramento casados pelo número, sem deduplicar", () => {
+    const { collective } = levelOf([first, second, third]);
+    expect(collective).toEqual({
+      applies: "Sim",
+      measures: "1. Enclausurar a fonte\n2. Barreira acústica\n3. Cabine fechada",
+      monitoring: "1. Dosimetria anual\n2. —\n3. Inspeção mensal",
+    });
+  });
+
+  it("textos repetidos continuam listados, um por linha", () => {
+    const { collective } = levelOf([first, { ...first, id: "d" }]);
+    expect(collective.measures).toBe("1. Enclausurar a fonte\n2. Enclausurar a fonte");
+    expect(collective.monitoring).toBe("1. Dosimetria anual\n2. Dosimetria anual");
+  });
+
+  it("não aplicável misturada aparece com o próprio número e a justificativa", () => {
+    const off = measure({
+      id: "e",
+      applicable: false,
+      justification: "Sem espaço físico",
+      monitoring: "Revisar no próximo ciclo",
+    });
+    const { collective } = levelOf([first, off, third]);
+    expect(collective.applies).toBe("Sim");
+    expect(collective.measures).toBe(
+      "1. Enclausurar a fonte\n2. Não aplicável: Sem espaço físico\n3. Cabine fechada",
+    );
+    expect(collective.monitoring).toBe(
+      "1. Dosimetria anual\n2. Revisar no próximo ciclo\n3. Inspeção mensal",
+    );
+  });
+
+  it("não aplicável sem justificativa usa o texto da ação", () => {
+    const off = measure({ id: "f", applicable: false, actionWhat: "Isolar a área" });
+    const { collective } = levelOf([first, off]);
+    expect(collective.measures).toBe(
+      "1. Enclausurar a fonte\n2. Não aplicável: Isolar a área",
+    );
+  });
+
+  it("todas não aplicáveis: applies Não", () => {
+    const a = measure({ id: "g", applicable: false, justification: "Inviável" });
+    const b = measure({ id: "h", applicable: false, justification: "Custo" });
+    const { collective } = levelOf([a, b]);
+    expect(collective).toEqual({
+      applies: "Não",
+      measures: "1. Não aplicável: Inviável\n2. Não aplicável: Custo",
+      monitoring: "",
+    });
+  });
+
+  it("nenhuma com monitoramento: coluna vazia", () => {
+    const { collective } = levelOf([
+      measure({ id: "i", actionWhat: "A" }),
+      measure({ id: "j", actionWhat: "B" }),
+    ]);
+    expect(collective.monitoring).toBe("");
+    expect(collective.measures).toBe("1. A\n2. B");
+  });
+
+  it("uma medida mantém o formato anterior", () => {
+    expect(levelOf([first]).collective).toEqual({
+      applies: "Sim",
+      measures: "Enclausurar a fonte",
+      monitoring: "Dosimetria anual",
+    });
+    expect(
+      levelOf([measure({ id: "m", applicable: false, justification: "Inviável" })])
+        .collective,
+    ).toEqual({ applies: "Não", measures: "Inviável", monitoring: "" });
+  });
+
+  it("nenhuma medida mantém o formato anterior", () => {
+    expect(levelOf([]).collective).toEqual({
+      applies: "—",
+      measures: "Não informado",
+      monitoring: "",
+    });
+  });
+
+  describe("ajuste informado do número de expostos", () => {
+    const build = (exposed?: { computed: number; effective: number }) =>
+      buildPgrDocxContent(
+        data,
+        { ...extras, ges: { g1: { ...extras.ges.g1, ...(exposed ? { exposed } : {}) } } },
+        { emittedAt: "02/10/2026 09:30" },
+      );
+    const rows = (content: ReturnType<typeof build>) =>
+      content.jobRoles.map((role) => [role.name, role.employeeCount]);
+
+    it("sem número próprio a saída é idêntica à de sempre", () => {
+      expect(build()).toEqual(content);
+    });
+
+    it("informado maior: a linha de ajuste fecha o quadro com o total", () => {
+      const adjusted = build({ computed: 10, effective: 15 });
+      expect(rows(adjusted)).toEqual([
+        ["PEDREIRO", "6"],
+        ["SERVENTE", "4"],
+        ["Ajuste informado nos GES", "5"],
+      ]);
+      expect(adjusted.jobRolesTotal).toBe("15");
+      expect(adjusted.cipa?.employeeCount).toBe("15");
+    });
+
+    it("informado menor: a linha de ajuste desconta do total", () => {
+      const adjusted = build({ computed: 10, effective: 7 });
+      expect(adjusted.jobRoles.at(-1)).toMatchObject({
+        name: "Ajuste informado nos GES",
+        employeeCount: "-3",
+      });
+      expect(adjusted.jobRolesTotal).toBe("7");
+    });
+
+    it("PGR emitido sem ajuste: quadro que mudou depois não vira linha de ajuste e o total fica o gravado", () => {
+      const issued = build({ computed: 8, effective: 8 });
+      expect(rows(issued)).toEqual([
+        ["PEDREIRO", "6"],
+        ["SERVENTE", "4"],
+      ]);
+      expect(issued.jobRolesTotal).toBe("8");
+    });
+
+    it("PGR emitido com ajuste: a linha mostra só o ajuste gravado, não a mudança do quadro", () => {
+      const issued = build({ computed: 8, effective: 12 });
+      expect(issued.jobRoles.at(-1)).toMatchObject({
+        name: "Ajuste informado nos GES",
+        employeeCount: "4",
+      });
+      expect(issued.jobRolesTotal).toBe("12");
+    });
+  });
+
+  it("plano de ação: uma linha por medida aplicável com ação", () => {
+    const off = measure({
+      id: "n",
+      applicable: false,
+      actionWhat: "Não entra",
+      justification: "Inviável",
+    });
+    const { actions } = levelOf([first, off, second, third]);
+    expect(actions.map((action) => action.action)).toEqual([
+      "Enclausurar a fonte",
+      "Barreira acústica",
+      "Cabine fechada",
+    ]);
+    expect(actions[0].responsible).toBe("SESMT");
+  });
+});
+
+describe("data de revisão do risco tolerável no PDF", () => {
+  it("o PDF mostra a data de revisão contada da avaliação, sem virar ação", () => {
+    const html = buildPgrHtml(data, { generatedAt: "02/10/2026 09:30" });
+    expect(html).toContain(
+      "Revisar o risco até 28/02/2027 (180 dias da avaliação, sem ação obrigatória).",
+    );
+  });
+});
+
+describe("estado do plano de risco tolerável ou trivial sem medida no PDF", () => {
+  const semMedida = (result: "tolerable" | "trivial" | "moderate"): PgrConsolidated => ({
+    ...data,
+    ges: [
+      {
+        id: "g1",
+        name: "ESTRUTURA",
+        risks: [{ ...noise, result, measures: [], planCoverage: "no_measure" }],
+      },
+    ],
+  });
+
+  it("PGR em elaboração mostra o estado neutro", () => {
+    const options = { generatedAt: "02/10/2026 09:30", neutralPlanStates: true };
+    expect(buildPgrHtml(semMedida("tolerable"), options)).toContain("Só acompanhamento");
+    expect(buildPgrHtml(semMedida("trivial"), options)).toContain("Sem ação exigida");
+    expect(buildPgrHtml(semMedida("moderate"), options)).toContain("Sem medida");
+  });
+
+  it("PGR aprovado, assinado ou publicado gera o mesmo texto de antes", () => {
+    const html = buildPgrHtml(semMedida("tolerable"), {
+      generatedAt: "02/10/2026 09:30",
+    });
+    expect(html).toContain("Sem medida");
+    expect(html).not.toContain("Só acompanhamento");
   });
 });

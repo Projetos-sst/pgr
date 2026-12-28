@@ -1,11 +1,14 @@
 import "server-only";
 
-import type {
-  GesRiskContext,
-  RiskFillFocus,
-  SuggestedRisk,
+import {
+  withoutItemNumber,
+  type GesRiskContext,
+  type ModelRiskItem,
+  type RiskFillFocus,
+  type SuggestedRisk,
 } from "@/shared/domains/pgr/ai-risk-suggestion";
 import type {
+  ControlMeasureFillFocus,
   RiskControlContext,
   SuggestedControlMeasure,
 } from "@/shared/domains/pgr/ai-control-measure-suggestion";
@@ -27,14 +30,25 @@ import type {
   SuggestedInstruction,
 } from "@/shared/domains/safety/ai-service-order-instructions";
 import type { WorkPermitPrecautionsContext } from "@/shared/domains/work-permits/ai-precautions-fill";
+import type {
+  FilledPgrTexts,
+  PgrTextsFillContext,
+} from "@/shared/domains/pgr/ai-pgr-texts-fill";
+import type {
+  ErgonomicEvaluationFillContext,
+  FilledErgonomicEvaluation,
+} from "@/shared/domains/pgr/ai-ergonomic-evaluation-fill";
 
 import { actionPlanAgent } from "./action-plan/agent";
 import { controlMeasureAgent } from "./control-measure/agent";
 import { epiRiskAgent } from "./epi-risk/agent";
+import { ergonomicEvaluationAgent } from "./ergonomic-evaluation/agent";
+import { pgrTextsAgent } from "./pgr-texts/agent";
 import { mastraAiService } from "./core/mastra-ai-service";
 import { requiredTrainingAgent } from "./required-training/agent";
 import { riskAssessmentAgent } from "./risk-assessment/agent";
 import { riskSuggestionAgent } from "./risk-suggestion/agent";
+import type { RiskSuggestionPromptOptions } from "./risk-suggestion/prompt";
 import { serviceOrderInstructionAgent } from "./service-order-instructions/agent";
 import { workPermitPrecautionsAgent } from "./work-permit-precautions/agent";
 
@@ -54,6 +68,8 @@ export {
   actionPlanAgent,
   controlMeasureAgent,
   epiRiskAgent,
+  ergonomicEvaluationAgent,
+  pgrTextsAgent,
   riskAssessmentAgent,
   requiredTrainingAgent,
   serviceOrderInstructionAgent,
@@ -63,18 +79,20 @@ export {
 /** Riscos ocupacionais candidatos para um GES, a partir do contexto não-PII. */
 export async function requestRiskSuggestions(
   ctx: GesRiskContext,
-): Promise<SuggestedRisk[]> {
-  return mastraAiService.run(riskSuggestionAgent, ctx);
+  options: RiskSuggestionPromptOptions = {},
+): Promise<ModelRiskItem[]> {
+  return mastraAiService.run(riskSuggestionAgent, { ...ctx, ...options });
 }
 
 export async function requestRiskFill(
   ctx: GesRiskContext,
   focus: RiskFillFocus,
 ): Promise<SuggestedRisk[]> {
-  return mastraAiService.run(riskSuggestionAgent, { ...ctx, focus });
+  const items = await mastraAiService.run(riskSuggestionAgent, { ...ctx, focus });
+  return withoutItemNumber(items);
 }
 
-/** Plano 5W2H sugerido para um risco/incidente já sanitizado. Saída validada no core. */
+/** Plano 5W2H para um risco já sanitizado (incidente nunca vai à IA). Validado no core. */
 export async function requestActionPlanSuggestion(
   input: SuggestionInput,
 ): Promise<unknown> {
@@ -88,6 +106,13 @@ export async function requestControlMeasureSuggestions(
   return mastraAiService.run(controlMeasureAgent, ctx);
 }
 
+export async function requestControlMeasureFill(
+  ctx: RiskControlContext,
+  focus: ControlMeasureFillFocus,
+): Promise<SuggestedControlMeasure[]> {
+  return mastraAiService.run(controlMeasureAgent, { ...ctx, focus });
+}
+
 export async function requestEpiRiskFill(
   ctx: EpiRiskFillContext,
 ): Promise<SuggestedEpiLink[]> {
@@ -98,6 +123,18 @@ export async function requestRiskAssessmentFill(
   ctx: RiskAssessmentFillContext,
 ): Promise<FilledRiskAssessment | null> {
   return mastraAiService.run(riskAssessmentAgent, ctx);
+}
+
+export async function requestErgonomicEvaluationFill(
+  ctx: ErgonomicEvaluationFillContext,
+): Promise<FilledErgonomicEvaluation | null> {
+  return mastraAiService.run(ergonomicEvaluationAgent, ctx);
+}
+
+export async function requestPgrTextsFill(
+  ctx: PgrTextsFillContext,
+): Promise<FilledPgrTexts | null> {
+  return mastraAiService.run(pgrTextsAgent, ctx);
 }
 
 export async function requestWorkPermitPrecautionsFill(

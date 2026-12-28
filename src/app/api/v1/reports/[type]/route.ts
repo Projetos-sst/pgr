@@ -24,7 +24,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const orgName =
       switcher?.options.find((o) => o.isActive)?.name ?? "Minha organização";
     const { fileName, pdf } = await runAsActor(ctx.userId, () =>
-      generateReport(ctx.tenantId, orgName, type),
+      generateReport(ctx, orgName, type),
     );
     return new NextResponse(new Uint8Array(pdf), {
       status: 200,

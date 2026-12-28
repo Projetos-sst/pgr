@@ -1,5 +1,15 @@
 # Medicina Ocupacional: entrada única da frente
 
+> **Atualização de 2026-12-11: finalização da Medicina.** O estado mais recente está em
+> [finalizacao-medicina-2026-12/](finalizacao-medicina-2026-12/). Comece pelo
+> [12-HANDOFF](finalizacao-medicina-2026-12/12-HANDOFF.md) e pelo
+> [09-PRs-E-ORDEM-DE-MERGE](finalizacao-medicina-2026-12/09-PRs-E-ORDEM-DE-MERGE.md).
+>
+> - **11 PRs abertas**, de #183 a #193, empilhadas sobre a `develop`. O merge deve seguir a ordem.
+> - **#187 e #193 são corretivas obrigatórias.**
+> - Nada foi publicado.
+> - As tabelas de estado abaixo (outubro/2026) são registro histórico.
+
 > **Comece por aqui.** Esta pasta é a estrutura permanente de implementação e acompanhamento da Medicina Ocupacional
 > do PGR-e. A navegação abaixo foi acrescentada em **2026-10-21**. Logo depois dela vem, **sem alterações de conteúdo**,
 > o README original da Fase 0 (auditoria), que é registro histórico. Frases de status dele (por exemplo, "pasta não

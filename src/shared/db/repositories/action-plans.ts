@@ -1,10 +1,23 @@
 import "server-only";
 
-import { and, desc, eq, gte, ilike, inArray, lte, or, sql, type SQL } from "drizzle-orm";
+import {
+  and,
+  desc,
+  eq,
+  gte,
+  ilike,
+  inArray,
+  lte,
+  or,
+  sql,
+  type SQL,
+  type SQLWrapper,
+} from "drizzle-orm";
 
 import { accidentTypeLabel } from "@/shared/domains/safety/accident";
 import {
   ACTION_PLAN_DUE_SOON_DAYS,
+  ACTIVE_ACTION_PLAN_STATUSES,
   actionPlanPriorityLabel,
   actionPlanStatusLabel,
   actionPlanTypeLabel,
@@ -42,6 +55,7 @@ import { controlMeasures } from "../schema/risks";
 import { withOrg, type TenantTransaction } from "../with-org";
 import { auditedTenantWrite } from "./audited-write";
 import { advanceIncidentOnFirstPlanTx } from "./accidents";
+import { communicationOriginTx } from "./medical-pgr-communications";
 
 const WRITE_EVENT = "safety.action_plans.write_rejected";
 const countExpr = sql<number>`count(*)::int`;
@@ -55,6 +69,12 @@ export async function assertOriginInTenant(
   originType: ActionPlanOriginType,
   originId: string,
 ): Promise<void> {
+  if (originType === "medical_communication") {
+    // NOB-110 (F6b, D9.5): a RLS da comunicação (Medicina OU PGR da empresa, escopo da conta) vale.
+    const [row] = await communicationOriginTx(tx, orgId, [originId]);
+    if (!row) throw new ReferenceNotFoundError("origin");
+    return;
+  }
   const table =
     originType === "risk"
       ? risks
@@ -140,6 +160,7 @@ export async function loadOriginSnapshots(
       .select({
         id: controlMeasures.id,
         controlLevel: controlMeasures.controlLevel,
+        actionWhat: controlMeasures.actionWhat,
         riskDescription: risks.description,
         company: companies.razaoSocial,
       })
@@ -157,11 +178,26 @@ export async function loadOriginSnapshots(
       result.set(key("control_measure", r.id), {
         type: "control_measure",
         id: r.id,
-        title: `Medida de controle (${controlLevelLabel(r.controlLevel)}) — ${r.riskDescription}`,
+        title: `Medida de controle (${[controlLevelLabel(r.controlLevel), r.actionWhat].filter(Boolean).join(": ")}) — ${r.riskDescription}`,
         company: r.company,
         removed: false,
       });
     }
+  }
+
+  // NOB-110 (F6b): comunicação da Medicina → só assunto e grupo (nunca descrição do médico).
+  const communicationIds = refs
+    .filter((r) => r.originType === "medical_communication")
+    .map((r) => r.originId);
+  for (const r of await communicationOriginTx(tx, orgId, communicationIds)) {
+    result.set(key("medical_communication", r.id), {
+      type: "medical_communication",
+      id: r.id,
+      title: `${r.subject} — ${r.scopeLabel}`,
+      company: r.companyName,
+      companyId: r.companyId,
+      removed: false,
+    });
   }
 
   // Preenche origens ausentes (removidas) sem quebrar a listagem.
@@ -442,4 +478,41 @@ export async function deleteActionPlan(orgId: string, id: string): Promise<boole
       return rows.length > 0;
     }),
   );
+}
+
+export function planOriginIs(
+  originType: ActionPlanOriginType,
+  originIds: string | SQLWrapper,
+): SQL | undefined {
+  return and(
+    eq(actionPlans.originType, originType),
+    typeof originIds === "string"
+      ? eq(actionPlans.originId, originIds)
+      : inArray(actionPlans.originId, originIds),
+  );
+}
+
+export function activePlansWhere(
+  orgId: string,
+  origin: SQL | undefined,
+): SQL | undefined {
+  return and(
+    eq(actionPlans.orgId, orgId),
+    inArray(actionPlans.status, ACTIVE_ACTION_PLAN_STATUSES),
+    origin,
+  );
+}
+
+export async function cancelActivePlansTx(
+  tx: TenantTransaction,
+  orgId: string,
+  origin: SQL | undefined,
+): Promise<number> {
+  const now = new Date();
+  const rows = await tx
+    .update(actionPlans)
+    .set({ status: "cancelled", cancelledAt: now, updatedAt: now })
+    .where(activePlansWhere(orgId, origin))
+    .returning({ id: actionPlans.id });
+  return rows.length;
 }

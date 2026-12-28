@@ -34,6 +34,18 @@ export function buildModelChain(
   return chain;
 }
 
+export function resolveFallbackModels(
+  plural: string | undefined,
+  singular: string | undefined,
+  defaults: readonly string[],
+): string[] {
+  const list = parseModelList(plural);
+  if (list) return list;
+  const single = parseModelList(singular);
+  if (single) return [...new Set([...single, ...defaults])];
+  return [...defaults];
+}
+
 /** Lista separada por vírgula vinda do ambiente → array limpo. Vazio → `null`. */
 export function parseModelList(raw: string | undefined): string[] | null {
   const items = (raw ?? "")

@@ -6,18 +6,23 @@ import { useState, type FormEvent } from "react";
 import {
   ABSENCE_CAUSE_LABELS,
   ABSENCE_CAUSES,
+  PENDING_RETURN_EXAM_STATUSES,
+  RETURN_EXAM_LINK_STATUS_LABELS,
   RETURN_EXAM_STATE_LABELS,
   WORK_RELATION_LABELS,
   WORK_RELATIONS,
   type AbsenceAssessment,
   type AbsenceCause,
+  type ReturnExamLinkView,
   type WorkRelation,
 } from "@/shared/domains/medicine/absences";
 import { pathDescriber } from "@/shared/domains/medicine/form-feedback";
 import {
   cancelAbsenceAction,
   confirmAbsenceReturnAction,
+  correctAbsenceReturnAction,
   createAbsenceAction,
+  linkAbsenceReturnExamAction,
   updateAbsenceEndAction,
 } from "@/shared/server/actions/medicine/absences";
 
@@ -34,6 +39,7 @@ export type AbsenceItem = {
   cancelledAt: string | null;
   cancelReason: string | null;
   assessment: AbsenceAssessment;
+  returnExamLink: ReturnExamLinkView;
 };
 
 const fmt = (iso: string | null) => (iso ? iso.split("-").reverse().join("/") : "—");
@@ -47,10 +53,201 @@ const describeAbsencePath = pathDescriber({
     endsOn: "Último dia",
     returnedOn: "Retorno confirmado em",
     reason: "Motivo do cancelamento",
+    healthExamId: "Exame de retorno",
+    late: "Cumprido com atraso",
   },
 });
 
 const useRun = () => useActionFeedback({ describe: describeAbsencePath });
+
+const LINK_TONE: Record<ReturnExamLinkView["status"], string> = {
+  linked: "bg-emerald-50 text-emerald-900",
+  linked_late: "bg-amber-50 text-amber-900",
+  not_required: "bg-slate-50 text-slate-800",
+  return_exam_required: "bg-amber-50 text-amber-900",
+  missing: "bg-red-50 text-red-900",
+};
+
+/**
+ * Exame de retorno (NOB-139, NR-7 7.5.9): situação derivada e vínculo com o retorno confirmado.
+ * Só o id e a data do exame aparecem; nunca aptidão ou conteúdo clínico. É aviso e pendência: o
+ * registro do retorno não é bloqueado.
+ */
+function ReturnExamLink({ item }: { item: AbsenceItem }) {
+  const { pending, feedback, run } = useRun();
+  const link = item.returnExamLink;
+  const [choice, setChoice] = useState("");
+  return (
+    <div className={`mt-1 flex flex-col gap-2 rounded p-2 ${LINK_TONE[link.status]}`}>
+      <p role="status">
+        <strong>{RETURN_EXAM_LINK_STATUS_LABELS[link.status]}:</strong> {link.reason}
+        {link.dueOn && link.status !== "linked" && link.status !== "linked_late"
+          ? ` Prazo: ${fmt(link.dueOn)}.`
+          : ""}
+      </p>
+      <FormError message={feedback.formError} details={feedback.details} />
+      {link.status === "linked" || link.status === "linked_late" ? (
+        <button
+          type="button"
+          disabled={pending}
+          className="self-start text-sm font-semibold underline disabled:opacity-60"
+          onClick={() =>
+            run(() => linkAbsenceReturnExamAction(item.id, { healthExamId: null }))
+          }
+        >
+          Desfazer o vínculo
+        </button>
+      ) : link.window ? (
+        link.candidates.length ? (
+          <form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(e: FormEvent<HTMLFormElement>) => {
+              e.preventDefault();
+              run(
+                () =>
+                  linkAbsenceReturnExamAction(item.id, { healthExamId: choice || null }),
+                { slots: ["healthExamId"] },
+              );
+            }}
+          >
+            <SelectField
+              label="Exame de retorno na janela"
+              name="healthExamId"
+              value={choice}
+              onChange={setChoice}
+              required
+              emptyLabel="— selecione —"
+              options={link.candidates.map((c) => ({
+                value: c.id,
+                label: `Retorno ao trabalho em ${fmt(c.performedAt)}`,
+              }))}
+              error={feedback.fields.healthExamId}
+            />
+            <SubmitButton pending={pending} label="Vincular exame" />
+          </form>
+        ) : (
+          <p className="text-xs">
+            Nenhum exame de retorno ao trabalho entre {fmt(link.window.from)} e{" "}
+            {fmt(link.window.to)} no cadastro de exames.
+          </p>
+        )
+      ) : null}
+      {link.status === "missing" && link.lateCandidates.length ? (
+        <LateReturnExamLink item={item} />
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Vínculo "cumprido com atraso" (NOB-110, F6a, D6.3): exame de retorno feito DEPOIS do retorno
+ * confirmado, com motivo obrigatório. Não apaga o atraso: a situação fica "cumprido com atraso".
+ */
+function LateReturnExamLink({ item }: { item: AbsenceItem }) {
+  const { pending, feedback, run } = useRun();
+  const [choice, setChoice] = useState("");
+  return (
+    <details>
+      <summary className="cursor-pointer text-sm font-semibold underline">
+        Vincular exame feito depois do retorno (cumprido com atraso)
+      </summary>
+      <form
+        className="mt-2 flex flex-col gap-2"
+        onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          run(
+            () =>
+              linkAbsenceReturnExamAction(item.id, {
+                healthExamId: choice || null,
+                late: { reason: fd.get("lateReason") },
+              }),
+            { slots: ["healthExamId", "late"] },
+          );
+        }}
+      >
+        <FormError message={feedback.formError} details={feedback.details} />
+        <SelectField
+          label="Exame de retorno feito depois do retorno"
+          name="healthExamId"
+          value={choice}
+          onChange={setChoice}
+          required
+          emptyLabel="— selecione —"
+          options={item.returnExamLink.lateCandidates.map((c) => ({
+            value: c.id,
+            label: `Retorno ao trabalho em ${fmt(c.performedAt)}`,
+          }))}
+          error={feedback.fields.healthExamId}
+        />
+        <TextField
+          label="Motivo do atraso (sem dado clínico)"
+          name="lateReason"
+          required
+          error={feedback.fields.late}
+        />
+        <SubmitButton pending={pending} label="Vincular com atraso" />
+      </form>
+    </details>
+  );
+}
+
+/**
+ * Correção da data do retorno confirmado (NOB-139): motivo obrigatório, histórico com o valor
+ * anterior. Só sem exame de retorno vinculado.
+ */
+function ReturnCorrection({ item }: { item: AbsenceItem }) {
+  const { pending, feedback, run } = useRun();
+  if (!item.returnedOn || item.cancelledAt) return null;
+  // Revisão F6a (P2): com vínculo com atraso o gatilho também recusa a correção.
+  if (
+    item.returnExamLink.status === "linked" ||
+    item.returnExamLink.status === "linked_late"
+  )
+    return (
+      <p className="text-text-subtle mt-1 text-xs">
+        Para corrigir a data do retorno, desfaça antes o vínculo do exame de retorno.
+      </p>
+    );
+  return (
+    <details className="mt-1">
+      <summary className="text-primary cursor-pointer text-sm font-semibold">
+        Corrigir a data do retorno
+      </summary>
+      <form
+        className="mt-2 flex flex-col gap-2"
+        onSubmit={(e: FormEvent<HTMLFormElement>) => {
+          e.preventDefault();
+          const fd = new FormData(e.currentTarget);
+          run(
+            () =>
+              correctAbsenceReturnAction(item.id, {
+                returnedOn: fd.get("returnedOn"),
+                reason: fd.get("reason"),
+              }),
+            { slots: ["returnedOn", "reason"] },
+          );
+        }}
+      >
+        <FormError message={feedback.formError} details={feedback.details} />
+        <TextField
+          label="Data correta do retorno"
+          name="returnedOn"
+          type="date"
+          required
+          error={feedback.fields.returnedOn}
+        />
+        <TextField
+          label="Motivo da correção"
+          name="reason"
+          required
+          error={feedback.fields.reason}
+        />
+        <SubmitButton pending={pending} label="Corrigir retorno" />
+      </form>
+    </details>
+  );
+}
 
 function AbsenceActions({ item }: { item: AbsenceItem }) {
   const { pending, feedback, run } = useRun();
@@ -134,6 +331,10 @@ export function AbsencesSection({
   const { pending, feedback, run } = useRun();
   const fields = feedback.fields;
   const [cause, setCause] = useState<AbsenceCause | "">("");
+  const [onlyPending, setOnlyPending] = useState(false);
+  const visible = onlyPending
+    ? items.filter((i) => PENDING_RETURN_EXAM_STATUSES.includes(i.returnExamLink.status))
+    : items;
 
   return (
     <section
@@ -149,9 +350,17 @@ export function AbsencesSection({
         retorno é sugestão; quem decide a conduta e a aptidão é o médico.
       </p>
       {loadError ? <p role="alert">{loadError}</p> : null}
-      {items.length ? (
+      <label className="text-text flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={onlyPending}
+          onChange={(e) => setOnlyPending(e.target.checked)}
+        />
+        Só pendentes de exame de retorno
+      </label>
+      {visible.length ? (
         <ul className="flex flex-col gap-3">
-          {items.map((item) => {
+          {visible.map((item) => {
             const a = item.assessment;
             return (
               <li key={item.id} className="border-border rounded-lg border p-3">
@@ -183,6 +392,15 @@ export function AbsencesSection({
                           ? "Nenhum exame de retorno registrado (o agendamento não é controlado aqui)."
                           : ""}
                     </p>
+                    {a.chain && a.chain.absences > 1 ? (
+                      <p className="text-text-subtle mt-1 text-xs">
+                        Continuação sem dia de trabalho de {a.chain.absences - 1}{" "}
+                        afastamento(s) anterior(es) pela mesma causa: a duração conta
+                        desde {fmt(a.chain.startsOn)} ({a.chain.days} dia(s)).
+                      </p>
+                    ) : null}
+                    <ReturnExamLink item={item} />
+                    <ReturnCorrection item={item} />
                     {a.socialSecurityReferral?.flagged ? (
                       <p className="mt-1 rounded bg-amber-50 p-2 text-amber-900">
                         {a.socialSecurityReferral.reason}
@@ -202,7 +420,11 @@ export function AbsencesSection({
           })}
         </ul>
       ) : (
-        <p className="text-text-subtle">Nenhum afastamento registrado.</p>
+        <p className="text-text-subtle">
+          {onlyPending
+            ? "Nenhum afastamento com exame de retorno pendente."
+            : "Nenhum afastamento registrado."}
+        </p>
       )}
       <form
         className="flex flex-col gap-3"

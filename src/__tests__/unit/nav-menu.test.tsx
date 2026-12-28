@@ -15,7 +15,7 @@ function hrefsIn(container: HTMLElement): string[] {
 
 describe("NavMenu (NOB-172)", () => {
   it("no desktop, abre Gestão de Segurança e leva EPI e treinamentos às rotas certas", () => {
-    render(<NavMenu />);
+    render(<NavMenu role="owner" />);
     const desktop = screen.getByRole("navigation");
 
     fireEvent.click(within(desktop).getByRole("button", { name: /Gestão de Segurança/ }));
@@ -42,7 +42,7 @@ describe("NavMenu (NOB-172)", () => {
   });
 
   it("no desktop, o Cadastro não lista mais EPI, treinamentos nem incidentes", () => {
-    render(<NavMenu />);
+    render(<NavMenu role="owner" />);
     const desktop = screen.getByRole("navigation");
 
     fireEvent.click(within(desktop).getByRole("button", { name: /Cadastro/ }));
@@ -55,7 +55,7 @@ describe("NavMenu (NOB-172)", () => {
   });
 
   it("no celular, a gaveta leva a todos os destinos de Segurança e de Medicina", () => {
-    render(<NavMenu />);
+    render(<NavMenu role="owner" />);
 
     fireEvent.click(screen.getByRole("button", { name: "Abrir Menu de Navegação" }));
     const drawer = document.getElementById("nav-mobile-panel");
@@ -73,7 +73,7 @@ describe("NavMenu (NOB-172)", () => {
   });
 
   it("só com a área de Saúde, o menu não oferece Gestão de Segurança (NOB-175)", () => {
-    render(<NavMenu areas={["health"]} />);
+    render(<NavMenu role="collaborator" areas={["health"]} />);
     const desktop = screen.getByRole("navigation");
 
     expect(
@@ -91,7 +91,7 @@ describe("NavMenu (NOB-172)", () => {
   });
 
   it("só com a área de Segurança, o menu não oferece Medicina do Trabalho (NOB-175)", () => {
-    render(<NavMenu areas={["safety"]} />);
+    render(<NavMenu role="collaborator" areas={["safety"]} />);
     const desktop = screen.getByRole("navigation");
 
     expect(
@@ -100,5 +100,84 @@ describe("NavMenu (NOB-172)", () => {
     expect(
       within(desktop).getByRole("button", { name: /Gestão de Segurança/ }),
     ).toBeTruthy();
+  });
+});
+
+describe("NavMenu — ponto de quebra do cabeçalho", () => {
+  it("o menu horizontal só aparece a partir de 1440 px e a gaveta some nesse ponto", () => {
+    render(<NavMenu role="owner" />);
+
+    const desktop = screen.getByRole("navigation");
+    expect(desktop).toHaveClass("hidden", "min-[1440px]:flex");
+
+    const toggle = screen.getByRole("button", { name: "Abrir Menu de Navegação" });
+    expect(toggle.parentElement).toHaveClass("min-[1440px]:hidden");
+
+    fireEvent.click(toggle);
+    const drawer = document.getElementById("nav-mobile-panel");
+    expect(drawer).toHaveClass("min-[1440px]:hidden");
+    expect(drawer?.previousElementSibling).toHaveClass("min-[1440px]:hidden");
+  });
+
+  it("não sobra o ponto de quebra xl no menu", () => {
+    const { container } = render(<NavMenu role="owner" />);
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Menu de Navegação" }));
+    const html =
+      container.outerHTML +
+      (document.getElementById("nav-mobile-panel")?.outerHTML ?? "");
+    expect(html).not.toMatch(/(^|[\s"])xl:(flex|hidden)/);
+  });
+});
+
+describe("NavMenu por papel (F8 · P8, G-01/G-03)", () => {
+  it("no desktop, o client vê só o início e as duas telas que ele abre", () => {
+    render(<NavMenu role="client" areas={["safety", "health"]} />);
+    const desktop = screen.getByRole("navigation");
+
+    expect(within(desktop).queryByRole("link", { name: "Dashboard" })).toBeNull();
+    expect(within(desktop).getByRole("link", { name: "Boas-vindas" })).toHaveAttribute(
+      "href",
+      "/welcome",
+    );
+    expect(within(desktop).queryByRole("button", { name: /Cadastro/ })).toBeNull();
+    expect(
+      within(desktop).queryByRole("button", { name: /Gestão de Segurança/ }),
+    ).toBeNull();
+
+    fireEvent.click(
+      within(desktop).getByRole("button", { name: /Medicina do Trabalho/ }),
+    );
+    expect(hrefsIn(desktop)).toEqual([
+      "/welcome",
+      "/risk-authorizations",
+      "/professional-identity",
+    ]);
+  });
+
+  it("no celular, a gaveta do client não tem a Trilha nem as Pendências", () => {
+    render(<NavMenu role="client" areas={["safety", "health"]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Menu de Navegação" }));
+    const drawer = document.getElementById("nav-mobile-panel");
+    expect(drawer).not.toBeNull();
+    if (!drawer) return;
+
+    const hrefs = hrefsIn(drawer);
+    expect(hrefs).not.toContain("/getting-started");
+    expect(hrefs).not.toContain("/pending-items");
+    expect(hrefs).not.toContain("/dashboard");
+  });
+
+  it("no celular, a gaveta do escritório mantém a Trilha e as Pendências", () => {
+    render(<NavMenu role="collaborator" areas={["safety"]} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Abrir Menu de Navegação" }));
+    const drawer = document.getElementById("nav-mobile-panel");
+    expect(drawer).not.toBeNull();
+    if (!drawer) return;
+
+    expect(hrefsIn(drawer)).toEqual(
+      expect.arrayContaining(["/getting-started", "/pending-items", "/dashboard"]),
+    );
   });
 });

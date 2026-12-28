@@ -128,6 +128,7 @@ export type PgrDocxGes = {
     other: string;
   };
   jobRoles: { name: string; description: string }[];
+  psychosocial: string;
   risks: PgrDocxRisk[];
   measures: PgrDocxRiskMeasures[];
   epis: PgrDocxEpi[];

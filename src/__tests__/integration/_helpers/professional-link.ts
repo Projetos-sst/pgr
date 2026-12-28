@@ -26,10 +26,10 @@ export async function verifyIdentityForTest(
       await admin`insert into professional_identity_requests (org_id, medico_id, user_id)
       values (${orgId}, ${medicoId}, ${userId}) returning id`;
     const [ver] = await admin`insert into professional_identity_verifications
-      (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, verified_by, expires_at)
+      (org_id, request_id, medico_id, user_id, crm, registration_uf, method, checklist, registry_source, evidence_ref, verified_by, expires_at)
       select ${orgId}, ${req.id}, m.id, ${userId}, m.crm, coalesce(m.registration_uf, 'MA'), 'live_video',
         '{"identityDocument":true,"professionalDocument":true,"registryStatus":true,"personMatches":true,"accountControl":true}'::jsonb,
-        'Consulta fictícia de teste', ${TEST_VERIFIER}, now() + interval '12 months'
+        'Consulta fictícia de teste', 'Referência fictícia de auditoria', ${TEST_VERIFIER}, now() + interval '12 months'
       from medicos m where m.id = ${medicoId} and m.org_id = ${orgId}
       returning id`;
     // Cadastro sem UF não passa na conferência: o teste fixa a UF usada na verificação.

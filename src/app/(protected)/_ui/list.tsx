@@ -23,6 +23,7 @@ export function PageHeader({
           <Link
             href={backHref}
             aria-label={backLabel}
+            title={backLabel}
             className="glass-input rounded-field text-text-muted hover:text-text flex h-10 w-10 shrink-0 items-center justify-center transition-colors"
           >
             <svg
@@ -107,6 +108,51 @@ export function EmptyState({
       <p className="text-text-subtle mt-1 max-w-md text-xs sm:text-sm">{message}</p>
       {action ? <div className="mt-4">{action}</div> : null}
     </div>
+  );
+}
+
+/**
+ * CTA do `EmptyState` (§6, "Estados vazios"): leva direto à criação. Só deve ser
+ * passado quando quem vê a tela pode executar a ação — para os demais, o `EmptyState`
+ * fica sem `action` e a mensagem diz o motivo.
+ */
+export function EmptyStateLink({
+  href,
+  children,
+}: {
+  href: string;
+  children: ReactNode;
+}) {
+  return (
+    <Link
+      href={href}
+      className="btn-primary rounded-pill inline-flex h-11 items-center justify-center px-5 text-sm font-bold transition-colors"
+    >
+      {children}
+    </Link>
+  );
+}
+
+export function SecondaryLink({
+  href,
+  label,
+  isCompact,
+  children,
+}: {
+  href: string;
+  label?: string;
+  isCompact?: boolean;
+  children: ReactNode;
+}) {
+  const size = isCompact ? "h-9 px-4 text-xs" : "h-11 px-5 text-sm";
+  return (
+    <Link
+      href={href}
+      aria-label={label}
+      className={`glass-panel text-text-muted hover:text-text rounded-pill inline-flex items-center justify-center font-bold transition-colors ${size}`}
+    >
+      {children}
+    </Link>
   );
 }
 

@@ -146,6 +146,7 @@ const CHECKLIST = {
         crm: "05/70124",
         registrationUf: "RJ",
         registrySource: "Consulta pública fictícia do CFP",
+        evidenceRef: "Ata fictícia da chamada",
         challengeCode: currentChallengeCode(requestId, "u-psy-ext"),
         checklist: CHECKLIST,
       }),

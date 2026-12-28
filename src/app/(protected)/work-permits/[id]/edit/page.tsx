@@ -9,6 +9,7 @@ import {
 
 import { PageHeader } from "../../../_ui/list";
 import { PermitForm } from "../../_components/permit-form";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,7 @@ export default async function EditarPermissaoTrabalhoPage({
   return (
     <div className="flex flex-col gap-6 px-6 py-8">
       <PageHeader backHref="/work-permits" title={`Editar PT ${permit.number}`} />
+      <OptionsLoadError results={[["as empresas", companiesResult]]} />
       <PermitForm
         id={id}
         companies={companies}

@@ -16,7 +16,7 @@ import { DocumentRowActions } from "./_components/document-row-actions";
 import { formatMonthYearBr, VALIDITY_FILTER_OPTIONS } from "./_components/format";
 import { NewFolderModal } from "./_components/new-folder-modal";
 import { RenameFolderModal } from "./_components/rename-folder-modal";
-import { ValidityBadge } from "./_components/validity-badge";
+import { ValidityBadge } from "../_ui/validity-badge";
 
 export const dynamic = "force-dynamic";
 

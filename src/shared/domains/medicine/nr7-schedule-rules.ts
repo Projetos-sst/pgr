@@ -162,10 +162,27 @@ export function suggestReturnToWorkExam(input: {
 /** Estado do levantamento de riscos: "desconhecido" nunca vira "sem riscos" (MED-09). */
 export type RiskExposure = "exposed" | "not_exposed" | "unknown";
 
-/** NR-7 7.5.8 II: intervalo máximo sugerido do periódico, em meses. */
+/**
+ * NR-7 7.5.8 II, sem data: intervalo máximo sugerido do periódico em meses (12 exposto; 24 sem
+ * exposição; `null` levantamento não concluído). Mesma regra de `suggestPeriodicInterval`, sem
+ * data; padrão do plano de exames.
+ *
+ * Condição crônica NÃO entra aqui (NOB-110 F2c, D4.4): não há periodicidade automática por
+ * doença crônica. O intervalo do portador de doença crônica é "a critério do médico responsável"
+ * (7.5.8 II a 1) e fica só na periodicidade confirmada por médico no prontuário. O antigo
+ * parâmetro `chronicDiseaseIncreasingSusceptibility` (sem chamador) foi retirado.
+ */
+export function suggestedPeriodicMonths(input: {
+  exposure: RiskExposure;
+}): 12 | 24 | null {
+  if (input.exposure === "exposed") return 12;
+  if (input.exposure === "not_exposed") return 24;
+  return null;
+}
+
+/** NR-7 7.5.8 II: intervalo máximo sugerido do periódico, em meses (sem regra por doença crônica, D4.4). */
 export function suggestPeriodicInterval(input: {
   exposure: RiskExposure;
-  chronicDiseaseIncreasingSusceptibility?: boolean;
   lastClinicalExamOn: string;
 }): Suggestion<{
   maxIntervalMonths: 12 | 24 | null;
@@ -176,13 +193,13 @@ export function suggestPeriodicInterval(input: {
     requiresMedicalConfirmation: true as const,
     reference: "NR-7 7.5.8, II",
   };
-  if (input.exposure === "exposed" || input.chronicDiseaseIncreasingSusceptibility)
+  if (input.exposure === "exposed")
     return {
       ...base,
       maxIntervalMonths: 12,
       nextDueOn: addMonths(input.lastClinicalExamOn, 12),
       reason:
-        "Exposto a riscos do PGR ou portador de doença crônica que aumente a susceptibilidade: a cada ano ou em intervalo menor, a critério do médico responsável.",
+        "Exposto a riscos do PGR: a cada ano ou em intervalo menor, a critério do médico responsável.",
     };
   if (input.exposure === "not_exposed")
     return {
@@ -198,4 +215,39 @@ export function suggestPeriodicInterval(input: {
     reason:
       "Levantamento de riscos não concluído: não é possível sugerir a periodicidade nem presumir ausência de riscos.",
   };
+}
+
+// ── Admissional antes do início das atividades (NR-7 7.5.8 I; NOB-110, F6a) ─────────────────
+
+/**
+ * Momento do exame admissional em relação à admissão. A NR-7 7.5.8 I pede o exame "antes que o
+ * empregado assuma suas atividades"; o cadastro só tem a data de admissão, que é tomada como o
+ * início das atividades (D4.3). Mesmo dia é aceito (D4.2): o sistema não sabe a hora. Sempre
+ * aviso, nunca bloqueio (D4.1).
+ */
+export type AdmissionalTiming =
+  | { status: "before"; days: number }
+  | { status: "same_day"; days: 0 }
+  | { status: "after"; days: number }
+  | { status: "admission_unknown"; days: null };
+
+export function admissionalTiming(input: {
+  admissionDate: string | null | undefined;
+  performedAt: string;
+}): AdmissionalTiming {
+  if (!input.admissionDate) return { status: "admission_unknown", days: null };
+  const days = daysBetween(input.admissionDate, input.performedAt);
+  if (days === 0) return { status: "same_day", days: 0 };
+  return days < 0 ? { status: "before", days: -days } : { status: "after", days };
+}
+
+/** Texto do aviso (ASO, exame e ficha), ou `null` quando não há o que avisar. */
+export function admissionalTimingMessage(timing: AdmissionalTiming): string | null {
+  if (timing.status === "after")
+    return `Exame admissional feito ${timing.days} dia(s) após a admissão. A NR-7 7.5.8 I pede o exame antes de o empregado assumir as atividades (a data de admissão é tomada como o início das atividades). O registro não é bloqueado.`;
+  if (timing.status === "same_day")
+    return "Exame admissional no mesmo dia da admissão: aceito, mas o sistema não sabe a hora. A NR-7 7.5.8 I pede o exame antes de o empregado assumir as atividades.";
+  if (timing.status === "admission_unknown")
+    return "Data de admissão não cadastrada: não há como conferir se o admissional foi feito antes do início das atividades (NR-7 7.5.8 I).";
+  return null;
 }

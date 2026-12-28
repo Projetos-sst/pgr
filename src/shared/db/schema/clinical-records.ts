@@ -27,7 +27,11 @@ const actorIsOwner = sql`exists (select 1 from public.org_memberships m where m.
  * realizado (MED-07). Papel no escritório (owner, colaborador) não substitui o vínculo. Com
  * `medico`, exige também que o médico registrado na linha seja o da conta.
  */
-function clinicianFor(orgId: SQLWrapper, examId: SQLWrapper, medico?: SQLWrapper): SQL {
+export function clinicianFor(
+  orgId: SQLWrapper,
+  examId: SQLWrapper,
+  medico?: SQLWrapper,
+): SQL {
   const sameMedico = medico ? sql` and c.medico_id = ${medico}` : sql``;
   // NOB-158: só profissional com identidade verificada (função central), nunca o vínculo sozinho.
   return sql`exists (select 1 from public.health_exams h
@@ -44,7 +48,7 @@ function clinicianFor(orgId: SQLWrapper, examId: SQLWrapper, medico?: SQLWrapper
  * coordenador da empresa lê e grava (servidor e RLS). Só inclusão: correção é um novo registro, e
  * o histórico fica. `legacy_exam_notes` são as antigas observações de `health_exams.notes`,
  * migradas pela 0067 sem autoria médica presumida. A FK não cascateia: exame com prontuário não
- * é apagado (guarda do prontuário, NR-7 7.4.5).
+ * é apagado (guarda do prontuário, NR-7 7.6.1.1).
  */
 export const healthExamClinicalNotes = pgTable(
   "health_exam_clinical_notes",
@@ -122,7 +126,9 @@ export const healthExamWorkRestrictions = pgTable(
       .notNull()
       .references(() => orgs.id, { onDelete: "cascade" }),
     healthExamId: uuid("health_exam_id").notNull(),
-    kind: text("kind").$type<"restriction" | "withdrawal">().notNull(),
+    // NOB-110 (F6a, D6.5): `gradual_return` = retorno gradativo (NR-7 7.5.9.1), texto funcional
+    // do examinador ou coordenador, sem campo clínico.
+    kind: text("kind").$type<"restriction" | "gradual_return" | "withdrawal">().notNull(),
     restriction: text("restriction"),
     authoredByMedicoId: uuid("authored_by_medico_id").notNull(),
     recordedBy: text("recorded_by").notNull(),
@@ -141,7 +147,7 @@ export const healthExamWorkRestrictions = pgTable(
     ),
     check(
       "ck_health_exam_work_restrictions_kind",
-      sql`(${t.kind} = 'restriction' and ${t.restriction} is not null and btrim(${t.restriction}) <> '') or (${t.kind} = 'withdrawal' and ${t.restriction} is null)`,
+      sql`(${t.kind} in ('restriction','gradual_return') and ${t.restriction} is not null and btrim(${t.restriction}) <> '') or (${t.kind} = 'withdrawal' and ${t.restriction} is null)`,
     ),
     pgPolicy("health_exam_work_restrictions_isolation", {
       for: "all",
@@ -186,8 +192,15 @@ export const clinicalRecordAccessEvents = pgTable(
     healthExamId: uuid("health_exam_id").notNull(),
     medicoId: uuid("medico_id").notNull(),
     basis: text("basis").$type<"examiner" | "coordinator">().notNull(),
+    // NOB-143: leitura e registro das condições crônicas, pelo prontuário do exame.
     action: text("action")
-      .$type<"read" | "note_added" | "restriction_recorded">()
+      .$type<
+        | "read"
+        | "note_added"
+        | "restriction_recorded"
+        | "chronic_read"
+        | "chronic_recorded"
+      >()
       .notNull(),
     actorUserId: text("actor_user_id").notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull().defaultNow(),
@@ -204,7 +217,7 @@ export const clinicalRecordAccessEvents = pgTable(
     ),
     check(
       "ck_clinical_record_access_events_action",
-      sql`${t.action} in ('read','note_added','restriction_recorded')`,
+      sql`${t.action} in ('read','note_added','restriction_recorded','chronic_read','chronic_recorded')`,
     ),
     pgPolicy("clinical_record_access_events_isolation", {
       for: "all",
@@ -216,7 +229,9 @@ export const clinicalRecordAccessEvents = pgTable(
       as: "restrictive",
       for: "select",
       to: appRuntimeRole,
-      using: sql`${actorIsOwner} or ${t.actorUserId} = ${actor}`,
+      // NOB-143: o owner não vê as ações das condições crônicas (revelariam que o trabalhador tem
+      // doença crônica); a própria conta do médico vê as suas.
+      using: sql`(${actorIsOwner} and ${t.action} not in ('chronic_read','chronic_recorded')) or ${t.actorUserId} = ${actor}`,
     }),
     pgPolicy("clinical_record_access_events_insert", {
       as: "restrictive",

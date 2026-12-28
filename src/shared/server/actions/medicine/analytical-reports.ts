@@ -6,7 +6,9 @@ import {
   generateReport,
   getReport,
   getReportContext,
+  getReportView,
   listReports,
+  reviseReport,
 } from "@/shared/server/medicine/analytical-report-core";
 import {
   listReportPresentation,
@@ -38,6 +40,30 @@ export async function generateAnalyticalReportAction(companyId: string, input: u
     "medicine.analytical_reports.generate",
     async (ctx) => {
       const report = await generateReport(ctx, companyId, input);
+      revalidatePath(`/companies/${companyId}/analytical-report`);
+      return report;
+    },
+    { audit: true },
+  );
+}
+
+/** Visualização protegida (tela e PDF): v2/v3 com a proteção atual e aviso de legado. */
+export async function getAnalyticalReportViewAction(id: string) {
+  return officeAction("medicine.analytical_reports.view", (ctx) =>
+    getReportView(ctx, id),
+  );
+}
+
+/** Retificação da versão mais recente pelo coordenador, com motivo (D9). */
+export async function reviseAnalyticalReportAction(
+  companyId: string,
+  reportId: string,
+  input: unknown,
+) {
+  return officeAction(
+    "medicine.analytical_reports.revise",
+    async (ctx) => {
+      const report = await reviseReport(ctx, reportId, input);
       revalidatePath(`/companies/${companyId}/analytical-report`);
       return report;
     },

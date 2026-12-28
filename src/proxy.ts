@@ -4,9 +4,10 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { isDevAuthBypassEnabled } from "@/shared/api/dev-bypass";
 import { NO_STORE_HEADERS } from "@/shared/http/no-store";
 
-// Bypass dev da REST API: libera /api/v1 sem sessao Clerk APENAS com APP_ENV definido,
-// diferente de producao, e com flag explicita. APP_ENV ausente/vazio ou "production"
-// nunca e publico (predicado unico em `shared/api/dev-bypass.ts`).
+// Bypass dev da REST API: libera /api/v1 sem sessao Clerk APENAS em maquina local
+// (APP_ENV local/development/test, fora de build de producao e de plataforma hospedada)
+// e com flag explicita. Homologacao e producao nunca ficam publicas, mesmo com a flag
+// (predicado unico em `shared/api/dev-bypass.ts`).
 const devApiBypass = isDevAuthBypassEnabled();
 
 // Basic auth de sandbox: quando APP_ENV=sandbox, protege o ambiente inteiro (antes

@@ -63,7 +63,7 @@ export function TrainingCatalogForm({ training }: { training?: TrainingCatalog }
 
   return (
     <form onSubmit={handleSubmit} className="flex max-w-2xl flex-col gap-4">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
       <TextField
         label="Nome"
         name="name"

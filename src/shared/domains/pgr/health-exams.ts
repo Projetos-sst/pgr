@@ -28,10 +28,14 @@ export const examTypeSchema = z.enum(EXAM_TYPES, { error: "Tipo de exame inváli
 
 export type ExamType = (typeof EXAM_TYPES)[number];
 
+/**
+ * Rótulos pt-BR. `change_of_function` mantém o valor do enum, mas o rótulo segue a NR-7 (7.5.6 e
+ * 7.5.10): o gatilho é a mudança de riscos ocupacionais, não a troca de função em si.
+ */
 export const EXAM_TYPE_LABELS: Record<ExamType, string> = {
   admissional: "Admissional",
   periodic: "Periódico",
-  change_of_function: "Mudança de Função",
+  change_of_function: "Mudança de riscos ocupacionais",
   return_to_work: "Retorno ao Trabalho",
   dismissal: "Demissional",
 };
@@ -49,6 +53,25 @@ export const EXAM_APTITUDE_LABELS: Record<ExamAptitude, string> = {
   fit_with_restrictions: "Apto c/ restrição",
   unfit: "Inapto",
 };
+
+// ── Modalidade do exame clínico (NOB-110) ───────────────────────────────────
+
+export const CLINICAL_EXAM_MODALITIES = ["in_person", "remote"] as const;
+
+export type ClinicalExamModality = (typeof CLINICAL_EXAM_MODALITIES)[number];
+
+export const CLINICAL_EXAM_MODALITY_LABELS: Record<ClinicalExamModality, string> = {
+  in_person: "Presencial",
+  remote: "Remoto (telemedicina)",
+};
+
+/**
+ * Obrigatória em exame novo ou editado. Exames anteriores à 0097 ficam sem modalidade (nada é
+ * presumido) e o ASO fica pendente até a equipe informar, editando o exame.
+ */
+export const clinicalExamModalitySchema = z.enum(CLINICAL_EXAM_MODALITIES, {
+  error: "Informe se o exame clínico foi presencial ou remoto.",
+});
 
 // ── Janela de vencimento ─────────────────────────────────────────────────────
 
@@ -132,6 +155,7 @@ export const healthExamInputSchema = z
     performedAt: performedAtSchema,
     validUntil: optionalIsoDate,
     aptitude: examAptitudeSchema,
+    clinicalExamModality: clinicalExamModalitySchema,
     // NOB-155: observações clínicas saíram do cadastro (prontuário segregado). Recusa em vez de
     // descartar em silêncio, para quem envia saber que o texto não foi gravado aqui.
     notes: z
@@ -177,7 +201,35 @@ export type HealthExamListItem = {
   performedAt: string;
   validUntil: string | null;
   aptitude: ExamAptitude;
+  /** Anulação auditada (NOB-110, F2a): ausente/`null` = registro ativo. Anulados só com `includeAnnulled`. */
+  annulledAt?: Date | null;
 };
+
+// ── Anulação auditada (NOB-110, F2a) ─────────────────────────────────────────
+
+/**
+ * Motivo da anulação ou da reativação do registro do exame (NR-7 7.6.1: o exame é prontuário e
+ * não é apagado; a anulação guarda quem, quando e por quê). Mesmos limites do banco.
+ */
+export const healthExamAnnulmentSchema = z.object({
+  reason: z
+    .string("Informe o motivo.")
+    .trim()
+    .min(10, "Descreva o motivo com ao menos 10 caracteres.")
+    .max(2000, "O motivo tem no máximo 2000 caracteres."),
+});
+export type HealthExamAnnulmentInput = z.input<typeof healthExamAnnulmentSchema>;
+
+/** `DELETE` do exame (mantido para não quebrar clientes, D2.8): sempre recusado. */
+export const HEALTH_EXAM_DELETE_REPLACED_MESSAGE =
+  "O registro do exame é prontuário (NR-7 7.6.1) e não é excluído. Use a anulação, com motivo: o registro sai dos fluxos ativos e continua no prontuário.";
+
+/** `includeAnnulled` da listagem: só "true" liga (ausente ou "false" = só ativos). */
+export const includeAnnulledSchema = z.preprocess(
+  (value) =>
+    value === "true" ? true : value === "false" || value == null ? false : value,
+  z.boolean("Use true ou false em includeAnnulled."),
+);
 
 // ── Filtros da listagem ──────────────────────────────────────────────────────
 
@@ -195,4 +247,5 @@ export const healthExamListFiltersSchema = z.object({
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
     examTypeSchema.optional(),
   ),
+  includeAnnulled: includeAnnulledSchema.optional(),
 });

@@ -1,5 +1,6 @@
 import type { NextRequest } from "next/server";
 
+import { readOptionalJsonBody } from "@/shared/api/read-json-body";
 import { restHandler } from "@/shared/api/rest";
 import { serviceOrderSignatureRequestSchema } from "@/shared/domains/safety/service-order-signature";
 import {
@@ -24,7 +25,8 @@ export function POST(req: NextRequest, { params }: Ctx) {
     req,
     async (ctx) => {
       const { id: serviceOrderId } = await params;
-      const body = await req.json().catch(() => ({}));
+      // Sem corpo continua valendo `{}` (contrato do POST); JSON malformado → 422.
+      const body = await readOptionalJsonBody(req);
       const opts = serviceOrderSignatureRequestSchema.parse(body);
       return createServiceOrderSignature(ctx, serviceOrderId, opts);
     },

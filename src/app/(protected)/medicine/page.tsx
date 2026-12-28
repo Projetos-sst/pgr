@@ -137,6 +137,73 @@ export default async function MedicinePage({
         >
           {selected ? `Resumo · ${selected.companyName}` : "Resumo · todas as empresas"}
         </h2>
+        {selected ? (
+          <p className="text-sm">
+            <Link
+              href={`/companies/${selected.companyId}/health-campaigns`}
+              className="underline"
+            >
+              Campanhas de saúde de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — plano anual e registro da realização (o calendário do Ministério da Saúde
+              é só sugestão).
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
+              href={`/companies/${selected.companyId}/pgr-communications`}
+              className="underline"
+            >
+              Comunicações ao PGR de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — o coordenador informa os responsáveis pelo PGR; a equipe do PGR dá ciência
+              e responde.
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
+              href={`/companies/${selected.companyId}/immunization`}
+              className="underline"
+            >
+              Imunização ocupacional de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — requisitos por GES do coordenador e pendências por GES, sem nomes.
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
+              href={`/companies/${selected.companyId}/pcmso-action-schedule`}
+              className="underline"
+            >
+              Cronograma anual de ações de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — programado × realizado do ciclo, com reprogramações e indicadores.
+            </span>
+          </p>
+        ) : null}
+        {selected ? (
+          <p className="text-sm">
+            <Link
+              href={`/companies/${selected.companyId}/fatigue-program`}
+              className="underline"
+            >
+              Programa de fadiga de {selected.companyName}
+            </Link>{" "}
+            <span className="text-text-subtle">
+              — check-in de sono e jornada; a empresa vê só agregados com grupo mínimo.
+            </span>
+          </p>
+        ) : null}
         <MedicineOverviewCards
           companies={totals.companies}
           employees={selected ? selected.employeeCount : totals.employees}

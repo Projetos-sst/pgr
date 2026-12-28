@@ -13,6 +13,7 @@ import { jobRoles } from "../schema/job-roles";
 import { risks } from "../schema/risks";
 import { serviceOrderItems, serviceOrders } from "../schema/service-orders";
 import { workUnits } from "../schema/work-units";
+import { currentGesResolverTx } from "./ges-lineage";
 
 /**
  * Contexto **não-PII** de uma OS para alimentar o prompt de instruções de segurança.
@@ -46,13 +47,22 @@ export async function fetchServiceOrderInstructionContext(
     if (order.assignedEmployeeId) {
       // Só `gesId`/`jobRoleId` — nenhuma coluna pessoal é selecionada.
       const [employee] = await tx
-        .select({ gesId: employees.gesId, jobRoleId: employees.jobRoleId })
+        .select({
+          gesId: employees.gesId,
+          jobRoleId: employees.jobRoleId,
+          companyId: employees.companyId,
+        })
         .from(employees)
         .where(
           and(eq(employees.orgId, orgId), eq(employees.id, order.assignedEmployeeId)),
         )
         .limit(1);
-      gesId = employee?.gesId ?? null;
+      gesId = employee
+        ? (await currentGesResolverTx(tx, orgId, employee.companyId))(
+            employee.gesId,
+            null,
+          ).gesId
+        : null;
 
       if (employee?.jobRoleId) {
         const [role] = await tx

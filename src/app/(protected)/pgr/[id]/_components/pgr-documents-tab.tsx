@@ -18,12 +18,22 @@ import {
   formatEpiSpecs,
   type PgrEpiRelationItem,
 } from "@/shared/domains/pgr/epi-relation";
+import { pgrFinalIssueLifecycle } from "@/shared/domains/documents/lifecycle";
+import type { PgrReadinessReport } from "@/shared/domains/pgr/pgr-readiness";
+import {
+  isPgrPreviewDocument,
+  type PgrEmissionAction,
+} from "@/shared/domains/pgr/pgr-emission";
 import { enqueuePgrPdfBatchAction } from "@/shared/server/actions/documents/pdf-batch";
+import { DownloadIcon, PgrPdfPreviewButton } from "./pgr-pdf-preview-button";
 import { PgrReadinessPanel } from "./pgr-readiness-panel";
 
+import { Button, buttonClassName } from "../../../_ui/button";
 import { Cell, DataGrid, GridHeader, GridRow, StatusBadge } from "../../../_ui/data-list";
+import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
+import { DocumentTimeline } from "../../../_ui/document-timeline";
 import { formatBytes, formatIsoDateBr } from "../../../documents/_components/format";
-import { ValidityBadge } from "../../../documents/_components/validity-badge";
+import { ValidityBadge } from "../../../_ui/validity-badge";
 
 const ARCHIVE_QUEUED_MESSAGE =
   "Geração enfileirada. O PDF aparece aqui como versão do GED assim que o processamento terminar.";
@@ -48,20 +58,60 @@ function SectionHeading({
   );
 }
 
+/** Emissão final já persistida, só o que a linha do tempo mostra. */
+export type PgrFinalIssueItem = {
+  id: string;
+  status: "current" | "superseded" | "cancelled";
+  issuedAt: Date | string;
+};
+
+const when = (value: Date | string) =>
+  new Date(value).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" });
+
+/** Selo de prévia (U-15): todo arquivo que não vale como emissão leva o estado "Prévia". */
+function PreviewSeal({ testId = "pgr-preview-seal" }: { testId?: string }) {
+  return (
+    <span data-testid={testId}>
+      <DocumentStatusBadge
+        state="preview"
+        detail="sem valor de emissão"
+        showDetail
+        subject="arquivo"
+      />
+    </span>
+  );
+}
+
 /**
- * Geração do documento do PGR a partir do template DOCX (`templates/pgr`). Dois caminhos,
- * de propósito: download síncrono pela rota binária (`/api/v1/pgr/[id]/docx`, DOCX ou PDF
- * derivado dele) e arquivamento assíncrono, que enfileira o job `pdf_batch` (#39) e vira
- * documento versionado do GED vinculado a este PGR.
+ * Conferência, emissão e prévias do PGR (F8 · P7, U-15), na ordem do fluxo: primeiro a
+ * conferência (com a geração conferida), depois as prévias — sempre secundárias e com o selo
+ * de prévia — e o histórico das emissões conferidas.
+ *
+ * Prévias: download síncrono pela rota binária (`/api/v1/pgr/[id]/docx`, DOCX ou PDF derivado
+ * dele) e arquivamento assíncrono (job `pdf_batch`, #39), que vira documento versionado do GED
+ * vinculado a este PGR. As duas saem com o aviso de prévia no próprio arquivo.
  */
-function PgrPdfPanel({ pgrId }: { pgrId: string }) {
+function PgrPdfPanel({
+  pgrId,
+  readiness,
+  primaryAction,
+  issueBlock,
+  finalIssue,
+  finalIssues,
+}: {
+  pgrId: string;
+  readiness: PgrReadinessReport | null;
+  primaryAction: PgrEmissionAction | null;
+  issueBlock: string | null;
+  finalIssue: boolean;
+  finalIssues: readonly PgrFinalIssueItem[];
+}) {
   const router = useRouter();
   const [isArchivePending, setIsArchivePending] = useState(false);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
   const [archiveError, setArchiveError] = useState<string | null>(null);
 
   const docxHref = `/api/v1/pgr/${pgrId}/docx?format=docx`;
-  const pdfHref = `/api/v1/pgr/${pgrId}/docx?format=pdf`;
 
   async function handleArchive() {
     setArchiveError(null);
@@ -85,7 +135,32 @@ function PgrPdfPanel({ pgrId }: { pgrId: string }) {
 
   return (
     <section className="glass-card flex flex-col gap-5 p-6 sm:p-8">
-      <PgrReadinessPanel pgrId={pgrId} />
+      <PgrReadinessPanel
+        pgrId={pgrId}
+        report={readiness}
+        primaryAction={primaryAction}
+        issueBlock={issueBlock}
+        finalIssue={finalIssue}
+      />
+      {finalIssues.length > 0 ? (
+        <div className="flex flex-col gap-2">
+          <h3 className="text-text text-sm font-bold">Emissões conferidas</h3>
+          {/* Da mais nova para a mais antiga. A atual não tem estado próprio (§7.3); as
+              outras: Substituído ou Histórico · cancelado — sem ação, só consulta. */}
+          <DocumentTimeline
+            label="Emissões conferidas deste PGR"
+            events={finalIssues.map((issue) => ({
+              id: issue.id,
+              when: when(issue.issuedAt),
+              title:
+                issue.status === "current"
+                  ? "Emissão conferida atual"
+                  : "Emissão conferida",
+              lifecycle: pgrFinalIssueLifecycle(issue.status),
+            }))}
+          />
+        </div>
+      ) : null}
       <Link href={`/pgr/${pgrId}/reviews`} className="text-primary underline">
         Amostras, pareceres recebidos e revalidação técnica
       </Link>
@@ -110,60 +185,31 @@ function PgrPdfPanel({ pgrId }: { pgrId: string }) {
             <path d="M14 2v6h6" />
           </svg>
         </div>
-        <SectionHeading title="Geração do documento do PGR">
-          Gere o documento com os dados cadastrados neste PGR (empresa, GES, riscos, plano
-          de ação, EPIs e treinamentos). <strong>Baixar DOCX</strong> e{" "}
-          <strong>Baixar PDF</strong> geram uma prévia na hora, sem guardar cópia e sem
-          valor de emissão; <strong>Arquivar no GED</strong> salva o PDF como versão no
-          acervo deste PGR. A emissão assinada é feita na etapa 5 (Assinatura).
+        <SectionHeading title="Prévias do documento do PGR">
+          Arquivos para conferir com os dados cadastrados neste PGR (empresa, GES, riscos,
+          plano de ação, EPIs e treinamentos). <strong>Baixar prévia</strong> gera o
+          arquivo na hora, sem guardar cópia; <strong>Arquivar prévia no GED</strong>{" "}
+          salva o PDF como versão no acervo deste PGR. Nenhuma das duas vale como emissão:
+          a geração conferida fica na conferência acima, e a assinatura na etapa 6
+          (Assinatura e publicação).
         </SectionHeading>
       </div>
 
+      <PreviewSeal />
+
       <div className="flex flex-wrap items-center gap-2">
-        <a
-          href={docxHref}
-          className="btn-primary shadow-primary rounded-card flex w-fit items-center gap-2 px-4 py-2.5 text-xs font-bold text-white sm:text-sm"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="M7 10l5 5 5-5M12 15V3" />
-          </svg>
-          Baixar DOCX
+        <a href={docxHref} className={buttonClassName("secondary")}>
+          <DownloadIcon />
+          Baixar prévia (DOCX)
         </a>
-        <a
-          href={pdfHref}
-          className="glass-panel text-text-muted hover:text-text rounded-card flex w-fit items-center gap-2 px-4 py-2.5 text-xs font-bold transition-colors sm:text-sm"
-        >
-          <svg
-            width="16"
-            height="16"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            aria-hidden="true"
-          >
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <path d="M7 10l5 5 5-5M12 15V3" />
-          </svg>
-          Baixar PDF
-        </a>
-        <button
-          type="button"
+        <PgrPdfPreviewButton pgrId={pgrId} />
+        <Button
+          label="Arquivar prévia no GED"
+          pendingLabel="Enfileirando…"
+          variant="secondary"
+          pending={isArchivePending}
           onClick={handleArchive}
-          disabled={isArchivePending}
-          className="glass-panel text-text-muted hover:text-text rounded-card w-fit px-4 py-2.5 text-xs font-bold transition-colors disabled:opacity-60 sm:text-sm"
-        >
-          {isArchivePending ? "Enfileirando…" : "Arquivar no GED"}
-        </button>
+        />
       </div>
 
       {archiveNotice ? (
@@ -214,7 +260,7 @@ function PgrLinkedDocumentsPanel({
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href={`/documents/new?${attachQuery}`}
-            className="btn-primary rounded-card px-4 py-2 text-xs font-bold text-white"
+            className="glass-panel text-text-muted hover:text-text rounded-card px-4 py-2 text-xs font-bold transition-colors"
           >
             Anexar documento
           </Link>
@@ -246,7 +292,13 @@ function PgrLinkedDocumentsPanel({
                     : ""}
                 </p>
               </div>
-              <ValidityBadge status={document.validityStatus} />
+              <span className="flex flex-wrap items-center gap-2">
+                {/* Prévia arquivada ou amostra de revisão: não vale como emissão (P2-4). */}
+                {isPgrPreviewDocument(document) ? (
+                  <PreviewSeal testId="pgr-linked-preview-seal" />
+                ) : null}
+                <ValidityBadge status={document.validityStatus} />
+              </span>
             </li>
           ))}
         </ul>
@@ -446,6 +498,11 @@ export function PgrDocumentsTab({
   linkedTotal,
   nr18Checklist,
   epiRelation,
+  readiness,
+  primaryAction = null,
+  issueBlock = null,
+  finalIssue = false,
+  finalIssues = [],
 }: {
   pgrId: string;
   pgrLabel: string;
@@ -454,10 +511,24 @@ export function PgrDocumentsTab({
   /** `null` quando a unidade do PGR não é Obra/Canteiro — o painel some inteiro. */
   nr18Checklist: Nr18ChecklistSummary | null;
   epiRelation: PgrEpiRelationItem[];
+  /** Conferência carregada com a página; `null` quando falhou. */
+  readiness: PgrReadinessReport | null;
+  /** CTA primário do estado do PGR (`pgrEmissionView`). */
+  primaryAction?: PgrEmissionAction | null;
+  issueBlock?: string | null;
+  finalIssue?: boolean;
+  finalIssues?: readonly PgrFinalIssueItem[];
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <PgrPdfPanel pgrId={pgrId} />
+      <PgrPdfPanel
+        pgrId={pgrId}
+        readiness={readiness}
+        primaryAction={primaryAction}
+        issueBlock={issueBlock}
+        finalIssue={finalIssue}
+        finalIssues={finalIssues}
+      />
       {nr18Checklist ? (
         <PgrNr18Panel pgrId={pgrId} pgrLabel={pgrLabel} checklist={nr18Checklist} />
       ) : null}

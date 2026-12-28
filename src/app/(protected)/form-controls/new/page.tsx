@@ -6,6 +6,7 @@ import {
 
 import { PageHeader } from "../../_ui/list";
 import { FormControlForm } from "../_components/form-control-form";
+import { OptionsLoadError } from "../../_ui/options-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +25,12 @@ export default async function NewFormControlPage() {
         backHref="/form-controls"
         title="Novo controle de formulário"
         description="Configure o cabeçalho ISO (FRM/REV/N.C.) para um tipo de documento."
+      />
+      <OptionsLoadError
+        results={[
+          ["as empresas", companiesResult],
+          ["os GES", gesResult],
+        ]}
       />
       <FormControlForm companies={companies} gesOptions={gesOptions} />
     </div>

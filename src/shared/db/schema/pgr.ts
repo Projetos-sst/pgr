@@ -115,10 +115,59 @@ export const pgrGes = pgTable(
       using: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
       withCheck: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
     }),
+    pgPolicy("pgr_ges_same_company", {
+      as: "restrictive",
+      for: "insert",
+      to: appRuntimeRole,
+      withCheck: sql`exists (select 1 from public.pgr parent join public.ges g on g.id = ${table.gesId} and g.org_id = ${table.orgId} and g.company_id = parent.company_id where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+    }),
     index("idx_pgr_ges_pgr_id").on(table.pgrId),
     index("idx_pgr_ges_ges_id").on(table.gesId),
     unique("uq_pgr_ges_org_pgr_ges").on(table.orgId, table.pgrId, table.gesId),
     pgPolicy("pgr_ges_isolation", {
+      for: "all",
+      to: appRuntimeRole,
+      using: tenantScope,
+      withCheck: tenantScope,
+    }),
+  ],
+).enableRLS();
+
+export const pgrGesExposedSnapshots = pgTable(
+  "pgr_ges_exposed_snapshots",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    pgrId: uuid("pgr_id")
+      .notNull()
+      .references(() => pgr.id, { onDelete: "cascade" }),
+    gesId: uuid("ges_id")
+      .notNull()
+      .references(() => ges.id, { onDelete: "restrict" }),
+    computed: integer("computed").notNull(),
+    informed: integer("informed"),
+    effective: integer("effective").notNull(),
+    reason: text("reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_pgr_ges_exposed_snapshots_org_pgr").on(table.orgId, table.pgrId),
+    index("idx_pgr_ges_exposed_snapshots_ges_id").on(table.gesId),
+    unique("uq_pgr_ges_exposed_snapshots_org_pgr_ges").on(
+      table.orgId,
+      table.pgrId,
+      table.gesId,
+    ),
+    pgPolicy("pgr_ges_exposed_snapshots_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+      withCheck: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+    }),
+    pgPolicy("pgr_ges_exposed_snapshots_isolation", {
       for: "all",
       to: appRuntimeRole,
       using: tenantScope,
@@ -178,5 +227,7 @@ export type Pgr = InferSelectModel<typeof pgr>;
 export type NewPgr = InferInsertModel<typeof pgr>;
 export type PgrGes = InferSelectModel<typeof pgrGes>;
 export type NewPgrGes = InferInsertModel<typeof pgrGes>;
+export type PgrGesExposedSnapshot = InferSelectModel<typeof pgrGesExposedSnapshots>;
+export type NewPgrGesExposedSnapshot = InferInsertModel<typeof pgrGesExposedSnapshots>;
 export type PgrRevision = InferSelectModel<typeof pgrRevisions>;
 export type NewPgrRevision = InferInsertModel<typeof pgrRevisions>;

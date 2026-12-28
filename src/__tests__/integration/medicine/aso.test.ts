@@ -17,10 +17,7 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import { asoContentHash, type AsoContent } from "@/shared/domains/medicine/aso";
-import {
-  createHealthExam,
-  deleteHealthExam,
-} from "@/shared/db/repositories/health-exams";
+import { createHealthExam, annulHealthExam } from "@/shared/db/repositories/health-exams";
 import { deleteEmployee } from "@/shared/db/repositories/employees";
 import { registerMedicalRiskSource } from "@/shared/server/medicine/risk-source-core";
 import { linkByInvitation as link } from "../_helpers/professional-link";
@@ -62,6 +59,7 @@ import {
   POST as CONFIRM_CONCLUSION,
 } from "@/app/api/v1/health-exams/[id]/examiner-conclusions/route";
 import { adminClient, applyMigrations } from "../_helpers/db";
+import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 
 const enabled =
@@ -177,11 +175,14 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       examType: "periodic",
       performedAt: "2026-10-20",
       aptitude: "fit_with_restrictions",
+      clinicalExamModality: "in_person",
       ...overrides,
     } as Parameters<typeof createHealthExam>[1]);
     if (clinicalNote)
       await admin`insert into health_exam_clinical_notes (org_id, health_exam_id, origin, content)
         values ('org_a', ${exam.id}, 'legacy_exam_notes', ${SECRET_NOTE})`;
+    // F2b (0110): o examinador registra o atendimento no prontuário (pré-requisito do fluxo A).
+    await recordExaminerNote(admin, exam.id);
     return exam;
   };
 
@@ -253,9 +254,20 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       "0281",
       "9999",
     ]);
-    await removeProcedure(staff, exam.id, added.id);
-    expect(await listProcedures(staff, exam.id)).toHaveLength(1);
+    // NOB-110 (F2a, D2.7): complementar com resultado registrado é prontuário e não é excluído (antes
+    // era removido); só o registro com resultado pendente sai (digitado por engano).
     await expect(removeProcedure(staff, exam.id, added.id)).rejects.toMatchObject({
+      code: "IN_USE",
+      message: expect.stringMatching(/prontuário/),
+    });
+    const pending = await addProcedure(staff, exam.id, {
+      code: "0295",
+      performedAt: "2026-10-19",
+      resultStatus: "pending",
+    });
+    await removeProcedure(staff, exam.id, pending.id);
+    expect(await listProcedures(staff, exam.id)).toHaveLength(2);
+    await expect(removeProcedure(staff, exam.id, pending.id)).rejects.toMatchObject({
       code: "NOT_FOUND",
     });
   });
@@ -353,13 +365,22 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     await validateRisks();
     await approvedPlan();
     const exam = await newExam();
-    await confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" });
     const before = await getAsoReadiness(staff, exam.id);
     expect(before.items.map((i) => i.code)).toEqual(
       expect.arrayContaining(["planned_not_done_0281", "signature_unavailable"]),
     );
     expect(before.checklist.find((c) => c.item === "a")?.status).toBe("ok");
+    // NOB-110: o complementar previsto não realizado deixa o ASO pendente (antes era só aviso)
+    // e impede a confirmação do examinador até ser registrado.
+    expect(await codes(exam.id)).toContain("planned_not_done_0281");
+    await expect(
+      confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" }),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/pendente/),
+    });
     await addProcedure(staff, exam.id, { code: "0281", performedAt: "2026-10-18" });
+    await confirmExaminerConclusion(examiner, exam.id, { conclusion: "fit" });
     const created = await generateDocument(staff, exam.id);
     expect(created).toMatchObject({
       version: 1,
@@ -371,7 +392,13 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     const doc = await getDocument(staff, created.id);
     const content = doc.content as AsoContent;
     expect(content.notice).toMatch(/PRÉVIA/);
-    expect(content.company).toEqual({ razaoSocial: "A Ltda", cnpj: "11222333000181" });
+    // v6 (F6c1): tipo + número da inscrição escolhida (CNPJ por padrão).
+    expect(content.company).toEqual({
+      razaoSocial: "A Ltda",
+      registrationType: "cnpj",
+      registration: "11222333000181",
+      logo: null,
+    });
     expect(content.employee).toEqual({
       fullName: "Func A",
       cpf: "12345678901",
@@ -514,14 +541,25 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
             values ('org_a', ${I.companyA}, ${exam.id}, 9, 'issued', '{}', ${"a".repeat(64)}, 'staff')`,
       ),
     ).rejects.toMatchObject({ code: "23514" });
-    await expect(deleteHealthExam("org_a", exam.id)).rejects.toMatchObject({
-      code: "IN_USE",
-    });
+    // NOB-110 (F2a): exame nenhum é excluído pelo app (REVOKE DELETE, 0108); antes a prévia barrava
+    // com IN_USE e o exame sem prévia era apagado. Agora a correção é a anulação, com motivo.
+    await expect(
+      asStaff((tx) => tx`delete from health_exams where id = ${exam.id}`),
+    ).rejects.toMatchObject({ code: "42501" });
     await expect(deleteEmployee("org_a", I.employeeA)).rejects.toMatchObject({
       code: "IN_USE",
     });
-    // Exame sem prévia continua excluível.
-    expect(await deleteHealthExam("org_a", noExaminer.id)).toBe(true);
+    await expect(
+      annulHealthExam(staff, noExaminer.id, "Exame registrado em duplicidade."),
+    ).resolves.toMatchObject({ action: "annulled" });
+    // Exame anulado não recebe prévia (gatilho health_exam_not_annulled_guard).
+    await expect(
+      asStaff(
+        (tx) =>
+          tx`insert into aso_documents (org_id, company_id, health_exam_id, version, content, content_sha256, generated_by)
+            values ('org_a', ${I.companyA}, ${noExaminer.id}, 1, '{}', ${"a".repeat(64)}, 'staff')`,
+      ),
+    ).rejects.toMatchObject({ code: "23514", constraint_name: "health_exam_annulled" });
   });
 
   it("isolamento, módulo e perfil cliente; REST", async () => {
@@ -533,7 +571,7 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       params,
     );
     expect(added.status).toBe(201);
-    const { id: procedureId } = await added.json();
+    const { id: availableId } = await added.json();
     expect((await LIST_PROCEDURES(req(staff), params)).status).toBe(200);
     expect((await READINESS(req(staff), params)).status).toBe(200);
     const created = await GENERATE(req(staff, "POST"), params);
@@ -543,6 +581,18 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     const shown = await SHOW_DOC(req(staff), { params: Promise.resolve({ id: docId }) });
     expect(shown.status).toBe(200);
     expect(JSON.stringify(await shown.json())).not.toContain(SECRET_NOTE);
+    // NOB-110 (F2a, D2.7): só o complementar com resultado pendente é removível (204); o com
+    // resultado registrado é prontuário (409).
+    const pendingAdded = await ADD_PROCEDURE(
+      req(staff, "POST", {
+        code: "0295",
+        performedAt: "2026-10-18",
+        resultStatus: "pending",
+      }),
+      params,
+    );
+    expect(pendingAdded.status).toBe(201);
+    const { id: procedureId } = await pendingAdded.json();
     expect(
       (
         await REMOVE_PROCEDURE(req(staff, "DELETE"), {
@@ -550,6 +600,13 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
         })
       ).status,
     ).toBe(204);
+    expect(
+      (
+        await REMOVE_PROCEDURE(req(staff, "DELETE"), {
+          params: Promise.resolve({ id: exam.id, procedureId: availableId }),
+        })
+      ).status,
+    ).toBe(409);
     // Outro tenant e perfil cliente.
     expect((await READINESS(req(ownerB), params)).status).toBe(404);
     expect(
@@ -574,7 +631,11 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
     // Exame anterior ao controle: sem empresa, mesmo com o funcionário ainda na empresa A.
     const legacy = await legacyExam();
     expect(legacy).toMatchObject({ company_id: null, company_origin: null });
-    expect(await codes(legacy.id)).toEqual(["exam_company_unverified"]);
+    // Exame anterior à 0097 também não tem modalidade do exame clínico: nada é presumido.
+    expect(await codes(legacy.id)).toEqual([
+      "exam_company_unverified",
+      "clinical_exam_modality_missing",
+    ]);
     await expect(
       addProcedure(staff, legacy.id, { code: "0281", performedAt: "2026-03-08" }),
     ).rejects.toMatchObject({ code: "VALIDATION" });
@@ -612,6 +673,8 @@ const req = (ctx: TenantContext, method = "GET", body?: unknown) =>
       company_origin_confirmed_by: "owner",
       company_origin_note: "Prontuário da clínica fictícia indica a empresa A.",
     });
+    expect(await codes(legacy.id)).toEqual(["clinical_exam_modality_missing"]);
+    await admin`update health_exams set clinical_exam_modality='in_person' where id=${legacy.id}`;
     expect(await codes(legacy.id)).toEqual([]);
     await expect(
       confirmCompanyOrigin(owner, legacy.id, {

@@ -64,7 +64,7 @@ export async function getInternalMedicalSources(
           'agentType', r.agent_type, 'description', r.description,
           'possibleInjuries', coalesce(r.possible_injuries,''),
           'originalData', jsonb_build_object('inventory', to_jsonb(r) - 'org_id', 'assessment',
-            (select to_jsonb(a) - 'org_id' from public.risk_assessments a where a.risk_id=r.id and a.org_id=${orgId} order by a.assessed_at desc,a.id desc limit 1))
+            (select to_jsonb(a) - 'org_id' - 'pending_validation' - 'validated_at' - 'validated_by' from public.risk_assessments a where a.risk_id=r.id and a.org_id=${orgId} and not a.pending_validation order by a.assessed_at desc,a.id desc limit 1))
         ) order by g.id,r.id)
         from public.pgr_ges pg
         join public.ges g on g.id=pg.ges_id and g.org_id=${orgId} and g.company_id=p.company_id

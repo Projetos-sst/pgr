@@ -85,7 +85,7 @@ export function RiskFactorForm({
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
       <FormSection title="Fator de Risco Psicossocial">
         <TextField
           label="Fator de risco"

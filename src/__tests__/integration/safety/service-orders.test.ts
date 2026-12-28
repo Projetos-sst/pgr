@@ -26,6 +26,10 @@ import {
   updateServiceOrderAction,
 } from "@/shared/server/actions/safety/service-orders";
 import { createServiceOrder } from "@/shared/db/repositories/service-orders";
+import { NextRequest } from "next/server";
+
+import { GET as listRoute } from "../../../app/api/v1/service-orders/route";
+import { GET as detailRoute } from "../../../app/api/v1/service-orders/[id]/route";
 
 import {
   adminClient,
@@ -287,6 +291,46 @@ const CREATE = { title: "OS de teste", openedAt: "2026-07-10" };
     const byId = (id: string) => all.data.rows.find((r) => r.id === id);
     expect(byId(pendingOs.data.id)?.signatureLabel).toBe("Enviada");
     expect(byId(signedOs.data.id)?.signatureLabel).toBe("Assinada");
+    // §16 (aditivo): estado estruturado ao lado do rótulo legado, na Server Action e na REST.
+    expect(byId(pendingOs.data.id)?.lifecycleState).toEqual({
+      state: "awaiting_signature",
+      reason: null,
+      label: "Aguardando assinatura",
+    });
+    expect(byId(signedOs.data.id)?.lifecycleState.state).toBe("available");
+
+    const restList = await listRoute(
+      new NextRequest("http://localhost/api/v1/service-orders?pageSize=50"),
+    );
+    expect(restList.status).toBe(200);
+    const restRows = (await restList.json()).rows as {
+      id: string;
+      signatureLabel: string;
+      lifecycleState: { state: string };
+    }[];
+    const restPending = restRows.find((r) => r.id === pendingOs.data.id);
+    expect(restPending?.signatureLabel).toBe("Enviada");
+    expect(restPending?.lifecycleState.state).toBe("awaiting_signature");
+
+    // Detalhe: a mesma última solicitação (lida na mesma consulta da OS).
+    const detail = await getServiceOrderAction(signedOs.data.id);
+    expect(detail.ok && detail.data.lifecycleState).toEqual({
+      state: "available",
+      reason: null,
+      label: "Disponível",
+    });
+    const noRequest = await createServiceOrderAction({ ...CREATE, title: "Sem pedido" });
+    if (!noRequest.ok) return;
+    const restDetail = await detailRoute(
+      new NextRequest(`http://localhost/api/v1/service-orders/${noRequest.data.id}`),
+      { params: Promise.resolve({ id: noRequest.data.id }) },
+    );
+    expect(restDetail.status).toBe(200);
+    expect((await restDetail.json()).lifecycleState).toEqual({
+      state: "draft",
+      reason: null,
+      label: "Rascunho",
+    });
 
     // Aba "OS Assinadas" (signed=true) só traz a assinada.
     const signedTab = await listServiceOrdersAction({ signed: true });

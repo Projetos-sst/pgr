@@ -1,21 +1,17 @@
-import type { EsocialDashboard } from "@/shared/domains/esocial/events";
+import {
+  esocialConformityView,
+  type EsocialDashboard,
+} from "@/shared/domains/esocial/events";
+import type { EsocialTransmissionStatus } from "@/shared/domains/esocial/transmission";
 
-import { StatusBadge, type StatusTone } from "../../_ui/data-list";
+import { StatusBadge } from "../../_ui/data-list";
 
 /*
  * Painel do eSocial (#218). Tudo aqui é DERIVADO de `esocial_events` por
- * agregação — nenhum número é persistido nem fabricado. "Conformidade" é `null`
- * quando nenhum evento teve veredito ainda e a UI mostra "—" em vez de 0%/100%.
+ * agregação — nenhum número é persistido nem fabricado. "Conformidade" mostra "—": sem
+ * transmissão contratada não há retorno do governo, e um percentual sobre registros do fluxo
+ * antigo ou da simulação seria fictício (revisão F12R, `esocialConformityView`).
  */
-
-const STATUS_TONE: Record<string, StatusTone> = {
-  draft: "neutral",
-  pending: "amber",
-  sent: "indigo",
-  accepted: "green",
-  rejected: "red",
-  error: "red",
-};
 
 function Kpi({
   label,
@@ -49,16 +45,28 @@ function Kpi({
   );
 }
 
-export function EsocialDashboardPanel({ data }: { data: EsocialDashboard }) {
+export function EsocialDashboardPanel({
+  data,
+  transmission,
+}: {
+  data: EsocialDashboard;
+  /** Revisão F9: não há transmissão real; o card não pode sugerir envio ao governo. */
+  transmission: EsocialTransmissionStatus;
+}) {
   const maxType = Math.max(1, ...data.byType.map((t) => t.count));
+  const conformity = esocialConformityView(transmission);
 
   return (
     <div className="flex flex-col gap-5">
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi
-          label="Transmitidos"
+          label="Em lote"
           value={String(data.transmitted)}
-          hint="Enviados ao eSocial"
+          hint={
+            transmission === "simulation"
+              ? "Simulação local: nada foi transmitido ao eSocial"
+              : "Nenhum transmitido: transmissão não contratada"
+          }
           tone="indigo"
         />
         <Kpi
@@ -75,12 +83,8 @@ export function EsocialDashboardPanel({ data }: { data: EsocialDashboard }) {
         />
         <Kpi
           label="Conformidade"
-          value={data.conformityPercent === null ? "—" : `${data.conformityPercent}%`}
-          hint={
-            data.conformityPercent === null
-              ? "Sem eventos com retorno"
-              : "Aceitos sobre eventos com retorno"
-          }
+          value={conformity.value}
+          hint={conformity.hint}
           tone="green"
         />
       </div>
@@ -140,9 +144,7 @@ export function EsocialDashboardPanel({ data }: { data: EsocialDashboard }) {
                       {e.createdAt.slice(0, 10)}
                     </div>
                   </div>
-                  <StatusBadge tone={STATUS_TONE[e.status] ?? "neutral"}>
-                    {e.statusLabel}
-                  </StatusBadge>
+                  <StatusBadge tone={e.statusTone}>{e.statusLabel}</StatusBadge>
                 </li>
               ))}
             </ul>

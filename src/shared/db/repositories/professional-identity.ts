@@ -649,7 +649,7 @@ export async function approveIdentityVerification(
           method: input.method,
           checklist: input.checklist,
           registrySource: input.registrySource,
-          evidenceRef: input.evidenceRef || null,
+          evidenceRef: input.evidenceRef,
           verifiedBy: verifierUserId,
           // Mesmo `now()` de `verified_at` (padrão da coluna): a validade é exatamente
           // `verified_at + N meses` pela aritmética do Postgres, a mesma do CHECK (sem a virada

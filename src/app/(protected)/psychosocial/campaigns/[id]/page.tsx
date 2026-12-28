@@ -20,6 +20,8 @@ import { MIN_PSYCHOSOCIAL_GROUP_SIZE } from "@/shared/domains/psychosocial/anony
 import type { PsychosocialCampaign } from "@/shared/domains/psychosocial/campaigns";
 
 import { PageHeader } from "../../../_ui/list";
+import { OptionsLoadError } from "../../../_ui/options-load-error";
+import { SectionLoadError } from "../../../_ui/section-load-error";
 import { CampaignControls } from "../_components/campaign-controls";
 import { CampaignForm } from "../_components/campaign-form";
 import { ConcludeButton } from "../_components/conclude-button";
@@ -121,6 +123,12 @@ async function InformacoesTab({
   return (
     <div className="flex flex-col gap-6">
       <CampaignControls id={id} status={campaign.status} publicUrl={publicUrl} />
+      <OptionsLoadError
+        results={[
+          ["as empresas", optionsResult],
+          ["as unidades", wuResult],
+        ]}
+      />
       <CampaignForm
         id={id}
         companies={companies}
@@ -212,7 +220,24 @@ async function RiscosTab({ id }: { id: string }) {
   ]);
   const risks = risksResult.ok ? risksResult.data : [];
   const gesOptions = gesResult.ok ? gesResult.data : [];
-  return <RisksPanel campaignId={id} risks={risks} gesOptions={gesOptions} />;
+  // F8 · P11: falha nos riscos derivados nunca vira "nenhum risco"; falha nos GES é avisada.
+  return (
+    <div className="flex flex-col gap-4">
+      {risksResult.ok ? null : (
+        <SectionLoadError
+          what="os riscos derivados desta campanha"
+          retryHref={`/psychosocial/campaigns/${id}?tab=riscos`}
+        />
+      )}
+      <OptionsLoadError results={[["os GES", gesResult]]} />
+      <RisksPanel
+        campaignId={id}
+        risks={risks}
+        risksFailed={!risksResult.ok}
+        gesOptions={gesOptions}
+      />
+    </div>
+  );
 }
 
 async function ConclusaoTab({ id, status }: { id: string; status: string }) {

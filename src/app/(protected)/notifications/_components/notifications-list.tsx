@@ -12,7 +12,9 @@ export function NotificationsList({
   notifications: AppNotification[];
 }) {
   const { read, markRead, markAll } = useReadNotifications();
-  const unreadCount = notifications.filter((n) => !read.has(n.key)).length;
+  // Aviso de erro não é "lido": é o estado da leitura (some quando a leitura volta a funcionar).
+  const readable = notifications.filter((n) => n.status !== "error");
+  const unreadCount = readable.filter((n) => !read.has(n.key)).length;
 
   if (notifications.length === 0) {
     return (
@@ -26,12 +28,12 @@ export function NotificationsList({
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <span className="text-text-subtle text-sm">
-          {unreadCount} não lida(s) de {notifications.length}
+          {unreadCount} não lida(s) de {readable.length}
         </span>
         {unreadCount > 0 ? (
           <button
             type="button"
-            onClick={() => markAll(notifications.map((n) => n.key))}
+            onClick={() => markAll(readable.map((n) => n.key))}
             className="text-text-muted text-sm hover:underline"
           >
             Marcar todas como lidas
@@ -41,13 +43,15 @@ export function NotificationsList({
 
       <ul className="flex flex-col gap-2">
         {notifications.map((n) => {
-          const isRead = read.has(n.key);
+          const isError = n.status === "error";
+          const isRead = !isError && read.has(n.key);
           return (
             <li
               key={n.key}
+              role={isError ? "alert" : undefined}
               className={`glass-card flex items-start justify-between gap-4 px-4 py-3 ${
                 isRead ? "opacity-60" : ""
-              }`}
+              } ${isError ? "border border-amber-200 bg-amber-50/60" : ""}`}
             >
               <Link href={n.href} className="flex flex-col gap-0.5">
                 <span className="text-text flex items-center gap-2 text-sm font-medium">
@@ -58,7 +62,7 @@ export function NotificationsList({
                 </span>
                 <span className="text-text-muted text-sm">{n.description}</span>
               </Link>
-              {!isRead ? (
+              {!isRead && !isError ? (
                 <button
                   type="button"
                   onClick={() => markRead(n.key)}

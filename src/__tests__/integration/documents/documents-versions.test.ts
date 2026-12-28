@@ -100,6 +100,23 @@ function versionFormData(name = "nova.pdf"): FormData {
     expect(result.data.filter((v) => v.isCurrent).map((v) => v.id)).toEqual([V3]);
   });
 
+  it("cada versão traz o `status` (gerando/pronto): a versão em geração não vira Disponível", async () => {
+    // Revisão P2-4 da P6: sem o `status`, a tela mostrava a versão vigente ainda em geração
+    // como "Disponível".
+    await admin.unsafe(
+      `update public.documents set status = 'generating' where id = '${V3}'`,
+    );
+    asOwner("org_a");
+    const result = await listDocumentVersionsAction(V1);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.data.map((v) => [v.id, v.status])).toEqual([
+      [V3, "generating"],
+      [V2, "ready"],
+      [V1, "ready"],
+    ]);
+  });
+
   it("qualquer versão do grupo serve de entrada: pelo id antigo devolve o mesmo histórico", async () => {
     asOwner("org_a");
     const fromOld = await listDocumentVersionsAction(V1);

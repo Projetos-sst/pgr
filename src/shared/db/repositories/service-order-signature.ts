@@ -22,7 +22,7 @@ export type ServiceOrderSignatureSource = {
 };
 
 /**
- * Lê APENAS o cabeçalho da OS + nome da empresa + nome do funcionário + textos dos itens. Nunca
+ * Lê APENAS o cabeçalho da OS + nome da empresa da OS + nome do funcionário + textos dos itens. Nunca
  * carrega CPF, matrícula, dado médico, risco completo nem IDs de origem dos itens — o payload
  * público é a superfície inteira de exposição. `null` ⇒ OS inexistente/cross-tenant → `NotFoundError`
  * na camada de core/Action. Tenant vem do `withOrg` (RLS backstop), jamais do cliente.
@@ -49,9 +49,11 @@ export async function getServiceOrderSignatureSource(
           eq(employees.orgId, orgId),
         ),
       )
+      // Empresa DA OS (derivada da obra ou do funcionário na emissão — NOB-110, 0123), não a do
+      // vínculo atual do funcionário.
       .leftJoin(
         companies,
-        and(eq(companies.id, employees.companyId), eq(companies.orgId, orgId)),
+        and(eq(companies.id, serviceOrders.companyId), eq(companies.orgId, orgId)),
       )
       .where(and(eq(serviceOrders.orgId, orgId), eq(serviceOrders.id, serviceOrderId)))
       .limit(1);

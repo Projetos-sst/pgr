@@ -4,7 +4,7 @@ import { optionalString, requiredUuid } from "@/shared/domains/pgr/form-fields";
 import type { RiskAudit } from "@/shared/db/schema";
 
 import {
-  actionPlanOriginTypeSchema,
+  riskAuditOriginTypeSchema,
   originTypeLabel,
   type OriginSnapshot,
 } from "./action-plan-origin";
@@ -103,7 +103,7 @@ export function validateRiskAuditTransition(
 /** Criação: só a origem (`risk|incident`). `status` inicial é sempre `awaiting_analysis`. */
 export const riskAuditCreateSchema = z
   .object({
-    originType: actionPlanOriginTypeSchema,
+    originType: riskAuditOriginTypeSchema,
     originId: requiredUuid("Origem inválida"),
   })
   .strict();
@@ -127,7 +127,7 @@ export type RiskAuditStatusTransitionValues = z.output<
 export const riskAuditFiltersSchema = z
   .object({
     status: riskAuditStatusSchema.optional(),
-    originType: actionPlanOriginTypeSchema.optional(),
+    originType: riskAuditOriginTypeSchema.optional(),
     originId: z.string().uuid().optional(),
     q: z.string().trim().optional(),
     page: z.coerce.number().int().min(1).optional(),

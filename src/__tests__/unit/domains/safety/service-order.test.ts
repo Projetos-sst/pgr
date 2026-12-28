@@ -228,6 +228,22 @@ describe("toServiceOrderListItem (US2)", () => {
     expect(make("none").signatureLabel).toBe("Pendente");
     expect(make("pending").signatureLabel).toBe("Enviada");
     expect(make("signed").signatureLabel).toBe("Assinada");
+    // §16 (aditivo): estado estruturado ao lado do rótulo legado, pela mesma assinatura.
+    expect(make("none").lifecycleState).toEqual({
+      state: "draft",
+      reason: null,
+      label: "Rascunho",
+    });
+    expect(make("pending").lifecycleState).toEqual({
+      state: "awaiting_signature",
+      reason: null,
+      label: "Aguardando assinatura",
+    });
+    expect(make("signed").lifecycleState).toEqual({
+      state: "available",
+      reason: null,
+      label: "Disponível",
+    });
     // osType nulo → sem rótulo (célula "—").
     expect(make("none").osTypeLabel).toBeNull();
   });

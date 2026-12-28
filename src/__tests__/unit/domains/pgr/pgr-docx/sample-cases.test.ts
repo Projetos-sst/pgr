@@ -124,4 +124,21 @@ describe("amostras fictícias do PGR em DOCX", () => {
     expect(text).toContain("Betoneira fictícia 400 L");
     expect(text).toContain("AMOSTRA-002");
   });
+
+  it("com anexos: um risco com três medidas no mesmo nível, uma delas não aplicável", () => {
+    const sample = PGR_DOCX_SAMPLE_CASES.find((item) => item.id === "com-anexos");
+    const sharedRisk = sample?.content.ges[0].risks.find((risk) => risk.number === 2);
+    expect(sharedRisk?.risk).toBe("Perda auditiva induzida por ruído fictício");
+    const collective = sample?.content.ges[0].measures.find(
+      (measures) => measures.riskLabel === "RISCO 2",
+    )?.collective.measures;
+    expect(collective?.split("\n")).toHaveLength(3);
+    const { text } = sampleOf("com-anexos");
+    expect(text).toContain("Enclausuramento fictício da fonte de ruído");
+    expect(text).toContain("Barreira acústica fictícia junto à bancada");
+    expect(text).toContain(
+      "Não aplicável: cabine fechada inexistente no ambiente fictício",
+    );
+    expect(text).toContain("Dosimetria trimestral fictícia");
+  });
 });

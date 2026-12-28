@@ -28,9 +28,11 @@ import { logClerkSync } from "./log";
 export type ClerkSyncResult =
   | { status: "ok" }
   | { status: "ignored" }
-  | { status: "invalid_payload" };
+  | { status: "invalid_payload" }
+  | { status: "retained" };
 
 const OK: ClerkSyncResult = { status: "ok" };
+const RETAINED: ClerkSyncResult = { status: "retained" };
 const IGNORED: ClerkSyncResult = { status: "ignored" };
 const INVALID_PAYLOAD: ClerkSyncResult = { status: "invalid_payload" };
 
@@ -101,11 +103,39 @@ async function syncOrg(data: ClerkOrgEventData): Promise<ClerkSyncResult> {
   return OK;
 }
 
+/**
+ * `organization.deleted` (NOB-110, F2a, D2.9): o escritório com registro de saúde sob guarda (NR-7
+ * 7.6.1.1) não é apagado. O gatilho `orgs_health_records_guard` (0108) recusa; aqui o resultado é
+ * `retained`, com log sem dado clínico (só o org_id), e o webhook responde 200 para o Clerk não
+ * reenviar sem fim. Os dados ficam para a exportação; o procedimento manual está no api-design.
+ */
 async function removeOrg(id: string | undefined): Promise<ClerkSyncResult> {
   if (!id) return IGNORED;
-  await deleteOrg(id);
+  try {
+    await deleteOrg(id);
+  } catch (error) {
+    if (!isHealthRecordsRetained(error)) throw error;
+    logClerkSync("error", {
+      operation: "org.delete_blocked_retention",
+      phase: "rejected",
+      org_id: id,
+      reason: "health_records_retained",
+    });
+    return RETAINED;
+  }
   logClerkSync("info", { operation: "org.delete", phase: "finish", org_id: id });
   return OK;
+}
+
+/** Recusa do gatilho de guarda: o PostgREST traz code/hint (sem o nome da constraint). */
+function isHealthRecordsRetained(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const e = error as { code?: unknown; hint?: unknown; constraint_name?: unknown };
+  return (
+    e.code === "23503" &&
+    (e.hint === "orgs_health_records_retained" ||
+      e.constraint_name === "orgs_health_records_retained")
+  );
 }
 
 async function syncMembership(event: WebhookEvent): Promise<ClerkSyncResult> {

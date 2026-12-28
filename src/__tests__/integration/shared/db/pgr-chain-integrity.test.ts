@@ -50,7 +50,21 @@ const MISSING = "00000000-0000-0000-0000-0000000000ff";
       ).rejects.toThrow();
     });
 
-    it("apagar companies cascateia work_units/ges/ges_job_roles/employees", async () => {
+    it("apagar companies com GES é barrado (RESTRICT): o inventário fica guardado", async () => {
+      await expect(
+        admin`delete from public.companies where id = ${I.companyA}`,
+      ).rejects.toMatchObject({ code: "23503" });
+      await expect(
+        admin`delete from public.work_units where id = ${I.workUnitA}`,
+      ).rejects.toMatchObject({ code: "23503" });
+      const [{ count }] = await admin<{ count: string }[]>`
+        select count(*)::text as count from public.ges where org_id = 'org_a'`;
+      expect(count).toBe("1");
+    });
+
+    it("apagar companies sem GES cascateia work_units/ges_job_roles/employees", async () => {
+      await admin`update public.company_modules set enabled = false where company_id = ${I.companyA} and module = 'medicine'`;
+      await admin`delete from public.ges where company_id = ${I.companyA}`;
       await admin`delete from public.companies where id = ${I.companyA}`;
       const tables = ["work_units", "ges", "ges_job_roles", "employees"] as const;
       for (const table of tables) {

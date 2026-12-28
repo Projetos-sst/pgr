@@ -72,6 +72,11 @@ export async function registerDelivery(
   const id = examUuid(examId);
   const input = asoDeliveryInputSchema.parse(fields);
   const recordId = randomUUID();
+  // NOB-110 (A3): ASO não efetivo ou desatualizado por fato intrínseco do exame não é
+  // disponibilizado (o pedido de via física nunca é recusado por desatualização). Conferido antes do
+  // upload do comprovante (sem arquivo órfão) e de novo, com o exame travado, na gravação.
+  if (input.kind === "made_available" || input.kind === "physical_copy_requested")
+    await repo.assertAsoDeliverable(ctx, id, input.kind);
   let evidence: repo.AsoDeliveryEvidenceFile | null = null;
   if (evidenceFile && evidenceFile.size > 0) {
     if (input.kind !== "made_available")

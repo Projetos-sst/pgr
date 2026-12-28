@@ -4,12 +4,12 @@ import { listCompanyOptionsAction } from "@/shared/server/actions/pgr/companies"
 
 import { PageHeader } from "../../_ui/list";
 import { OnboardingTip } from "../../_components/onboarding-tip";
-import { CompanyAvailabilityNotice } from "../_components/company-availability-notice";
+import { CompanyAvailabilityNotice } from "../../_components/company-availability-notice";
 import { PgrForm } from "../_components/pgr-form";
 
 export const dynamic = "force-dynamic";
 
-type SearchParams = Promise<{ onboarding?: string }>;
+type SearchParams = Promise<{ companyId?: string; onboarding?: string }>;
 
 export default async function NewPgrPage({
   searchParams,
@@ -25,6 +25,11 @@ export default async function NewPgrPage({
     searchParams,
   ]);
   const companies = eligible.ok ? eligible.data : [];
+  // `?companyId=` (da Trilha de Sucesso) só pré-seleciona empresa habilitada que a sessão já
+  // enxerga.
+  const initialCompanyId = companies.some((c) => c.id === sp.companyId)
+    ? sp.companyId
+    : undefined;
   const availability = pgrCompanyAvailability(
     all.ok ? all.data : null,
     eligible.ok ? eligible.data : null,
@@ -42,7 +47,7 @@ export default async function NewPgrPage({
         availability={availability}
         canManageServices={ctx.role === "owner"}
       />
-      <PgrForm companies={companies} />
+      <PgrForm companies={companies} initialCompanyId={initialCompanyId} />
     </div>
   );
 }

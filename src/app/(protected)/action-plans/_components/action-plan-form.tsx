@@ -6,6 +6,8 @@ import { useState, useTransition, type FormEvent } from "react";
 import {
   ACTION_PLAN_PRIORITY_LABELS,
   ACTION_PLAN_TYPE_LABELS,
+  actionPlanCreateSchema,
+  actionPlanUpdateSchema,
   type ActionPlanCreateInput,
   type ActionPlanUpdateInput,
 } from "@/shared/domains/safety/action-plan";
@@ -14,10 +16,24 @@ import {
   createActionPlanAction,
   updateActionPlanAction,
 } from "@/shared/server/actions/safety/action-plans";
+import { searchRiskOptionsAction } from "@/shared/server/actions/pgr/risks";
+import { searchIncidentOptionsAction } from "@/shared/server/actions/safety/accidents";
 
-import { FormActions, FormError, SubmitButton } from "../../_ui/form";
+import { Combobox } from "../../_ui/combobox";
 
-type Option = { value: string; label: string };
+import {
+  FieldError,
+  fieldClass,
+  FieldLabel,
+  FormActions,
+  FormError,
+  RequiredFields,
+  SelectField,
+  SubmitButton,
+  TextAreaField,
+  TextField,
+  useFieldRequired,
+} from "../../_ui/form";
 
 export type ActionPlanFormInitial = {
   type: string | null;
@@ -31,49 +47,50 @@ export type ActionPlanFormInitial = {
   priority: number | null;
 };
 
-const inputClass = "glass-input text-text rounded-card px-3 py-2 text-sm outline-none";
-
+/** Campo montado à mão (select sem opção vazia, número com centavos): mesma marca de obrigatório. */
 function Field({
   label,
-  hint,
+  name,
+  error,
   children,
-  full,
 }: {
   label: string;
-  hint?: string;
+  name: string;
+  error?: string;
   children: React.ReactNode;
-  full?: boolean;
 }) {
+  const required = useFieldRequired(name);
   return (
-    <label className={`flex flex-col gap-1 ${full ? "sm:col-span-2" : ""}`}>
-      <span className="text-text-muted text-sm font-semibold">{label}</span>
-      {hint ? <span className="text-text-subtle text-xs">{hint}</span> : null}
+    <label className="flex flex-col">
+      <FieldLabel label={label} required={required} />
       {children}
+      <FieldError message={error} />
     </label>
   );
 }
 
-export function ActionPlanForm({
+function ActionPlanFormFields({
   id,
   fixedOrigin,
-  riskOptions,
-  incidentOptions,
+  presetOrigin,
   initial,
 }: {
   id?: string;
   /** Em edição, a origem é imutável — mostrada apenas como leitura. */
   fixedOrigin?: { typeLabel: string; label: string } | null;
-  riskOptions: Option[];
-  incidentOptions: Option[];
+  /**
+   * Criação a partir de uma origem já escolhida (NOB-110, F6b: comunicação da Medicina ao PGR).
+   * A origem aparece só como leitura e vai no envio.
+   */
+  presetOrigin?: { type: "medical_communication"; id: string; label: string } | null;
   initial: ActionPlanFormInitial;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [formError, setFormError] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const [originType, setOriginType] = useState<"risk" | "incident">("risk");
   const [originId, setOriginId] = useState("");
-
-  const originOptions = originType === "risk" ? riskOptions : incidentOptions;
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -102,32 +119,44 @@ export function ActionPlanForm({
       if (id) {
         result = await updateActionPlanAction(id, content as ActionPlanUpdateInput);
       } else {
-        if (!originId) {
-          setFormError("Selecione a origem do plano.");
+        const origin = presetOrigin
+          ? { originType: presetOrigin.type, originId: presetOrigin.id }
+          : { originType, originId };
+        if (!origin.originId) {
+          setFormError(null);
+          setErrors({ originId: "Selecione a origem do plano." });
           return;
         }
         result = await createActionPlanAction({
-          originType,
-          originId,
+          ...origin,
           ...content,
         } as ActionPlanCreateInput);
       }
       if (result.ok) {
         setFormError(null);
+        setErrors({});
         router.push(id ? `/action-plans/${id}` : `/action-plans/${result.data.id}`);
         router.refresh();
       } else {
-        setFormError(result.error.message);
+        setErrors(result.error.fields ?? {});
+        setFormError(result.error.fields ? null : result.error.message);
       }
     });
   }
 
   return (
     <form onSubmit={onSubmit} className="flex max-w-2xl flex-col gap-5">
-      <FormError message={formError} />
+      <FormError message={formError} fields={errors} focusOnError pending={pending} />
 
       <section className="glass-card grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
-        {id ? (
+        {presetOrigin && !id ? (
+          <div className="sm:col-span-2">
+            <span className="text-text-muted text-sm font-semibold">Origem</span>
+            <p className="text-text text-sm">
+              {`${ORIGIN_TYPE_LABELS[presetOrigin.type]}: ${presetOrigin.label}`}
+            </p>
+          </div>
+        ) : id ? (
           <div className="sm:col-span-2">
             <span className="text-text-muted text-sm font-semibold">Origem</span>
             <p className="text-text text-sm">
@@ -138,122 +167,140 @@ export function ActionPlanForm({
           </div>
         ) : (
           <>
-            <Field label="Tipo de origem">
+            <Field label="Tipo de origem" name="originType" error={errors.originType}>
               <select
+                name="originType"
+                aria-required
                 value={originType}
                 onChange={(e) => {
                   setOriginType(e.target.value as "risk" | "incident");
                   setOriginId("");
                 }}
-                className={inputClass}
+                className={fieldClass}
               >
                 <option value="risk">{ORIGIN_TYPE_LABELS.risk}</option>
                 <option value="incident">{ORIGIN_TYPE_LABELS.incident}</option>
               </select>
             </Field>
-            <Field label="Origem">
-              <select
+            {originType === "risk" ? (
+              // G-21 (F8 · P11): risco de origem com busca no servidor, sem teto de 100.
+              <Combobox
+                key="risk"
+                label="Origem"
+                name="originId"
                 value={originId}
-                onChange={(e) => setOriginId(e.target.value)}
-                className={inputClass}
-              >
-                <option value="">— selecione —</option>
-                {originOptions.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
-            </Field>
+                onChange={setOriginId}
+                search={searchRiskOptionsAction}
+                placeholder="Digite parte da descrição do risco"
+                emptyMessage="Nenhum risco cadastrado no escritório."
+                error={errors.originId}
+              />
+            ) : (
+              // §18: incidente de origem também com busca no servidor (antes: 100 sem aviso).
+              <Combobox
+                key="incident"
+                label="Origem"
+                name="originId"
+                value={originId}
+                onChange={setOriginId}
+                search={searchIncidentOptionsAction}
+                placeholder="Nº (INC-0001), local ou área do incidente"
+                emptyMessage="Nenhum incidente registrado no escritório."
+                error={errors.originId}
+              />
+            )}
           </>
         )}
       </section>
 
       <section className="glass-card grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
-        <Field label="O quê" full>
-          <textarea
-            name="what"
-            rows={2}
-            required
-            defaultValue={initial.what}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Por quê" full>
-          <textarea
-            name="why"
-            rows={2}
-            required
-            defaultValue={initial.why}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Quem">
-          <input name="who" required defaultValue={initial.who} className={inputClass} />
-        </Field>
-        <Field label="Onde">
-          <input
-            name="where"
-            required
-            defaultValue={initial.where}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Como" full>
-          <textarea
-            name="how"
-            rows={2}
-            required
-            defaultValue={initial.how}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Quando (prazo)">
-          <input
-            name="when"
-            type="date"
-            defaultValue={initial.when ?? ""}
-            className={inputClass}
-          />
-        </Field>
-        <Field label="Quanto custa (R$)">
+        <TextAreaField
+          label="O quê"
+          name="what"
+          rows={2}
+          defaultValue={initial.what}
+          error={errors.what}
+        />
+        <TextAreaField
+          label="Por quê"
+          name="why"
+          rows={2}
+          defaultValue={initial.why}
+          error={errors.why}
+        />
+        <TextField
+          label="Quem"
+          name="who"
+          defaultValue={initial.who}
+          error={errors.who}
+        />
+        <TextField
+          label="Onde"
+          name="where"
+          defaultValue={initial.where}
+          error={errors.where}
+        />
+        <TextAreaField
+          label="Como"
+          name="how"
+          rows={2}
+          defaultValue={initial.how}
+          error={errors.how}
+        />
+        <TextField
+          label="Quando (prazo)"
+          name="when"
+          type="date"
+          defaultValue={initial.when}
+          error={errors.when}
+        />
+        <Field label="Quanto custa (R$)" name="howMuch" error={errors.howMuch}>
           <input
             name="howMuch"
             type="number"
             step="0.01"
             defaultValue={initial.howMuch ?? ""}
-            className={inputClass}
+            className={fieldClass}
           />
         </Field>
-        <Field label="Tipo">
-          <select name="type" defaultValue={initial.type ?? ""} className={inputClass}>
-            <option value="">— selecione —</option>
-            {Object.entries(ACTION_PLAN_TYPE_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Prioridade">
-          <select
-            name="priority"
-            defaultValue={initial.priority != null ? String(initial.priority) : ""}
-            className={inputClass}
-          >
-            <option value="">— sem prioridade —</option>
-            {Object.entries(ACTION_PLAN_PRIORITY_LABELS).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </Field>
+        <SelectField
+          label="Tipo"
+          name="type"
+          defaultValue={initial.type}
+          options={Object.entries(ACTION_PLAN_TYPE_LABELS).map(([value, label]) => ({
+            value,
+            label,
+          }))}
+          error={errors.type}
+        />
+        <SelectField
+          label="Prioridade"
+          name="priority"
+          defaultValue={initial.priority != null ? String(initial.priority) : ""}
+          emptyLabel="— sem prioridade —"
+          options={Object.entries(ACTION_PLAN_PRIORITY_LABELS).map(([value, label]) => ({
+            value,
+            label,
+          }))}
+          error={errors.priority}
+        />
       </section>
 
       <FormActions>
         <SubmitButton pending={pending} label={id ? "Salvar" : "Criar plano"} />
       </FormActions>
     </form>
+  );
+}
+
+/**
+ * Obrigatórios ("*" e `aria-required`) derivados do schema (G-20): criação exige a
+ * origem e os 5 campos do 5W2H; a edição, só o 5W2H.
+ */
+export function ActionPlanForm(props: Parameters<typeof ActionPlanFormFields>[0]) {
+  return (
+    <RequiredFields schema={props.id ? actionPlanUpdateSchema : actionPlanCreateSchema}>
+      <ActionPlanFormFields {...props} />
+    </RequiredFields>
   );
 }

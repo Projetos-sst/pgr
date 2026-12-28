@@ -5,6 +5,7 @@ import { getCompanyAction } from "@/shared/server/actions/pgr/companies";
 import { getSignedCompanyLogoUrl } from "@/shared/integrations/storage/company-logo-storage";
 
 import { PageHeader } from "../../../_ui/list";
+import { safeReturnTo } from "../../../_ui/safe-return-to";
 import { CompanyForm } from "../../_components/company-form";
 import { CompanyIcon } from "../../_components/company-icon";
 import { DeleteCompany } from "../../_components/delete-company";
@@ -13,11 +14,15 @@ export const dynamic = "force-dynamic";
 
 export default async function EditCompanyPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ returnTo?: string }>;
 }) {
   await requireOfficeStaffPage();
-  const { id } = await params;
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  // Vindo de uma pendência do PGR (CNPJ, razão social): salvar volta para lá.
+  const returnTo = safeReturnTo(sp?.returnTo);
   const result = await getCompanyAction(id);
   if (!result.ok) notFound();
   const company = result.data;
@@ -31,13 +36,13 @@ export default async function EditCompanyPage({
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
       <PageHeader
-        backHref="/companies"
+        backHref={returnTo ?? "/companies"}
         icon={<CompanyIcon />}
         title={company.razaoSocial}
         description="Detalhe e edição da empresa"
         action={<DeleteCompany id={company.id} redirectTo="/companies" variant="text" />}
       />
-      <CompanyForm company={company} logoUrl={logoUrl} />
+      <CompanyForm company={company} logoUrl={logoUrl} returnTo={returnTo} />
     </div>
   );
 }

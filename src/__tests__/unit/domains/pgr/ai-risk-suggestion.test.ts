@@ -229,6 +229,36 @@ describe("preenchimento completo do risco pela IA", () => {
     expect(v.concentrationIntensity).toBeUndefined();
     expect(v.noxiousAgentCode).toBeUndefined();
   });
+
+  it("toRiskValuesFromSuggestion preenche o código da Tabela 24 do catálogo", () => {
+    const v = toRiskValuesFromSuggestion(GES_ID, {
+      agentType: "physical",
+      description: "Exposição a ruído",
+      hazard: "Calor",
+    });
+    expect(v.noxiousAgentCode).toBe("02.01.014");
+  });
+
+  it("toRiskValuesFromSuggestion não chuta código para item amplo ou sem correspondência", () => {
+    const broad = toRiskValuesFromSuggestion(GES_ID, {
+      agentType: "chemical",
+      description: "Vapores",
+      hazard: "Gases e vapores",
+    });
+    const noMatch = toRiskValuesFromSuggestion(GES_ID, {
+      agentType: "physical",
+      description: "Frio",
+      hazard: "Frio",
+    });
+    const unknown = toRiskValuesFromSuggestion(GES_ID, {
+      agentType: "physical",
+      description: "Outro",
+      hazard: "Agente fora do catálogo",
+    });
+    expect(broad.noxiousAgentCode).toBeUndefined();
+    expect(noMatch.noxiousAgentCode).toBeUndefined();
+    expect(unknown.noxiousAgentCode).toBeUndefined();
+  });
 });
 
 describe("rascunho editável do risco preenchido", () => {

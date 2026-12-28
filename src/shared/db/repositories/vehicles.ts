@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, or, sql, type SQL } from "drizzle-orm";
 
 import type {
   VehicleFilters,
@@ -15,6 +15,14 @@ import { ValidationError } from "@/shared/errors/validation-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type Paginated } from "@/shared/pagination";
 import { todayInSaoPaulo } from "@/shared/dates";
+import {
+  containsPattern,
+  joinDescription,
+  SELECT_OPTIONS_LIMIT,
+  toOptionsPage,
+  type VehicleOptionsQuery,
+  type SelectOptionsPage,
+} from "@/shared/domains/platform/select-options";
 
 import { companies, inspectionPlans, vehicles, workUnits, type Vehicle } from "../schema";
 import { withOrg, type TenantTransaction } from "../with-org";
@@ -101,7 +109,7 @@ export async function listVehiclesPaginated(
   const filters: SQL[] = [eq(vehicles.orgId, orgId)];
   const search = params.search?.trim();
   if (search) {
-    const term = `%${search}%`;
+    const term = containsPattern(search);
     filters.push(
       or(
         ilike(vehicles.plate, term),
@@ -140,6 +148,47 @@ export async function listVehiclesPaginated(
       .where(where);
     return { rows: rows.map((r) => toVehicleListItem(r, today)), total };
   });
+}
+
+/**
+ * Seletor de veículo com busca (F8 · P11): placa, marca ou modelo. `companyId` só
+ * restringe; o escopo do colaborador vem da RLS (`vehicles_actor_scope`).
+ */
+export async function searchVehicleOptions(
+  orgId: string,
+  query: VehicleOptionsQuery,
+): Promise<SelectOptionsPage> {
+  const filters: SQL[] = [eq(vehicles.orgId, orgId)];
+  if (query.companyId) filters.push(eq(vehicles.companyId, query.companyId));
+  if (query.id) filters.push(eq(vehicles.id, query.id));
+  if (query.q) {
+    const term = containsPattern(query.q);
+    filters.push(
+      or(
+        ilike(vehicles.plate, term),
+        ilike(vehicles.brand, term),
+        ilike(vehicles.model, term),
+      )!,
+    );
+  }
+  const rows = await withOrg(orgId, (tx) =>
+    tx
+      .select({
+        id: vehicles.id,
+        plate: vehicles.plate,
+        brand: vehicles.brand,
+        model: vehicles.model,
+      })
+      .from(vehicles)
+      .where(and(...filters))
+      .orderBy(asc(vehicles.plate), asc(vehicles.id))
+      .limit(SELECT_OPTIONS_LIMIT + 1),
+  );
+  return toOptionsPage(rows, (row) => ({
+    value: row.id,
+    label: row.plate,
+    description: joinDescription([row.brand, row.model].filter(Boolean).join(" ")),
+  }));
 }
 
 export async function getVehicle(orgId: string, id: string): Promise<Vehicle | null> {
