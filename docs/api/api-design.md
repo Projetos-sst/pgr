@@ -2891,7 +2891,9 @@ inexistente/de outro escritório → `404 NOT_FOUND` **antes** de qualquer efeit
     Sem máquina de estados — é só `null → timestamp`, sem "desarquivar".
 - **`/pgr/{id}/ges` · `/pgr/{id}/ges/{gesId}`** (GES do escopo do PGR, fatia 019): `GET` lista os GES
   vinculados; `POST` vincula um GES (`{ gesId }`, `201`); `DELETE` desvincula (`204`; vínculo
-  inexistente → `404`). GES de outro tenant → falha de FK/isolamento (nunca vincula alheio).
+  inexistente → `404`). GES de outro tenant → falha de FK/isolamento (nunca vincula alheio);
+  GES de outra empresa do mesmo escritório → `422 VALIDATION` (com backstop RLS + trigger na
+  migration `0135`).
 - **`/pgr/{id}/consolidated`** (visão consolidada, fatias 019 + 022): `GET` read-only que agrega, em
   ~6 queries em lote (sem N+1), a cadeia GES → riscos → **avaliação vigente** → **medidas 5W2H** →
   **EPIs por risco**, incluindo os campos **eSocial S-2240** persistidos (`concentration_intensity`
