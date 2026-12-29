@@ -16,6 +16,7 @@ import type {
   RiskAnalysisStep,
 } from "@/shared/domains/pgr/risk-analysis-queue";
 
+import { ListErrorState } from "../../../_ui/list-error-state";
 import { PageHeader } from "../../../_ui/list";
 import { withReturnTo } from "../../../_ui/return-to";
 import { safeReturnTo } from "../../../_ui/safe-return-to";
@@ -47,7 +48,25 @@ export default async function AnalyzeGesRisksPage({
     getGesAnalysisQueueAction(gesId),
     getGesAction(gesId),
   ]);
-  if (!queueResult.ok || !gesResult.ok) notFound();
+  if (!queueResult.ok || !gesResult.ok) {
+    const error = !queueResult.ok
+      ? queueResult.error
+      : !gesResult.ok
+        ? gesResult.error
+        : undefined;
+    // Só o GES inexistente ou de outro escritório é "não encontrado"; o resto é falha de leitura.
+    if (!error || error.code === "NOT_FOUND" || error.code === "VALIDATION") notFound();
+    return (
+      <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
+        <ListErrorState
+          title="Não foi possível abrir a análise dos riscos deste GES"
+          description="A leitura falhou. Nada foi alterado: tente novamente."
+          code={error.code}
+          retryHref={withReturnTo(`/ges/${gesId}/analyze`, safeReturnTo(sp.returnTo))}
+        />
+      </div>
+    );
+  }
 
   const { queue, quota } = queueResult.data;
   const gesName = gesResult.data.ges.name;
