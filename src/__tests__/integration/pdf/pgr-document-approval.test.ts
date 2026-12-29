@@ -407,6 +407,15 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
     await admin`update pgr set published_at = now() where id = ${I.pgrA}`;
     expect(await printed()).not.toContain("Fatores psicossociais:");
     await admin`update risks set agent_type = 'physical' where id = ${I.riskA}`;
+    // NOB-130: o PGR publicado lê a versão congelada na publicação; a troca posterior (feita aqui
+    // pelo dono do banco, pois o app_runtime já não consegue) não muda a conferência.
+    const frozen = await getPgrReadiness("org_a", I.pgrA);
+    expect(
+      frozen.issues.find((issue) => issue.code === "psychosocial_evaluation_missing"),
+    ).toBeUndefined();
+    // PGR publicado antes do congelamento automático (0137): a versão é tirada dos dados atuais,
+    // onde a avaliação psicossocial falta. A pendência fica como aviso, não bloqueia.
+    await admin`delete from pgr_frozen_versions where pgr_id = ${I.pgrA}`;
     const readiness = await getPgrReadiness("org_a", I.pgrA);
     expect(
       readiness.issues.find((issue) => issue.code === "psychosocial_evaluation_missing")

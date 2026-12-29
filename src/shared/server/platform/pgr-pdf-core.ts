@@ -1,17 +1,17 @@
 import "server-only";
 
-import { getPgrConsolidated } from "@/shared/db/repositories/pgr-consolidated";
+import { getPgrDocumentSource } from "@/shared/db/repositories/pgr-frozen-versions";
 import { buildPgrHtml, type PgrPdfOptions } from "@/shared/domains/pgr/pgr-pdf-template";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
 import { slugifyFileName } from "@/shared/integrations/storage/documents-storage";
-import { todayInSaoPaulo } from "@/shared/dates";
+import { dateInSaoPaulo, todayInSaoPaulo } from "@/shared/dates";
 import { assertPgrEmissionAllowed } from "@/shared/server/commercial/emission-gate";
 import {
   assertPgrApprovalCurrent,
   currentPgrApprovalState,
 } from "@/shared/server/pgr/document-approval-core";
-import { isPgrLocked } from "@/shared/server/pgr/pgr-lock";
+import { frozenNotice } from "@/shared/server/platform/pgr-docx-core";
 
 export type GeneratedReport = { fileName: string; pdf: Buffer };
 
@@ -36,28 +36,37 @@ function buildPgrPdfFileName(
  * montado no servidor APÓS o gate de tenant (Princípio I) e enviado ao Gotenberg.
  * PGR inexistente/cross-tenant → NOT_FOUND; serviço de PDF ausente/falho →
  * REPORT_UNAVAILABLE (503, via `htmlToPdf`).
+ *
+ * NOB-130: PGR assinado ou publicado sai da versão congelada (`getPgrDocumentSource`), com a data
+ * do congelamento e o aviso da versão, nunca dos dados atuais. O gate da aprovação vale para a
+ * prévia (o documento que ainda vai ser emitido); o PGR já assinado é só recuperado. A prévia leva
+ * a marca em todas as páginas.
  */
 export async function generatePgrPdf(
   orgId: string,
   pgrId: string,
   options: PgrPdfInput = {},
 ): Promise<GeneratedReport> {
-  const data = await getPgrConsolidated(orgId, pgrId);
-  if (!data) throw new NotFoundError();
-  await assertPgrApprovalCurrent(orgId, pgrId);
+  const source = await getPgrDocumentSource(orgId, pgrId);
+  if (!source) throw new NotFoundError();
+  const { frozen } = source;
+  const data = source.snapshot.consolidated;
+  if (!frozen) await assertPgrApprovalCurrent(orgId, pgrId);
   await assertPgrEmissionAllowed({ orgId, pgrId });
 
-  const [locked, approval] = await Promise.all([
-    isPgrLocked(orgId, pgrId),
-    currentPgrApprovalState(orgId, pgrId),
-  ]);
-  const generatedAt = todayInSaoPaulo();
+  const locked = frozen !== null;
+  const approval = locked ? null : await currentPgrApprovalState(orgId, pgrId);
+  const generatedAt = frozen
+    ? (dateInSaoPaulo(frozen.frozenAt) ?? todayInSaoPaulo())
+    : todayInSaoPaulo();
   const neutralPlanStates = !locked && approval?.status !== "approved";
   const html = buildPgrHtml(data, {
     ...options,
     generatedAt,
     neutralPlanStates,
     locked,
+    preview: !locked,
+    frozenNotice: frozen ? frozenNotice(frozen) : null,
   });
   const pdf = await htmlToPdf(html);
   return { fileName: buildPgrPdfFileName(data, generatedAt), pdf };

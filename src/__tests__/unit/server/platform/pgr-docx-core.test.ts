@@ -32,12 +32,21 @@ jest.mock("@/shared/db/repositories/pgr-docx-extras", () => ({
 jest.mock("@/shared/db/repositories/risk-methodology", () => ({
   getRiskMethodologyView: (...a: unknown[]) => getRiskMethodologyView(...a),
 }));
+const mockSnapshot = async (orgId: string, pgrId: string) => {
+  const consolidated = await getPgrConsolidated(orgId, pgrId);
+  const extras = await getPgrDocxExtras(orgId, pgrId);
+  const methodology = await getRiskMethodologyView(orgId);
+  return consolidated && extras ? { consolidated, extras, methodology } : null;
+};
 jest.mock("@/shared/db/repositories/pgr-generation-snapshot", () => ({
-  getPgrGenerationSnapshot: async (orgId: string, pgrId: string) => {
-    const consolidated = await getPgrConsolidated(orgId, pgrId);
-    const extras = await getPgrDocxExtras(orgId, pgrId);
-    const methodology = await getRiskMethodologyView(orgId);
-    return consolidated && extras ? { consolidated, extras, methodology } : null;
+  getPgrGenerationSnapshot: (orgId: string, pgrId: string) => mockSnapshot(orgId, pgrId),
+}));
+// NOB-130: a geração lê a fonte do documento (versão congelada quando o PGR está travado). Aqui o
+// PGR é sempre editável: a fonte são os dados atuais, como antes.
+jest.mock("@/shared/db/repositories/pgr-frozen-versions", () => ({
+  getPgrDocumentSource: async (orgId: string, pgrId: string) => {
+    const snapshot = await mockSnapshot(orgId, pgrId);
+    return snapshot ? { snapshot, frozen: null } : null;
   },
 }));
 // `pgr-readiness-core` (importado pelo `pgrSnapshotHash`) lê a empresa do PGR para os links das
