@@ -19,6 +19,11 @@ import { FormActions, FormError, FormSection, TextField } from "../../../_ui/for
 import { SectionLoadError } from "../../../_ui/section-load-error";
 import { plural } from "../../[id]/_components/risk-review-modal";
 
+/** Origem e destino precisam do serviço PGR: o servidor recusa a cópia (403) sem ele. */
+const searchPgrCompanyOptions = (
+  query: Parameters<typeof searchCompanyOptionsAction>[0],
+) => searchCompanyOptionsAction({ ...query, module: "pgr" });
+
 type Loaded = { key: string; result: ActionResult<GesCopyPreview> };
 
 function parseWorkerCount(value: string): number | null {
@@ -169,7 +174,7 @@ export function GesCopyForm({
           name="sourceCompanyId"
           value={sourceCompanyId}
           onChange={setSourceCompanyId}
-          search={searchCompanyOptionsAction}
+          search={searchPgrCompanyOptions}
           placeholder="Todas as empresas"
           emptyMessage="Nenhuma empresa encontrada."
         />
@@ -231,7 +236,7 @@ export function GesCopyForm({
           name="companyId"
           value={companyId}
           onChange={selectCompany}
-          search={searchCompanyOptionsAction}
+          search={searchPgrCompanyOptions}
           initialOption={
             locked && companyId ? { value: companyId, label: lockedCompanyName } : null
           }
