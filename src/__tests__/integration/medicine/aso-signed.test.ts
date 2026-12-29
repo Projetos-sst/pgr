@@ -16,6 +16,12 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/shared/integrations/pdf/gotenberg", () => ({
+  htmlToPdf: jest.fn(),
+}));
+jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
+  downloadCompanyLogo: jest.fn(),
+}));
 jest.mock("@/shared/integrations/storage/documents-storage", () => {
   const actual = jest.requireActual("@/shared/integrations/storage/documents-storage");
   return {
@@ -54,7 +60,14 @@ import {
 } from "@/app/api/v1/health-exams/[id]/signed-asos/route";
 import { GET as DOWNLOAD } from "@/app/api/v1/signed-asos/[id]/download/route";
 import { registerDelivery } from "@/shared/server/medicine/aso-delivery-core";
-import { linkByInvitation as link } from "../_helpers/professional-link";
+import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { renderAsoSigningPdf } from "@/shared/server/medicine/aso-pdf-core";
+import { GET as SIGNING_PDF } from "@/app/api/v1/health-exams/[id]/aso-documents/[docId]/signing-pdf/route";
+import { ASO_PDF_SIGNING_NOTICE } from "@/shared/domains/medicine/aso-pdf-template";
+import {
+  linkByInvitation as link,
+  verifyIdentityForTest,
+} from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -158,6 +171,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     jest.clearAllMocks();
     (putSignedAsoObject as jest.Mock).mockResolvedValue(undefined);
     (removeDocumentObject as jest.Mock).mockResolvedValue(undefined);
+    (htmlToPdf as jest.Mock).mockResolvedValue(Buffer.from("%PDF-1.7 fictício"));
     (getSignedDownloadUrl as jest.Mock).mockResolvedValue(
       "https://storage.example.test/signed",
     );
@@ -286,6 +300,87 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
         pdf(),
       ),
     ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  });
+
+  it("P1-01: versão para assinatura — só o examinador verificado, só a prévia vigente, sem PRÉVIA; gates do registro intactos", async () => {
+    const { exam, preview: v1 } = await examWithPreview();
+    const signingReq = (ctx: TenantContext, docId: string) =>
+      SIGNING_PDF(restReq(ctx), { params: Promise.resolve({ id: exam.id, docId }) });
+    const before =
+      await admin`select count(*)::int as n from aso_documents where health_exam_id = ${exam.id}`;
+    // Owner, colaborador e a coordenadora verificada (não é a examinadora): 403, sem gerar PDF.
+    for (const ctx of [owner, staff, doctor]) {
+      await expect(renderAsoSigningPdf(ctx, exam.id, v1.id)).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect((await signingReq(ctx, v1.id)).status).toBe(403);
+    }
+    expect(htmlToPdf).not.toHaveBeenCalled();
+    // Outro tenant: 404.
+    expect((await signingReq(ownerB, v1.id)).status).toBe(404);
+
+    // Examinador verificado: 200, mesmo conteúdo arquivado, sem faixa de prévia.
+    const res = await signingReq(examiner, v1.id);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain(
+      `aso-para-assinatura-v${v1.version}.pdf`,
+    );
+    const html = (htmlToPdf as jest.Mock).mock.calls[0][0] as string;
+    expect(html).toContain(ASO_PDF_SIGNING_NOTICE);
+    expect(html).not.toMatch(/PRÉVIA|sem validade/);
+    expect(html).toContain(v1.contentSha256);
+    // Nada é gravado: nem prévia nova nem ASO assinado.
+    const after =
+      await admin`select count(*)::int as n from aso_documents where health_exam_id = ${exam.id}`;
+    expect(after[0].n).toBe(before[0].n);
+    expect(await listSignedAsos(staff, exam.id)).toHaveLength(0);
+
+    // Exame mudou depois da v1: 422 (a v1 não é mais a composição do exame).
+    await updateHealthExam("org_a", exam.id, {
+      employeeId: I.employeeA,
+      doctorId: EXAMINER,
+      examType: "periodic",
+      performedAt: "2026-10-20",
+      aptitude: "fit",
+      clinicalExamModality: "in_person",
+    } as Parameters<typeof updateHealthExam>[2]);
+    const stale = await signingReq(examiner, v1.id);
+    expect(stale.status).toBe(422);
+    expect((await stale.json()).error.message).toMatch(/não corresponde mais ao exame/);
+    // Nova prévia: ela vale; a v1, mais antiga, continua recusada.
+    const v2 = await generateDocument(staff, exam.id);
+    expect((await signingReq(examiner, v2.id)).status).toBe(200);
+    expect((await signingReq(examiner, v1.id)).status).toBe(422);
+    // A versão para assinatura não dispensa o registro: ele confere tudo de novo e aceita a v2.
+    const signed = await registerSignedAso(
+      examiner,
+      exam.id,
+      examinerFields(v2.id, { conclusion: "fit" }),
+      pdf(),
+    );
+    expect(signed).toMatchObject({ previewDocumentId: v2.id, conclusion: "fit" });
+
+    // Identidade revogada: 403 também na versão para assinatura.
+    await admin`insert into professional_identity_review_events (org_id, kind, verification_id, reason, actor_user_id)
+      select org_id, 'revoked', id, 'Revogação fictícia de teste.', 'platform-verifier-test'
+      from professional_identity_verifications where user_id = 'examiner'`;
+    expect((await signingReq(examiner, v2.id)).status).toBe(403);
+  });
+
+  it("P1-01: exame anulado não tem versão para assinatura", async () => {
+    const { exam, preview } = await examWithPreview();
+    await annulHealthExam(
+      staff,
+      exam.id,
+      "Anulação fictícia: exame registrado por engano.",
+    );
+    await expect(
+      renderAsoSigningPdf(examiner, exam.id, preview.id),
+    ).rejects.toMatchObject({
+      code: "VALIDATION",
+      message: expect.stringMatching(/anulado/),
+    });
+    expect(htmlToPdf).not.toHaveBeenCalled();
   });
 
   it("fluxo A: prévia antiga ou desatualizada não vira ASO oficial; nada é gravado nem enviado", async () => {
@@ -671,14 +766,16 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
 
   it("NOB-110: CRM do cadastro com pontuação confere pela forma canônica; identidade e autoria intactas", async () => {
     const { exam, preview } = await examWithPreview();
-    // Cadastro legado com pontuação. Alterar o cadastro invalida a verificação (comparação exata
-    // da NOB-158, que esta correção não afrouxa): sem nova verificação, o examinador é barrado.
+    // Cadastro legado com pontuação. NOB-162 (decisão do tech lead, 29/12/2026): mudança só de
+    // formatação NÃO invalida a verificação; o examinador continua autorizado, e a prévia antiga
+    // (que imprime "70002") é recusada por não ser mais a composição atual.
     await admin`update medicos set crm='70.002' where id=${EXAMINER}`;
     await expect(
       registerSignedAso(examiner, exam.id, examinerFields(preview.id), pdf()),
-    ).rejects.toMatchObject({ code: "FORBIDDEN" });
-    // Verificação conferida com o CRM como está no cadastro (simula o operador independente).
-    await admin`update professional_identity_verifications set crm='70.002' where medico_id=${EXAMINER} and user_id='examiner'`;
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    const [{ invalidated }] =
+      await admin`select count(*)::int as invalidated from professional_identity_review_events where kind = 'invalidated'`;
+    expect(invalidated).toBe(0);
     // O CRM certo não autoriza ninguém além do examinador verificado.
     for (const ctx of [owner, staff, doctor])
       await expect(
@@ -726,7 +823,13 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
   it("NOB-110: CRM do cadastro com letras não é adivinhado; pede a correção do cadastro", async () => {
     const { exam, preview } = await examWithPreview();
     await admin`update medicos set crm='70002-MA' where id=${EXAMINER}`;
-    await admin`update professional_identity_verifications set crm='70002-MA' where medico_id=${EXAMINER} and user_id='examiner'`;
+    // Número com letras não é formatação (NOB-162): a verificação anterior foi invalidada e o
+    // examinador é barrado até nova verificação.
+    await expect(
+      registerSignedAso(examiner, exam.id, examinerFields(preview.id), pdf()),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // Nova verificação, conferida com o CRM como está no cadastro (simula o operador independente).
+    await verifyIdentityForTest("org_a", EXAMINER, "examiner");
     await expect(
       registerSignedAso(examiner, exam.id, examinerFields(preview.id), pdf()),
     ).rejects.toMatchObject({

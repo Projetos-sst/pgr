@@ -3,10 +3,13 @@
  * coordenador + trabalhador à esquerda e examinador à direita (decisão editorial reversível),
  * agrupa psicossociais com ergonômicos, não traz dados clínicos e aceita prévias v3. Fictício.
  */
+import { createHash } from "node:crypto";
+
 import { composeAso, type AsoFacts } from "@/shared/domains/medicine/aso";
 import {
   ASO_FOOTER_LAYOUT,
   ASO_PDF_PREVIEW_BANNER,
+  ASO_PDF_SIGNING_NOTICE,
   buildAsoPdfHtml,
   formatDateBr,
   type ArchivedAsoContent,
@@ -223,5 +226,39 @@ describe("buildAsoPdfHtml", () => {
     expect(formatDateBr("2026-01-05")).toBe("05/01/2026");
     expect(formatDateBr("2026-01-05T01:00:00.000Z")).toBe("04/01/2026");
     expect(formatDateBr(null)).toBe("—");
+  });
+});
+
+describe("NOB-110 (P1-01): versão para assinatura do ASO", () => {
+  const pinned = {
+    version: 3,
+    contentSha256: "a".repeat(64),
+    generatedAt: "2026-10-21T15:00:00.000Z",
+  };
+
+  it("a prévia (padrão) continua byte a byte igual à de antes da variante", () => {
+    // SHA-256 do HTML da prévia gerado pelo código ANTES da variante (base b6cf83ea).
+    const sha = createHash("sha256")
+      .update(buildAsoPdfHtml(composeAso(facts()), pinned))
+      .digest("hex");
+    expect(sha).toBe("fd389989d3746249f4ac63d417720bce582b3ef8790f46afa998d100556ef19d");
+    expect(buildAsoPdfHtml(composeAso(facts()), { ...pinned, variant: "preview" })).toBe(
+      buildAsoPdfHtml(composeAso(facts()), pinned),
+    );
+  });
+
+  it("não se diz prévia nem sem validade, não se diz assinada e traz o aviso próprio", () => {
+    const content = composeAso(facts());
+    const out = buildAsoPdfHtml(content, { ...pinned, variant: "signing" });
+    expect(out).not.toMatch(/PRÉVIA|prévia|sem validade/);
+    expect(out).not.toContain('class="watermark"');
+    expect(out).toContain(ASO_PDF_SIGNING_NOTICE);
+    expect(out).toContain("versão para assinatura");
+    expect(out).not.toMatch(/assinado digitalmente|documento assinado em/i);
+    // Mesmo conteúdo arquivado (mesmo SHA-256 do conteúdo); só os bytes do PDF diferem.
+    expect(out).toContain(pinned.contentSha256);
+    expect(out).not.toBe(buildAsoPdfHtml(content, pinned));
+    // Linha de assinatura em branco: o sistema não assina.
+    expect(out).not.toMatch(/<img[^>]+assinatura/i);
   });
 });

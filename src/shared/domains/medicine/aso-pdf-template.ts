@@ -8,8 +8,15 @@ import { SPECIFIC_ACTIVITY_REFERENCE } from "./specific-aptitudes";
  * inventados (prévia v1–v4 sai byte a byte igual: a seção da v5 só existe com aptidão registrada). Nada clínico entra aqui (resultado, diagnóstico, CID, questionário): o conteúdo
  * arquivado já não tem esses dados, e o template não lê os avisos da conferência.
  *
- * O PDF é prévia, não ASO assinado: leva a faixa e a marca d'água "PRÉVIA" e linhas de assinatura
- * em branco. Nunca imprime assinatura ou imagem de assinatura.
+ * Duas variantes do MESMO conteúdo arquivado (mesmo SHA-256 do conteúdo; os bytes do PDF diferem,
+ * então cada arquivo tem o próprio hash):
+ * - `preview` (padrão, HTML byte a byte igual ao de antes): faixa e marca d'água "PRÉVIA". Rascunho
+ *   para conferência; nunca é o documento a assinar.
+ * - `signing` (NOB-110, P1-01): versão conferida e congelada, preparada para a assinatura do médico
+ *   examinador. Sem "PRÉVIA" e sem "sem validade"; aviso próprio de que o documento só vale depois de
+ *   assinado. Não se declara assinado nem válido. Só é emitida pelo núcleo depois dos mesmos gates do
+ *   registro do ASO assinado (`renderAsoSigningPdf`, `aso-pdf-core`).
+ * Linhas de assinatura em branco nas duas. Nunca imprime assinatura ou imagem de assinatura.
  */
 
 /**
@@ -24,6 +31,12 @@ export const ASO_FOOTER_LAYOUT = {
 export type AsoFooterBlock = "coordinator_and_worker" | "examiner";
 
 export const ASO_PDF_PREVIEW_BANNER = "PRÉVIA — sem validade como ASO assinado";
+
+/** Aviso da versão para assinatura (estado 2): não é prévia, não está assinada. */
+export const ASO_PDF_SIGNING_NOTICE =
+  "VERSÃO PARA ASSINATURA — este ASO só tem validade depois de assinado pelo médico examinador";
+
+export type AsoPdfVariant = "preview" | "signing";
 
 /** Conteúdo arquivado como lido do banco (qualquer versão do esquema, 1 a 6). */
 export type ArchivedAsoContent = {
@@ -86,6 +99,8 @@ export type AsoPdfOptions = {
   contentSha256: string;
   /** Instante (ISO) em que a prévia foi arquivada. */
   generatedAt: string;
+  /** Padrão `preview` (HTML idêntico ao de antes da variante). */
+  variant?: AsoPdfVariant;
 };
 
 export function escapeHtml(value: string): string {
@@ -264,9 +279,10 @@ export function buildAsoPdfHtml(
   const coordinator = content.coordinator;
   const examiner = content.examiner ?? {};
   const examLabel = text(content.examType?.label, "Exame ocupacional");
+  const signing = options.variant === "signing";
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
-<title>ASO ${examLabel} — prévia v${options.version}</title>
+<title>ASO ${examLabel} — ${signing ? "versão para assinatura" : "prévia"} v${options.version}</title>
 <style>
 @page { size: A4; margin: 14mm 14mm 14mm 14mm; }
 * { box-sizing: border-box; }
@@ -300,11 +316,21 @@ footer.signatures .side { flex: 1; border: 1px solid #ccc; border-radius: 4px; p
 .sign-block .line { border-bottom: 1px solid #333; height: 30px; margin-top: 6px; }
 .sign-block .caption { text-align: center; font-size: 9.5px; margin-top: 2px; }
 .sign-block .worker { margin-top: 12px; padding-top: 6px; border-top: 1px dashed #bbb; }
-.meta { margin-top: 10px; font-size: 8.5px; color: #777; }
+.meta { margin-top: 10px; font-size: 8.5px; color: #777; }${
+    signing
+      ? `
+.banner.signing { border-color: #1f3a8a; color: #1f3a8a; background: #f1f4fb; }`
+      : ""
+  }
 </style></head><body>
-<div class="watermark" aria-hidden="true">PRÉVIA</div>
+${
+  signing
+    ? `<div class="content">
+<div class="banner signing" role="note">${escapeHtml(ASO_PDF_SIGNING_NOTICE)}</div>`
+    : `<div class="watermark" aria-hidden="true">PRÉVIA</div>
 <div class="content">
-<div class="banner" role="note">${escapeHtml(ASO_PDF_PREVIEW_BANNER)}</div>
+<div class="banner" role="note">${escapeHtml(ASO_PDF_PREVIEW_BANNER)}</div>`
+}
 <header class="top">
   ${logo ? `<img src="${logo}" alt="Logo da empresa">` : ""}
   <div class="title">
@@ -330,12 +356,20 @@ footer.signatures .side { flex: 1; border: 1px solid #ccc; border-radius: 4px; p
 <p>${coordinator ? professional(coordinator).replace(/<br>/g, " · ") : "Não designado na data do exame."}</p></section>
 <section><h2>g) Médico examinador</h2>
 <p>${professional(examiner).replace(/<br>/g, " · ")} · exame em ${formatDateBr(examiner.examDate)}</p>
-<p class="small muted">Assinatura pendente: esta prévia não foi assinada pelo médico examinador.</p></section>
+<p class="small muted">${
+    signing
+      ? "Documento preparado para a assinatura do médico examinador: sem a assinatura dele, não tem validade."
+      : "Assinatura pendente: esta prévia não foi assinada pelo médico examinador."
+  }</p></section>
 <footer class="signatures">
   <div class="side left">${footerBlock(ASO_FOOTER_LAYOUT.left, content)}</div>
   <div class="side right">${footerBlock(ASO_FOOTER_LAYOUT.right, content)}</div>
 </footer>
-<p class="meta">Prévia versão ${options.version} · arquivada em ${formatDateBr(options.generatedAt)} · SHA-256 ${escapeHtml(options.contentSha256)} · ${escapeHtml(ASO_PDF_PREVIEW_BANNER)}.</p>
+<p class="meta">${
+    signing
+      ? `Versão ${options.version} para assinatura · conteúdo arquivado em ${formatDateBr(options.generatedAt)} · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)} · ${escapeHtml(ASO_PDF_SIGNING_NOTICE)}.`
+      : `Prévia versão ${options.version} · arquivada em ${formatDateBr(options.generatedAt)} · SHA-256 ${escapeHtml(options.contentSha256)} · ${escapeHtml(ASO_PDF_PREVIEW_BANNER)}.`
+  }</p>
 </div>
 </body></html>`;
 }

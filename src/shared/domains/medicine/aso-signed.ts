@@ -32,7 +32,7 @@ export type AsoSignedOriginValue = (typeof ASO_SIGNED_ORIGINS)[number];
 export type AsoSignatureMethodValue = (typeof ASO_SIGNATURE_METHODS)[number];
 
 export const ASO_SIGNED_ORIGIN_LABELS: Record<AsoSignedOriginValue, string> = {
-  examiner: "Médico examinador (a partir da prévia do sistema)",
+  examiner: "Médico examinador (documento gerado pelo sistema)",
   external_clinic: "Clínica externa",
 };
 
@@ -61,7 +61,78 @@ export const ASO_SIGNED_CONCLUSION_LABELS = {
  * atual (mesmo SHA-256, sem bloqueio na conferência). Espelha a regra do PCMSO assinado.
  */
 export const ASO_SIGNED_PREVIEW_STALE_MESSAGE =
-  "A prévia escolhida não corresponde mais ao exame (ou não é a mais recente). Gere uma nova prévia e assine-a.";
+  "A prévia escolhida não corresponde mais ao exame (ou não é a mais recente). Gere uma nova prévia, baixe a versão para assinatura dela e assine essa versão.";
+
+/**
+ * NOB-110 (P1-01): estados do documento do fluxo A, sem confusão entre eles.
+ * 1. Prévia (rascunho): conteúdo arquivado com SHA-256, PDF com "PRÉVIA — sem validade". Nunca é o
+ *    documento a assinar.
+ * 2. Versão para assinatura: o MESMO conteúdo arquivado (mesmo SHA-256 do conteúdo), conferido e
+ *    congelado, emitido só para o examinador verificado e só quando o registro do ASO assinado
+ *    aceitaria esta versão agora (`asoSigningVersionProblem`). Não se declara assinado nem válido.
+ * 3. ASO assinado: o PDF assinado pelo examinador, registrado com o próprio SHA-256 do arquivo e a
+ *    referência à versão (prévia) assinada.
+ * 4. ASO disponibilizado: entrega ao trabalhador (`aso-delivery`), só do assinado vigente efetivo.
+ */
+export const ASO_DOCUMENT_STATES = [
+  "preview",
+  "for_signature",
+  "signed",
+  "delivered",
+] as const;
+
+/** Fatos lidos para emitir a versão para assinatura (sem gravar nada). */
+export type AsoSigningFacts = {
+  hasExaminer: boolean;
+  /** A conta da sessão é o examinador do exame, com vínculo e identidade verificada (NOB-158). */
+  actorIsExaminer: boolean;
+  annulled: boolean;
+  /** Mensagem do registro clínico ausente (F2b) ou `null`. */
+  clinicalRecordProblem: string | null;
+  /** Pré-requisitos clínicos pendentes do ASO (NOB-110) ou `null`. */
+  prerequisiteProblem: string | null;
+  document: { version: number; contentSha256: string };
+  latestVersion: number | null;
+  /** SHA-256 da composição atual; `null` com bloqueio na conferência. */
+  currentSha256: string | null;
+};
+
+export type AsoSigningProblem = { kind: "forbidden" | "validation"; message: string };
+
+export const ASO_SIGNING_FORBIDDEN_MESSAGE =
+  "Só o médico examinador do exame, pela conta vinculada e com identidade verificada, baixa a versão para assinatura do ASO.";
+
+export const ASO_SIGNING_ANNULLED_MESSAGE =
+  "O registro deste exame foi anulado: não há versão para assinatura.";
+
+/**
+ * Pode emitir a versão para assinatura desta prévia? Mesmos gates, na mesma ordem, do registro do
+ * ASO assinado do fluxo A (`insertSignedAso`), menos o que depende do arquivo e da data da
+ * assinatura: examinador informado; conta da sessão = examinador verificado; exame não anulado;
+ * sem pré-requisito clínico pendente; registro clínico do examinador presente; prévia mais recente
+ * e igual à composição atual. Nenhum gate é afrouxado: o registro confere tudo de novo.
+ */
+export function asoSigningVersionProblem(f: AsoSigningFacts): AsoSigningProblem | null {
+  if (!f.hasExaminer)
+    return {
+      kind: "validation",
+      message: "O exame não tem médico examinador informado.",
+    };
+  if (!f.actorIsExaminer)
+    return { kind: "forbidden", message: ASO_SIGNING_FORBIDDEN_MESSAGE };
+  if (f.annulled) return { kind: "validation", message: ASO_SIGNING_ANNULLED_MESSAGE };
+  if (f.prerequisiteProblem)
+    return { kind: "validation", message: f.prerequisiteProblem };
+  if (f.clinicalRecordProblem)
+    return { kind: "validation", message: f.clinicalRecordProblem };
+  if (
+    f.document.version !== f.latestVersion ||
+    !f.currentSha256 ||
+    f.document.contentSha256 !== f.currentSha256
+  )
+    return { kind: "validation", message: ASO_SIGNED_PREVIEW_STALE_MESSAGE };
+  return null;
+}
 
 /** O ASO assinado vigente não corresponde mais ao exame (correção por substituição, MED-11). */
 export const ASO_SIGNED_OUTDATED_MESSAGE =
