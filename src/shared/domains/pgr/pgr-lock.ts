@@ -19,3 +19,13 @@ export function isPgrEditLocked(input: {
 }): boolean {
   return input.signatureState === "signed" || input.publishedAt !== null;
 }
+
+/**
+ * Trava do conteúdo do PGR assinado ou publicado no banco (migration 0137, gatilho
+ * `pgr_issued_content_guard`): risco, avaliação, medida, NR-17, vínculo de GES, avaliação
+ * psicossocial, textos e dados do próprio PGR. O texto é o mesmo do `RAISE` do gatilho; o servidor
+ * o devolve como `VALIDATION` (`toActionError`).
+ */
+export const PGR_ISSUED_CONTENT_LOCK_CONSTRAINT = "pgr_issued_content_lock";
+export const PGR_ISSUED_CONTENT_LOCK_MESSAGE =
+  "PGR assinado ou publicado não pode ser alterado: o documento emitido fica congelado. Para mudar riscos, avaliações ou medidas, crie uma nova versão do GES.";

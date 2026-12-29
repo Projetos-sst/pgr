@@ -10,7 +10,8 @@ import {
 import type { TenantTransaction } from "../with-org";
 import { ges } from "../schema/ges";
 import { gesJobRoles } from "../schema/ges-job-roles";
-import { pgrGes, pgrGesExposedSnapshots } from "../schema/pgr";
+import { pgr, pgrGes, pgrGesExposedSnapshots } from "../schema/pgr";
+import { freezePgrVersionTx } from "./pgr-frozen-versions";
 import { isPgrIssuedTx, PGR_TARGET_TYPE } from "./pgr-issued";
 
 export type PgrGesExposed = { computed: number; effective: number };
@@ -94,13 +95,26 @@ async function freezeExposedSnapshotsTx(
     .onConflictDoNothing();
 }
 
+/**
+ * Sincroniza o que fica congelado no PGR emitido, na transação da assinatura, da assinatura
+ * manual, da publicação, da nova solicitação e da aprovação. Primeiro segura a linha do PGR
+ * (`FOR UPDATE`): a trava de conteúdo do banco (0137) usa `FOR SHARE` na mesma linha, então uma
+ * escrita em andamento termina antes (e entra na versão) ou espera e é recusada depois.
+ */
 export async function syncExposedSnapshotsTx(
   tx: TenantTransaction,
   orgId: string,
   pgrId: string,
 ): Promise<void> {
+  await tx
+    .select({ id: pgr.id })
+    .from(pgr)
+    .where(and(eq(pgr.orgId, orgId), eq(pgr.id, pgrId)))
+    .for("update")
+    .limit(1);
   if (await isPgrIssuedTx(tx, orgId, pgrId)) {
     await freezeExposedSnapshotsTx(tx, orgId, pgrId);
+    await freezePgrVersionTx(tx, orgId, pgrId);
     return;
   }
   await tx

@@ -9,6 +9,7 @@ import {
   index,
   unique,
   pgPolicy,
+  check,
 } from "drizzle-orm/pg-core";
 import { sql, type InferInsertModel, type InferSelectModel } from "drizzle-orm";
 
@@ -177,6 +178,64 @@ export const pgrGesExposedSnapshots = pgTable(
 ).enableRLS();
 
 /**
+ * Versões congeladas do PGR emitido (NOB-130, 0137). Cada vez que o PGR fica travado (assinatura
+ * ou publicação) a fonte do documento (`getPgrGenerationSnapshot`: consolidada, extras,
+ * metodologia e textos) é gravada aqui, no mesmo ato e sob o lock da linha do PGR. O DOCX/PDF de
+ * PGR travado sai SEMPRE da versão mais recente, nunca dos dados atuais. Append-only: o
+ * `app_runtime` só tem SELECT e INSERT; reabrir o PGR (nova solicitação de assinatura) cria uma
+ * versão nova na próxima trava e não altera a anterior. `snapshot_json` é texto (não jsonb) para
+ * preservar a ordem das chaves e o hash `snapshot_sha256` byte a byte.
+ */
+export const pgrFrozenVersions = pgTable(
+  "pgr_frozen_versions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    orgId: text("org_id")
+      .notNull()
+      .references(() => orgs.id, { onDelete: "cascade" }),
+    pgrId: uuid("pgr_id")
+      .notNull()
+      .references(() => pgr.id, { onDelete: "no action" }),
+    versionNumber: integer("version_number").notNull(),
+    lockKey: text("lock_key").notNull(),
+    reason: text("reason").notNull(),
+    signatureRequestId: uuid("signature_request_id"),
+    snapshotJson: text("snapshot_json").notNull(),
+    snapshotSha256: text("snapshot_sha256").notNull(),
+    frozenBy: text("frozen_by"),
+    frozenAt: timestamp("frozen_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    index("idx_pgr_frozen_versions_org_pgr").on(table.orgId, table.pgrId),
+    unique("uq_pgr_frozen_versions_number").on(
+      table.orgId,
+      table.pgrId,
+      table.versionNumber,
+    ),
+    unique("uq_pgr_frozen_versions_lock_key").on(table.orgId, table.pgrId, table.lockKey),
+    check(
+      "pgr_frozen_versions_reason",
+      sql`${table.reason} in ('signed', 'published', 'backfill')`,
+    ),
+    check("pgr_frozen_versions_version_positive", sql`${table.versionNumber} > 0`),
+    check("pgr_frozen_versions_sha256", sql`${table.snapshotSha256} ~ '^[a-f0-9]{64}$'`),
+    pgPolicy("pgr_frozen_versions_module_access", {
+      as: "restrictive",
+      for: "all",
+      to: appRuntimeRole,
+      using: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+      withCheck: sql`exists (select 1 from public.pgr parent where parent.id = ${table.pgrId} and parent.org_id = ${table.orgId})`,
+    }),
+    pgPolicy("pgr_frozen_versions_isolation", {
+      for: "all",
+      to: appRuntimeRole,
+      using: tenantScope,
+      withCheck: tenantScope,
+    }),
+  ],
+).enableRLS();
+
+/**
  * Histórico de revisões/versões do PGR (metadados de versão: número, data, notas).
  * `unique(org_id, pgr_id, revision_number)` impede número de revisão repetido.
  */
@@ -229,5 +288,6 @@ export type PgrGes = InferSelectModel<typeof pgrGes>;
 export type NewPgrGes = InferInsertModel<typeof pgrGes>;
 export type PgrGesExposedSnapshot = InferSelectModel<typeof pgrGesExposedSnapshots>;
 export type NewPgrGesExposedSnapshot = InferInsertModel<typeof pgrGesExposedSnapshots>;
+export type PgrFrozenVersion = InferSelectModel<typeof pgrFrozenVersions>;
 export type PgrRevision = InferSelectModel<typeof pgrRevisions>;
 export type NewPgrRevision = InferInsertModel<typeof pgrRevisions>;

@@ -7,18 +7,21 @@ import type {
   PgrListItem,
   PgrRegistrationType,
 } from "@/shared/domains/pgr/pgr";
+import { derivePgrSignatureState } from "@/shared/domains/pgr/pgr-signature";
 import { AlreadySignedError } from "@/shared/errors/already-signed-error";
+import { ValidationError } from "@/shared/errors/validation-error";
 import { ReferenceNotFoundError } from "@/shared/errors/reference-not-found-error";
 import { resolvePageParams, type PageParams, type Paginated } from "@/shared/pagination";
 
 import { withOrg, type TenantTransaction } from "../with-org";
-import { pgr, type Pgr } from "../schema/pgr";
+import { pgr, pgrFrozenVersions, type Pgr } from "../schema/pgr";
 import { companies } from "../schema/companies";
 import { workUnits } from "../schema/work-units";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
 import { syncExposedSnapshotsTx } from "./pgr-ges-exposed-snapshots";
-import { isPgrIssuedTx } from "./pgr-issued";
+import { isPgrIssuedTx, PGR_TARGET_TYPE } from "./pgr-issued";
+import { getLatestRequestByTargetTx } from "./signature-requests";
 
 export type ListPgrParams = PageParams & {
   companyId?: string;
@@ -189,13 +192,28 @@ export async function updatePgr(
 }
 
 const PGR_ISSUED_DELETE_MESSAGE = "PGR emitido ou vigente não pode ser excluído.";
+const PGR_WITH_HISTORY_DELETE_MESSAGE =
+  "PGR com versão assinada no histórico não pode ser excluído.";
 
 export async function deletePgr(orgId: string, id: string): Promise<boolean> {
   return auditedTenantWrite(orgId, "pgr.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      // Segura a linha antes de conferir: uma assinatura concorrente espera esta transação.
+      await tx
+        .select({ id: pgr.id })
+        .from(pgr)
+        .where(and(eq(pgr.orgId, orgId), eq(pgr.id, id)))
+        .for("update")
+        .limit(1);
       if (await isPgrIssuedTx(tx, orgId, id)) {
         throw new AlreadySignedError(PGR_ISSUED_DELETE_MESSAGE);
       }
+      const [frozen] = await tx
+        .select({ id: pgrFrozenVersions.id })
+        .from(pgrFrozenVersions)
+        .where(and(eq(pgrFrozenVersions.orgId, orgId), eq(pgrFrozenVersions.pgrId, id)))
+        .limit(1);
+      if (frozen) throw new AlreadySignedError(PGR_WITH_HISTORY_DELETE_MESSAGE);
       const rows = await tx
         .delete(pgr)
         .where(and(eq(pgr.orgId, orgId), eq(pgr.id, id)))
@@ -205,10 +223,24 @@ export async function deletePgr(orgId: string, id: string): Promise<boolean> {
   );
 }
 
+const PGR_NOT_SIGNED_MESSAGE = "Só é possível publicar um PGR já assinado.";
+
 /** Marca o PGR como publicado (idempotente: só atualiza se ainda não publicado). */
 export async function publishPgr(orgId: string, id: string): Promise<Pgr | null> {
   return auditedTenantWrite(orgId, "pgr.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      // Mesma transação da publicação: segura a linha e confere a assinatura de novo (uma nova
+      // solicitação criada depois da checagem da action reabriria o PGR antes de publicar).
+      const [head] = await tx
+        .select({ publishedAt: pgr.publishedAt })
+        .from(pgr)
+        .where(and(eq(pgr.orgId, orgId), eq(pgr.id, id)))
+        .for("update")
+        .limit(1);
+      if (!head) return null;
+      const latest = await getLatestRequestByTargetTx(tx, orgId, PGR_TARGET_TYPE, id);
+      if (!head.publishedAt && derivePgrSignatureState(latest) !== "signed")
+        throw new ValidationError(PGR_NOT_SIGNED_MESSAGE);
       const [row] = await tx
         .update(pgr)
         .set({ publishedAt: new Date(), updatedAt: new Date() })

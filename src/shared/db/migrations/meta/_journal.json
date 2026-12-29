@@ -960,6 +960,13 @@
       "when": 1798576063658,
       "tag": "0136_ges_company_guard_soft_delete_module",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1798581272779,
+      "tag": "0137_pgr_emitido_imutavel",
+      "breakpoints": true
     }
   ]
 }
