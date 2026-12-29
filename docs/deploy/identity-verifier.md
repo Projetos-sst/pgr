@@ -59,9 +59,25 @@ Além da designação, a tela `/admin-global/identity-verifications`, as Server 
 
 - O operador não verifica a própria conta nem contas de escritórios dos quais é membro.
 - A verificação exige pedido em aberto feito pela própria conta do profissional.
-- O CRM/UF conferidos precisam ser iguais ao cadastro.
+- O CRM/UF conferidos precisam ser iguais ao cadastro no momento da aprovação.
 - O checklist precisa estar completo.
-- Revogação, expiração ou mudança posterior de CRM/UF cortam o acesso clínico na hora.
+- Revogação ou expiração cortam o acesso clínico na hora.
+- **Mudança material do cadastro invalida a verificação (NOB-162, migration `0137`, decisão de
+  29/12/2026).** Mudar o número do registro, a UF do conselho, a categoria profissional ou o nome do
+  profissional grava, na mesma transação, um evento `invalidated` em
+  `professional_identity_review_events` para cada verificação vigente dele, com quem alterou e o
+  motivo. O acesso clínico cai na hora.
+- **Restaurar o valor anterior não reativa** a verificação invalidada. A própria conta pede nova
+  verificação e o operador confere de novo.
+- **Mudança só de formatação não invalida.** O banco compara por chave normalizada
+  (`identity_registration_key`, `identity_name_key`): no número, pontuação, espaços e zeros à
+  esquerda; na UF, espaços e caixa; no nome, espaços, pontuação ASCII e caixa. Número com letras
+  (ex.: `12345-MA`) não é adivinhado: mudar para ele é mudança material. Acento diferente no nome
+  também conta como mudança material (conservador).
+- Só o gatilho `medicos_identity_change_invalidates` grava `invalidated`; o operador grava só
+  `rejected` e `revoked`, e o `app_runtime` não grava decisão nenhuma.
+- **Revogar a designação de um operador bloqueia novas aprovações dele**, mas não invalida as
+  aprovações anteriores. A revisão delas é decisão explícita (seção 5.2).
 - Cada conferência do código fica em `identity_challenge_attempts` (0072), só inclusão e sem o código.
   Só o operador grava e lê; o `app_runtime` não tem acesso.
 
@@ -117,6 +133,27 @@ Se houver suspeita de sessão ou conta comprometida:
 4. Registrar o incidente e a data, sem dado clínico, e só abrir novo pedido depois de a conta estar
    sob controle do titular.
 
+### 5.2 Operador comprometido: revisão e revogação das aprovações dele (NOB-162)
+
+Não há dupla aprovação: uma aprovação de um operador designado basta. Se um operador for
+comprometido (conta, credencial ou conduta):
+
+1. **[Carlos] Revogar a designação** no banco (seção 3). A partir daí, o banco recusa qualquer nova
+   aprovação, recusa ou revogação feita por ele.
+2. **Outro operador designado** (master pela sessão real) lista as verificações aprovadas pelo
+   operador revisado, com a situação de cada uma (`active`, `revoked`, `invalidated`, `expired`):
+   `GET /api/v1/admin/identity-verifiers/{userId}/approvals`. Só metadados.
+3. Decide: revogar uma a uma (`POST /api/v1/admin/identity-verifications/{id}/revoke`, com motivo)
+   ou todas as vigentes em lote
+   (`POST /api/v1/admin/identity-verifiers/{userId}/approvals/revoke`, `{ "reason": "…" }`, mínimo
+   de 10 caracteres). O lote só roda com a designação do operador revisado já revogada. Cada
+   revogação é um evento `revoked` do operador que agiu, com o motivo informado; o acesso clínico
+   correspondente cai na hora. Reaplicar o lote não duplica nada.
+4. Os profissionais afetados pedem nova verificação, conferida por outro operador.
+5. Registrar o incidente (data, operador, quantidade revogada), sem dado clínico.
+
+Nada é apagado: verificações, eventos e a designação revogada ficam como histórico.
+
 ## 6. Liberação (expand/contract)
 
 A 0071 já aplica a regra no banco. Na janela do deploy, e até haver verificação, todo acesso clínico
@@ -127,3 +164,54 @@ fica bloqueado: falha fechada, sem bypass. Ordem recomendada por ambiente:
 3. publicar;
 4. conferir os profissionais;
 5. validar o acesso clínico.
+
+## 7. Checklist de provisionamento por ambiente (NOB-162)
+
+Executado pelo Carlos, por ambiente (homologação antes de produção). Nenhum segredo neste documento;
+senhas e URLs ficam no cofre e nas variáveis do servidor.
+
+**Pré-requisitos**
+
+- [ ] Migrations aplicadas até a `0137_identity_change_invalidates` (journal conferido).
+- [ ] Papel `identity_verifier` existe e é `NOLOGIN`; o `app_runtime` **não** é membro dele
+      (`pg_auth_members`).
+
+**Ordem dos passos**
+
+1. [ ] Inventário NOB-159 somente leitura (`SET default_transaction_read_only = on`): vínculos sem
+       convite não revogados; verificações com validade acima de 12 meses; `convalidated` de
+       `ck_identity_verifications_validity` e `ck_identity_verifications_evidence_ref`; `medicos`
+       sem UF por categoria; operadores ativos que são membros de algum escritório (esperado: 0);
+       eventos `invalidated` gravados pela própria `0137` (`actor_user_id = 'system:migration-0137'`).
+2. [ ] Criar o login `identity_verifier_login` (`LOGIN … IN ROLE identity_verifier`), senha
+       aleatória guardada no cofre (seção 2). Com pooler, mesmo procedimento do `app_runtime`.
+3. [ ] Variáveis só do servidor, no projeto da Vercel do ambiente:
+   - `IDENTITY_VERIFIER_DATABASE_URL` (conta do passo 2; nunca a de migrations nem a do
+     `app_runtime`);
+   - `IDENTITY_CHALLENGE_SECRET` (aleatório e longo; diferente por ambiente);
+   - `IDENTITY_VERIFICATION_VALIDITY_MONTHS=12`.
+4. [ ] Confirmar que `DEV_API_AUTH_BYPASS` não está ligado em produção; redeploy.
+5. [ ] Designar os operadores aprovados formalmente (seção 3): master no Clerk, linha em
+       `identity_verifiers` com `designated_by`, nenhum vínculo com escritório.
+6. [ ] `VALIDATE CONSTRAINT` de `ck_identity_verifications_validity` e
+       `ck_identity_verifications_evidence_ref` só se o inventário der 0 linhas fora da regra em
+       todos os ambientes (preferir por migration, para nenhum ambiente divergir).
+
+**Como validar**
+
+- [ ] `/admin-global/identity-verifications` mostra a verificação **disponível** (sem a mensagem
+      de configuração faltando) para o operador designado; conta sem designação recebe 403.
+- [ ] Com um profissional **de teste**: pedido → código de 6 dígitos lido ao vivo → aprovação →
+      ato clínico liberado para ele e 403 para o owner.
+- [ ] Com o mesmo profissional de teste: reformatar o CRM (ex.: com ponto) mantém o acesso; trocar
+      o número corta o acesso e cria um evento `invalidated`; voltar ao número antigo **não**
+      devolve o acesso.
+- [ ] `GET /api/v1/admin/identity-verifiers/{userId}/approvals` lista as aprovações do operador de
+      teste.
+
+**Como revogar**
+
+- Uma verificação: `POST /api/v1/admin/identity-verifications/{id}/revoke` (`{ "reason": "…" }`).
+- A designação de um operador: SQL da seção 3 (só o Carlos).
+- As aprovações vigentes de um operador revogado: seção 5.2.
+- **Nunca** revogar a verificação de um médico real para teste; usar só contas de teste.

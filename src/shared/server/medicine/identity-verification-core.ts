@@ -114,3 +114,38 @@ export async function revokeVerification(
   const { reason } = identityDecisionReasonSchema.parse(input);
   return repo.revokeIdentityVerification(verifierUserId, id, reason);
 }
+
+// ── Revisão das aprovações de um operador (NOB-162) ──────────────────────────
+
+const reviewedVerifier = (userId: string) => {
+  const value = typeof userId === "string" ? userId.trim() : "";
+  if (!value || value.length > 200)
+    throw new ValidationError("Operador revisado inválido.");
+  return value;
+};
+
+/**
+ * Verificações aprovadas por um operador (revisão de incidente). Quem consulta é outro operador
+ * designado, master pela sessão real (a rota confere). Só metadados, nenhum dado clínico.
+ */
+export async function verifierApprovals(actingUserId: string, reviewedUserId: string) {
+  return repo.listVerifierApprovals(actingUserId, reviewedVerifier(reviewedUserId));
+}
+
+/**
+ * Revogação em lote, com motivo, das verificações vigentes aprovadas por operador já revogado.
+ * Cada revogação fica registrada como decisão do operador que age (trilha), e o acesso clínico
+ * correspondente cai na hora.
+ */
+export async function revokeVerifierApprovalsBatch(
+  actingUserId: string,
+  reviewedUserId: string,
+  input: unknown,
+) {
+  const { reason } = identityDecisionReasonSchema.parse(input);
+  return repo.revokeVerifierApprovals(
+    actingUserId,
+    reviewedVerifier(reviewedUserId),
+    reason,
+  );
+}

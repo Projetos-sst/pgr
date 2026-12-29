@@ -222,6 +222,10 @@ export type ProfessionalIdentityVerification = InferSelectModel<
 /**
  * Decisões do operador (só inclusão): recusa de pedido ou revogação de verificação, com motivo.
  * A revogação corta o acesso clínico na hora (a função central confere).
+ * NOB-162 (0139): `invalidated` = a verificação deixou de valer porque o cadastro do profissional
+ * mudou de forma material (registro, UF, categoria ou nome). Só o gatilho
+ * `medicos_identity_change_invalidates` grava esse tipo (ator = conta da sessão que alterou o
+ * cadastro); o operador só grava `rejected` e `revoked`. Restaurar o cadastro não reativa.
  */
 export const professionalIdentityReviewEvents = pgTable(
   "professional_identity_review_events",
@@ -230,7 +234,7 @@ export const professionalIdentityReviewEvents = pgTable(
     orgId: text("org_id")
       .notNull()
       .references(() => orgs.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"rejected" | "revoked">().notNull(),
+    kind: text("kind").$type<"rejected" | "revoked" | "invalidated">().notNull(),
     requestId: uuid("request_id"),
     verificationId: uuid("verification_id"),
     reason: text("reason").notNull(),
@@ -260,9 +264,12 @@ export const professionalIdentityReviewEvents = pgTable(
     uniqueIndex("uq_identity_reviews_revoked")
       .on(t.verificationId)
       .where(sql`${t.kind} = 'revoked'`),
+    uniqueIndex("uq_identity_reviews_invalidated")
+      .on(t.verificationId)
+      .where(sql`${t.kind} = 'invalidated'`),
     check(
       "ck_identity_reviews_kind",
-      sql`(${t.kind} = 'rejected' and ${t.requestId} is not null and ${t.verificationId} is null) or (${t.kind} = 'revoked' and ${t.verificationId} is not null and ${t.requestId} is null)`,
+      sql`(${t.kind} = 'rejected' and ${t.requestId} is not null and ${t.verificationId} is null) or (${t.kind} in ('revoked', 'invalidated') and ${t.verificationId} is not null and ${t.requestId} is null)`,
     ),
     check("ck_identity_reviews_reason", sql`char_length(btrim(${t.reason})) >= 10`),
     pgPolicy("identity_reviews_isolation", {
@@ -279,7 +286,7 @@ export const professionalIdentityReviewEvents = pgTable(
     pgPolicy("identity_reviews_verifier_insert", {
       for: "insert",
       to: identityVerifierRole,
-      withCheck: sql`${t.actorUserId} = ${actor} and ${actorIsDesignatedVerifier}
+      withCheck: sql`${t.kind} in ('rejected', 'revoked') and ${t.actorUserId} = ${actor} and ${actorIsDesignatedVerifier}
         and not exists (select 1 from public.org_memberships om where om.org_id = ${t.orgId} and om.user_id = ${actor})`,
     }),
   ],

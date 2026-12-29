@@ -960,6 +960,13 @@
       "when": 1798576063658,
       "tag": "0136_ges_company_guard_soft_delete_module",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1798581250920,
+      "tag": "0137_identity_change_invalidates",
+      "breakpoints": true
     }
   ]
 }

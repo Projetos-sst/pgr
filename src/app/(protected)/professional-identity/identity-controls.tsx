@@ -21,9 +21,13 @@ export function IdentityControls({ item }: { item: ProfessionalIdentityItem }) {
   const { pending, feedback, run } = useActionFeedback({
     describe: describeIdentityPath,
   });
-  const canRequest = ["not_requested", "rejected", "expired", "revoked"].includes(
-    item.status,
-  );
+  const canRequest = [
+    "not_requested",
+    "rejected",
+    "expired",
+    "revoked",
+    "invalidated",
+  ].includes(item.status);
   const button = "text-primary self-start font-semibold underline disabled:opacity-60";
   return (
     <div className="flex flex-col gap-2">

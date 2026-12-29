@@ -7,6 +7,7 @@
 import { z } from "zod";
 
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
+import { canonicalRegistrationNumber } from "@/shared/domains/pgr/medicos";
 
 export const IDENTITY_VALIDITY_DEFAULT_MONTHS = 12;
 /**
@@ -95,7 +96,8 @@ export type IdentityStatus =
   | "rejected"
   | "verified"
   | "expired"
-  | "revoked";
+  | "revoked"
+  | "invalidated";
 
 export const IDENTITY_STATUS_LABELS: Record<IdentityStatus, string> = {
   not_requested: "Verificação pendente: ainda não solicitada",
@@ -104,11 +106,41 @@ export const IDENTITY_STATUS_LABELS: Record<IdentityStatus, string> = {
   verified: "Identidade verificada",
   expired: "Verificação expirada",
   revoked: "Verificação revogada",
+  invalidated:
+    "Verificação invalidada: o cadastro profissional mudou (registro, UF, categoria ou nome). Peça nova verificação.",
 };
 
 /**
+ * Chave do número do registro para a identidade (NOB-162), espelho de
+ * `public.identity_registration_key` (0137): a forma canônica (`canonicalRegistrationNumber`) sem
+ * zeros à esquerda; número não canônico (com letras) só ignora caixa e espaços das pontas. Mudança
+ * só de formatação não muda a chave e não invalida a verificação. Só para comparar.
+ */
+export function identityRegistrationKey(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const canonical = canonicalRegistrationNumber(value);
+  if (canonical !== null) return canonical.replace(/^0+/, "") || "0";
+  const plain = value.trim().toUpperCase();
+  return plain === "" ? null : plain;
+}
+
+/** O registro conferido na verificação ainda é o do cadastro, tolerando só formatação? */
+export function identityRegistryMatches(
+  verified: { crm: string; uf: string },
+  current: { crm: string; uf: string | null },
+): boolean {
+  const key = identityRegistrationKey(verified.crm);
+  return (
+    key !== null &&
+    key === identityRegistrationKey(current.crm) &&
+    verified.uf === (current.uf ?? "").trim().toUpperCase()
+  );
+}
+
+/**
  * Situação da identidade de (escritório, profissional, conta), a partir do último pedido e da última
- * verificação. Verificação vale só sem revogação, dentro da validade e com CRM/UF iguais ao cadastro.
+ * verificação. Verificação vale só sem revogação, sem invalidação por mudança material do cadastro
+ * (NOB-162), dentro da validade e com CRM/UF equivalentes ao cadastro.
  */
 export function identityStatus(input: {
   lastRequest: { id: string; rejected: boolean } | null;
@@ -116,6 +148,8 @@ export function identityStatus(input: {
     requestId: string;
     expiresAt: string;
     revoked: boolean;
+    /** Invalidada por mudança material do cadastro (evento `invalidated`, NOB-162). */
+    invalidated?: boolean;
     registryMatches: boolean;
   } | null;
   now: string;
@@ -125,6 +159,7 @@ export function identityStatus(input: {
   if (r && (!v || v.requestId !== r.id)) return r.rejected ? "rejected" : "in_review";
   if (v) {
     if (v.revoked) return "revoked";
+    if (v.invalidated) return "invalidated";
     if (v.expiresAt <= input.now || !v.registryMatches) return "expired";
     return "verified";
   }
