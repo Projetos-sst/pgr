@@ -60,6 +60,8 @@ const noStoreHeaders = [
   { key: "Expires", value: "0" },
 ];
 
+const PGR_DOCX_TEMPLATE_TRACE = "./templates/pgr/pgr-template.docx";
+
 const S2220_TRACE = [
   "./src/shared/domains/esocial/xsd/**/*.xsd",
   "./node_modules/xmllint-wasm/**/*",
@@ -73,10 +75,15 @@ const nextConfig: NextConfig = {
   // `xmllint-wasm` (validação do S-2220 no XSD) sobe um worker pelo caminho do próprio pacote
   // (`__dirname`): empacotado, o caminho quebraria.
   serverExternalPackages: ["zod", "@mastra/core", "xmllint-wasm"],
-  // O PGR em DOCX lê o template do disco (`fs.readFile`), que o trace não enxerga.
+  // O PGR em DOCX lê o template do disco (`fs.readFile`), que o trace não enxerga. O hash do
+  // template entra na versão do PGR (`pgrDocxTemplateSha256`), lida pela aprovação, pela
+  // assinatura, pela emissão conferida e pela Trilha: páginas (`/pgr/[id]`, `/pgr/[id]/reviews`,
+  // `/getting-started`, `/companies/[id]`) e rotas REST. Por isso o template vai para todas as
+  // rotas (`/*`, ~124 KiB): só na rota `/docx`, a página do PGR não achava o arquivo e o editor
+  // mostrava "Não foi possível verificar a aprovação", sem assinatura nem emissão (NOB-110).
   // O S-2220 lê os XSD oficiais do disco e o worker/WASM do xmllint pelo caminho (NOB-140).
   outputFileTracingIncludes: {
-    "/api/v1/pgr/\\[id\\]/docx": ["./templates/pgr/pgr-template.docx"],
+    "/*": [PGR_DOCX_TEMPLATE_TRACE],
     "/api/v1/health-exams/\\[id\\]/signed-asos/\\[signedId\\]/s2220": S2220_TRACE,
     "/health-exams/\\[id\\]/aso": S2220_TRACE,
   },

@@ -94,6 +94,50 @@ async function assertWorkUnitInCompany(
   if (!row) throw new ReferenceNotFoundError("work_unit");
 }
 
+export const GES_COMPANY_LOCKED_MESSAGE =
+  "Este GES já está em PGR, tem funções ou funcionários desta empresa. Para usá-lo em outra empresa, copie o GES.";
+
+/**
+ * A empresa de um GES só muda enquanto ele não tem vínculo nenhum. Com PGR, função ou
+ * funcionário, a troca deixaria o PGR da empresa de origem exibindo GES, riscos e funções de
+ * outra empresa (o mesmo estado que a 0135 recusa no vínculo PGR↔GES). `null` = GES inexistente.
+ */
+async function assertGesCompanyChangeAllowed(
+  tx: TenantTransaction,
+  orgId: string,
+  id: string,
+  nextCompanyId: string,
+): Promise<boolean> {
+  const [current] = await tx
+    .select({ companyId: ges.companyId })
+    .from(ges)
+    .where(and(eq(ges.orgId, orgId), eq(ges.id, id)))
+    .limit(1);
+  if (!current) return false;
+  if (current.companyId === nextCompanyId) return true;
+  const [linked] = await tx
+    .select({ linked: sql<boolean>`true` })
+    .from(ges)
+    .where(
+      and(
+        eq(ges.orgId, orgId),
+        eq(ges.id, id),
+        or(
+          sql`exists (select 1 from ${pgrGes} where ${pgrGes.orgId} = ${orgId} and ${pgrGes.gesId} = ${id})`,
+          sql`exists (select 1 from ${gesJobRoles} where ${gesJobRoles.orgId} = ${orgId} and ${gesJobRoles.gesId} = ${id})`,
+          sql`exists (select 1 from ${employees} where ${employees.orgId} = ${orgId} and ${employees.gesId} = ${id})`,
+        ),
+      ),
+    )
+    .limit(1);
+  if (linked) {
+    throw new ValidationError(GES_COMPANY_LOCKED_MESSAGE, {
+      companyId: GES_COMPANY_LOCKED_MESSAGE,
+    });
+  }
+  return true;
+}
+
 export async function listGes(
   orgId: string,
   params: ListGesParams = {},
@@ -218,6 +262,9 @@ export async function updateGes(
 ): Promise<Ges | null> {
   return auditedTenantWrite(orgId, "pgr.ges.write_rejected", () =>
     withOrg(orgId, async (tx) => {
+      if (!(await assertGesCompanyChangeAllowed(tx, orgId, id, input.companyId))) {
+        return null;
+      }
       await assertWorkUnitInCompany(tx, orgId, input.companyId, input.workUnitId);
       const [row] = await tx
         .update(ges)

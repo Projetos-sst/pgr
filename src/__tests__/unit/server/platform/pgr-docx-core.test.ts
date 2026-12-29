@@ -85,6 +85,7 @@ import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { ReportUnavailableError } from "@/shared/errors/report-unavailable-error";
 import { extractDocxText } from "@/shared/integrations/docx/template-engine";
+import { pgrSnapshotHash } from "@/shared/server/pgr/pgr-readiness-core";
 import {
   emittedAtInSaoPaulo,
   generatePgrDocx,
@@ -311,5 +312,88 @@ describe("generatePgrDocx", () => {
     await expect(
       generatePgrDocx("org_a", "pgr-1", { format: "pdf" }),
     ).rejects.toBeInstanceOf(ReportUnavailableError);
+  });
+});
+
+describe("emissão final usa a mesma conferência do editor", () => {
+  const address = {
+    zipCode: null,
+    street: null,
+    number: null,
+    complement: null,
+    district: null,
+    city: null,
+    state: null,
+  };
+  const readyConsolidated: PgrConsolidated = {
+    pgr: {
+      ...consolidated.pgr,
+      company: {
+        razaoSocial: "Empresa fictícia",
+        nomeFantasia: null,
+        cnpj: "11222333000181",
+        cnae: null,
+        mainActivity: null,
+        riskGrade: null,
+        website: null,
+        address,
+      },
+    },
+    ges: [{ id: "ges", name: "Ambiente", risks: [] }],
+  };
+  const readyExtras: PgrDocxExtras = {
+    ...extras,
+    ges: {
+      ges: {
+        processDescription: "Processo observado",
+        constructionType: null,
+        ceilingHeight: null,
+        floor: null,
+        roof: null,
+        lighting: null,
+        ventilation: null,
+        otherCharacteristics: null,
+        jobRoles: [
+          {
+            id: "role",
+            title: "Função",
+            description: "Atividade",
+            workSchedule: null,
+            workerCount: 1,
+          },
+        ],
+      },
+    },
+  };
+
+  async function issueError(locked: boolean): Promise<string | null> {
+    const { isPgrLocked } = jest.requireMock("@/shared/server/pgr/pgr-lock") as {
+      isPgrLocked: jest.Mock;
+    };
+    isPgrLocked.mockResolvedValue(locked);
+    getPgrConsolidated.mockResolvedValue(readyConsolidated);
+    getPgrDocxExtras.mockResolvedValue(readyExtras);
+    const methodology = { configured: false, ...defaultRiskMethodology() };
+    const expectedSourceSha256 = pgrSnapshotHash({
+      consolidated: readyConsolidated,
+      extras: readyExtras,
+      methodology,
+    } as Parameters<typeof pgrSnapshotHash>[0]);
+    try {
+      await generatePgrDocx("org_a", "pgr-1", { purpose: "issue", expectedSourceSha256 });
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    } finally {
+      isPgrLocked.mockResolvedValue(false);
+    }
+  }
+
+  it("PGR assinado antes da avaliação psicossocial: a pendência é aviso no editor e não barra a emissão", async () => {
+    expect((await issueError(true)) ?? "").not.toMatch(/pendência/);
+  });
+
+  it("PGR em elaboração sem avaliação psicossocial: a emissão continua barrada", async () => {
+    expect(await issueError(false)).toMatch(/pendência/);
   });
 });

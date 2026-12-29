@@ -23,6 +23,20 @@ export function pgrSnapshotHash(
     )
     .digest("hex");
 }
+/**
+ * Contexto da conferência que depende do banco (empresa, dispensa e trava). O editor e a
+ * emissão final usam o mesmo, para a mesma pendência não ser aviso numa tela e bloqueio na outra.
+ */
+export async function pgrReadinessLinks(
+  orgId: string,
+  pgrId: string,
+  companyId: string | null,
+) {
+  const exemptionDeclared = companyId ? await pgrExemptInForce(orgId, companyId) : false;
+  const locked = await isPgrLocked(orgId, pgrId);
+  return { companyId, exemptionDeclared, locked };
+}
+
 export async function getPgrReadiness(orgId: string, pgrId: string) {
   const id = requiredUuid("PGR inválido.").parse(pgrId);
   const [snapshot, head] = await Promise.all([
@@ -31,15 +45,11 @@ export async function getPgrReadiness(orgId: string, pgrId: string) {
     getPgrById(orgId, id),
   ]);
   if (!snapshot) throw new NotFoundError();
-  const exemptionDeclared = head?.companyId
-    ? await pgrExemptInForce(orgId, head.companyId)
-    : false;
-  const locked = await isPgrLocked(orgId, id);
   const report = checkPgrReadiness(
     snapshot.consolidated,
     snapshot.extras,
     snapshot.methodology.classificationBands,
-    { companyId: head?.companyId ?? null, exemptionDeclared, locked },
+    await pgrReadinessLinks(orgId, id, head?.companyId ?? null),
   );
   // §13, resíduo 10: comunicação da Medicina ao PGR desta empresa ainda em aberto vira AVISO (nunca
   // bloqueia e não entra no hash da fonte). Só a contagem; o conteúdo fica na tela da comunicação.

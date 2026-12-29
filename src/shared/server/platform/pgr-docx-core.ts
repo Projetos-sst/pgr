@@ -12,7 +12,11 @@ import {
   type ApprovalEvent,
 } from "@/shared/domains/pgr/document-approval";
 import { checkPgrReadiness } from "@/shared/domains/pgr/pgr-readiness";
-import { pgrSnapshotHash } from "@/shared/server/pgr/pgr-readiness-core";
+import { getPgrById } from "@/shared/db/repositories/pgr";
+import {
+  pgrReadinessLinks,
+  pgrSnapshotHash,
+} from "@/shared/server/pgr/pgr-readiness-core";
 import { pgrDocxTextsSha256 } from "@/shared/domains/pgr/pgr-docx/texts-hash";
 import {
   mergeOverrides,
@@ -208,13 +212,15 @@ export async function generatePgrDocx(
       "A emissão final usa os textos salvos no PGR. Salve a alteração de texto antes de emitir.",
     );
   const overrides = mergeOverrides(textVersion?.overrides, adHoc);
-  const readiness = checkPgrReadiness(
-    consolidated,
-    extras,
-    methodology.classificationBands,
-  );
   if (options.purpose === "issue") {
     await assertPgrEmissionAllowed({ orgId, pgrId });
+    const head = await getPgrById(orgId, pgrId);
+    const readiness = checkPgrReadiness(
+      consolidated,
+      extras,
+      methodology.classificationBands,
+      await pgrReadinessLinks(orgId, pgrId, head?.companyId ?? null),
+    );
     if (
       !options.expectedSourceSha256 ||
       options.expectedSourceSha256 !== pgrSnapshotHash(snapshot)
