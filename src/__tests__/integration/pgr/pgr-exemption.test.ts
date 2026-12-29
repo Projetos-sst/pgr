@@ -155,6 +155,16 @@ const params = (id: string) => ({ params: Promise.resolve({ id }) });
     expect(await events()).toHaveLength(0);
   });
 
+  it("versão anterior do GES não conta: o risco químico retirado na versão nova não impede a declaração", async () => {
+    const versionId = "11111111-1111-4111-8111-1111111111c9";
+    await admin`update risks set agent_type = 'chemical', description = 'Poeira' where id = ${I.riskA}`;
+    await admin`insert into ges (id, org_id, company_id, work_unit_id, name, previous_version_id, lineage_id, version_number)
+      select ${versionId}, org_id, company_id, work_unit_id, name, id, id, 2 from ges where id = ${I.gesA}`;
+    await admin`update pgr_ges set ges_id = ${versionId} where ges_id = ${I.gesA}`;
+    const res = await POST(req(owner, "POST", DECLARATION), params(I.companyA));
+    expect(res.status).toBe(201);
+  });
+
   it("condição falha com grau de risco 3, com MEI e com data futura (422)", async () => {
     await admin`update companies set risk_grade = 3 where id = ${I.companyA}`;
     const grade = await POST(req(owner, "POST", DECLARATION), params(I.companyA));

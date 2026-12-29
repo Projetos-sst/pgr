@@ -19,6 +19,7 @@ import {
 import { risks } from "../schema/risks";
 import { auditedTenantWrite } from "./audited-write";
 import { assertExemptionCompanyTx, exemptionActorTx } from "./exemption-common";
+import { currentVersionsOnlyTx } from "./ges-lineage";
 
 export function assertPgrExemptionOwner(ctx: TenantContext) {
   if (ctx.role !== "owner")
@@ -116,7 +117,14 @@ export async function listCompanyGesExposures(
       .select({ gesId: ges.id, ges: ges.name, agentType: risks.agentType })
       .from(ges)
       .leftJoin(risks, and(eq(risks.gesId, ges.id), eq(risks.orgId, orgId)))
-      .where(and(eq(ges.orgId, orgId), eq(ges.companyId, companyId)))
+      .where(
+        and(
+          eq(ges.orgId, orgId),
+          eq(ges.companyId, companyId),
+          // Versão anterior substituída pela vigente não descreve mais a exposição atual.
+          await currentVersionsOnlyTx(tx, orgId, companyId),
+        ),
+      )
       .orderBy(asc(ges.name), asc(ges.id));
     const byGes = new Map<string, { ges: string; agentTypes: string[] }>();
     for (const row of rows) {
