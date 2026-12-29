@@ -230,11 +230,7 @@ describe("buildAsoPdfHtml", () => {
 });
 
 describe("NOB-110 (P1-01): versão para assinatura do ASO", () => {
-  const pinned = {
-    version: 3,
-    contentSha256: "a".repeat(64),
-    generatedAt: "2026-10-21T15:00:00.000Z",
-  };
+  const pinned = opts;
 
   it("a prévia (padrão) continua byte a byte igual à de antes da variante", () => {
     // SHA-256 do HTML da prévia gerado pelo código ANTES da variante (base b6cf83ea).

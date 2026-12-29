@@ -102,30 +102,29 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $fn$
 DECLARE
-  v_changes text[] := ARRAY[]::text[];
   v_actor text := coalesce(nullif(current_setting('app.current_actor', true), ''), 'system:' || session_user);
+  v_profession boolean := OLD.profession IS DISTINCT FROM NEW.profession;
+  v_name boolean := public.identity_name_key(OLD.name) IS DISTINCT FROM public.identity_name_key(NEW.name);
+  v_new_key text := public.identity_registration_key(NEW.crm);
+  v_new_uf text := nullif(upper(btrim(NEW.registration_uf)), '');
 BEGIN
-  IF public.identity_registration_key(OLD.crm) IS DISTINCT FROM public.identity_registration_key(NEW.crm) THEN
-    v_changes := v_changes || 'número do registro';
-  END IF;
-  IF nullif(upper(btrim(OLD.registration_uf)), '') IS DISTINCT FROM nullif(upper(btrim(NEW.registration_uf)), '') THEN
-    v_changes := v_changes || 'UF do conselho';
-  END IF;
-  IF OLD.profession IS DISTINCT FROM NEW.profession THEN
-    v_changes := v_changes || 'categoria profissional';
-  END IF;
-  IF public.identity_name_key(OLD.name) IS DISTINCT FROM public.identity_name_key(NEW.name) THEN
-    v_changes := v_changes || 'nome';
-  END IF;
-  IF cardinality(v_changes) = 0 THEN
-    RETURN NEW;
-  END IF;
+  -- Número e UF: comparados com o que a verificação conferiu (só formatação não conta; completar
+  -- a UF com a mesma UF conferida não é mudança). Categoria e nome: qualquer mudança material.
   INSERT INTO public.professional_identity_review_events (org_id, kind, verification_id, reason, actor_user_id)
   SELECT v.org_id, 'invalidated', v.id,
-         'Verificação invalidada: alteração material do registro profissional no cadastro (' || array_to_string(v_changes, ', ') || '). Restaurar o cadastro não a reativa; é preciso nova verificação.',
+         'Verificação invalidada: alteração material do registro profissional no cadastro ('
+           || array_to_string(array_remove(ARRAY[
+                CASE WHEN public.identity_registration_key(v.crm) IS DISTINCT FROM v_new_key THEN 'número do registro' END,
+                CASE WHEN v.registration_uf IS DISTINCT FROM v_new_uf THEN 'UF do conselho' END,
+                CASE WHEN v_profession THEN 'categoria profissional' END,
+                CASE WHEN v_name THEN 'nome' END], NULL), ', ')
+           || '). Restaurar o cadastro não a reativa; é preciso nova verificação.',
          v_actor
     FROM public.professional_identity_verifications v
    WHERE v.org_id = NEW.org_id AND v.medico_id = NEW.id
+     AND (public.identity_registration_key(v.crm) IS DISTINCT FROM v_new_key
+          OR v.registration_uf IS DISTINCT FROM v_new_uf
+          OR v_profession OR v_name)
      AND NOT EXISTS (
        SELECT 1 FROM public.professional_identity_review_events r
         WHERE r.org_id = v.org_id AND r.verification_id = v.id

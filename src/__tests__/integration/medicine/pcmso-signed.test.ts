@@ -226,8 +226,11 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
   it("P1-01: versão para assinatura do PCMSO — mesmo conteúdo, sem PRÉVIA; só a prévia que o registro aceitaria", async () => {
     await approvedPlan();
     const v1 = await preview();
-    const signingReq = (ctx: TenantContext, docId: string, company = I.companyA) =>
-      SIGNING_PDF(restReq(ctx), { params: Promise.resolve({ id: company, docId }) });
+    const signingReq = (
+      ctx: TenantContext,
+      docId: string,
+      company: string = I.companyA,
+    ) => SIGNING_PDF(restReq(ctx), { params: Promise.resolve({ id: company, docId }) });
     const client: TenantContext = { ...owner, userId: "client", role: "client" };
     expect((await signingReq(client, v1.id)).status).toBe(403);
     expect((await signingReq(ownerB, v1.id)).status).toBe(404);
