@@ -380,7 +380,9 @@ const req = (
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
     await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','doctor','collaborator')`;
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
-    await admin`update professional_identity_verifications set verified_at = now() - interval '13 months', expires_at = now() - interval '1 month' where id=${verificationId}`;
+    // Expiração simulada recuando o tempo de TODAS as verificações da conta (a ordem entre elas,
+    // por data de conferência, continua a real: a invalidada é a mais antiga).
+    await admin`update professional_identity_verifications set verified_at = verified_at - interval '13 months', expires_at = expires_at - interval '13 months' where medico_id=${M1} and user_id='doctor'`;
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
     expect((await myProfessionalIdentity(doctor))[0].status).toBe("expired");
     await admin`update professional_identity_verifications set verified_at = now(), expires_at = now() + interval '12 months' where id=${verificationId}`;

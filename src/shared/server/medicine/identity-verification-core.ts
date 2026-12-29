@@ -142,7 +142,12 @@ export async function revokeVerifierApprovalsBatch(
   reviewedUserId: string,
   input: unknown,
 ) {
-  const { reason } = identityDecisionReasonSchema.parse(input);
+  // Chamado também por script de manutenção (sem officeAction/restHandler): já devolve o código
+  // de domínio em vez do erro cru do zod.
+  const parsed = identityDecisionReasonSchema.safeParse(input);
+  if (!parsed.success)
+    throw new ValidationError(parsed.error.issues[0]?.message ?? "Motivo inválido.");
+  const { reason } = parsed.data;
   return repo.revokeVerifierApprovals(
     actingUserId,
     reviewedVerifier(reviewedUserId),
