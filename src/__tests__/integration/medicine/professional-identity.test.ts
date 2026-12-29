@@ -409,11 +409,11 @@ const req = (
       admin`select verification_id, actor_user_id, reason from professional_identity_review_events where kind = 'invalidated' order by occurred_at`;
 
     // Só formatação (pontuação, espaços, caixa, zeros à esquerda), pelo app_runtime do owner:
-    // nenhuma invalidação, o acesso continua.
+    // nenhuma invalidação, o acesso continua. (A UF já é normalizada pelo CHECK do cadastro.)
     for (const [crm, uf, name] of [
       ["90.001", "MA", "Dra. Coordenadora Fictícia"],
-      ["090001", "ma", "Dra Coordenadora  Fictícia"],
-      [" 90-001 ", " MA", "DRA. COORDENADORA FICTíCIA"],
+      ["090001", "MA", "Dra Coordenadora  Fictícia"],
+      [" 90-001 ", "MA", "DRA. COORDENADORA FICTíCIA"],
       ["90001", "MA", "Dra. Coordenadora Fictícia"],
     ])
       await asRuntime(
