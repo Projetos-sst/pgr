@@ -1,11 +1,11 @@
 import type { NextRequest } from "next/server";
 
 import { restHandler } from "@/shared/api/rest";
+import { signedAsoFields } from "@/shared/server/medicine/aso-signed-core";
 import {
-  listSignedAsos,
-  registerSignedAso,
-  signedAsoFields,
-} from "@/shared/server/medicine/aso-signed-core";
+  listSignedAsosForViewer,
+  registerSignedAsoForViewer,
+} from "@/shared/server/medicine/clinical-interpretation-views";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -13,7 +13,9 @@ type Context = { params: Promise<{ id: string }> };
 
 // ASOs assinados do exame, com a cadeia de substituição (NOB-163).
 export function GET(req: NextRequest, context: Context) {
-  return restHandler(req, async (ctx) => listSignedAsos(ctx, (await context.params).id));
+  return restHandler(req, async (ctx) =>
+    listSignedAsosForViewer(ctx, (await context.params).id),
+  );
 }
 
 // Registro multipart: `file` (PDF assinado) + origin, previewDocumentId?, signatureMethod,
@@ -28,7 +30,7 @@ export function POST(req: NextRequest, context: Context) {
     async (ctx) => {
       const form = await req.formData();
       const raw = form.get("file");
-      return registerSignedAso(
+      return registerSignedAsoForViewer(
         ctx,
         (await context.params).id,
         signedAsoFields(form),

@@ -3,7 +3,6 @@ import { revalidatePath } from "next/cache";
 
 import { officeAction } from "@/shared/server/office-action";
 import {
-  addProcedure,
   canActAsPcmsoCoordinator,
   canInterpretProcedureResults,
   confirmCompanyOrigin,
@@ -13,7 +12,6 @@ import {
   getAsoReadiness,
   getDocument,
   listDocuments,
-  listProcedures,
   listProcedureReuses,
   listProcedureWaivers,
   recordProcedureReuse,
@@ -21,20 +19,24 @@ import {
   removeProcedure,
   revokeProcedureReuse,
   revokeProcedureWaiver,
-  setProcedureResultStatus,
 } from "@/shared/server/medicine/aso-core";
 import {
   canReleaseExternalAso,
   externalConferenceExam,
   listExternalReleases,
-  listSignedAsos,
-  previewExternalConference,
   recordExternalRelease,
-  registerSignedAso,
   revokeExternalRelease,
   signedAsoDownload,
   signedAsoFields,
 } from "@/shared/server/medicine/aso-signed-core";
+import {
+  addProcedureForViewer,
+  listProceduresForViewer,
+  listSignedAsosForViewer,
+  previewExternalConferenceForViewer,
+  registerSignedAsoForViewer,
+  setProcedureResultStatusForViewer,
+} from "@/shared/server/medicine/clinical-interpretation-views";
 import {
   asoDeliveryFields,
   deliveryEvidenceDownload,
@@ -57,7 +59,7 @@ export async function getAsoReadinessAction(examId: string) {
 
 export async function listExamProceduresAction(examId: string) {
   return officeAction("medicine.exam_procedures.list", (ctx) =>
-    listProcedures(ctx, examId),
+    listProceduresForViewer(ctx, examId),
   );
 }
 
@@ -65,7 +67,7 @@ export async function addExamProcedureAction(examId: string, input: unknown) {
   return officeAction(
     "medicine.exam_procedures.add",
     async (ctx) => {
-      const row = await addProcedure(ctx, examId, input);
+      const row = await addProcedureForViewer(ctx, examId, input);
       revalidatePath(asoPath(examId));
       return row;
     },
@@ -81,7 +83,12 @@ export async function setExamProcedureResultStatusAction(
   return officeAction(
     "medicine.exam_procedures.result_status",
     async (ctx) => {
-      const row = await setProcedureResultStatus(ctx, examId, procedureId, input);
+      const row = await setProcedureResultStatusForViewer(
+        ctx,
+        examId,
+        procedureId,
+        input,
+      );
       revalidatePath(asoPath(examId));
       return row;
     },
@@ -237,7 +244,9 @@ export async function revokeProcedureReuseAction(
 // ── ASO assinado arquivado (NOB-163) ─────────────────────────────────────────
 
 export async function listSignedAsosAction(examId: string) {
-  return officeAction("medicine.aso_signed.list", (ctx) => listSignedAsos(ctx, examId));
+  return officeAction("medicine.aso_signed.list", (ctx) =>
+    listSignedAsosForViewer(ctx, examId),
+  );
 }
 
 /** FormData: `file` (PDF assinado) + campos de `asoSignedInputSchema`. */
@@ -246,7 +255,7 @@ export async function registerSignedAsoAction(examId: string, form: FormData) {
     "medicine.aso_signed.register",
     async (ctx) => {
       const raw = form.get("file");
-      const row = await registerSignedAso(
+      const row = await registerSignedAsoForViewer(
         ctx,
         examId,
         signedAsoFields(form),
@@ -277,7 +286,7 @@ export async function getExternalConferenceExamAction(examId: string) {
 /** Conferência prévia, sem gravar: divergências dos 6 campos e pendência clínica. */
 export async function previewExternalConferenceAction(examId: string, input: unknown) {
   return officeAction("medicine.aso_external.conference", (ctx) =>
-    previewExternalConference(ctx, examId, input),
+    previewExternalConferenceForViewer(ctx, examId, input),
   );
 }
 
