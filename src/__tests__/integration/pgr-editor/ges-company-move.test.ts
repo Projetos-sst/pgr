@@ -17,7 +17,7 @@ jest.mock("@/shared/auth/require-office-staff", () => ({
 import { requireOfficeStaff } from "@/shared/auth/require-office-staff";
 import { updateGesAction } from "@/shared/server/actions/pgr/ges";
 
-import { adminClient, applyMigrations } from "../_helpers/db";
+import { adminClient, appRuntimeClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS } from "../_helpers/pgr-seed";
 
 const APP_RUNTIME_URL = process.env.INTEGRATION_APP_RUNTIME_URL;
@@ -118,5 +118,86 @@ const freeGes = "aaaaaaaa-0000-4000-8000-000000000122";
       name: "GES A renomeado",
     });
     expect(result.ok).toBe(true);
+  });
+
+  it("0136: UPDATE direto de company_id de GES em PGR é recusado no banco (app_runtime e owner)", async () => {
+    const runtime = appRuntimeClient();
+    try {
+      await expect(
+        runtime.begin(async (tx) => {
+          await tx`SELECT set_config('app.current_org', 'org_a', true)`;
+          await tx`
+            UPDATE public.ges SET company_id = ${companyA2}, work_unit_id = ${unitA2}
+             WHERE id = ${PGR_IDS.gesA}
+          `;
+        }),
+      ).rejects.toMatchObject({ code: "23514" });
+    } finally {
+      await runtime.end({ timeout: 5 });
+    }
+    await expect(
+      admin`
+        UPDATE public.ges SET company_id = ${companyA2}, work_unit_id = ${unitA2}
+         WHERE id = ${PGR_IDS.gesA}
+      `,
+    ).rejects.toMatchObject({ code: "23514" });
+    const [row] =
+      await admin`SELECT company_id FROM public.ges WHERE id = ${PGR_IDS.gesA}`;
+    expect(row.company_id).toBe(PGR_IDS.companyA);
+  });
+
+  it("0136: UPDATE direto de company_id de GES sem vínculo em PGR é aceito", async () => {
+    await admin`
+      INSERT INTO public.ges (id, org_id, company_id, work_unit_id, name)
+      VALUES (${freeGes}, 'org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA}, 'GES solto')
+    `;
+    const runtime = appRuntimeClient();
+    try {
+      await runtime.begin(async (tx) => {
+        await tx`SELECT set_config('app.current_org', 'org_a', true)`;
+        await tx`
+          UPDATE public.ges SET company_id = ${companyA2}, work_unit_id = ${unitA2}
+           WHERE id = ${freeGes}
+        `;
+      });
+    } finally {
+      await runtime.end({ timeout: 5 });
+    }
+    const [row] = await admin`SELECT company_id FROM public.ges WHERE id = ${freeGes}`;
+    expect(row.company_id).toBe(companyA2);
+  });
+
+  it("0136: soft_delete_ges recusa GES com conteúdo de PGR quando o serviço PGR está desligado", async () => {
+    await admin`
+      UPDATE public.company_modules SET enabled = false
+       WHERE org_id = 'org_a' AND company_id = ${PGR_IDS.companyA} AND module = 'pgr'
+    `;
+    await admin`
+      INSERT INTO public.ges (id, org_id, company_id, work_unit_id, name)
+      VALUES (${freeGes}, 'org_a', ${PGR_IDS.companyA}, ${PGR_IDS.workUnitA}, 'GES só Medicina')
+    `;
+    const runtime = appRuntimeClient();
+    try {
+      const res = await runtime.begin(async (tx) => {
+        await tx`SELECT set_config('app.current_org', 'org_a', true)`;
+        const [withPgr] = await tx`
+          SELECT public.soft_delete_ges('org_a', ${PGR_IDS.gesA}::uuid) AS deleted
+        `;
+        const [withoutPgr] = await tx`
+          SELECT public.soft_delete_ges('org_a', ${freeGes}::uuid) AS deleted
+        `;
+        return { withPgr: withPgr.deleted, withoutPgr: withoutPgr.deleted };
+      });
+      // GES com risco e vínculo em PGR: recusado; GES sem conteúdo de PGR: excluível.
+      expect(res).toEqual({ withPgr: false, withoutPgr: true });
+    } finally {
+      await runtime.end({ timeout: 5 });
+    }
+    const [ges] =
+      await admin`SELECT deleted_at FROM public.ges WHERE id = ${PGR_IDS.gesA}`;
+    const [risk] =
+      await admin`SELECT deleted_at FROM public.risks WHERE id = ${PGR_IDS.riskA}`;
+    expect(ges.deleted_at).toBeNull();
+    expect(risk.deleted_at).toBeNull();
   });
 });
