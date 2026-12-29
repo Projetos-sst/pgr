@@ -1,9 +1,15 @@
 /**
  * @jest-environment node
  */
-import picomatch from "next/dist/compiled/picomatch";
 import nextConfig from "../../../next.config";
 import { PGR_DOCX_TEMPLATE_FILE } from "@/shared/domains/pgr/pgr-docx/template-file";
+
+// O picomatch embutido no Next não traz tipos; a assinatura usada é só esta.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const picomatch = require("next/dist/compiled/picomatch") as (
+  glob: string,
+  options: { dot: boolean; contains: boolean },
+) => (input: string) => boolean;
 
 // Mesma regra do build do Next (`collect-build-traces`): a chave é um glob casado contra a rota
 // normalizada com `{ dot: true, contains: true }`.
