@@ -63,10 +63,11 @@ Além da designação, a tela `/admin-global/identity-verifications`, as Server 
 - O checklist precisa estar completo.
 - Revogação ou expiração cortam o acesso clínico na hora.
 - **Mudança material do cadastro invalida a verificação (NOB-162, migration `0137`, decisão de
-  29/12/2026).** Mudar o número do registro, a UF do conselho, a categoria profissional ou o nome do
-  profissional grava, na mesma transação, um evento `invalidated` em
-  `professional_identity_review_events` para cada verificação vigente dele, com quem alterou e o
-  motivo. O acesso clínico cai na hora.
+  29/12/2026).** Mudar o número do registro ou a UF do conselho para valor diferente do que a
+  verificação conferiu, ou mudar a categoria profissional ou o nome do profissional, grava, na mesma
+  transação, um evento `invalidated` em `professional_identity_review_events` para cada verificação
+  vigente dele, com quem alterou e o motivo. O acesso clínico cai na hora. Completar uma UF vazia
+  com a mesma UF conferida não invalida.
 - **Restaurar o valor anterior não reativa** a verificação invalidada. A própria conta pede nova
   verificação e o operador confere de novo.
 - **Mudança só de formatação não invalida.** O banco compara por chave normalizada
