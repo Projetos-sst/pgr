@@ -21,6 +21,12 @@ import {
   type PgrEmissionApproval,
   type PgrEmissionCta,
 } from "@/shared/domains/pgr/pgr-emission";
+import {
+  countRisksByClassification,
+  RISK_CLASSIFICATION_BY_SEVERITY,
+  riskClassificationCardLabel,
+} from "@/shared/domains/pgr/risk-classification-summary";
+import type { RiskClassification } from "@/shared/domains/pgr/methodology";
 import { publishPgrAction } from "@/shared/server/actions/pgr/pgr";
 
 import { DocumentStatusBadge } from "../../../_ui/document-status-badge";
@@ -33,6 +39,15 @@ import { PgrDocumentsTab, type PgrFinalIssueItem } from "./pgr-documents-tab";
 import { parseOpenRiskId, parsePgrEditorTab, type PgrEditorTab } from "./pgr-editor-tab";
 
 type TabKey = PgrEditorTab;
+
+/** Cor do número de cada classe (mesmas famílias do selo do inventário e da metodologia). */
+const CLASSIFICATION_KPI_COLOR: Record<RiskClassification, string> = {
+  intolerable: "text-[#d33a3f]",
+  substantial: "text-[#c2410c]",
+  moderate: "text-[#c9820a]",
+  tolerable: "text-[#4d7c0f]",
+  trivial: "text-[#0e9f6e]",
+};
 
 interface StepItem {
   key: TabKey;
@@ -137,46 +152,17 @@ export function PgrEditorTabs({
     publishedAt: isPublished ? new Date() : null,
   });
 
-  // Métricas de riscos reais derivadas da visão consolidada
-  let totalRisks = 0;
-  let criticalCount = 0;
-  let highCount = 0;
-  let mediumCount = 0;
-  let lowCount = 0;
+  // Métricas de riscos reais derivadas da visão consolidada. A classe é a da avaliação vigente
+  // (faixas da metodologia da organização), a mesma da tela do risco e do documento — nunca um
+  // limite fixo de nível nem rótulo próprio ("alto", "baixo") (auditoria final, 29/12).
+  const consolidatedRisks = consolidated?.ges?.flatMap((g) => g.risks) ?? [];
+  const riskCounts = countRisksByClassification(consolidatedRisks.map((r) => r.result));
+  const totalRisks = riskCounts.total;
+  const unclassifiedCount = riskCounts.unclassified;
   let pendingMeasuresCount = 0;
-
-  if (consolidated && consolidated.ges) {
-    for (const g of consolidated.ges) {
-      for (const r of g.risks) {
-        totalRisks++;
-        const level = r.riskLevel;
-        const res = r.result;
-
-        if (
-          res === "intolerable" ||
-          res === "substantial" ||
-          (level != null && level >= 15)
-        ) {
-          criticalCount++;
-        } else if (res === "moderate" || (level != null && level >= 10)) {
-          highCount++;
-        } else if (res === "tolerable" || (level != null && level >= 5)) {
-          mediumCount++;
-        } else if (res === "trivial" || (level != null && level < 5)) {
-          lowCount++;
-        }
-
-        for (const m of r.measures) {
-          if (m.state === "without_plan" || m.state === "overdue") {
-            pendingMeasuresCount++;
-          }
-        }
-      }
-    }
-  }
-
-  const unclassifiedCount =
-    totalRisks - criticalCount - highCount - mediumCount - lowCount;
+  for (const r of consolidatedRisks)
+    for (const m of r.measures)
+      if (m.state === "without_plan" || m.state === "overdue") pendingMeasuresCount++;
 
   // Liberação das abas: fatos do cadastro (inalterado), para navegar enquanto preenche.
   const signatureState = liveSignature?.state ?? "none";
@@ -609,39 +595,22 @@ export function PgrEditorTabs({
         {/* ÁREA PRINCIPAL */}
         <main className="flex min-w-0 flex-col gap-6">
           {/* KPI Summary Bar (Níveis de Risco Mapeados) */}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
-            <div className="glass-card flex flex-col rounded-[16px] p-4">
-              <span className="text-2xl font-extrabold text-[#d33a3f] sm:text-3xl">
-                {criticalCount}
-              </span>
-              <span className="text-text-subtle mt-0.5 text-xs font-medium">
-                Risco crítico
-              </span>
-            </div>
-            <div className="glass-card flex flex-col rounded-[16px] p-4">
-              <span className="text-2xl font-extrabold text-[#c9820a] sm:text-3xl">
-                {highCount}
-              </span>
-              <span className="text-text-subtle mt-0.5 text-xs font-medium">
-                Risco alto
-              </span>
-            </div>
-            <div className="glass-card flex flex-col rounded-[16px] p-4">
-              <span className="text-primary text-2xl font-extrabold sm:text-3xl">
-                {mediumCount}
-              </span>
-              <span className="text-text-subtle mt-0.5 text-xs font-medium">
-                Risco moderado
-              </span>
-            </div>
-            <div className="glass-card flex flex-col rounded-[16px] p-4">
-              <span className="text-2xl font-extrabold text-[#0e9f6e] sm:text-3xl">
-                {lowCount}
-              </span>
-              <span className="text-text-subtle mt-0.5 text-xs font-medium">
-                Risco baixo
-              </span>
-            </div>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 sm:gap-4">
+            {RISK_CLASSIFICATION_BY_SEVERITY.map((classification) => (
+              <div
+                key={classification}
+                className="glass-card flex flex-col rounded-[16px] p-4"
+              >
+                <span
+                  className={`text-2xl font-extrabold sm:text-3xl ${CLASSIFICATION_KPI_COLOR[classification]}`}
+                >
+                  {riskCounts[classification]}
+                </span>
+                <span className="text-text-subtle mt-0.5 text-xs font-medium">
+                  {riskClassificationCardLabel(classification)}
+                </span>
+              </div>
+            ))}
           </div>
           {unclassifiedCount > 0 ? (
             <p className="text-text-subtle -mt-3 text-xs font-medium">
