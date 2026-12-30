@@ -737,7 +737,8 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
               <span>
                 {p.procedureCode} {procedureLabel(p.procedureCode, p.otherDescription)} —{" "}
                 {p.performedAt} · {PROCEDURE_RESULT_STATUS_LABELS[p.resultStatus]}
-                {p.resultStatus === "available"
+                {/* Interpretação: só o examinador e o coordenador a recebem do servidor. */}
+                {p.resultStatus === "available" && !p.interpretationRestricted
                   ? ` · ${
                       p.resultInterpretation
                         ? PROCEDURE_RESULT_INTERPRETATION_LABELS[p.resultInterpretation]

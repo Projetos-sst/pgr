@@ -5,7 +5,12 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 
 import { listApprovalEvents } from "@/shared/db/repositories/pgr-document-approvals";
-import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
+import {
+  getPgrDocumentSource,
+  type PgrFrozenVersionMeta,
+} from "@/shared/db/repositories/pgr-frozen-versions";
+import type { PgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
+import { pgrSnapshotHash } from "@/shared/domains/pgr/pgr-docx/snapshot-hash";
 import {
   deriveApprovalState,
   finalIssueBlock,
@@ -13,10 +18,7 @@ import {
 } from "@/shared/domains/pgr/document-approval";
 import { checkPgrReadiness } from "@/shared/domains/pgr/pgr-readiness";
 import { getPgrById } from "@/shared/db/repositories/pgr";
-import {
-  pgrReadinessLinks,
-  pgrSnapshotHash,
-} from "@/shared/server/pgr/pgr-readiness-core";
+import { pgrReadinessLinks } from "@/shared/server/pgr/pgr-readiness-core";
 import { pgrDocxTextsSha256 } from "@/shared/domains/pgr/pgr-docx/texts-hash";
 import {
   mergeOverrides,
@@ -25,6 +27,7 @@ import {
 import { ValidationError } from "@/shared/errors/validation-error";
 import { buildPgrDocxData } from "@/shared/domains/pgr/pgr-docx/build-data";
 import { buildPgrDocxContent } from "@/shared/domains/pgr/pgr-docx/from-consolidated";
+import { markPreviewOnEveryPage } from "@/shared/domains/pgr/pgr-docx/preview-marking";
 import type { PgrDocxFormat } from "@/shared/domains/pgr/pgr-docx/request";
 import {
   PGR_DOCX_LOGO_PLACEHOLDER,
@@ -59,7 +62,9 @@ export type PgrDocxPdfProvider = "gotenberg" | "google";
 
 export type GeneratedPgrDocx = {
   /** Internal audit data; binary routes never serialize this snapshot to headers. */
-  reviewSnapshot?: NonNullable<Awaited<ReturnType<typeof getPgrGenerationSnapshot>>>;
+  reviewSnapshot?: PgrGenerationSnapshot;
+  /** Versão congelada usada (PGR assinado ou publicado); `null` = dados atuais (prévia). */
+  frozenVersion?: PgrFrozenVersionMeta | null;
   fileName: string;
   /** Nome legível do documento ("PGR — Empresa — Obra"), p/ o GED. */
   title: string;
@@ -177,6 +182,23 @@ async function finalIssueReview(
   return state.status === "approved" ? state : undefined;
 }
 
+const FROZEN_REASON_TEXT = {
+  signed: "na assinatura",
+  published: "na publicação",
+} as const;
+
+/**
+ * Aviso do documento gerado da versão congelada. Nunca diz "prévia": é o PGR emitido. A versão
+ * registrada depois do fato (PGR travado antes do congelamento automático) diz isso.
+ */
+export function frozenNotice(version: PgrFrozenVersionMeta): string {
+  const when = emittedAtInSaoPaulo(version.frozenAt);
+  const code = version.snapshotSha256.slice(0, 12);
+  if (version.reason === "backfill")
+    return `Versão ${version.versionNumber} do PGR registrada em ${when} a partir dos dados vigentes nessa data: este PGR foi assinado ou publicado antes do congelamento automático das versões. Código da versão: ${code}.`;
+  return `Documento da versão ${version.versionNumber} do PGR, congelada em ${when} ${FROZEN_REASON_TEXT[version.reason]}. Alterações posteriores no cadastro não fazem parte desta versão. Código da versão: ${code}.`;
+}
+
 function issueNotice(review: FinalIssueReview | undefined): string {
   if (!review)
     return "Documento gerado após conferência de preenchimento. A geração não substitui revisão técnica ou assinatura.";
@@ -203,13 +225,19 @@ export async function generatePgrDocx(
   pgrId: string,
   options: GeneratePgrDocxOptions = {},
 ): Promise<GeneratedPgrDocx> {
-  const snapshot = await getPgrGenerationSnapshot(orgId, pgrId);
-  if (!snapshot) throw new NotFoundError();
+  // PGR assinado ou publicado: a fonte é a versão congelada, nunca os dados atuais.
+  const source = await getPgrDocumentSource(orgId, pgrId);
+  if (!source) throw new NotFoundError();
+  const { snapshot, frozen } = source;
   const { consolidated, extras, methodology, textVersion } = snapshot;
   const adHoc = mergeOverrides(null, options.overrides);
   if (options.purpose === "issue" && Object.keys(adHoc).length > 0)
     throw new ValidationError(
       "A emissão final usa os textos salvos no PGR. Salve a alteração de texto antes de emitir.",
+    );
+  if (frozen && Object.keys(adHoc).length > 0)
+    throw new ValidationError(
+      "PGR assinado ou publicado: o documento sai da versão congelada e os textos não podem ser alterados.",
     );
   const overrides = mergeOverrides(textVersion?.overrides, adHoc);
   if (options.purpose === "issue") {
@@ -239,16 +267,21 @@ export async function generatePgrDocx(
       : undefined;
 
   const generatedAt = new Date();
-  const emittedAt = emittedAtInSaoPaulo(generatedAt);
+  // A data de emissão impressa do PGR travado é a do congelamento (a mesma em todo download).
+  const emittedAt = emittedAtInSaoPaulo(frozen?.frozenAt ?? generatedAt);
   const content = buildPgrDocxContent(consolidated, extras, {
     emittedAt,
     classificationBands: methodology.classificationBands,
   });
+  const preview = options.purpose !== "issue" && !frozen;
   content.emissionNotice =
     options.purpose === "issue"
       ? issueNotice(review)
-      : "PRÉVIA PARA CONFERÊNCIA — não representa documento revisado ou assinado.";
-  const data = buildPgrDocxData(content, { overrides });
+      : frozen
+        ? frozenNotice(frozen)
+        : "PRÉVIA PARA CONFERÊNCIA — não representa documento revisado ou assinado.";
+  const filled = buildPgrDocxData(content, { overrides });
+  const data = preview ? markPreviewOnEveryPage(filled) : filled;
 
   let template: Buffer;
   try {
@@ -276,6 +309,7 @@ export async function generatePgrDocx(
     createHash("sha256").update(value).digest("hex");
   return {
     reviewSnapshot: snapshot,
+    frozenVersion: frozen,
     review,
     fileName: `${baseName}.${pdf ? "pdf" : "docx"}`,
     title,

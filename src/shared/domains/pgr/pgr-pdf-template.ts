@@ -76,7 +76,17 @@ export type PgrPdfOptions = {
   generatedAt: string;
   neutralPlanStates?: boolean;
   locked?: boolean;
+  /**
+   * Prévia (PGR editável, dados atuais): marca d'água e faixa "PRÉVIA PARA CONFERÊNCIA" em todas
+   * as páginas (D9), como os documentos da Medicina.
+   */
+  preview?: boolean;
+  /** Aviso da versão congelada (PGR assinado/publicado), na capa. */
+  frozenNotice?: string | null;
 };
+
+export const PGR_PDF_PREVIEW_BANNER =
+  "PRÉVIA PARA CONFERÊNCIA — não representa documento revisado ou assinado.";
 
 /**
  * Ordem e títulos das seções do documento (#47). A numeração é **sequencial pelo que
@@ -135,6 +145,7 @@ function coverBlock(
   data: PgrConsolidated,
   options: Required<Pick<PgrPdfOptions, "coverColor" | "generatedAt">> & {
     logoDataUrl?: string | null;
+    frozenNotice?: string | null;
   },
 ): string {
   const { pgr } = data;
@@ -170,6 +181,7 @@ function coverBlock(
       <tr><td>Válido até</td><td>${text(pgr.validUntil)}</td></tr>
       <tr><td>Gerado em</td><td>${escapeHtml(options.generatedAt)}</td></tr>
     </table>
+    ${options.frozenNotice ? `<p class="frozen-notice">${escapeHtml(options.frozenNotice)}</p>` : ""}
   </section>`;
 }
 
@@ -698,8 +710,16 @@ h5 { font-size: 11px; margin: 10px 0 4px; color: #444; }
 .hierarchy-level { border: 1px solid #e2e2e2; border-radius: 4px; padding: 6px 8px; }
 .hierarchy-level h4 { margin: 0 0 4px; color: ${coverColor}; }
 .hierarchy-level ul { margin: 0 0 0 16px; }
+.frozen-notice { margin-top: 14px; font-size: 10px; color: #444; border-left: 3px solid ${coverColor}; padding-left: 8px; }
+.preview-watermark { position: fixed; top: 40%; left: 0; right: 0; text-align: center; font-size: 110px; font-weight: 700; color: rgba(180, 40, 40, 0.07); transform: rotate(-30deg); z-index: 0; pointer-events: none; }
+.preview-banner { position: fixed; top: -12mm; left: 0; right: 0; text-align: center; font-size: 9px; font-weight: 700; color: #a12828; }
 </style></head><body>
-${coverBlock(data, { coverColor, generatedAt: options.generatedAt, logoDataUrl: options.logoDataUrl })}
+${
+  options.preview
+    ? `<div class="preview-watermark" aria-hidden="true">PRÉVIA</div><div class="preview-banner">${escapeHtml(PGR_PDF_PREVIEW_BANNER)}</div>`
+    : ""
+}
+${coverBlock(data, { coverColor, generatedAt: options.generatedAt, logoDataUrl: options.logoDataUrl, frozenNotice: options.frozenNotice })}
 ${header}
 ${summaryBlock(sections)}
 ${body}

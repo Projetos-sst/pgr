@@ -283,12 +283,17 @@ const stepOf = (trail: CompanyTrail, key: string) =>
       values ('org_a', ${EXEMPT}, ${EXEMPT_SOURCE},
         '{"description":"Queda fictícia no mesmo nível","exposureGroup":"GES Dispensa","agentType":"accident"}'::jsonb,
         'validated', 'prof-ficticio', now())`;
+    // Datas no fuso de São Paulo, como o gatilho da 0121 (`valid_from` = data da declaração em
+    // America/Sao_Paulo): com `current_date` do servidor em UTC, entre 21h e 24h (Brasília) as datas
+    // divergiam e o CHECK recusava o fixture.
     await admin`insert into company_pcmso_exemption_declarations
       (org_id, company_id, kind, company_size, size_evidence, digital_declaration_on,
        risk_grade_snapshot, risk_basis_snapshot, valid_from, valid_until, declared_by)
       values ('org_a', ${EXEMPT}, 'declared', 'me', 'Evidência fictícia de porte',
-        current_date, 1, '{}'::jsonb, current_date,
-        (current_date + interval '12 months' - interval '1 day')::date, ${X.owner})`;
+        (now() at time zone 'America/Sao_Paulo')::date, 1, '{}'::jsonb,
+        (now() at time zone 'America/Sao_Paulo')::date,
+        ((now() at time zone 'America/Sao_Paulo')::date + interval '12 months' - interval '1 day')::date,
+        ${X.owner})`;
     const rule = await runAsActor(OWNER.userId, () => getPcmsoExemption(OWNER, EXEMPT));
     expect(rule.conditions.map((c) => [c.key, c.met])).toEqual([
       ["size", true],

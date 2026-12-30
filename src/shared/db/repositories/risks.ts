@@ -33,6 +33,7 @@ import { pgrGes } from "../schema/pgr";
 import { psychosocialRisks } from "../schema/psychosocial";
 import { auditedTenantWrite } from "./audited-write";
 import { assertCompanyModuleTx } from "./company-modules";
+import { inventoryDeleteGuardError } from "./inventory-delete-guard";
 import { classifyGesPgrsTx } from "./pgr-issued";
 import { activePlansWhere, cancelActivePlansTx, planOriginIs } from "./action-plans";
 
@@ -280,6 +281,9 @@ export async function deleteRisk(
         .from(risks)
         .where(and(eq(risks.orgId, orgId), eq(risks.id, risk.id)));
       return row?.deleted ? { cancelledPlans } : null;
+    }).catch((error: unknown) => {
+      // A RPC confere todos os PGRs do GES (sem a RLS do ator) e o escopo do ator sobre eles.
+      throw inventoryDeleteGuardError(error, RISK_IN_ISSUED_PGR_MESSAGE);
     }),
   );
 }

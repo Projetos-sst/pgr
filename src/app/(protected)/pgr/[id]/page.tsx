@@ -18,7 +18,10 @@ import { isNr18ApplicableUnitType } from "@/shared/domains/documents/nr18";
 import { derivePgrEpiRelation } from "@/shared/domains/pgr/epi-relation";
 import { todayInSaoPaulo } from "@/shared/dates";
 
+import { SectionLoadError } from "@/app/(protected)/_ui/section-load-error";
+
 import { PgrEditorTabs } from "./_components/pgr-editor-tabs";
+import { pgrEditorReadFailures } from "./_components/pgr-editor-read-failures";
 import { parsePgrEditorTab } from "./_components/pgr-editor-tab";
 
 export const dynamic = "force-dynamic";
@@ -124,8 +127,20 @@ export default async function PgrDetailPage({
       }))
     : [];
 
+  // Erro ≠ vazio (auditoria final, P2-E): as abas recebem lista vazia quando a leitura falha, então a
+  // página diz, acima delas, o que não carregou, em vez de deixar "nenhum GES vinculado" parecer real.
+  const readFailures = pgrEditorReadFailures({
+    gesLinks: gesLinks.ok,
+    revisions: revisions.ok,
+    linkedDocuments: linkedDocuments.ok,
+    technicianDocuments: technicianDocuments.ok,
+  });
+
   return (
     <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-6 p-4 sm:p-8">
+      {readFailures ? (
+        <SectionLoadError what={readFailures} retryHref={`/pgr/${doc.id}`} />
+      ) : null}
       <PgrEditorTabs
         pgrId={doc.id}
         pgr={doc}
