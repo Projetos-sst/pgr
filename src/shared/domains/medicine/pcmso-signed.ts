@@ -11,7 +11,10 @@ import {
  * - A NR-7 atribui ao médico responsável a elaboração e a responsabilidade pelo PCMSO (7.4.1 "c",
  *   7.5.4). A NR-7 não traz, para o PCMSO, uma exigência de assinatura documental idêntica à do
  *   ASO (7.5.19.1 "g"): o fluxo de assinatura e arquivo vem do requisito aprovado em MED-12.
- * - A versão oficial é o PDF de uma prévia do sistema assinado pelo coordenador designado.
+ * - A versão oficial é o PDF de uma prévia do sistema assinado pelo coordenador designado. Desde
+ *   NOB-110 (P1-01) o médico assina a "versão para assinatura" dessa prévia: o mesmo conteúdo
+ *   arquivado (mesmo SHA-256 do conteúdo), sem a faixa "PRÉVIA — sem validade" e com aviso de que só
+ *   vale depois de assinado; o arquivo assinado guarda o próprio SHA-256.
  * - A conferência registrada é **documental** (relatório do validador ou guarda do original físico).
  *   O sistema não valida assinatura criptograficamente e nunca rotula o documento como
  *   "assinatura digital validada".

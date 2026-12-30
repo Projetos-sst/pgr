@@ -7,6 +7,7 @@ import { ForbiddenError } from "@/shared/auth/errors";
 import {
   CHALLENGE_LOCK_MESSAGES,
   challengeLock,
+  identityRegistryMatches,
   identityStatus,
   reconfirmationStatement,
   type IdentityApprovalValues,
@@ -139,7 +140,14 @@ async function identityStateTx(
             revoked: reviewRows.some(
               (e) => e.kind === "revoked" && e.verificationId === v.id,
             ),
-            registryMatches: v.crm === v.currentCrm && v.uf === v.currentUf,
+            invalidated: reviewRows.some(
+              (e) => e.kind === "invalidated" && e.verificationId === v.id,
+            ),
+            // NOB-162: só formatação não invalida (mesma chave do predicado do banco).
+            registryMatches: identityRegistryMatches(
+              { crm: v.crm, uf: v.uf },
+              { crm: v.currentCrm, uf: v.currentUf },
+            ),
           }
         : null,
       now,
@@ -494,7 +502,11 @@ export async function listVerificationQueue(verifierUserId: string): Promise<{
         .filter(
           (v) =>
             v.expiresAt > now &&
-            !reviewRows.some((e) => e.kind === "revoked" && e.verificationId === v.id),
+            !reviewRows.some(
+              (e) =>
+                (e.kind === "revoked" || e.kind === "invalidated") &&
+                e.verificationId === v.id,
+            ),
         )
         .map((v) => ({
           verificationId: v.id,
@@ -720,4 +732,160 @@ export function revokeIdentityVerification(
   reason: string,
 ) {
   return reviewEvent(verifierUserId, { kind: "revoked", id: verificationId, reason });
+}
+
+// ── Revisão das aprovações de um operador (NOB-162, incidente de operador) ──
+
+export type VerifierApprovalItem = {
+  verificationId: string;
+  orgName: string | null;
+  medicoName: string;
+  crm: string;
+  registrationUf: string;
+  userId: string;
+  verifiedAt: string;
+  expiresAt: string;
+  /** `active` = ainda vale (sem revogação, sem invalidação e dentro da validade efetiva). */
+  state: "active" | "revoked" | "invalidated" | "expired";
+};
+
+/**
+ * Todas as verificações aprovadas por um operador, para revisão (só metadados). Quem consulta é
+ * outro operador designado e ativo; a revogação da designação do operador revisado bloqueia novas
+ * aprovações dele, mas não invalida as anteriores: a revisão decide, caso a caso ou em lote.
+ */
+export async function listVerifierApprovals(
+  actingVerifierUserId: string,
+  reviewedVerifierUserId: string,
+): Promise<{ designationRevoked: boolean; items: VerifierApprovalItem[] }> {
+  return withVerifier(actingVerifierUserId, async (tx) => {
+    await assertDesignatedTx(tx, actingVerifierUserId);
+    return verifierApprovalsTx(tx, reviewedVerifierUserId);
+  });
+}
+
+async function verifierApprovalsTx(tx: VerifierTransaction, reviewed: string) {
+  const designations = await tx
+    .select({ revokedAt: identityVerifiers.revokedAt })
+    .from(identityVerifiers)
+    .where(eq(identityVerifiers.userId, reviewed));
+  const rows = await tx
+    .select({
+      id: verifications.id,
+      crm: verifications.crm,
+      uf: verifications.registrationUf,
+      userId: verifications.userId,
+      verifiedAt: verifications.verifiedAt,
+      expiresAt: effectiveExpiry,
+      orgName: orgs.name,
+      medicoName: medicos.name,
+    })
+    .from(verifications)
+    .innerJoin(orgs, eq(orgs.id, verifications.orgId))
+    .innerJoin(
+      medicos,
+      and(eq(medicos.id, verifications.medicoId), eq(medicos.orgId, verifications.orgId)),
+    )
+    .where(eq(verifications.verifiedBy, reviewed))
+    .orderBy(desc(verifications.verifiedAt));
+  const events = rows.length
+    ? await tx
+        .select({ kind: reviews.kind, verificationId: reviews.verificationId })
+        .from(reviews)
+        .where(
+          inArray(
+            reviews.verificationId,
+            rows.map((r) => r.id),
+          ),
+        )
+    : [];
+  const now = new Date();
+  return {
+    designationRevoked:
+      designations.length > 0 && designations.every((d) => d.revokedAt !== null),
+    items: rows.map((r): VerifierApprovalItem => {
+      const kinds = new Set(
+        events.filter((e) => e.verificationId === r.id).map((e) => e.kind),
+      );
+      return {
+        verificationId: r.id,
+        orgName: r.orgName,
+        medicoName: r.medicoName,
+        crm: r.crm,
+        registrationUf: r.uf,
+        userId: r.userId,
+        verifiedAt: r.verifiedAt.toISOString(),
+        expiresAt: r.expiresAt.toISOString(),
+        state: kinds.has("revoked")
+          ? "revoked"
+          : kinds.has("invalidated")
+            ? "invalidated"
+            : r.expiresAt > now
+              ? "active"
+              : "expired",
+      };
+    }),
+  };
+}
+
+/**
+ * Revogação em lote, com motivo e trilha, das verificações AINDA VIGENTES aprovadas por um operador
+ * cuja designação já foi revogada (incidente: operador comprometido). Cada revogação é um evento
+ * `revoked` do operador que age, com o motivo informado; tudo numa transação. As já revogadas,
+ * invalidadas ou vencidas ficam como estão. O operador revisado precisa estar com a designação
+ * revogada (primeiro passo do runbook), para o lote não ser usado contra operador em atividade.
+ */
+export async function revokeVerifierApprovals(
+  actingVerifierUserId: string,
+  reviewedVerifierUserId: string,
+  reason: string,
+): Promise<{ revoked: string[] }> {
+  try {
+    return await withVerifier(actingVerifierUserId, async (tx) => {
+      await assertDesignatedTx(tx, actingVerifierUserId);
+      await tx.execute(
+        sql`select pg_advisory_xact_lock(hashtextextended(${`identity-verifier-review:${reviewedVerifierUserId}`}, 0))`,
+      );
+      const { designationRevoked, items } = await verifierApprovalsTx(
+        tx,
+        reviewedVerifierUserId,
+      );
+      if (!designationRevoked)
+        throw new ValidationError(
+          "Revogue antes a designação do operador revisado (provisionamento no banco). A revogação em lote é a resposta a incidente; operador ativo tem as verificações revogadas uma a uma.",
+        );
+      const active = items.filter((i) => i.state === "active");
+      if (!active.length) return { revoked: [] };
+      const targets = await tx
+        .select({ id: verifications.id, orgId: verifications.orgId })
+        .from(verifications)
+        .where(
+          inArray(
+            verifications.id,
+            active.map((i) => i.verificationId),
+          ),
+        );
+      await tx.insert(reviews).values(
+        targets.map((t) => ({
+          orgId: t.orgId,
+          kind: "revoked" as const,
+          verificationId: t.id,
+          reason: `Revisão em lote das aprovações do operador ${reviewedVerifierUserId}: ${reason}`,
+          actorUserId: actingVerifierUserId,
+        })),
+      );
+      return { revoked: targets.map((t) => t.id) };
+    });
+  } catch (error) {
+    if (rlsDenied(error))
+      throw new ForbiddenError(
+        "Revogação recusada pelo banco: o operador que age precisa ser designado e independente dos escritórios das verificações.",
+      );
+    const code = (error as { cause?: { code?: string } }).cause?.code;
+    if (code === "23505")
+      throw new ValidationError(
+        "Outra revogação foi registrada ao mesmo tempo. Consulte a lista e tente de novo.",
+      );
+    throw error;
+  }
 }

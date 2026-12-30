@@ -322,7 +322,8 @@ export function SignedAsoForm({
           />
           <p className="text-text-subtle text-xs">
             Só a prévia mais recente, ainda igual aos dados do exame, pode ser registrada
-            como assinada. Se o exame mudou depois dela, gere uma nova prévia e assine-a.
+            como assinada. O examinador assina a versão para assinatura dela (link em
+            “Versões arquivadas”). Se o exame mudou depois dela, gere uma nova prévia.
           </p>
           {examinerRecordMissing ? (
             <p role="note" className="rounded-lg bg-amber-50 p-3 text-amber-900">

@@ -14,6 +14,10 @@ import {
   signedOnProblem,
   ASO_SIGNED_NOT_COMPARABLE_MESSAGE,
   ASO_SIGNED_REUSE_NOT_COMPARABLE_MESSAGE,
+  ASO_SIGNED_PREVIEW_STALE_MESSAGE,
+  ASO_SIGNING_FORBIDDEN_MESSAGE,
+  asoSigningVersionProblem,
+  type AsoSigningFacts,
 } from "@/shared/domains/medicine/aso-signed";
 
 const PREVIEW = "11111111-1111-4111-8111-111111111111";
@@ -454,4 +458,53 @@ describe("Q-08: textos do não comparável coerentes com o comportamento", () =>
       expect(message).toMatch(/impressão digital/);
     },
   );
+});
+
+describe("asoSigningVersionProblem (NOB-110, P1-01)", () => {
+  const ok: AsoSigningFacts = {
+    hasExaminer: true,
+    actorIsExaminer: true,
+    annulled: false,
+    clinicalRecordProblem: null,
+    prerequisiteProblem: null,
+    document: { version: 2, contentSha256: "a".repeat(64) },
+    latestVersion: 2,
+    currentSha256: "a".repeat(64),
+  };
+
+  it("libera só a prévia mais recente, igual à composição, para o examinador verificado", () => {
+    expect(asoSigningVersionProblem(ok)).toBeNull();
+  });
+
+  it("recusa quem não é o examinador verificado antes de qualquer outro motivo", () => {
+    expect(
+      asoSigningVersionProblem({ ...ok, actorIsExaminer: false, annulled: true }),
+    ).toEqual({ kind: "forbidden", message: ASO_SIGNING_FORBIDDEN_MESSAGE });
+    expect(asoSigningVersionProblem({ ...ok, hasExaminer: false })?.kind).toBe(
+      "validation",
+    );
+  });
+
+  it("mantém todos os gates do registro: anulado, pré-requisito, registro clínico, versão e SHA", () => {
+    expect(asoSigningVersionProblem({ ...ok, annulled: true })?.kind).toBe("validation");
+    expect(asoSigningVersionProblem({ ...ok, prerequisiteProblem: "pendente" })).toEqual({
+      kind: "validation",
+      message: "pendente",
+    });
+    expect(
+      asoSigningVersionProblem({ ...ok, clinicalRecordProblem: "sem registro" }),
+    ).toEqual({
+      kind: "validation",
+      message: "sem registro",
+    });
+    for (const stale of [
+      { latestVersion: 3 },
+      { currentSha256: "b".repeat(64) },
+      { currentSha256: null },
+    ])
+      expect(asoSigningVersionProblem({ ...ok, ...stale })).toEqual({
+        kind: "validation",
+        message: ASO_SIGNED_PREVIEW_STALE_MESSAGE,
+      });
+  });
 });

@@ -974,6 +974,13 @@
       "when": 1798581273779,
       "tag": "0138_escopo_ges_pgr_emitido",
       "breakpoints": true
+    },
+    {
+      "idx": 139,
+      "version": "7",
+      "when": 1798581274779,
+      "tag": "0139_identity_change_invalidates",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,8 @@ import {
   challengeAttemptsLeft,
   challengeLock,
   identityApprovalSchema,
+  identityRegistrationKey,
+  identityRegistryMatches,
   identityStatus,
   identityValidityMonths,
   reconfirmationStatement,
@@ -84,6 +86,56 @@ describe("identityStatus", () => {
         now: NOW,
       }),
     ).toBe("in_review");
+  });
+});
+
+describe("NOB-162: invalidação por mudança material do cadastro", () => {
+  it("verificação invalidada fica invalidada (mesmo com o cadastro restaurado); revogação prevalece", () => {
+    const base = {
+      requestId: REQ,
+      expiresAt: "2027-11-03T12:00:00.000Z",
+      revoked: false,
+      registryMatches: true,
+    };
+    const lastRequest = { id: REQ, rejected: false };
+    expect(
+      identityStatus({
+        lastRequest,
+        lastVerification: { ...base, invalidated: true },
+        now: NOW,
+      }),
+    ).toBe("invalidated");
+    expect(
+      identityStatus({
+        lastRequest,
+        lastVerification: { ...base, invalidated: true, revoked: true },
+        now: NOW,
+      }),
+    ).toBe("revoked");
+  });
+
+  it("chave do registro: só formatação (pontuação, espaços, caixa, zeros à esquerda) não muda", () => {
+    for (const same of ["12345", "12.345", " 12-345 ", "012345", "0012 345", "12/345"])
+      expect(identityRegistrationKey(same)).toBe("12345");
+    expect(identityRegistrationKey("12346")).toBe("12346");
+    expect(identityRegistrationKey("123450")).toBe("123450");
+    // Com letras: não é adivinhado; só caixa e espaços das pontas.
+    expect(identityRegistrationKey(" 12345-ma ")).toBe("12345-MA");
+    expect(identityRegistrationKey("12345-MA")).not.toBe(
+      identityRegistrationKey("12345"),
+    );
+    expect(identityRegistrationKey("")).toBeNull();
+    expect(identityRegistrationKey(null)).toBeNull();
+    expect(identityRegistrationKey("000")).toBe("0");
+  });
+
+  it("registro conferido × cadastro: formatação e caixa da UF conferem; número ou UF diferentes não", () => {
+    const verified = { crm: "90001", uf: "MA" };
+    expect(identityRegistryMatches(verified, { crm: "90.001", uf: " ma" })).toBe(true);
+    expect(identityRegistryMatches(verified, { crm: "090001", uf: "MA" })).toBe(true);
+    expect(identityRegistryMatches(verified, { crm: "90002", uf: "MA" })).toBe(false);
+    expect(identityRegistryMatches(verified, { crm: "90001", uf: "PI" })).toBe(false);
+    expect(identityRegistryMatches(verified, { crm: "90001", uf: null })).toBe(false);
   });
 });
 

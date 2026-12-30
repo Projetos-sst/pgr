@@ -33,7 +33,9 @@ import {
   rejectRequest,
   requestVerification,
   revokeVerification,
+  revokeVerifierApprovalsBatch,
   verificationQueue,
+  verifierApprovals,
 } from "@/shared/server/medicine/identity-verification-core";
 import {
   actOnInvitation,
@@ -48,6 +50,8 @@ import {
 import { approveIdentityVerificationAction } from "@/shared/server/actions/medicine/professional-identity";
 import { POST as REJECT } from "@/app/api/v1/admin/identity-verifications/requests/[id]/reject/route";
 import { POST as REVOKE } from "@/app/api/v1/admin/identity-verifications/[id]/revoke/route";
+import { GET as VERIFIER_APPROVALS } from "@/app/api/v1/admin/identity-verifiers/[userId]/approvals/route";
+import { POST as REVOKE_VERIFIER_APPROVALS } from "@/app/api/v1/admin/identity-verifiers/[userId]/approvals/revoke/route";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
 import { linkByInvitation } from "../_helpers/professional-link";
@@ -354,14 +358,21 @@ const req = (
   it("revogação, expiração, CRM alterado, profissional inativo e conta fora do escritório cortam o acesso", async () => {
     await linkDoctor();
     const { id: requestId } = await requestVerification(doctor, { medicoId: M1 });
-    const { id: verificationId } = await approveVerification(
-      VERIFIER,
-      approval(requestId, "doctor"),
-    );
+    await approveVerification(VERIFIER, approval(requestId, "doctor"));
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
     await admin`update medicos set crm='90009' where id=${M1}`;
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+    // NOB-162 (decisão do tech lead, 29/12/2026): restaurar o CRM NÃO reativa a verificação
+    // invalidada; a própria conta pede nova verificação e o operador confere de novo.
     await admin`update medicos set crm='90001' where id=${M1}`;
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+    expect((await myProfessionalIdentity(doctor))[0].status).toBe("invalidated");
+    const { id: reverify } = await requestVerification(doctor, { medicoId: M1 });
+    const { id: verificationId } = await approveVerification(
+      VERIFIER,
+      approval(reverify, "doctor"),
+    );
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
     await admin`update medicos set status='inactive' where id=${M1}`;
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
     await admin`update medicos set status='active' where id=${M1}`;
@@ -369,7 +380,9 @@ const req = (
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
     await admin`insert into org_memberships (org_id,user_id,role) values ('org_a','doctor','collaborator')`;
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
-    await admin`update professional_identity_verifications set verified_at = now() - interval '13 months', expires_at = now() - interval '1 month' where id=${verificationId}`;
+    // Expiração simulada recuando o tempo de TODAS as verificações da conta (a ordem entre elas,
+    // por data de conferência, continua a real: a invalidada é a mais antiga).
+    await admin`update professional_identity_verifications set verified_at = verified_at - interval '13 months', expires_at = expires_at - interval '13 months' where medico_id=${M1} and user_id='doctor'`;
     expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
     expect((await myProfessionalIdentity(doctor))[0].status).toBe("expired");
     await admin`update professional_identity_verifications set verified_at = now(), expires_at = now() + interval '12 months' where id=${verificationId}`;
@@ -384,6 +397,196 @@ const req = (
       reason: "Documento ilegível na sessão fictícia.",
     });
     expect((await myProfessionalIdentity(doctor))[0].status).toBe("rejected");
+  });
+
+  it("NOB-162: mudança material do cadastro invalida a verificação com trilha; restaurar não reativa; formatação não invalida", async () => {
+    await linkDoctor();
+    const verifyNow = async () => {
+      const { id } = await requestVerification(doctor, { medicoId: M1 });
+      return approveVerification(VERIFIER, approval(id, "doctor"));
+    };
+    const v1 = await verifyNow();
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+    const invalidations = () =>
+      admin`select verification_id, actor_user_id, reason from professional_identity_review_events where kind = 'invalidated' order by occurred_at`;
+
+    // Só formatação (pontuação, espaços, caixa, zeros à esquerda), pelo app_runtime do owner:
+    // nenhuma invalidação, o acesso continua. (A UF já é normalizada pelo CHECK do cadastro.)
+    for (const [crm, uf, name] of [
+      ["90.001", "MA", "Dra. Coordenadora Fictícia"],
+      ["090001", "MA", "Dra Coordenadora  Fictícia"],
+      [" 90-001 ", "MA", "DRA. COORDENADORA FICTíCIA"],
+      ["90001", "MA", "Dra. Coordenadora Fictícia"],
+    ]) {
+      await asRuntime(
+        "owner",
+        (tx) =>
+          tx`update medicos set crm = ${crm}, registration_uf = ${uf}, name = ${name} where id = ${M1}`,
+      );
+      // Em cada passo, não só no fim: formatação nunca corta o acesso.
+      expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+    }
+    expect(await invalidations()).toHaveLength(0);
+
+    // Mudança material pelo owner (app_runtime): invalida na hora, com trilha (quem, qual
+    // verificação, motivo); o app_runtime continua sem gravar eventos de decisão diretamente.
+    await asRuntime(
+      "owner",
+      (tx) => tx`update medicos set crm = '90010' where id = ${M1}`,
+    );
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+    expect(await invalidations()).toEqual([
+      {
+        verification_id: v1.id,
+        actor_user_id: "owner",
+        reason: expect.stringMatching(/registro profissional/i),
+      },
+    ]);
+    await expect(
+      asRuntime(
+        "owner",
+        (tx) =>
+          tx`insert into professional_identity_review_events (org_id, kind, verification_id, reason, actor_user_id) values ('org_a', 'invalidated', ${v1.id}, 'Forjada pelo escritório.', 'owner')`,
+      ),
+    ).rejects.toMatchObject({ code: "42501" });
+    // Restaurar o atributo anterior NÃO reativa a verificação invalidada.
+    await asRuntime(
+      "owner",
+      (tx) => tx`update medicos set crm = '90001' where id = ${M1}`,
+    );
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+    expect((await myProfessionalIdentity(doctor))[0]).toMatchObject({
+      status: "invalidated",
+      clinicalAccess: false,
+    });
+    // A fila do operador não a lista como vigente; a renovação devolve o acesso.
+    expect(
+      (await verificationQueue(VERIFIER)).active.find((v) => v.verificationId === v1.id),
+    ).toBeUndefined();
+    const v2 = await verifyNow();
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+
+    // UF, categoria profissional e nome (material) também invalidam, e a volta não reativa.
+    const material: [string, string][] = [
+      ["registration_uf", "PI"],
+      ["profession", "psychologist"],
+      ["name", "Dra. Outra Pessoa Fictícia"],
+    ];
+    let previous = v2.id;
+    for (const [column, value] of material) {
+      const [before] =
+        await admin`select registration_uf, profession, name from medicos where id = ${M1}`;
+      await admin.unsafe(
+        `update medicos set ${column} = $1${column === "profession" ? "::medical_profession, rqe = null" : ""} where id = $2`,
+        [value, M1],
+      );
+      expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+      await admin`update medicos set registration_uf = ${before.registration_uf}, profession = ${before.profession}, name = ${before.name} where id = ${M1}`;
+      expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+      const [event] =
+        await admin`select actor_user_id from professional_identity_review_events where kind = 'invalidated' and verification_id = ${previous}`;
+      // Sem conta na sessão (manutenção por SQL), a trilha registra o papel do banco.
+      expect(event.actor_user_id).toMatch(/^system:/);
+      previous = (await verifyNow()).id;
+      expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+    }
+    // Histórico preservado: nenhuma verificação apagada ou reescrita.
+    const [{ n }] =
+      await admin`select count(*)::int as n from professional_identity_verifications where medico_id = ${M1}`;
+    expect(n).toBe(5);
+  });
+
+  it("NOB-162: operador revogado não aprova mais; aprovações anteriores ficam; revisão e revogação em lote auditáveis", async () => {
+    await linkDoctor();
+    const { id: requestId } = await requestVerification(doctor, { medicoId: M1 });
+    const { id: v1 } = await approveVerification(
+      VERIFIER_2,
+      approval(requestId, "doctor"),
+    );
+    // Segunda conta, aprovada pelo outro operador (não entra na revisão do VERIFIER_2).
+    await linkByInvitation(owner, M2, { userId: "staff", reason: REASON }, undefined, {
+      verify: false,
+    });
+    const { id: staffRequest } = await requestVerification(staff, { medicoId: M2 });
+    await approveVerification(
+      VERIFIER,
+      approval(staffRequest, "staff", { crm: "90002" }),
+    );
+    // Revogação da designação (provisionamento no banco).
+    await admin`update identity_verifiers set revoked_at = now(), revoked_by = 'ops-provisioning', revoke_reason = 'Incidente fictício de conta do operador.' where user_id = ${VERIFIER_2}`;
+    // Bloqueia novas aprovações, mas não invalida indiscriminadamente as anteriores.
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+    await expect(verificationQueue(VERIFIER_2)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    // Revisão: lista as aprovações do operador revisado, com a situação de cada uma.
+    const review = await verifierApprovals(VERIFIER, VERIFIER_2);
+    expect(review).toMatchObject({ designationRevoked: true });
+    expect(review.items).toEqual([
+      expect.objectContaining({ verificationId: v1, userId: "doctor", state: "active" }),
+    ]);
+    // Operador não designado não revisa nem revoga; motivo curto é recusado.
+    await expect(verifierApprovals(UNDESIGNATED, VERIFIER_2)).rejects.toMatchObject({
+      code: "FORBIDDEN",
+    });
+    await expect(
+      revokeVerifierApprovalsBatch(VERIFIER, VERIFIER_2, { reason: "curto" }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    // Operador ativo não tem as aprovações revogadas em lote.
+    await expect(
+      revokeVerifierApprovalsBatch(VERIFIER_2, VERIFIER, {
+        reason: "Tentativa fictícia de lote contra operador ativo.",
+      }),
+    ).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(
+      revokeVerifierApprovalsBatch(VERIFIER, VERIFIER, {
+        reason: "Tentativa fictícia de lote contra operador ativo.",
+      }),
+    ).rejects.toMatchObject({ code: "VALIDATION" });
+    // REST (master pela sessão real): revisão e lote.
+    (requireMaster as jest.Mock).mockResolvedValue({ userId: VERIFIER });
+    const params = { params: Promise.resolve({ userId: VERIFIER_2 }) };
+    const listed = await VERIFIER_APPROVALS(
+      req(VERIFIER, "owner", "GET", undefined, "org_b"),
+      params,
+    );
+    expect(listed.status).toBe(200);
+    expect((await listed.json()).items).toHaveLength(1);
+    const batch = await REVOKE_VERIFIER_APPROVALS(
+      req(
+        VERIFIER,
+        "owner",
+        "POST",
+        { reason: "Operador fictício comprometido." },
+        "org_b",
+      ),
+      { params: Promise.resolve({ userId: VERIFIER_2 }) },
+    );
+    expect(batch.status).toBe(201);
+    expect(await batch.json()).toEqual({ revoked: [v1] });
+    // Trilha: decisão do operador que agiu, com o motivo; o acesso cai na hora.
+    const events =
+      await admin`select kind, actor_user_id, reason from professional_identity_review_events where verification_id = ${v1}`;
+    expect(events).toEqual([
+      {
+        kind: "revoked",
+        actor_user_id: VERIFIER,
+        reason: expect.stringContaining("Operador fictício comprometido."),
+      },
+    ]);
+    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(false);
+    expect((await verifierApprovals(VERIFIER, VERIFIER_2)).items[0].state).toBe(
+      "revoked",
+    );
+    // Reaplicar não duplica; a aprovação do outro operador não foi tocada.
+    expect(
+      await revokeVerifierApprovalsBatch(VERIFIER, VERIFIER_2, {
+        reason: "Operador fictício comprometido.",
+      }),
+    ).toEqual({ revoked: [] });
+    expect(
+      (await myProfessionalIdentity(staff)).find((i) => i.medicoId === M2),
+    ).toMatchObject({ status: "verified", clinicalAccess: true });
   });
 
   it("NOB-159: vínculo legado precisa de verificação E reconfirmação da própria conta", async () => {

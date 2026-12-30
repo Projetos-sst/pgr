@@ -1003,7 +1003,13 @@ export function pcmsoRecordRetention() {
 
 // ── Cronograma anual de ações ───────────────────────────────────────────────
 
-type ScheduleRowInput = { kind: string; status: string; dueMonth: string | null };
+type ScheduleRowInput = {
+  kind: string;
+  status: string;
+  dueMonth: string | null;
+  /** Tipos de exame da linha do cronograma nominal (NOB-110, D1: só `periodic` conta como periódico). */
+  examTypes: readonly string[];
+};
 type CampaignInput = {
   theme: string;
   periodStart: string;
@@ -1051,16 +1057,17 @@ export function pcmsoAnnualActionSchedule(input: {
     status: string | null;
   };
   const rows: Row[] = [];
-  const periodic = input.scheduleRows?.filter(
-    (r) =>
-      r.kind === "planned" &&
-      r.status !== "overdue" &&
-      r.dueMonth &&
-      inCycle.has(r.dueMonth),
+  // D1 (NOB-110): a linha e a nota são de exames PERIÓDICOS; admissional previsto ou atrasado (do
+  // cronograma nominal) não entra na contagem nem na nota. Só composições novas: o conteúdo
+  // arquivado guarda o cronograma calculado e não é recomposto.
+  const plannedPeriodic =
+    input.scheduleRows?.filter(
+      (r) => r.kind === "planned" && r.examTypes.includes("periodic"),
+    ) ?? null;
+  const periodic = plannedPeriodic?.filter(
+    (r) => r.status !== "overdue" && r.dueMonth && inCycle.has(r.dueMonth),
   );
-  const overdue =
-    input.scheduleRows?.filter((r) => r.kind === "planned" && r.status === "overdue")
-      .length ?? 0;
+  const overdue = plannedPeriodic?.filter((r) => r.status === "overdue").length ?? 0;
   rows.push(
     periodic && periodic.length
       ? {

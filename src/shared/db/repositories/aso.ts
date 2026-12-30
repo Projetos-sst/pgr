@@ -769,6 +769,32 @@ export async function getAsoDocument(
   });
 }
 
+/**
+ * NOB-110 (P1-01): fatos para emitir a versão para assinatura do ASO (fluxo A), só leitura: o
+ * examinador do exame, se a conta da sessão é ele com identidade verificada (mesma função central
+ * do registro), anulação, registro clínico do examinador e a versão mais recente das prévias.
+ */
+export async function loadAsoSigningFacts(ctx: TenantContext, examId: string) {
+  return actorTx(ctx, async (tx) => {
+    const exam = await findExam(tx, ctx.tenantId, examId);
+    const allowed = exam.doctorId ? await actorClinicalMedicoIdsTx(tx, ctx.tenantId) : [];
+    const [{ last }] = await tx
+      .select({ last: max(docs.version) })
+      .from(docs)
+      .where(and(eq(docs.orgId, ctx.tenantId), eq(docs.healthExamId, exam.id)));
+    return {
+      hasExaminer: exam.doctorId !== null,
+      actorIsExaminer: exam.doctorId !== null && allowed.includes(exam.doctorId),
+      annulled: exam.annulledAt !== null,
+      clinicalRecordProblem: examinerClinicalRecordProblem(
+        await examinerNoteAtTx(tx, ctx.tenantId, exam.id),
+        "signed_aso",
+      ),
+      latestVersion: last ?? null,
+    };
+  });
+}
+
 /** Arquiva uma nova versão (imutável). A RLS exige exame com médico examinador. */
 export async function insertAsoDocument(
   ctx: TenantContext,

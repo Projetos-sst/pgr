@@ -13,10 +13,10 @@ import { normalizeForSearch } from "./procedure-catalog";
 
 /**
  * Catálogo do Anexo I da NR-7, Quadros 1 e 2 (NOB-110, F6c2, lacuna 7): só leitura, a partir do
- * arquivo importado do PDF oficial (`nr7-annex-i/annex-i.json`). Sem migration (a `0123` depende
- * da curadoria D7.1). Só linha validada clinicamente e sem problema estrutural é selecionável;
- * valores só como texto; nada é
- * sugerido nem ligado às Tabelas 24/27.
+ * arquivo importado do PDF oficial (`nr7-annex-i/annex-i.json`). Sem tabela nem migration: um
+ * catálogo persistido só depois da curadoria clínica D7.1 (Dr. Alcides); até lá nenhuma linha está
+ * aprovada. Só linha validada clinicamente e sem problema estrutural é selecionável; valores só
+ * como texto; nada é sugerido nem ligado às Tabelas 24/27.
  */
 const FILE = annexIFileSchema.parse(annexIJson);
 

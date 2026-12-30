@@ -14,6 +14,12 @@ jest.mock("@/shared/db/env", () => ({
   getDatabaseUrl: () => process.env.INTEGRATION_APP_RUNTIME_URL,
 }));
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("@/shared/integrations/pdf/gotenberg", () => ({
+  htmlToPdf: jest.fn(),
+}));
+jest.mock("@/shared/integrations/storage/company-logo-storage", () => ({
+  downloadCompanyLogo: jest.fn(),
+}));
 jest.mock("@/shared/integrations/storage/documents-storage", () => {
   const actual = jest.requireActual("@/shared/integrations/storage/documents-storage");
   return {
@@ -49,6 +55,9 @@ import {
   POST as REGISTER,
 } from "@/app/api/v1/companies/[id]/signed-pcmsos/route";
 import { GET as DOWNLOAD } from "@/app/api/v1/signed-pcmsos/[id]/download/route";
+import { GET as SIGNING_PDF } from "@/app/api/v1/companies/[id]/pcmso-documents/[docId]/signing-pdf/route";
+import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { PCMSO_PDF_SIGNING_NOTICE } from "@/shared/domains/medicine/pcmso-pdf-template";
 import { linkByInvitation as link } from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -115,6 +124,7 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     jest.clearAllMocks();
     for (const fn of [putSignedAsoObject, removeDocumentObject])
       (fn as jest.Mock).mockResolvedValue(undefined);
+    (htmlToPdf as jest.Mock).mockResolvedValue(Buffer.from("%PDF-1.7 fictício"));
     (getSignedDownloadUrl as jest.Mock).mockResolvedValue(
       "https://storage.example.test/signed",
     );
@@ -211,6 +221,52 @@ const restReq = (ctx: TenantContext, method = "GET", body?: FormData) =>
     expect(await signedPcmsoDownload(staff, created.id)).toMatchObject({
       sha256: created.fileSha256,
     });
+  });
+
+  it("P1-01: versão para assinatura do PCMSO — mesmo conteúdo, sem PRÉVIA; só a prévia que o registro aceitaria", async () => {
+    await approvedPlan();
+    const v1 = await preview();
+    const signingReq = (
+      ctx: TenantContext,
+      docId: string,
+      company: string = I.companyA,
+    ) => SIGNING_PDF(restReq(ctx), { params: Promise.resolve({ id: company, docId }) });
+    const client: TenantContext = { ...owner, userId: "client", role: "client" };
+    expect((await signingReq(client, v1.id)).status).toBe(403);
+    expect((await signingReq(ownerB, v1.id)).status).toBe(404);
+    expect(htmlToPdf).not.toHaveBeenCalled();
+    // Coordenador em vigor e equipe (que arquiva o documento assinado por ele): 200.
+    for (const ctx of [doctor, staff]) {
+      const res = await signingReq(ctx, v1.id);
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-disposition")).toContain(
+        `pcmso-para-assinatura-v${v1.version}.pdf`,
+      );
+    }
+    const html = (htmlToPdf as jest.Mock).mock.calls[0][0] as string;
+    expect(html).toContain(PCMSO_PDF_SIGNING_NOTICE);
+    expect(html).not.toMatch(/PRÉVIA|sem validade/);
+    expect(html).toContain(`SHA-256 do conteúdo ${v1.contentSha256}`);
+    expect(await admin`select * from pcmso_signed_documents`).toHaveLength(0);
+    // Prévia de outra empresa: 422 (mesma regra do registro).
+    expect((await signingReq(doctor2, v1.id, COMPANY_C)).status).toBe(422);
+    // Com a v2, a v1 não tem mais versão para assinatura.
+    const v2 = await preview();
+    const old = await signingReq(doctor, v1.id);
+    expect(old.status).toBe(422);
+    expect((await old.json()).error.message).toMatch(/mais recente/);
+    // Troca do coordenador: a v2 nomeia a anterior e não tem versão para assinatura.
+    const yesterday = new Date(Date.parse(`${today}T12:00:00Z`) - 86400000)
+      .toISOString()
+      .slice(0, 10);
+    await admin`update pcmso_coordinator_assignments set ends_on = ${yesterday}, end_reason = 'Troca fictícia do médico responsável.' where company_id = ${I.companyA}`;
+    await admin`insert into pcmso_coordinator_assignments (org_id, company_id, medico_id, starts_on, created_by)
+      values ('org_a', ${I.companyA}, ${MEDICO_C}, ${today}, 'owner')`;
+    const renamed = await signingReq(doctor2, v2.id);
+    expect(renamed.status).toBe(422);
+    expect((await renamed.json()).error.message).toMatch(
+      /prévia nomeia outro médico responsável/,
+    );
   });
 
   it("identidade revogada corta o fluxo do coordenador (servidor e SQL)", async () => {

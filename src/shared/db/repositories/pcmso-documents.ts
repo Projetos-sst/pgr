@@ -338,6 +338,125 @@ export async function getSignedPcmso(
   });
 }
 
+/**
+ * Prévia do PCMSO que pode ser assinada agora (NOB-166; NOB-110, P1-01): da empresa, a mais
+ * recente, com o plano aprovado vigente, base de riscos ainda válida e coordenador em vigor hoje.
+ * Mesmas regras no registro do PCMSO assinado (com a trava da base de riscos) e na emissão da
+ * versão para assinatura (sem trava; o registro confere de novo).
+ */
+async function signablePreviewTx(
+  tx: TenantTransaction,
+  ctx: TenantContext,
+  companyId: string,
+  previewId: string,
+  { lock }: { lock: boolean },
+) {
+  const [preview] = await tx
+    .select()
+    .from(docs)
+    .where(
+      and(
+        eq(docs.orgId, ctx.tenantId),
+        eq(docs.companyId, companyId),
+        eq(docs.id, previewId),
+      ),
+    )
+    .limit(1);
+  if (!preview) throw new ValidationError("A prévia informada não é desta empresa.");
+  const [{ last }] = await tx
+    .select({ last: max(docs.version) })
+    .from(docs)
+    .where(and(eq(docs.orgId, ctx.tenantId), eq(docs.companyId, companyId)));
+  if (preview.version !== last)
+    throw new ValidationError(
+      "Registre a assinatura da prévia mais recente: uma versão antiga não vira o PCMSO vigente.",
+    );
+  const [approved] = await tx
+    .select({ id: plans.id })
+    .from(plans)
+    .where(
+      and(
+        eq(plans.orgId, ctx.tenantId),
+        eq(plans.companyId, companyId),
+        eq(plans.status, "approved"),
+      ),
+    )
+    .limit(1);
+  if (!approved || approved.id !== preview.examPlanId)
+    throw new ValidationError(
+      "O plano de exames da prévia não é o plano aprovado vigente: gere uma nova prévia.",
+    );
+  const [planRow] = await tx
+    .select({ basedOn: plans.basedOn })
+    .from(plans)
+    .where(and(eq(plans.orgId, ctx.tenantId), eq(plans.id, approved.id)))
+    .limit(1);
+  const problems = await riskBasisProblemsTx(
+    tx,
+    ctx.tenantId,
+    companyId,
+    {
+      previewContent: preview.content,
+      planBasedOn: planRow?.basedOn,
+      previewDigest: preview.riskBasisDigest,
+    },
+    { lock },
+  );
+  if (problems.length)
+    throw new ValidationError(
+      problems.map((code) => RISK_BASIS_PROBLEM_MESSAGES[code]).join(" "),
+    );
+  // Signatário e autoria = coordenador em vigor HOJE (NOB-109), não a designação "aberta".
+  const coordinator = await currentCoordinatorTx(tx, ctx.tenantId, companyId);
+  if (!coordinator)
+    throw new ValidationError(
+      "A empresa não tem médico responsável pelo PCMSO em vigor hoje (designação futura, encerrada ou sobreposta): o PCMSO assinado não pode ser registrado.",
+    );
+  return { preview, coordinator };
+}
+
+/** A prévia tem de nomear o MESMO médico que assina (o coordenador em vigor hoje). */
+function previewNamesCoordinator(
+  preview: { content: unknown },
+  coordinator: { crm: string; uf: string | null },
+) {
+  const named = previewCoordinator(preview.content);
+  if (
+    !named ||
+    compareProfessionalRegistration(coordinator, {
+      registration: named.crm,
+      uf: named.registrationUf ?? "",
+    }) !== "match"
+  )
+    throw new ValidationError(PREVIEW_NAMES_OTHER_COORDINATOR_MESSAGE);
+  return named;
+}
+
+/**
+ * Versão para assinatura do PCMSO (NOB-110, P1-01): confere, sem gravar, que a prévia é a que o
+ * registro do PCMSO assinado aceitaria agora (mesmos gates documentais). Quem pode baixá-la: o
+ * médico responsável em vigor pela conta vinculada e verificada, ou a equipe do escritório (que
+ * arquiva o documento assinado por ele, origem `office_received`). O cliente nunca chega aqui.
+ */
+export async function assertPcmsoSignable(
+  ctx: TenantContext,
+  companyId: string,
+  previewId: string,
+): Promise<PcmsoDocument> {
+  return actorTx(ctx, async (tx) => {
+    await assertCompany(tx, ctx.tenantId, companyId);
+    const { preview, coordinator } = await signablePreviewTx(
+      tx,
+      ctx,
+      companyId,
+      previewId,
+      { lock: false },
+    );
+    previewNamesCoordinator(preview, coordinator);
+    return preview;
+  });
+}
+
 export type SignedPcmsoFile = {
   id: string;
   storagePath: string;
@@ -370,67 +489,13 @@ export async function insertSignedPcmso(
       await tx.execute(
         sql`select pg_advisory_xact_lock(hashtextextended(${`pcmso-signed:${ctx.tenantId}:${companyId}`}, 0))`,
       );
-      const [preview] = await tx
-        .select()
-        .from(docs)
-        .where(
-          and(
-            eq(docs.orgId, ctx.tenantId),
-            eq(docs.companyId, companyId),
-            eq(docs.id, input.previewDocumentId),
-          ),
-        )
-        .limit(1);
-      if (!preview) throw new ValidationError("A prévia informada não é desta empresa.");
-      const [{ last }] = await tx
-        .select({ last: max(docs.version) })
-        .from(docs)
-        .where(and(eq(docs.orgId, ctx.tenantId), eq(docs.companyId, companyId)));
-      if (preview.version !== last)
-        throw new ValidationError(
-          "Registre a assinatura da prévia mais recente: uma versão antiga não vira o PCMSO vigente.",
-        );
-      const [approved] = await tx
-        .select({ id: plans.id })
-        .from(plans)
-        .where(
-          and(
-            eq(plans.orgId, ctx.tenantId),
-            eq(plans.companyId, companyId),
-            eq(plans.status, "approved"),
-          ),
-        )
-        .limit(1);
-      if (!approved || approved.id !== preview.examPlanId)
-        throw new ValidationError(
-          "O plano de exames da prévia não é o plano aprovado vigente: gere uma nova prévia.",
-        );
-      const [planRow] = await tx
-        .select({ basedOn: plans.basedOn })
-        .from(plans)
-        .where(and(eq(plans.orgId, ctx.tenantId), eq(plans.id, approved.id)))
-        .limit(1);
-      const problems = await riskBasisProblemsTx(
+      const { preview, coordinator } = await signablePreviewTx(
         tx,
-        ctx.tenantId,
+        ctx,
         companyId,
-        {
-          previewContent: preview.content,
-          planBasedOn: planRow?.basedOn,
-          previewDigest: preview.riskBasisDigest,
-        },
+        input.previewDocumentId,
         { lock: true },
       );
-      if (problems.length)
-        throw new ValidationError(
-          problems.map((code) => RISK_BASIS_PROBLEM_MESSAGES[code]).join(" "),
-        );
-      // Signatário e autoria = coordenador em vigor HOJE (NOB-109), não a designação "aberta".
-      const coordinator = await currentCoordinatorTx(tx, ctx.tenantId, companyId);
-      if (!coordinator)
-        throw new ValidationError(
-          "A empresa não tem médico responsável pelo PCMSO em vigor hoje (designação futura, encerrada ou sobreposta): o PCMSO assinado não pode ser registrado.",
-        );
       // Conferência de consistência, tolerante só à formatação do número (NOB-110); no fluxo do
       // coordenador, quem registra continua decidido pelo vínculo verificado logo abaixo.
       const match = compareProfessionalRegistration(coordinator, {
@@ -452,15 +517,7 @@ export async function insertSignedPcmso(
       // depois de uma troca, a prévia antiga imprime o coordenador anterior como responsável e não
       // vira o PCMSO vigente assinado por outro (NR-7 7.4.1 c; MED-12). Mesma conferência tolerante
       // só à formatação do número (NOB-110); a RLS repete a regra.
-      const named = previewCoordinator(preview.content);
-      if (
-        !named ||
-        compareProfessionalRegistration(coordinator, {
-          registration: named.crm,
-          uf: named.registrationUf ?? "",
-        }) !== "match"
-      )
-        throw new ValidationError(PREVIEW_NAMES_OTHER_COORDINATOR_MESSAGE);
+      const named = previewNamesCoordinator(preview, coordinator);
       if (input.origin === "coordinator") {
         const allowed = await actorClinicalMedicoIdsTx(tx, ctx.tenantId);
         if (!allowed.includes(coordinator.medicoId))
