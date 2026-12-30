@@ -12,6 +12,7 @@ import {
   type SignatureRequest,
 } from "../schema/signatures";
 import { auditedTenantWrite } from "./audited-write";
+import { pgr } from "../schema/pgr";
 import { syncExposedSnapshotsForTargetTx } from "./pgr-ges-exposed-snapshots";
 
 const AUDIT_OP = "signatures.write_rejected";
@@ -205,6 +206,7 @@ export async function consumeAndCapture(
 ): Promise<boolean> {
   return auditedTenantWrite(orgId, AUDIT_OP, () =>
     withOrg(orgId, async (tx) => {
+      await lockPgrTargetFirstTx(tx, orgId, input.requestId);
       const consumed = await tx
         .update(signatureRequests)
         .set({ status: "signed", usedAt: new Date(), updatedAt: new Date() })
@@ -232,6 +234,35 @@ export async function consumeAndCapture(
       return true;
     }),
   );
+}
+
+/**
+ * Ordem de travas da assinatura de PGR (integração 29/12): a linha do `pgr` vem ANTES da linha do
+ * pedido. A trava da exclusão do inventário (0138) segura o `pgr` em FOR SHARE e depois os pedidos de
+ * assinatura do PGR; se a assinatura travasse o pedido (UPDATE) e só então o `pgr` (FOR UPDATE, em
+ * `syncExposedSnapshotsTx`), as duas transações poderiam se esperar (deadlock 40P01). Aqui o alvo é
+ * lido sem travar e, se for um PGR, a linha dele é travada primeiro. Outros alvos não mudam.
+ */
+async function lockPgrTargetFirstTx(
+  tx: TenantTransaction,
+  orgId: string,
+  requestId: string,
+): Promise<void> {
+  const [target] = await tx
+    .select({
+      targetType: signatureRequests.targetType,
+      targetId: signatureRequests.targetId,
+    })
+    .from(signatureRequests)
+    .where(and(eq(signatureRequests.orgId, orgId), eq(signatureRequests.id, requestId)))
+    .limit(1);
+  if (target?.targetType !== "pgr" || !target.targetId) return;
+  await tx
+    .select({ id: pgr.id })
+    .from(pgr)
+    .where(and(eq(pgr.orgId, orgId), eq(pgr.id, target.targetId)))
+    .for("update")
+    .limit(1);
 }
 
 export type ManualCaptureInput = { requestId: string; signerName: string };

@@ -517,5 +517,48 @@ function docxParts(file: Buffer): Map<string, string> {
         select description from public.risks where id = ${PGR_IDS.riskA}`;
       expect(row.description).toBe("Ruído contínuo");
     });
+
+    it("exclusão do inventário segurando o PGR e a assinatura: a assinatura trava o PGR antes do pedido (sem deadlock)", async () => {
+      const requestId = await requestSignature();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let holdingPgr!: () => void;
+      const heldPgr = new Promise<void>((resolve) => (holdingPgr = resolve));
+      let pedido!: (value: string) => void;
+      const pedidoLido = new Promise<string>((resolve) => (pedido = resolve));
+      // Mesma ordem da trava da exclusão do inventário (0138): PGR em FOR SHARE e, depois, os
+      // pedidos de assinatura do PGR em FOR SHARE.
+      const guard = app.begin(async (tx) => {
+        await tx`select set_config('app.current_org', 'org_a', true)`;
+        await tx`select id from public.pgr where id = ${PGR_IDS.pgrA} for share`;
+        holdingPgr();
+        await gate;
+        await tx`set local lock_timeout = '3s'`;
+        try {
+          await tx`select id from public.signature_requests
+                    where target_type = 'pgr' and target_id = ${PGR_IDS.pgrA} for share`;
+          pedido("lido");
+        } catch (error) {
+          pedido(`erro ${(error as { code?: string }).code ?? "?"}`);
+        }
+      });
+      await heldPgr;
+
+      const signing = signManually("org_a", {
+        requestId,
+        signerName: "Assinante Fictício",
+      });
+      const state = await Promise.race([
+        signing.then(() => "signed"),
+        sleep(600).then(() => "waiting"),
+      ]);
+      expect(state).toBe("waiting");
+
+      // A assinatura espera no PGR sem ter travado o pedido: a exclusão lê o pedido sem esperar.
+      release();
+      expect(await pedidoLido).toBe("lido");
+      await guard;
+      expect(await signing).toBe(true);
+    });
   });
 });
