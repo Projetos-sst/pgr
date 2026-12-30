@@ -9,6 +9,7 @@ import {
 import type { PgrExemptionScreen } from "@/shared/server/pgr/pgr-exemption-core";
 import type { ActionResult } from "@/shared/server/result";
 
+import { SectionLoadError } from "../../../_ui/section-load-error";
 import { StatusBadge } from "../../../_ui/status-badge";
 import { DeclarePgrExemptionForm, RevokePgrExemptionForm } from "./exemption-forms";
 
@@ -41,9 +42,11 @@ export function PgrExemptionSection({
         Dispensa do PGR (NR-01 1.8.4)
       </h2>
       {!result.ok ? (
-        <p role="alert" className="text-danger text-sm">
-          Não foi possível conferir a dispensa do PGR: {result.error.message}
-        </p>
+        // P2-E (auditoria final): erro ≠ vazio, com "Tentar novamente" (padrão da F8 · P10).
+        <SectionLoadError
+          what="a dispensa do PGR"
+          retryHref={`/companies/${encodeURIComponent(companyId)}#pgr-exemption`}
+        />
       ) : (
         <PgrExemptionBody
           companyId={companyId}

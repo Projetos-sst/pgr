@@ -36,6 +36,7 @@ import {
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { getPcmsoExemption } from "@/shared/server/medicine/pcmso-exemption-core";
 import { currentPgrApprovalState } from "@/shared/server/pgr/document-approval-core";
+import { pgrExemptInForce } from "@/shared/server/pgr/pgr-exemption-core";
 import { logTenantEvent, safeErrorMessage } from "@/shared/tenant/audit-log";
 import type { Paginated } from "@/shared/pagination";
 import { isTeamManagementAvailable } from "@/shared/tenant/plan";
@@ -171,14 +172,17 @@ export async function listTrailCompanies(
     params,
     memberOf(ctx),
   );
-  return {
-    total: result.total,
-    rows: result.rows.map((row) => ({
+  // Sequencial (sem segunda conexão): a conferência só roda para empresa com declaração.
+  const rows: TrailCompanySummary[] = [];
+  for (const raw of result.rows) {
+    const row = await withPgrExemption(ctx, raw);
+    rows.push({
       companyId: row.id,
       name: row.name,
       tracks: companyTrailOf(ctx, row, result, false).tracks.map(briefTrack),
-    })),
-  };
+    });
+  }
+  return { total: result.total, rows };
 }
 
 const companyIdSchema = requiredUuid("Empresa inválida.");
@@ -204,10 +208,9 @@ export async function getCompanyTrail(
   // conferência da dispensa não é lida.
   const health =
     !result.accessFailed && viewerAreas(ctx, result.row, result).includes("health");
-  const row = await withPcmsoExemption(
+  const row = await withPgrExemption(
     ctx,
-    await withApprovalVersion(ctx, result.row),
-    health,
+    await withPcmsoExemption(ctx, await withApprovalVersion(ctx, result.row), health),
   );
   return { companyId: row.id, name: row.name, ...companyTrailOf(ctx, row, result, true) };
 }
@@ -300,5 +303,46 @@ async function withPcmsoExemption(
       error: safeErrorMessage(error),
     });
     return exemption(null);
+  }
+}
+
+/**
+ * P2-G (auditoria final): situação da dispensa do PGR (NR-01 1.8.4) na trilha da empresa. Só uma
+ * declaração como último evento pode dispensar; nesse caso a situação é conferida por
+ * `pgrExemptInForce` — a mesma regra da tela da dispensa, com as condições vivas (grau de risco e
+ * inventário). Sem declaração, nenhuma consulta a mais. Falha da leitura (ou da conferência) →
+ * `pgr_exemption` em erro: as etapas do documento PGR ficam "não verificadas", nunca dispensadas
+ * nem pendentes. A dispensa só informa: nada aqui bloqueia quem quiser emitir o PGR.
+ */
+async function withPgrExemption(
+  ctx: TenantContext,
+  row: CompanyTrailFactsRow,
+): Promise<CompanyTrailFactsRow> {
+  const read = row.reads.find((r) => r.group === "pgr_exemption");
+  if (!read || !read.ok) return row;
+  const exempt = (value: boolean | null): CompanyTrailFactsRow => ({
+    ...row,
+    reads: [
+      ...row.reads,
+      value === null
+        ? ({ group: "pgr_exemption", ok: false } as const)
+        : ({
+            group: "pgr_exemption",
+            ok: true,
+            byCompany: new Map([[row.id, { pgrExempt: value ? 1 : 0 }]]),
+          } as const),
+    ],
+  });
+  if ((read.byCompany.get(row.id)?.pgrExemptionDeclared ?? 0) === 0) return exempt(false);
+  try {
+    return exempt(await pgrExemptInForce(ctx.tenantId, row.id));
+  } catch (error) {
+    logTenantEvent("error", {
+      operation: "platform.onboarding.company_facts",
+      outcome: "rejected",
+      reason: "fact_group_pgr_exemption",
+      error: safeErrorMessage(error),
+    });
+    return exempt(null);
   }
 }

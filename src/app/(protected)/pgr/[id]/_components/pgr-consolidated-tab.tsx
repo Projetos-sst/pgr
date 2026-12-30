@@ -12,6 +12,11 @@ import {
   type ConsolidatedRisk,
   type PgrConsolidated,
 } from "@/shared/domains/pgr/pgr-consolidated";
+import {
+  riskClassificationLabel,
+  type RiskClassification,
+} from "@/shared/domains/pgr/methodology";
+import { parseRiskClassification } from "@/shared/domains/pgr/risk-classification-summary";
 
 import { COVERAGE_CLASS, PlanCoverageBadge } from "./plan-coverage-badge";
 import { RemoveGesButton } from "./remove-ges-button";
@@ -27,40 +32,29 @@ const AGENT_TYPE_COLOR: Record<string, string> = {
   psychosocial: "text-[#7c3aed]",
 };
 
-function getRiskBadge(riskLevel: number | null, result: string | null) {
-  if (
-    result === "intolerable" ||
-    result === "substantial" ||
-    (riskLevel != null && riskLevel >= 15)
-  ) {
-    return (
-      <span className="inline-flex items-center rounded-full bg-[#e5484d]/15 px-3 py-0.5 text-xs font-bold text-[#d33a3f]">
-        Crítico
-      </span>
-    );
-  }
-  if (result === "moderate" || (riskLevel != null && riskLevel >= 10)) {
-    return (
-      <span className="inline-flex items-center rounded-full bg-[#f5a524]/16 px-3 py-0.5 text-xs font-bold text-[#c9820a]">
-        Alto
-      </span>
-    );
-  }
-  if (result === "tolerable" || (riskLevel != null && riskLevel >= 5)) {
-    return (
-      <span className="inline-flex items-center rounded-full bg-[#5b63f5]/12 px-3 py-0.5 text-xs font-bold text-[#5b63f5]">
-        Moderado
-      </span>
-    );
-  }
-  if (result === "trivial" || (riskLevel != null && riskLevel < 5)) {
-    return (
-      <span className="inline-flex items-center rounded-full bg-[#0e9f6e]/16 px-3 py-0.5 text-xs font-bold text-[#0e9f6e]">
-        Baixo
-      </span>
-    );
-  }
-  return <span className="text-text-subtle text-xs">—</span>;
+const CLASSIFICATION_BADGE: Record<RiskClassification, string> = {
+  intolerable: "bg-[#e5484d]/15 text-[#d33a3f]",
+  substantial: "bg-orange-500/15 text-[#c2410c]",
+  moderate: "bg-[#f5a524]/16 text-[#c9820a]",
+  tolerable: "bg-lime-500/15 text-[#4d7c0f]",
+  trivial: "bg-[#0e9f6e]/16 text-[#0e9f6e]",
+};
+
+/**
+ * Selo da classe do risco: a classe gravada na avaliação vigente (faixas da metodologia da
+ * organização), com o rótulo oficial — o mesmo da tela do risco e do documento. Sem classe
+ * reconhecida, traço; nunca uma classe deduzida por limite fixo de nível (auditoria final).
+ */
+function getRiskBadge(result: string | null) {
+  const classification = parseRiskClassification(result);
+  if (!classification) return <span className="text-text-subtle text-xs">—</span>;
+  return (
+    <span
+      className={`inline-flex items-center rounded-full px-3 py-0.5 text-xs font-bold ${CLASSIFICATION_BADGE[classification]}`}
+    >
+      {riskClassificationLabel(classification)}
+    </span>
+  );
 }
 
 export const RISK_GRID_COLUMNS =
@@ -143,7 +137,7 @@ function RiskRow({
           <span className="text-text text-xs font-medium break-words">{probText}</span>
         </RiskCell>
         <RiskCell label="Nível">
-          <div>{getRiskBadge(risk.riskLevel, risk.result)}</div>
+          <div>{getRiskBadge(risk.result)}</div>
         </RiskCell>
         <RiskCell label="Plano">
           <div>

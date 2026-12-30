@@ -358,7 +358,13 @@ describe("progresso coerente com a conferência (G-19)", () => {
 });
 
 describe("contadores de nível de risco", () => {
-  const risk = (id: string, riskLevel: number | null): ConsolidatedRisk => ({
+  // A classe vem da avaliação vigente (`result`), nunca de limite fixo de nível (auditoria
+  // final, 29/12): o risco classificado da fixture traz a classe gravada.
+  const risk = (
+    id: string,
+    riskLevel: number | null,
+    result: ConsolidatedRisk["result"] = null,
+  ): ConsolidatedRisk => ({
     id,
     agentType: "physical",
     description: "Risco fictício",
@@ -371,7 +377,7 @@ describe("contadores de nível de risco", () => {
     measurementUnit: null,
     concentrationIntensity: null,
     riskLevel,
-    result: null,
+    result,
     assessment: null,
     measures: [],
     planCoverage: "not_assessed",
@@ -393,13 +399,17 @@ describe("contadores de nível de risco", () => {
 
   it("avisa quantos riscos ficaram fora dos contadores por não ter classificação", () => {
     renderEditor({
-      consolidated: withRisks([risk("r1", 16), risk("r2", null), risk("r3", null)]),
+      consolidated: withRisks([
+        risk("r1", 16, "substantial"),
+        risk("r2", null),
+        risk("r3", null),
+      ]),
     });
     expect(screen.getByText("2 riscos sem classificação")).toBeInTheDocument();
   });
 
   it("não mostra o aviso quando todos os riscos estão classificados", () => {
-    renderEditor({ consolidated: withRisks([risk("r1", 16)]) });
+    renderEditor({ consolidated: withRisks([risk("r1", 16, "substantial")]) });
     expect(screen.queryByText(/sem classificação/)).toBeNull();
   });
 });

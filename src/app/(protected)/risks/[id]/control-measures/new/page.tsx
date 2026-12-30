@@ -9,7 +9,8 @@ import { riskClassificationSchema } from "@/shared/domains/pgr/methodology";
 import { getCurrentRiskAssessmentAction } from "@/shared/server/actions/pgr/risk-assessments";
 
 import { PageHeader } from "../../../../_ui/list";
-import { returnLabel } from "../../../../_ui/return-to";
+import { ListErrorState } from "../../../../_ui/list-error-state";
+import { returnLabel, withReturnTo } from "../../../../_ui/return-to";
 import { safeReturnTo } from "../../../../_ui/safe-return-to";
 import { ControlMeasureForm } from "../_components/control-measure-form";
 import { RiskContext } from "../_components/risk-context";
@@ -40,6 +41,28 @@ export default async function NewControlMeasurePage({
   // `result` é texto no banco: só vale como classificação se for um valor conhecido.
   const riskClassification =
     riskClassificationSchema.safeParse(currentAssessment?.result).data ?? null;
+
+  // P2-E (auditoria final): sem a avaliação vigente, a classificação viraria `null` e o prazo
+  // sugerido e as exigências do risco moderado+ sumiriam calados. Falha de leitura ≠ "sem
+  // avaliação": o formulário não abre e a página oferece tentar de novo.
+  if (!assessmentResult.ok) {
+    return (
+      <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
+        <PageHeader
+          backHref={returnTo ?? `/risks/${riskId}`}
+          backLabel={returnLabel(returnTo, "Voltar")}
+          title="Nova medida de controle"
+          description={riskResult.data.description}
+        />
+        <ListErrorState
+          title="Não foi possível carregar a avaliação vigente do risco"
+          description="A classificação do risco define o prazo sugerido e o que a medida exige. Tente de novo antes de registrar a medida."
+          code={assessmentResult.error.code}
+          retryHref={withReturnTo(`/risks/${riskId}/control-measures/new`, returnTo)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto flex w-full max-w-[940px] flex-col gap-[22px] px-[30px] pt-7 pb-10">
