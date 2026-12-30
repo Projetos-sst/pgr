@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 import { requireOfficeStaffPage } from "@/shared/auth/page-guards";
+import { formatCivilDate } from "@/shared/dates";
 import { resolvePageParams } from "@/shared/pagination";
 import { listControlMeasuresAction } from "@/shared/server/actions/pgr/control-measures";
 import { getRiskAction } from "@/shared/server/actions/pgr/risks";
@@ -89,7 +90,12 @@ export default async function ControlMeasuresPage({
         }
       />
 
-      <RiskContext risk={riskResult.data} assessment={currentAssessment} />
+      <RiskContext
+        risk={riskResult.data}
+        assessment={currentAssessment}
+        assessmentFailed={!assessmentResult.ok}
+        retryHref={listHref}
+      />
 
       <SuggestMeasuresSection riskId={riskId} />
 
@@ -128,7 +134,7 @@ export default async function ControlMeasuresPage({
               </td>
               <td className="px-4 py-2 lg:px-6">{row.actionResponsible ?? "—"}</td>
               <td className="px-4 py-2 whitespace-nowrap tabular-nums lg:px-6">
-                {row.actionDeadline ?? "—"}
+                {formatCivilDate(row.actionDeadline, "br")}
               </td>
               <td className="px-4 py-2 lg:px-6">
                 <RowActions>

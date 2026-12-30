@@ -16,6 +16,7 @@ import { PageHeader } from "../../_ui/list";
 import { StatusBadge } from "../../_ui/status-badge";
 import { pgrIdFromReturnTo, returnLabel, withReturnTo } from "../../_ui/return-to";
 import { safeReturnTo } from "../../_ui/safe-return-to";
+import { SectionLoadError } from "../../_ui/section-load-error";
 import { DeleteRisk } from "../_components/delete-risk";
 import { DocumentAttachmentsSection } from "../../documents/_components/document-attachments-section";
 import { ErgonomicEvaluationSection } from "./_components/ergonomic-evaluation-section";
@@ -49,6 +50,8 @@ export default async function RiskDetailPage({
   const gesResult = await getGesAction(risk.gesId);
   const gesName = gesResult.ok ? gesResult.data.ges.name : risk.gesId;
   const assessments = await listRiskAssessmentsAction(id, { page: 1 });
+  // P2-E (auditoria final): falha na leitura das avaliações ≠ "sem avaliação pendente". O selo
+  // "Pendente de validação" não some calado: a página diz que não conseguiu conferir.
   const assessmentRows = assessments.ok ? assessments.data.rows : [];
   const assessmentPending =
     assessmentRows.some((row) => row.pendingValidation) &&
@@ -108,6 +111,13 @@ export default async function RiskDetailPage({
           </div>
         }
       />
+
+      {assessments.ok ? null : (
+        <SectionLoadError
+          what="as avaliações deste risco (não foi possível conferir se há avaliação pendente de validação)"
+          retryHref={withReturnTo(`/risks/${risk.id}`, returnTo)}
+        />
+      )}
 
       <section className="glass-card grid gap-4 p-4 sm:grid-cols-3">
         <Field label="GES" value={gesName} />

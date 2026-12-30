@@ -3,7 +3,7 @@
 import { StatusBadge } from "@/app/(protected)/_ui/status-badge";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useState, useTransition } from "react";
+import { useCallback, useMemo, useState, useTransition } from "react";
 
 import {
   addGesToPgrAction,
@@ -61,6 +61,31 @@ export function PsychosocialStatusLink({
   );
 }
 
+/** Alterações já confirmadas pelo servidor que a lista do servidor ainda não trouxe. */
+export type LocalGesLinkChanges = {
+  added: readonly PgrGesLinkItem[];
+  removed: readonly string[];
+};
+
+/**
+ * Lista exibida = a do servidor + os vínculos que a Server Action já confirmou (adicionados ou
+ * removidos) e que a renderização do servidor ainda não refletiu. Auditoria final (29/12): na
+ * homologação o servidor gravou o vínculo, mas a lista seguiu vazia até recarregar a página. Só
+ * entra aqui o que o servidor respondeu `ok` — nunca uma alteração não confirmada. Quando a lista
+ * do servidor chega com o vínculo, ela prevalece (sem duplicar).
+ */
+export function mergeGesLinks(
+  server: readonly PgrGesLinkItem[],
+  local: LocalGesLinkChanges,
+): PgrGesLinkItem[] {
+  const removed = new Set(local.removed);
+  const kept = server.filter((link) => !removed.has(link.gesId));
+  const extra = local.added.filter(
+    (link) => !removed.has(link.gesId) && !kept.some((k) => k.gesId === link.gesId),
+  );
+  return [...kept, ...extra].sort((a, b) => a.gesName.localeCompare(b.gesName, "pt-BR"));
+}
+
 export function PgrGesTab({
   pgrId,
   companyId,
@@ -79,6 +104,9 @@ export function PgrGesTab({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState("");
+  const [selectedLabel, setSelectedLabel] = useState("");
+  const [local, setLocal] = useState<LocalGesLinkChanges>({ added: [], removed: [] });
+  const shownLinks = useMemo(() => mergeGesLinks(links, local), [links, local]);
   const [removingGes, setRemovingGes] = useState<{ id: string; name: string } | null>(
     null,
   );
@@ -92,9 +120,22 @@ export function PgrGesTab({
     if (!selected) return;
     setError(null);
     startTransition(async () => {
-      const res = await addGesToPgrAction(pgrId, { gesId: selected });
+      const gesId = selected;
+      const res = await addGesToPgrAction(pgrId, { gesId });
       if (res.ok) {
+        const item: PgrGesLinkItem = {
+          id: `local-${gesId}`,
+          gesId,
+          gesName: selectedLabel || "GES vinculado",
+          isPreviousVersion: false,
+          createdAt: new Date(),
+        };
+        setLocal((prev) => ({
+          added: [...prev.added.filter((l) => l.gesId !== gesId), item],
+          removed: prev.removed.filter((id) => id !== gesId),
+        }));
         setSelected("");
+        setSelectedLabel("");
         router.refresh();
         return;
       }
@@ -111,6 +152,10 @@ export function PgrGesTab({
     startTransition(async () => {
       const res = await removeGesFromPgrAction(pgrId, gesId);
       if (res.ok) {
+        setLocal((prev) => ({
+          added: prev.added.filter((l) => l.gesId !== gesId),
+          removed: [...prev.removed.filter((id) => id !== gesId), gesId],
+        }));
         router.refresh();
         return;
       }
@@ -180,7 +225,10 @@ export function PgrGesTab({
               search={searchGes}
               contextKey={companyId}
               value={selected}
-              onChange={(value) => setSelected(value)}
+              onChange={(value, option) => {
+                setSelected(value);
+                setSelectedLabel(option?.label ?? "");
+              }}
               placeholder="Digite o nome do GES para buscar"
               emptyMessage="Nenhum GES desta empresa encontrado."
               disabled={pending}
@@ -212,7 +260,7 @@ export function PgrGesTab({
         </div>
       ) : null}
 
-      {links.length === 0 ? (
+      {shownLinks.length === 0 ? (
         !companyHasNoGes ? (
           <EmptyState
             title="Nenhum GES vinculado"
@@ -227,7 +275,7 @@ export function PgrGesTab({
               : ["Grupo de Exposição Similar (GES)", "Ações"]
           }
         >
-          {links.map((link) => (
+          {shownLinks.map((link) => (
             <tr
               key={link.id}
               className="border-t border-black/5 transition-colors hover:bg-white/20"

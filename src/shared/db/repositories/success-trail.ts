@@ -530,6 +530,33 @@ async function readScopes(tx: FactTx, orgId: string, memberUserId: string | unde
   );
 }
 
+/**
+ * Dispensa do PGR (NR-01 1.8.4, P2-G): só se o ÚLTIMO evento de cada empresa é uma declaração.
+ * Uma consulta para todas as empresas. Sozinho não dispensa: o núcleo confere as condições vivas
+ * (`pgrExemptInForce`, a mesma regra da tela da dispensa) só para quem declarou.
+ */
+async function readPgrExemption(tx: FactTx, orgId: string, ids: string[]) {
+  return readFactGroup(
+    tx,
+    "pgr_exemption",
+    async (sp) => {
+      const rows = (await sp.execute(sql`
+        select distinct on (e.company_id) e.company_id as "companyId", e.kind as "kind"
+        from public.company_pgr_exemption_declarations e
+        where e.org_id = ${orgId} and e.company_id in (${idList(ids)})
+        order by e.company_id, e.declared_at desc, e.id desc
+      `)) as unknown as { companyId: string; kind: string }[];
+      const byCompany = new Map<string, Counts>();
+      for (const row of rows)
+        byCompany.set(row.companyId, {
+          pgrExemptionDeclared: row.kind === "declared" ? 1 : 0,
+        });
+      return byCompany;
+    },
+    OPERATION,
+  );
+}
+
 /** Lê todos os grupos para as empresas dadas, na transação corrente. */
 async function readCompanyFacts(
   tx: FactTx,
@@ -575,6 +602,7 @@ async function readCompanyFacts(
     push("pgr", pgrRead);
     push("approval", { ok: false });
   }
+  push("pgr_exemption", await readPgrExemption(tx, orgId, ids));
   if (options.optional) {
     push("safety", await readSafety(tx, orgId, ids));
     push("documents", await readDocuments(tx, orgId, ids));

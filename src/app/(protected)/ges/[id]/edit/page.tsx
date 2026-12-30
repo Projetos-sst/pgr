@@ -25,6 +25,7 @@ import { GesRisksSection } from "../_components/ges-risks-section";
 import { ExposedEmployeesSection } from "../_components/exposed-employees-section";
 import { GesDocumentsSection } from "../_components/ges-documents-section";
 import { OptionsLoadError } from "../../../_ui/options-load-error";
+import { SectionLoadError } from "../../../_ui/section-load-error";
 
 export const dynamic = "force-dynamic";
 
@@ -64,8 +65,10 @@ export default async function EditGesPage({
   if (!gesResult.ok) notFound();
   const { ges: gesRow, exposed: adjustment } = gesResult.data;
   const companies = companiesResult.ok ? companiesResult.data : [];
-  const knownRisks = knownRisksResult.ok ? knownRisksResult.data : [];
-  const pendingAnalysis = queueResult.ok ? queueResult.data.queue.length : 0;
+  // P2-E (auditoria final): falha de leitura ≠ vazio. Sem os riscos já cadastrados, a sugestão
+  // por IA não sabe o que já existe (deixaria duplicar riscos marcados): a seção não abre e diz
+  // que a leitura falhou. Sem a fila de análise, "Analisar agora" não some calado.
+  const retryHref = withReturnTo(`/ges/${gesRow.id}/edit`, returnTo);
   const context: GesContextSummary = {
     hasProcessDescription: (gesRow.processDescription ?? "").trim() !== "",
     environmentFilled: [
@@ -116,13 +119,26 @@ export default async function EditGesPage({
           adjustment={adjustment}
           viewerId={viewer.userId}
         />
-        <SuggestRisksSection
-          gesId={gesRow.id}
-          knownRisks={knownRisks}
-          context={context}
-          pendingAnalysis={pendingAnalysis}
-          returnTo={returnTo ?? undefined}
-        />
+        {knownRisksResult.ok ? (
+          <SuggestRisksSection
+            gesId={gesRow.id}
+            knownRisks={knownRisksResult.data}
+            context={context}
+            pendingAnalysis={queueResult.ok ? queueResult.data.queue.length : 0}
+            returnTo={returnTo ?? undefined}
+          />
+        ) : (
+          <SectionLoadError
+            what="os riscos já cadastrados neste GES (a sugestão de riscos fica indisponível para não duplicar riscos)"
+            retryHref={retryHref}
+          />
+        )}
+        {queueResult.ok ? null : (
+          <SectionLoadError
+            what="os riscos que aguardam análise neste GES"
+            retryHref={retryHref}
+          />
+        )}
       </GesEditDirtyProvider>
       <GesRisksSection
         gesId={gesRow.id}
@@ -132,7 +148,7 @@ export default async function EditGesPage({
       />
       <ExposedEmployeesSection
         gesId={gesRow.id}
-        retryHref={withReturnTo(`/ges/${gesRow.id}/edit`, returnTo)}
+        retryHref={retryHref}
         page={pageFrom(sp.page)}
         params={{ onboarding: sp.onboarding }}
       />

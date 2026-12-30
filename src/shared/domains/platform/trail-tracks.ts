@@ -293,6 +293,13 @@ export type CompanyTrailCounts = {
   medExemptionDeclared: number;
   /** 1 quando a dispensa do PCMSO está em vigor (NR-01 1.8.6), conferida pela regra da dispensa. */
   pcmsoExempt: number;
+  /**
+   * 1 quando o último evento da dispensa do PGR é uma declaração. Sozinho não dispensa: as
+   * condições vivas (grau de risco e inventário) são conferidas no mesmo grupo `pgr_exemption`.
+   */
+  pgrExemptionDeclared: number;
+  /** 1 quando a dispensa do PGR está em vigor (NR-01 1.8.4), conferida pela regra da dispensa. */
+  pgrExempt: number;
 };
 
 /** Grupos de fatos da empresa, cada um lido num savepoint próprio. */
@@ -311,6 +318,8 @@ export type CompanyTrailFactGroup =
   | "medicine"
   /** Situação da dispensa do PCMSO conferida com os dados vivos (só no detalhe, F8 · M1). */
   | "exemption"
+  /** Situação da dispensa do PGR (NR-01 1.8.4): declaração e condições vivas (P2-G). */
+  | "pgr_exemption"
   | "access";
 
 /** Ref do PGR de referência em `TrailFacts.refs` (só para montar o link). */
@@ -400,6 +409,41 @@ const SAFETY_STEPS: TrackStepDef[] = [
 
 const closed = (facts: TrailFacts) =>
   count(facts, "refSigned") > 0 || count(facts, "refPublished") > 0;
+
+/**
+ * Por que as etapas do documento PGR não se aplicam com a dispensa do PGR em vigor (P2-G). A
+ * dispensa "só informa": o PGR pode ser mantido, e quem quiser emiti-lo continua podendo.
+ */
+export const PGR_EXEMPT_REASON =
+  "Não se aplica: PGR dispensado (NR-01 1.8.4), com declaração em vigor. O PGR pode ser mantido e emitido mesmo assim.";
+
+/** Etapas do documento PGR que a dispensa em vigor torna "não se aplica" (P2-G). */
+export const PGR_EXEMPTION_STEPS = [
+  "pgr.draft",
+  "pgr.ges_linked",
+  "pgr.approval",
+  "pgr.signed",
+  "pgr.published",
+] as const;
+
+/**
+ * Etapa do documento PGR sob a dispensa do PGR (NR-01 1.8.4, P2-G). Com a dispensa em vigor e a
+ * etapa ainda não feita, ela "não se aplica" (não conta como pendente nem como concluída). Feita
+ * de fato (ex.: a empresa manteve e publicou o PGR), ela continua concluída: a dispensa nunca
+ * "declara" o PGR publicado nem esconde o que já foi feito. Lê o grupo `pgr_exemption`: se essa
+ * leitura falhar, a etapa fica "não verificada", nunca dispensada nem pendente.
+ */
+function pgrDocumentStep(def: TrackStepDef, facts: TrailFacts): TrackStepDef {
+  const exempt = count(facts, "pgrExempt") > 0;
+  const applies = def.appliesWhen;
+  return {
+    ...def,
+    facts: [...def.facts, "pgr_exemption"],
+    appliesWhen: (f) =>
+      (count(f, "pgrExempt") === 0 || def.doneWhen(f)) && (applies ? applies(f) : true),
+    notApplicableReason: exempt ? PGR_EXEMPT_REASON : def.notApplicableReason,
+  };
+}
 
 export type ApprovalSituation = "unassigned" | "assigned" | "rejected" | "stale";
 
@@ -652,7 +696,11 @@ export function pgrTrackDefs(facts: TrailFacts): TrackStepDef[] {
       doneWhen: has("refPublished"),
     }),
     ...SAFETY_STEPS,
-  ];
+  ].map((def) =>
+    (PGR_EXEMPTION_STEPS as readonly string[]).includes(def.key)
+      ? pgrDocumentStep(def, facts)
+      : def,
+  );
 }
 
 const MEDICINE_ENABLE: TrackStepDef = {

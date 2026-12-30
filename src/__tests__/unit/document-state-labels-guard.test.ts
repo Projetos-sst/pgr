@@ -16,6 +16,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 
+import { PENDING_VALIDATION_LABEL } from "@/shared/domains/pgr/assessment-validation";
+
 const ROOT = join(__dirname, "..", "..", "..");
 const APP = join(ROOT, "src", "app");
 
@@ -118,6 +120,27 @@ const PENDING_ADOPTION: Record<string, { labels: string[]; reason: string }> = {
     labels: ["Vigente"],
     reason:
       "Catálogo de treinamentos: 'Vigente' = item ativo, não documento; fora da P6.",
+  },
+};
+
+/**
+ * P2-H (auditoria final, 29/12): rótulos que começam por um rótulo genérico mas NÃO são estado de
+ * documento e chegam às áreas adotadas por uma constante do domínio (o detector só lê literais
+ * nas telas, então a constante passaria calada). A exceção fica registrada aqui, com o motivo e
+ * os únicos arquivos adotados que podem usá-la: um uso novo falha até ser registrado.
+ */
+const NON_DOCUMENT_LABEL_CONSTANTS: Record<
+  string,
+  { value: string; reason: string; adoptedUsers: string[] }
+> = {
+  PENDING_VALIDATION_LABEL: {
+    value: PENDING_VALIDATION_LABEL,
+    reason:
+      "Avaliação de risco copiada aguardando a confirmação do profissional (pending_validation, #259): estado da avaliação, não do documento.",
+    adoptedUsers: [
+      "(protected)/_ui/pending-validation-control.tsx",
+      "(protected)/pgr/[id]/_components/plan-coverage-badge.tsx",
+    ],
   },
 };
 
@@ -225,5 +248,24 @@ describe("teste-guarda de rótulos de estado de documento", () => {
       false,
     );
     expect(usesLabel(stripComments('{/* "Vigente" */}'), "Vigente")).toBe(false);
+  });
+
+  it("P2-H: rótulo genérico vindo de constante do domínio só com exceção registrada", () => {
+    expect(PENDING_VALIDATION_LABEL).toBe("Pendente de validação");
+    for (const [name, { value, adoptedUsers }] of Object.entries(
+      NON_DOCUMENT_LABEL_CONSTANTS,
+    )) {
+      // A exceção só existe porque o valor começa por um rótulo genérico.
+      expect([name, GENERIC_LABELS.some((l) => usesLabel(`"${value}"`, l))]).toEqual([
+        name,
+        true,
+      ]);
+      const uses = new RegExp(`\\b${name}\\b`);
+      const users = files
+        .filter(({ rel, raw }) => adopted(rel) && uses.test(raw))
+        .map(({ rel }) => rel)
+        .sort();
+      expect([name, users]).toEqual([name, [...adoptedUsers].sort()]);
+    }
   });
 });
