@@ -33,6 +33,41 @@ Deploys de uma branch são sequenciais. Actions → CD → Run workflow permite
 republicar `develop` ou `main`; outras branches não publicam. `main` recebe
 releases por PR `develop → main`, conforme o fluxo do repositório.
 
+## Trava de produção (`main`)
+
+O push na `main` só migra o banco e publica a produção se **duas** condições
+forem verdadeiras. Sem elas, o CD roda o CI e para no job "Trava de produção",
+sem ler nenhuma credencial:
+
+1. a **variável do repositório** `PRODUCTION_DEPLOY_ENABLED` vale `true`
+   (Settings → Secrets and variables → Actions → Variables). Ausente ou com
+   outro valor = produção desligada;
+2. o **environment `production`** existe e tem pelo menos um **revisor
+   obrigatório** (Settings → Environments). O GitHub cria um environment que
+   não existe, sem proteção, na primeira execução que o referencia; por isso o
+   job da trava confere a existência e os revisores antes.
+
+Passando a trava, o job "Build e publicação na Vercel (produção)" inteiro roda
+dentro do environment `production`. Ele espera a aprovação **antes de
+começar**, isto é, antes de ler as credenciais, aplicar as migrations e
+publicar.
+
+Regras do GitHub que valem aqui (documentação oficial de environments):
+
+- com vários revisores cadastrados, **basta a aprovação de um**. Não é
+  aprovação conjunta;
+- a opção **"Prevent self-review"** impede que quem disparou o deploy o aprove;
+- no plano **Free**, revisores obrigatórios, environments e segredos de
+  environment **só existem em repositório público**. Se o repositório virar
+  privado sem plano pago, o environment deixa de proteger e a trava fica
+  **fechada** (falha), em vez de publicar sem aprovação.
+
+Os secrets da `main` (`VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`)
+podem ser movidos para **secrets do environment `production`**: o workflow
+usa os mesmos nomes e o GitHub dá preferência ao secret do environment.
+A `develop` não usa environment e continua publicando na homologação a cada
+merge, como antes.
+
 ## Validar antes de cadastrar
 
 Preencha `.env.deploy` com as credenciais do projeto de testes. O arquivo
@@ -74,8 +109,9 @@ ser `production` em ambos; Preview é recusado. As variáveis antigas
 `VERCEL_DEVELOP_TARGET`/`VERCEL_TARGET` não controlam o CD: o target está fixado
 no workflow. O script mantém essas variáveis como metadados de cadastro.
 
-Secrets ficam no nível do repositório, como no Postify, para não depender de
-GitHub Environments pago em um repositório privado da organização Free.
+Secrets ficam no nível do repositório, como no Postify. A produção, além
+deles, exige o environment `production` (ver "Trava de produção"), disponível
+no plano Free porque o repositório é público.
 São enviados por stdin e criptografados pelo `gh`, sem valores em argumentos
 ou logs. Reexecutar altera somente os campos do ambiente selecionado.
 `SUPABASE_ACCESS_TOKEN`, quando preenchido, não é enviado por esse script.
