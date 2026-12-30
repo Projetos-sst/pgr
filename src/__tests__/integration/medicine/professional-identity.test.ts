@@ -417,13 +417,15 @@ const req = (
       ["090001", "MA", "Dra Coordenadora  Fictícia"],
       [" 90-001 ", "MA", "DRA. COORDENADORA FICTíCIA"],
       ["90001", "MA", "Dra. Coordenadora Fictícia"],
-    ])
+    ]) {
       await asRuntime(
         "owner",
         (tx) =>
           tx`update medicos set crm = ${crm}, registration_uf = ${uf}, name = ${name} where id = ${M1}`,
       );
-    expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+      // Em cada passo, não só no fim: formatação nunca corta o acesso.
+      expect(await isActorCompanyCoordinator(doctor, I.companyA)).toBe(true);
+    }
     expect(await invalidations()).toHaveLength(0);
 
     // Mudança material pelo owner (app_runtime): invalida na hora, com trilha (quem, qual
