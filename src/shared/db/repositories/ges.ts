@@ -48,6 +48,7 @@ import {
   gesHasSuccessor,
   lineageSuccessorTx,
 } from "./ges-lineage";
+import { inventoryDeleteGuardError } from "./inventory-delete-guard";
 import { classifyGesPgrsTx } from "./pgr-issued";
 
 export type ListGesParams = PageParams & {
@@ -358,6 +359,9 @@ export async function deleteGes(orgId: string, id: string): Promise<boolean> {
       if (!row?.deleted) return false;
       await detachGesLinksTx(tx, orgId, id, await lineageSuccessorTx(tx, orgId, row));
       return true;
+    }).catch((error: unknown) => {
+      // A RPC confere todos os PGRs do GES (sem a RLS do ator) e o escopo do ator sobre eles.
+      throw inventoryDeleteGuardError(error, GES_IN_ISSUED_PGR_MESSAGE);
     }),
   );
 }
