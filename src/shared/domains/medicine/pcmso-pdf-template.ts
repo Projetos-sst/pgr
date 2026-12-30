@@ -11,12 +11,56 @@ import { PCMSO_TEXT_SOURCE_LABELS, type PcmsoTextSource } from "./pcmso-text-tem
  * cadastrado (só o programado) e o plano 5W1H; v1 a v7 saem exatamente como antes. O PCMSO não tem dado clínico
  * individual, e o template só lê os campos conhecidos do conteúdo.
  *
- * O PDF é prévia, não PCMSO assinado: faixa e marca d'água "PRÉVIA", rodapé com a faixa em toda
- * página e linha de assinatura em branco. Nunca imprime assinatura ou imagem de assinatura.
- * O mesmo conteúdo arquivado gera sempre o mesmo HTML (determinístico).
+ * Variante `preview` (padrão, HTML byte a byte igual ao de antes): prévia, não PCMSO assinado —
+ * faixa e marca d'água "PRÉVIA", rodapé com a faixa em toda página e linha de assinatura em branco.
+ * Variante `signing` (NOB-110, P1-01; só leiaute definitivo, v7+): o MESMO conteúdo arquivado
+ * (mesmo SHA-256 do conteúdo), preparado para a assinatura do médico responsável: sem "PRÉVIA" e
+ * sem "sem validade", com aviso próprio de que só vale depois de assinado; não se declara assinado.
+ * Nunca imprime assinatura ou imagem de assinatura.
+ * O mesmo conteúdo arquivado gera sempre o mesmo HTML (determinístico), por variante.
  */
 
 export const PCMSO_PDF_PREVIEW_BANNER = "PRÉVIA — sem validade como PCMSO assinado";
+
+/** Aviso da versão para assinatura (estado 2): não é prévia, não está assinada. */
+export const PCMSO_PDF_SIGNING_NOTICE =
+  "VERSÃO PARA ASSINATURA — este PCMSO só tem validade depois de assinado pelo médico responsável";
+/** Forma curta do aviso, no rodapé de toda página. */
+export const PCMSO_PDF_SIGNING_FOOTER =
+  "VERSÃO PARA ASSINATURA — vale só depois de assinada";
+
+export type PcmsoPdfVariant = "preview" | "signing";
+
+/** Textos que mudam entre a prévia e a versão para assinatura (a prévia fica como era). */
+function vocabulary(options: Pick<PcmsoPdfOptions, "variant">) {
+  return options.variant === "signing"
+    ? {
+        signing: true,
+        title: "versão para assinatura",
+        versionLabel: "Versão do documento",
+        emissionLabel: "Data de emissão (conteúdo congelado)",
+        origin: "Gerado do conteúdo arquivado e congelado desta versão",
+        currentRevision: (v: number) => `Versão ${v} (para assinatura)`,
+        currentRevisionNature:
+          "Versão conferida e congelada, aguardando assinatura do médico responsável",
+        signNote:
+          "Documento preparado para a assinatura do médico responsável: sem a assinatura dele, não tem validade.",
+        short: (v: number) => `versão ${v} para assinatura`,
+      }
+    : {
+        signing: false,
+        title: "prévia",
+        versionLabel: "Versão da prévia",
+        emissionLabel: "Data de emissão da prévia",
+        origin: "Gerado do conteúdo arquivado da prévia",
+        currentRevision: (v: number) => `Prévia v${v}`,
+        currentRevisionNature:
+          "Prévia emitida, aguardando assinatura do médico responsável",
+        signNote:
+          "Esta prévia não foi assinada. A versão oficial é a prévia assinada pelo médico responsável e registrada no sistema.",
+        short: (v: number) => `prévia v${v}`,
+      };
+}
 
 type ArchivedTextBlock = {
   key?: string;
@@ -345,6 +389,8 @@ export type PcmsoPdfOptions = {
    * PDF da primeira passagem. Ausente = sumário sem número de página.
    */
   tocPages?: Readonly<Record<string, number>> | null;
+  /** Padrão `preview`; `signing` só no leiaute definitivo (v7+). */
+  variant?: PcmsoPdfVariant;
 };
 
 function text(value: string | null | undefined, fallback = "—"): string {
@@ -941,10 +987,11 @@ function identificationTable(content: ArchivedPcmsoContent): string {
 function documentTable(content: ArchivedPcmsoContent, options: PcmsoPdfOptions): string {
   const cycle = content.planningCycle;
   const coordinator = content.coordinator;
+  const words = vocabulary(options);
   return `<table class="def"><tbody>
 <tr><td class="k">Documento</td><td>Programa de Controle Médico de Saúde Ocupacional (PCMSO), NR-7</td></tr>
-<tr><td class="k">Versão da prévia</td><td>${options.version}</td></tr>
-<tr><td class="k">Data de emissão da prévia</td><td>${formatDateBr(options.generatedAt)}</td></tr>
+<tr><td class="k">${words.versionLabel}</td><td>${options.version}</td></tr>
+<tr><td class="k">${words.emissionLabel}</td><td>${formatDateBr(options.generatedAt)}</td></tr>
 <tr><td class="k">Ciclo de planejamento</td><td>${formatDateBr(cycle?.start ?? null)} a ${formatDateBr(cycle?.end ?? null)}</td></tr>
 <tr><td class="k">Médico responsável</td><td>${text(coordinator?.name)} · ${registration(coordinator)}${
     coordinator?.rqe?.trim() ? ` · RQE ${escapeHtml(coordinator.rqe.trim())}` : ""
@@ -967,9 +1014,10 @@ function revisionControl(
         )}</td><td>${text(r.nature)}</td><td>${text(r.reason, '<span class="muted">—</span>')}</td><td>${text(r.signer)}</td></tr>`,
     )
     .join("");
-  const current = `<tr class="current"><td>Prévia v${options.version}</td><td class="date">${formatDateBr(
+  const words = vocabulary(options);
+  const current = `<tr class="current"><td>${words.currentRevision(options.version)}</td><td class="date">${formatDateBr(
     options.generatedAt,
-  )}</td><td>Prévia emitida, aguardando assinatura do médico responsável</td><td>—</td><td>${text(
+  )}</td><td>${words.currentRevisionNature}</td><td>—</td><td>${text(
     content.coordinator?.name,
   )}</td></tr>`;
   const revision = content.revision;
@@ -1574,7 +1622,10 @@ function definitivePendingSection(content: ArchivedPcmsoContent): string {
 }
 
 /** Assinatura do médico responsável: a única que valida o PCMSO e responde tecnicamente por ele. */
-function definitiveSignature(content: ArchivedPcmsoContent): string {
+function definitiveSignature(
+  content: ArchivedPcmsoContent,
+  options: Pick<PcmsoPdfOptions, "variant">,
+): string {
   const c = content.coordinator;
   return `<p class="body">O PCMSO é elaborado e assinado pelo médico responsável, que responde tecnicamente pelo programa.</p><div class="signature">
 <div class="sign-line"></div>
@@ -1582,7 +1633,7 @@ function definitiveSignature(content: ArchivedPcmsoContent): string {
 <p class="sign-caption">${registration(c)}${c?.rqe?.trim() ? ` · RQE ${escapeHtml(c.rqe.trim())}` : ""}</p>
 <p class="sign-caption">Médico responsável pelo PCMSO — assinatura</p>
 <p class="sign-caption sign-place-center">Local e data: ______________________________________</p>
-<p class="small muted sign-note">Esta prévia não foi assinada. A versão oficial é a prévia assinada pelo médico responsável e registrada no sistema.</p>
+<p class="small muted sign-note">${vocabulary(options).signNote}</p>
 </div>`;
 }
 
@@ -1782,14 +1833,20 @@ function definitiveHtml(
     `<li><a href="#assinatura"><span class="n">${list.length + 2}.</span> Validação e assinatura do médico responsável</a>${page("assinatura")}</li>`,
     `<li><a href="#ciencia"><span class="n">${list.length + 3}.</span> Ciência da organização</a>${page("ciencia")}</li>`,
   ].join("");
+  const words = vocabulary(options);
   return `<!DOCTYPE html>
 <html lang="pt-BR"><head><meta charset="utf-8">
-<title>PCMSO ${text(company.razaoSocial)} — prévia v${options.version}</title>
-<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}${SCHEDULE_V7_STYLE}${isV8Schedule(content) ? SCHEDULE_V8_STYLE : ""}</style></head><body>
-<div class="watermark" aria-hidden="true">PRÉVIA</div>
-<div class="content definitive">
+<title>PCMSO ${text(company.razaoSocial)} — ${words.title} v${options.version}</title>
+<style>${STYLE}${CAMPAIGNS_STYLE}${DEFINITIVE_STYLE}${SCHEDULE_V7_STYLE}${isV8Schedule(content) ? SCHEDULE_V8_STYLE : ""}${
+    words.signing ? SIGNING_STYLE : ""
+  }</style></head><body>
+${words.signing ? "" : `<div class="watermark" aria-hidden="true">PRÉVIA</div>\n`}<div class="content definitive">
 <div class="cover">
-  <div class="banner" role="note">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</div>
+  ${
+    words.signing
+      ? `<div class="banner signing" role="note">${escapeHtml(PCMSO_PDF_SIGNING_NOTICE)}</div>`
+      : `<div class="banner" role="note">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</div>`
+  }
   <div class="logo">${logo ? `<img src="${logo}" alt="Logo da empresa">` : ""}</div>
   <h1>PCMSO</h1>
   <p class="subtitle">Programa de Controle Médico de Saúde Ocupacional (NR-7)</p>
@@ -1800,12 +1857,12 @@ function definitiveHtml(
       coordinator?.rqe?.trim() ? ` · RQE ${escapeHtml(coordinator.rqe.trim())}` : ""
     }</td></tr>
     <tr><td class="k">Ciclo de planejamento</td><td>${formatDateBr(cycle?.start ?? null)} a ${formatDateBr(cycle?.end ?? null)}</td></tr>
-    <tr><td class="k">Data de emissão da prévia</td><td>${formatDateBr(options.generatedAt)}</td></tr>
-    <tr><td class="k">Versão da prévia</td><td>${options.version}</td></tr>
+    <tr><td class="k">${words.emissionLabel}</td><td>${formatDateBr(options.generatedAt)}</td></tr>
+    <tr><td class="k">${words.versionLabel}</td><td>${options.version}</td></tr>
   </tbody></table>
   <div class="spacer"></div>
-  <p class="meta">${text(content.notice, "")}</p>
-  <p class="meta">Gerado do conteúdo arquivado da prévia · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)}${
+  <p class="meta">${words.signing ? escapeHtml(words.signNote) : text(content.notice, "")}</p>
+  <p class="meta">${words.origin} · SHA-256 do conteúdo ${escapeHtml(options.contentSha256)}${
     content.textTemplate?.version
       ? ` · modelo de texto ${escapeHtml(content.textTemplate.version)}`
       : ""
@@ -1818,7 +1875,7 @@ function definitiveHtml(
 <nav class="toc"><h2>Sumário</h2><ol class="toc-list">${toc}</ol></nav>
 ${body}
 <section class="doc annexes" id="anexos"><h2>${list.length + 1}. Anexos por GES</h2>${annexesHtml(content)}</section>
-<section class="doc sign-block" id="assinatura"><h2>${list.length + 2}. Validação e assinatura do médico responsável</h2>${definitiveSignature(content)}</section>
+<section class="doc sign-block" id="assinatura"><h2>${list.length + 2}. Validação e assinatura do médico responsável</h2>${definitiveSignature(content, options)}</section>
 <section class="doc sign-block ack-block" id="ciencia"><h2>${list.length + 3}. Ciência da organização</h2>${organizationAcknowledgement()}</section>
 </div>
 </body></html>`;
@@ -1847,7 +1904,7 @@ export function pcmsoTocAnchorIds(content: ArchivedPcmsoContent): string[] {
  */
 export function buildPcmsoPdfHeaderHtml(
   content: ArchivedPcmsoContent,
-  options: Pick<PcmsoPdfOptions, "version" | "generatedAt">,
+  options: Pick<PcmsoPdfOptions, "version" | "generatedAt" | "variant">,
 ): string | null {
   if (!isDefinitivePcmso(content)) return null;
   return `<!DOCTYPE html>
@@ -1862,11 +1919,16 @@ body { margin: 0; }
 <div class="header"><div class="bar"><span class="left">PCMSO · NR-7</span><span class="mid">${text(
     content.company?.razaoSocial,
     "",
-  )} · ${companyRegistration(content.company).label} ${companyRegistration(content.company).value} · prévia v${options.version} · emitida em ${formatDateBr(
+  )} · ${companyRegistration(content.company).label} ${companyRegistration(content.company).value} · ${vocabulary(options).short(options.version)} · emitida em ${formatDateBr(
     options.generatedAt,
   )}</span><span class="right">Página <span class="pageNumber"></span> de <span class="totalPages"></span></span></div></div>
 </body></html>`;
 }
+
+/** Faixa da versão para assinatura: sem o vermelho da prévia. */
+const SIGNING_STYLE = `
+.banner.signing { border-color: #1f3a8a; color: #1f3a8a; background: #f1f4fb; }
+`;
 
 const DEFINITIVE_STYLE = `
 .front { break-after: page; page-break-after: always; }
@@ -2028,6 +2090,13 @@ export function buildPcmsoPdfHtml(
   const logo = safeLogo(options.logoDataUrl);
   const company = content.company ?? {};
   const coordinator = content.coordinator;
+  if (
+    options.variant === "signing" &&
+    (options.scheduleOnly || !isDefinitivePcmso(content))
+  )
+    throw new Error(
+      "Versão para assinatura só existe no leiaute definitivo do PCMSO (v7+).",
+    );
   if (options.scheduleOnly) return scheduleOnlyHtml(content, options, logo);
   if (isDefinitivePcmso(content)) return definitiveHtml(content, options, logo);
   const list = sections(content);
@@ -2114,25 +2183,32 @@ function scheduleOnlyHtml(
  */
 export function buildPcmsoPdfFooterHtml(
   content: ArchivedPcmsoContent,
-  options: Pick<PcmsoPdfOptions, "version">,
+  options: Pick<PcmsoPdfOptions, "version" | "variant">,
 ): string {
+  const words = vocabulary(options);
+  if (words.signing && !isDefinitivePcmso(content))
+    throw new Error(
+      "Versão para assinatura só existe no leiaute definitivo do PCMSO (v7+).",
+    );
   // v7: a paginação está no cabeçalho; o rodapé fica com a faixa de prévia e a origem.
   const right = isDefinitivePcmso(content)
-    ? "Gerado do conteúdo arquivado da prévia"
+    ? words.origin
     : `Página <span class="pageNumber"></span> de <span class="totalPages"></span>`;
   return `<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
 body { margin: 0; }
 .footer { box-sizing: border-box; width: 100%; margin: 0; padding: 0 12mm; font-family: Arial, Helvetica, sans-serif; font-size: 8px; color: #555; }
 .bar { display: flex; justify-content: space-between; gap: 8px; border-top: 1px solid #ccc; padding-top: 3px; }
-.left { color: #b42828; font-weight: 700; white-space: nowrap; }
+.left { color: ${words.signing ? "#1f3a8a" : "#b42828"}; font-weight: 700; white-space: nowrap; }
 .mid { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; }
 .right { white-space: nowrap; }
 </style></head><body>
-<div class="footer"><div class="bar"><span class="left">${escapeHtml(PCMSO_PDF_PREVIEW_BANNER)}</span><span class="mid">PCMSO · ${text(
+<div class="footer"><div class="bar"><span class="left">${escapeHtml(
+    words.signing ? PCMSO_PDF_SIGNING_FOOTER : PCMSO_PDF_PREVIEW_BANNER,
+  )}</span><span class="mid">PCMSO · ${text(
     content.company?.razaoSocial,
     "",
-  )} · prévia v${options.version}</span><span class="right">${right}</span></div></div>
+  )} · ${words.short(options.version)}</span><span class="right">${right}</span></div></div>
 </body></html>`;
 }
 

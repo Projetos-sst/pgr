@@ -20,6 +20,7 @@ import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { ValidationError } from "@/shared/errors/validation-error";
 import { htmlToPdf } from "@/shared/integrations/pdf/gotenberg";
+import { logTenantEvent } from "@/shared/tenant/audit-log";
 import { pdfNamedDestinationPages } from "@/shared/integrations/pdf/named-destinations";
 
 import { archivedCompanyLogoDataUrl } from "./aso-pdf-core";
@@ -76,4 +77,48 @@ async function renderPcmsoPdf(content: ArchivedPcmsoContent, options: PcmsoPdfOp
   const pages = pdfNamedDestinationPages(first);
   if (!ids.every((id) => pages[id])) return first;
   return convert(buildPcmsoPdfHtml(content, { ...options, tocPages: pages }));
+}
+
+/** Aviso: a versão para assinatura existe só no leiaute definitivo (prévia v7 ou posterior). */
+export const PCMSO_SIGNING_NEEDS_DEFINITIVE_MESSAGE =
+  "Esta prévia é de leiaute anterior ao PCMSO definitivo (esquema v7): gere nova prévia para obter a versão para assinatura.";
+
+/**
+ * Versão para assinatura do PCMSO (NOB-110, P1-01): o MESMO conteúdo arquivado da prévia (mesmo
+ * SHA-256 do conteúdo), sem "PRÉVIA — sem validade", com aviso de que só vale depois de assinado
+ * pelo médico responsável. Emitida só quando o registro do PCMSO assinado aceitaria esta prévia
+ * agora (`assertPcmsoSignable`: a mais recente, plano aprovado vigente, base de riscos válida,
+ * coordenador em vigor nomeado na prévia). Nada é gravado; o registro confere tudo de novo. A
+ * emissão fica no log de auditoria.
+ */
+export async function renderPcmsoSigningPdf(
+  ctx: TenantContext,
+  companyId: string,
+  documentId: string,
+): Promise<{ fileName: string; pdf: Buffer }> {
+  const company = requiredUuid("Empresa inválida.").parse(companyId);
+  const id = requiredUuid("Documento inválido.").parse(documentId);
+  const doc = await repo.assertPcmsoSignable(ctx, company, id);
+  if (pcmsoContentHash(doc.content as PcmsoContent) !== doc.contentSha256)
+    throw new ValidationError(
+      "O conteúdo da prévia não confere com o SHA-256 arquivado. O PDF não foi gerado.",
+    );
+  const content = doc.content as ArchivedPcmsoContent;
+  if (!isDefinitivePcmso(content))
+    throw new ValidationError(PCMSO_SIGNING_NEEDS_DEFINITIVE_MESSAGE);
+  const pdf = await renderPcmsoPdf(content, {
+    logoDataUrl: await archivedCompanyLogoDataUrl(ctx, content.company?.logo?.path),
+    version: doc.version,
+    contentSha256: doc.contentSha256,
+    generatedAt: doc.generatedAt.toISOString(),
+    variant: "signing",
+  });
+  logTenantEvent("info", {
+    operation: "medicine.pcmso.signing_version_issued",
+    outcome: "ok",
+    orgId: ctx.tenantId,
+    userId: ctx.userId,
+    reason: `pcmso_document:${doc.id}:v${doc.version}`,
+  });
+  return { fileName: `pcmso-para-assinatura-v${doc.version}.pdf`, pdf };
 }

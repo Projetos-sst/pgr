@@ -15,6 +15,8 @@ import {
   buildPcmsoPdfHeaderHtml,
   buildPcmsoPdfHtml,
   PCMSO_PDF_PREVIEW_BANNER,
+  PCMSO_PDF_SIGNING_FOOTER,
+  PCMSO_PDF_SIGNING_NOTICE,
   type ArchivedPcmsoContent,
 } from "@/shared/domains/medicine/pcmso-pdf-template";
 import {
@@ -550,3 +552,47 @@ describe("PCMSO de empresa com CNPJ (F6c1, CAEPF)", () => {
 function escapeLike(value: string): string {
   return value.slice(0, 60).replace(/&/g, "&amp;");
 }
+
+describe("NOB-110 (P1-01): versão para assinatura do PCMSO", () => {
+  const signing = { ...options, variant: "signing" as const };
+
+  it("a prévia (padrão) não muda com a variante", () => {
+    const c = content();
+    expect(buildPcmsoPdfHtml(c, { ...options, variant: "preview" })).toBe(
+      buildPcmsoPdfHtml(c, options),
+    );
+    expect(buildPcmsoPdfFooterHtml(c, { ...options, variant: "preview" })).toBe(
+      buildPcmsoPdfFooterHtml(c, options),
+    );
+    expect(buildPcmsoPdfHeaderHtml(c, { ...options, variant: "preview" })).toBe(
+      buildPcmsoPdfHeaderHtml(c, options),
+    );
+  });
+
+  it("sem faixa nem marca de prévia, sem 'sem validade', com o aviso próprio, mesmo SHA do conteúdo", () => {
+    const c = content();
+    const html = buildPcmsoPdfHtml(c, signing);
+    expect(html).not.toMatch(/PRÉVIA|sem validade|[Pp]révia v\d|da prévia<\/td>/);
+    expect(html).not.toContain('class="watermark"');
+    expect(html).not.toContain("Esta prévia não foi assinada");
+    expect(html).toContain(PCMSO_PDF_SIGNING_NOTICE);
+    expect(html).toContain("só tem validade depois de assinado");
+    expect(html).toContain(`SHA-256 do conteúdo ${options.contentSha256}`);
+    expect(html).not.toMatch(/assinado digitalmente|assinatura digital validada/i);
+    const footer = buildPcmsoPdfFooterHtml(c, signing);
+    expect(footer).toContain(PCMSO_PDF_SIGNING_FOOTER);
+    expect(footer).not.toMatch(/PRÉVIA|prévia|sem validade/);
+    const header = buildPcmsoPdfHeaderHtml(c, signing)!;
+    expect(header).not.toMatch(/prévia/);
+    expect(header).toContain("para assinatura");
+  });
+
+  it("só existe no leiaute definitivo e nunca no cronograma avulso", () => {
+    const legacy = { ...content(), schemaVersion: 4 } as ArchivedPcmsoContent;
+    expect(() => buildPcmsoPdfHtml(legacy, signing)).toThrow(/leiaute definitivo/);
+    expect(() => buildPcmsoPdfFooterHtml(legacy, signing)).toThrow(/leiaute definitivo/);
+    expect(() =>
+      buildPcmsoPdfHtml(content(), { ...signing, scheduleOnly: true }),
+    ).toThrow(/leiaute definitivo/);
+  });
+});

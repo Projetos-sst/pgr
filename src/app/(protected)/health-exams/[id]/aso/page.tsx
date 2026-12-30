@@ -1105,6 +1105,20 @@ export default async function AsoPage({ params }: { params: Promise<{ id: string
                 >
                   Baixar PDF da prévia
                 </a>
+                {doc.version === Math.max(...docRows.map((d) => d.version)) ? (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <a
+                      className="underline"
+                      href={`/api/v1/health-exams/${id}/aso-documents/${doc.id}/signing-pdf`}
+                      download
+                      title="Mesmo conteúdo da prévia, sem a faixa de prévia: só o médico examinador com identidade verificada baixa, e só vale depois de assinado."
+                    >
+                      Baixar versão para assinatura
+                    </a>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>

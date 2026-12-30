@@ -448,10 +448,30 @@ describe("efetivo, revisões e cronograma anual", () => {
     const schedule = pcmsoAnnualActionSchedule({
       cycle: { start: "2026-11-01", end: "2027-10-31" },
       scheduleRows: [
-        { kind: "planned", status: "in_cycle", dueMonth: "2027-03" },
-        { kind: "planned", status: "in_cycle", dueMonth: "2027-03" },
-        { kind: "planned", status: "overdue", dueMonth: "2026-11" },
-        { kind: "on_demand", status: "on_demand", dueMonth: null },
+        {
+          kind: "planned",
+          status: "in_cycle",
+          dueMonth: "2027-03",
+          examTypes: ["periodic"],
+        },
+        {
+          kind: "planned",
+          status: "in_cycle",
+          dueMonth: "2027-03",
+          examTypes: ["periodic"],
+        },
+        {
+          kind: "planned",
+          status: "overdue",
+          dueMonth: "2026-11",
+          examTypes: ["periodic"],
+        },
+        {
+          kind: "on_demand",
+          status: "on_demand",
+          dueMonth: null,
+          examTypes: ["dismissal"],
+        },
       ],
       campaigns: [
         {
@@ -494,6 +514,79 @@ describe("efetivo, revisões e cronograma anual", () => {
       cells: null,
       text: "A definir: nenhum relatório analítico finalizado",
     });
+  });
+
+  it("D1 (NOB-110): admissional atrasado ou previsto não conta como exame periódico", () => {
+    const schedule = pcmsoAnnualActionSchedule({
+      cycle: { start: "2026-11-01", end: "2027-10-31" },
+      scheduleRows: [
+        {
+          kind: "planned",
+          status: "in_cycle",
+          dueMonth: "2027-03",
+          examTypes: ["periodic"],
+        },
+        {
+          kind: "planned",
+          status: "in_cycle",
+          dueMonth: "2027-03",
+          examTypes: ["admissional"],
+        },
+        {
+          kind: "planned",
+          status: "in_cycle",
+          dueMonth: "2027-04",
+          examTypes: ["admissional"],
+        },
+        {
+          kind: "planned",
+          status: "overdue",
+          dueMonth: "2026-11",
+          examTypes: ["periodic"],
+        },
+        {
+          kind: "planned",
+          status: "overdue",
+          dueMonth: "2026-10",
+          examTypes: ["admissional"],
+        },
+        {
+          kind: "planned",
+          status: "overdue",
+          dueMonth: "2026-09",
+          examTypes: ["admissional"],
+        },
+      ],
+      campaigns: [],
+      lastFinalizedReportPeriodEnd: null,
+    });
+    const periodic = schedule.rows[0];
+    expect(periodic.action).toBe("Exames periódicos (cronograma nominal)");
+    expect(periodic.cells!.filter(Boolean)).toEqual(["1"]);
+    expect(periodic.cells![4]).toBe("1");
+    expect(schedule.overdueNote).toMatch(/^1 exame\(s\) periódico\(s\) já atrasado/);
+    // Só admissional (nenhum periódico): sem contagem nem nota de periódico atrasado.
+    const onlyAdmissional = pcmsoAnnualActionSchedule({
+      cycle: { start: "2026-11-01", end: "2027-10-31" },
+      scheduleRows: [
+        {
+          kind: "planned",
+          status: "overdue",
+          dueMonth: "2026-10",
+          examTypes: ["admissional"],
+        },
+        {
+          kind: "planned",
+          status: "in_cycle",
+          dueMonth: "2027-01",
+          examTypes: ["admissional"],
+        },
+      ],
+      campaigns: [],
+      lastFinalizedReportPeriodEnd: null,
+    });
+    expect(onlyAdmissional.overdueNote).toBeNull();
+    expect(onlyAdmissional.rows[0].cells?.some(Boolean) ?? false).toBe(false);
   });
 
   it("endereço em uma linha; nada cadastrado vira null", () => {

@@ -608,7 +608,8 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
           <p className="text-text-subtle text-xs">
             O PDF da prévia é gerado a cada download a partir do conteúdo arquivado, que
             não muda. O PCMSO assinado se liga à prévia pelo SHA-256 desse conteúdo, não
-            pelo arquivo PDF.
+            pelo arquivo PDF. O médico responsável assina a versão para assinatura da
+            prévia mais recente: o mesmo conteúdo, sem a faixa de prévia.
           </p>
           <ul className="text-text-subtle list-disc pl-5 text-sm">
             {docs.data.map((doc) => (
@@ -622,6 +623,19 @@ export default async function PcmsoPage({ params }: { params: Promise<{ id: stri
                 >
                   Baixar PDF da prévia
                 </a>
+                {doc.version === Math.max(...docs.data.map((d) => d.version)) ? (
+                  <>
+                    {" "}
+                    ·{" "}
+                    <a
+                      href={`/api/v1/companies/${id}/pcmso-documents/${doc.id}/signing-pdf`}
+                      className="underline"
+                      title="Mesmo conteúdo da prévia, sem a faixa de prévia: só vale depois de assinado pelo médico responsável."
+                    >
+                      Baixar versão para assinatura
+                    </a>
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>

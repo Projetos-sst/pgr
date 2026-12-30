@@ -66,7 +66,10 @@ import {
   generateEsocialXmlReport,
   generateGenericEvent,
 } from "@/shared/server/esocial/esocial-events-core";
-import { linkByInvitation as link } from "../_helpers/professional-link";
+import {
+  linkByInvitation as link,
+  verifyIdentityForTest,
+} from "../_helpers/professional-link";
 import { adminClient, applyMigrations } from "../_helpers/db";
 import { recordExaminerNote } from "../_helpers/examiner-note";
 import { seedPgrBase, PGR_IDS as I } from "../_helpers/pgr-seed";
@@ -466,6 +469,9 @@ const params = (id: string, signedId: string) => ({
     expect(await staleNow()).toMatchObject(changed);
     await admin`update medicos set name = 'Dra. Coordenadora Fictícia' where id = ${COORDINATOR}`;
     expect(await staleNow()).toMatchObject({ stale: false });
+    // NOB-162: troca material do nome invalidou a verificação da coordenadora (restaurar não
+    // reativa); nova verificação para os atos clínicos abaixo.
+    await verifyIdentityForTest(coordinator.tenantId, COORDINATOR, coordinator.userId);
 
     // Legado: rascunho com carimbo v1 (fatos do ASO, 0106) é comparado pela regra antiga, nunca
     // recalculado em silêncio pela nova.

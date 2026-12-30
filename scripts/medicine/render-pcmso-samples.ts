@@ -374,7 +374,7 @@ const simple: PcmsoCompositionInput = {
       },
     ],
     examsByEmployee: {
-      "e-s1": [{ performedAt: "2026-02-10", companyId: "c-exemplo-1" }],
+      "e-s1": typedCompanyExams("2024-02-05", "2026-02-10", "c-exemplo-1"),
     },
   },
   examiners,
@@ -571,11 +571,31 @@ const multiEmployees: NominalScheduleEmployee[] = [
   },
 ];
 
+/**
+ * D2 (NOB-110): exames da amostra com o tipo (`examType`). Sem tipo, o cronograma nominal não
+ * infere o admissional (F6a) e TODO trabalhador antigo aparecia com admissional atrasado. A
+ * amostra registra o admissional na admissão e o último exame como periódico; exame realizado até
+ * a admissão é o próprio admissional. Fictício (EXEMPLO); a regra clínica para quem não tem
+ * admissional registrado é pergunta ao Dr. Alcides, não muda aqui.
+ */
+function typedCompanyExams(
+  admissionDate: string,
+  last: string,
+  companyId: string,
+): NominalScheduleExam[] {
+  if (last <= admissionDate)
+    return [{ performedAt: last, companyId, examType: "admissional" }];
+  return [
+    { performedAt: admissionDate, companyId, examType: "admissional" },
+    { performedAt: last, companyId, examType: "periodic" },
+  ];
+}
+
 const multiExams: Record<string, NominalScheduleExam[]> = Object.fromEntries(
-  WORKERS.map(([, , , , last, other], i) => [
+  WORKERS.map(([, , , admissionDate, last, other], i) => [
     `e-m${i + 1}`,
     [
-      ...(last ? [{ performedAt: last, companyId: MULTI_COMPANY }] : []),
+      ...(last ? typedCompanyExams(admissionDate, last, MULTI_COMPANY) : []),
       // Exame em outra empresa não conta para o periódico (MED-07).
       ...(other ? [{ performedAt: other, companyId: "c-outra-exemplo" }] : []),
     ],
@@ -1060,9 +1080,9 @@ const definitiveWithoutRisks: PcmsoCompositionInput = {
       admissionDate,
     })),
     examsByEmployee: {
-      "e-r1": [{ performedAt: "2025-03-02", companyId: "c-exemplo-sem-risco" }],
-      "e-r2": [{ performedAt: "2025-08-05", companyId: "c-exemplo-sem-risco" }],
-      "e-r3": [{ performedAt: "2026-01-10", companyId: "c-exemplo-sem-risco" }],
+      "e-r1": typedCompanyExams("2022-03-01", "2025-03-02", "c-exemplo-sem-risco"),
+      "e-r2": typedCompanyExams("2025-08-11", "2025-08-05", "c-exemplo-sem-risco"),
+      "e-r3": typedCompanyExams("2024-01-15", "2026-01-10", "c-exemplo-sem-risco"),
     },
   },
   examiners: fictitiousExaminers,
