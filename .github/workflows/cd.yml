@@ -1,5 +1,13 @@
 # Adaptado do CD do Postify: CI -> configuração real -> build -> deploy prebuilt.
 # Configure os secrets do repositório conforme docs/deploy/vercel.md.
+#
+# Produção (main) tem trava dupla, fechada por padrão (docs/deploy/vercel.md,
+# "Trava de produção"):
+#   1. a variável do repositório PRODUCTION_DEPLOY_ENABLED precisa ser 'true';
+#   2. o environment `production` precisa existir com revisores obrigatórios.
+# Sem as duas, o push na main roda só o CI: nenhuma migration nem publicação.
+# O job de produção inteiro (credenciais, migrations e publicação) roda dentro
+# do environment `production` e espera a aprovação antes de começar.
 name: CD
 
 on:
@@ -15,98 +23,82 @@ concurrency:
   # Um deploy iniciado termina antes de o próximo começar.
   cancel-in-progress: false
 
+env:
+  # Dois projetos separados: ambos usam Production internamente na Vercel.
+  VERCEL_TARGET: production
+  VERCEL_CLI_VERSION: 64.0.2
+  NEXT_TELEMETRY_DISABLED: 1
+
 jobs:
   ci:
     name: CI antes do deploy
     if: github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
-  deploy:
+  deploy-homologacao:
     name: Build e publicação na Vercel
     needs: ci
+    if: github.ref == 'refs/heads/develop'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      # Escolhe a CHAVE antes de ler o secret: main sem configuração não cai
-      # nas credenciais de homologação. Repo privado no Free não usa Environments.
-      VERCEL_TOKEN: ${{ secrets[github.ref_name == 'main' && 'VERCEL_TOKEN' || 'VERCEL_DEVELOP_TOKEN'] }}
-      VERCEL_ORG_ID: ${{ secrets[github.ref_name == 'main' && 'VERCEL_ORG_ID' || 'VERCEL_DEVELOP_ORG_ID'] }}
-      VERCEL_PROJECT_ID: ${{ secrets[github.ref_name == 'main' && 'VERCEL_PROJECT_ID' || 'VERCEL_DEVELOP_PROJECT_ID'] }}
-      # Dois projetos separados: ambos usam Production internamente na Vercel.
-      VERCEL_TARGET: production
-      VERCEL_CLI_VERSION: 64.0.2
-      NEXT_TELEMETRY_DISABLED: 1
+      VERCEL_TOKEN: ${{ secrets.VERCEL_DEVELOP_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_DEVELOP_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_DEVELOP_PROJECT_ID }}
     steps:
-      - name: Confere a configuração do ambiente
-        shell: bash
-        run: |
-          for key in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TARGET; do
-            if [[ -z "${!key}" ]]; then
-              echo "::error::Configure $key para esta branch com npm run deploy:setup. Consulte docs/deploy/vercel.md."
-              exit 1
-            fi
-          done
-
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: ./.github/actions/vercel-deploy
+
+  # Não acessa nenhum secret. Só decide se a produção pode ser tentada.
+  trava-producao:
+    name: Trava de produção
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Confere a liberação e a proteção do environment production
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCTION_DEPLOY_ENABLED: ${{ vars.PRODUCTION_DEPLOY_ENABLED }}
+        run: |
+          if [[ "$PRODUCTION_DEPLOY_ENABLED" != "true" ]]; then
+            echo "::error::Deploy de produção desligado: a variável PRODUCTION_DEPLOY_ENABLED não é 'true'. Nenhuma migration nem publicação foi feita. Consulte docs/deploy/vercel.md."
+            exit 1
+          fi
+          # Um environment inexistente seria criado SEM proteção na primeira
+          # execução; por isso a existência e os revisores são conferidos antes.
+          if ! reviewers=$(gh api "repos/$GITHUB_REPOSITORY/environments/production" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers[]?] | length' 2>/dev/null); then
+            echo "::error::O environment production não existe ou não pôde ser lido. Crie-o com revisores obrigatórios antes de liberar a produção."
+            exit 1
+          fi
+          if [[ "${reviewers:-0}" -lt 1 ]]; then
+            echo "::error::O environment production não tem revisores obrigatórios. Configure-os antes de liberar a produção."
+            exit 1
+          fi
+          echo "Produção liberada: $reviewers revisor(es) obrigatório(s) no environment production."
+
+  deploy-producao:
+    name: Build e publicação na Vercel (produção)
+    needs: [ci, trava-producao]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # O job todo espera a aprovação do environment antes de ler as credenciais.
+    environment: production
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+    steps:
+      - uses: actions/checkout@v4
         with:
-          node-version: 24
-          cache: npm
-      # Mesmo workaround do CI para dependências opcionais nativas no Linux.
-      - run: npm install --no-audit --no-fund
-      - name: Instala a CLI da Vercel
-        run: npm install --global "vercel@$VERCEL_CLI_VERSION"
-
-      # Credenciais reais só são acessadas após o CI do commit integrado.
-      # PRs continuam com a validação isolada e o Postgres efêmero do ci.yml.
-      - name: Puxa as configurações e variáveis do projeto
-        run: vercel pull --yes --environment="$VERCEL_TARGET" --token="$VERCEL_TOKEN"
-
-      - name: Aplica as migrations no banco do ambiente
-        shell: bash
-        run: |
-          env_file=".vercel/.env.$VERCEL_TARGET.local"
-          if ! grep -q '^DATABASE_URL_UNPOOLED=' "$env_file"; then
-            echo "::error::Cadastre DATABASE_URL_UNPOOLED no projeto Vercel desta branch."
-            exit 1
-          fi
-          node --env-file="$env_file" node_modules/drizzle-kit/bin.cjs migrate
-
-      - name: Build com a configuração publicada
-        run: vercel build --target="$VERCEL_TARGET" --standalone --token="$VERCEL_TOKEN"
-
-      # No mesmo job: mantém arquivos ocultos e links do output do Next.js.
-      # Não envia variáveis/configurações privadas como artefatos do Actions.
-      # --archive=tgz envia o output compactado em poucos arquivos, em vez de uma
-      # requisição por arquivo (limite "api-upload-free": 5000 uploads/24h).
-      - name: Publica o build validado
-        id: publish
-        shell: bash
-        run: |
-          deploy_dir="$RUNNER_TEMP/vercel-prebuilt"
-          mkdir -p "$deploy_dir/.vercel"
-          cp -a .vercel/output .vercel/project.json "$deploy_dir/.vercel/"
-          deployment_url=$(vercel deploy --cwd "$deploy_dir" --prebuilt --archive=tgz --yes --target="$VERCEL_TARGET" --token="$VERCEL_TOKEN" \
-            --meta "githubDeployment=1" \
-            --meta "githubCommitSha=$GITHUB_SHA" \
-            --meta "githubCommitRef=$GITHUB_REF_NAME" \
-            --meta "githubCommitOrg=${GITHUB_REPOSITORY_OWNER}" \
-            --meta "githubCommitRepo=${GITHUB_REPOSITORY#*/}")
-          if [[ ! "$deployment_url" =~ ^https://[a-zA-Z0-9.-]+\.vercel\.app$ ]]; then
-            echo "::error::A Vercel não retornou uma URL de deploy válida."
-            exit 1
-          fi
-          echo "url=$deployment_url" >> "$GITHUB_OUTPUT"
-          {
-            echo "### Deploy do PGR-e"
-            echo "- Branch: $GITHUB_REF_NAME"
-            echo "- Commit: $GITHUB_SHA"
-            echo "- Ambiente Vercel: $VERCEL_TARGET"
-            echo "- URL: $deployment_url"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove as variáveis baixadas
-        if: always()
-        run: rm -rf .vercel/.env.*.local "$RUNNER_TEMP/vercel-prebuilt"
+          persist-credentials: false
+      - uses: ./.github/actions/vercel-deploy

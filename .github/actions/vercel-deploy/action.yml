@@ -1,0 +1,80 @@
+# Passos comuns do deploy (homologação e produção). Recebe as credenciais por
+# variáveis de ambiente do job que o chama: VERCEL_TOKEN, VERCEL_ORG_ID,
+# VERCEL_PROJECT_ID, VERCEL_TARGET e VERCEL_CLI_VERSION. Não lê secrets por conta própria.
+name: Deploy na Vercel
+description: Instala dependências, aplica migrations, faz o build e publica o output pré-construído.
+
+runs:
+  using: composite
+  steps:
+    - name: Confere a configuração do ambiente
+      shell: bash
+      run: |
+        for key in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID VERCEL_TARGET VERCEL_CLI_VERSION; do
+          if [[ -z "${!key}" ]]; then
+            echo "::error::Configure $key para esta branch com npm run deploy:setup. Consulte docs/deploy/vercel.md."
+            exit 1
+          fi
+        done
+
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: npm
+    # Mesmo workaround do CI para dependências opcionais nativas no Linux.
+    - shell: bash
+      run: npm install --no-audit --no-fund
+    - name: Instala a CLI da Vercel
+      shell: bash
+      run: npm install --global "vercel@$VERCEL_CLI_VERSION"
+
+    # Credenciais reais só são acessadas após o CI do commit integrado.
+    - name: Puxa as configurações e variáveis do projeto
+      shell: bash
+      run: vercel pull --yes --environment="$VERCEL_TARGET" --token="$VERCEL_TOKEN"
+
+    - name: Aplica as migrations no banco do ambiente
+      shell: bash
+      run: |
+        env_file=".vercel/.env.$VERCEL_TARGET.local"
+        if ! grep -q '^DATABASE_URL_UNPOOLED=' "$env_file"; then
+          echo "::error::Cadastre DATABASE_URL_UNPOOLED no projeto Vercel desta branch."
+          exit 1
+        fi
+        node --env-file="$env_file" node_modules/drizzle-kit/bin.cjs migrate
+
+    - name: Build com a configuração publicada
+      shell: bash
+      run: vercel build --target="$VERCEL_TARGET" --standalone --token="$VERCEL_TOKEN"
+
+    # Mantém arquivos ocultos e links do output do Next.js, sem enviar variáveis
+    # privadas como artefatos do Actions. --archive=tgz evita o limite
+    # "api-upload-free" (5000 uploads/24h).
+    - name: Publica o build validado
+      shell: bash
+      run: |
+        deploy_dir="$RUNNER_TEMP/vercel-prebuilt"
+        mkdir -p "$deploy_dir/.vercel"
+        cp -a .vercel/output .vercel/project.json "$deploy_dir/.vercel/"
+        deployment_url=$(vercel deploy --cwd "$deploy_dir" --prebuilt --archive=tgz --yes --target="$VERCEL_TARGET" --token="$VERCEL_TOKEN" \
+          --meta "githubDeployment=1" \
+          --meta "githubCommitSha=$GITHUB_SHA" \
+          --meta "githubCommitRef=$GITHUB_REF_NAME" \
+          --meta "githubCommitOrg=${GITHUB_REPOSITORY_OWNER}" \
+          --meta "githubCommitRepo=${GITHUB_REPOSITORY#*/}")
+        if [[ ! "$deployment_url" =~ ^https://[a-zA-Z0-9.-]+\.vercel\.app$ ]]; then
+          echo "::error::A Vercel não retornou uma URL de deploy válida."
+          exit 1
+        fi
+        {
+          echo "### Deploy do PGR-e"
+          echo "- Branch: $GITHUB_REF_NAME"
+          echo "- Commit: $GITHUB_SHA"
+          echo "- Ambiente Vercel: $VERCEL_TARGET"
+          echo "- URL: $deployment_url"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Remove as variáveis baixadas
+      if: always()
+      shell: bash
+      run: rm -rf .vercel/.env.*.local "$RUNNER_TEMP/vercel-prebuilt"
