@@ -105,8 +105,28 @@ const OWNER = "owner_a";
       expect([...records.keys()]).toEqual([GES_U2]);
     });
 
+    const insertOutOfScope = () =>
+      asActor(
+        RESTRICTED_U2,
+        (tx) =>
+          tx`insert into pgr_ges_psychosocial_evaluations
+          (org_id, pgr_id, ges_id, outcome, justification, listening_method, listening_description, confirmed_by, confirmed_on, recorded_by)
+          values ('org_a', ${PGR_U2}, ${I.gesA}, 'not_identified', 'Justificativa fictícia fora do escopo', 'meeting', 'Reunião', 'Resp.', '2026-11-01', ${RESTRICTED_U2})`,
+      ).then(
+        () => "ok",
+        (e: { code?: string }) => e.code,
+      );
+
+    it("PGR publicado: o registro fora do escopo também é recusado (trava de conteúdo da 0137 vem antes da RLS)", async () => {
+      await admin`delete from pgr_ges_psychosocial_evaluations where ges_id = ${I.gesA}`;
+      expect(await insertOutOfScope()).toBe("23514");
+    });
+
     it("o restrito não grava registro por GES fora do escopo dele (WITH CHECK)", async () => {
       await admin`delete from pgr_ges_psychosocial_evaluations where ges_id = ${I.gesA}`;
+      // PGR em rascunho, para isolar a policy de escopo: no publicado, a trava de conteúdo (gatilho
+      // BEFORE da 0137) recusa antes do WITH CHECK, como o teste acima mostra.
+      await admin`update pgr set published_at = null where id = ${PGR_U2}`;
       const inserted = await asActor(
         RESTRICTED_U2,
         (tx) =>
