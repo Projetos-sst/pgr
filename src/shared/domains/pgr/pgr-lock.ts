@@ -29,3 +29,7 @@ export function isPgrEditLocked(input: {
 export const PGR_ISSUED_CONTENT_LOCK_CONSTRAINT = "pgr_issued_content_lock";
 export const PGR_ISSUED_CONTENT_LOCK_MESSAGE =
   "PGR assinado ou publicado não pode ser alterado: o documento emitido fica congelado. Para mudar riscos, avaliações ou medidas, crie uma nova versão do GES.";
+
+/** NOB-130: assinar, publicar ou reabrir exige enxergar todos os GES do PGR. */
+export const PGR_PARTIAL_SCOPE_EMISSION_MESSAGE =
+  "Seu acesso não cobre todas as unidades deste PGR. A assinatura, a publicação ou a reabertura precisam ser feitas por quem acessa todos os GES do documento, para que a versão emitida saia completa.";

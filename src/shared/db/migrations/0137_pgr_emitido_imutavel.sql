@@ -101,6 +101,36 @@ BEGIN
 END $fn$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.risk_pgr_content_locked(text, uuid[]) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.risk_pgr_content_locked(text, uuid[]) TO app_runtime;--> statement-breakpoint
+-- Fatos do PGR inteiro, fora da RLS do ator: os GES vivos vinculados e quantas linhas de expostos
+-- congelados ele tem. O servidor compara com o que o ator enxerga e recusa congelar (ou descongelar)
+-- um PGR que o escopo do ator cobre só em parte: o documento emitido sairia incompleto.
+CREATE OR REPLACE FUNCTION public.pgr_scope_facts(
+  p_org_id text,
+  p_pgr_id uuid,
+  OUT ges_ids uuid[],
+  OUT exposed_snapshots integer
+)
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $fn$
+  SELECT
+    coalesce((
+      SELECT array_agg(pg.ges_id ORDER BY pg.ges_id)
+        FROM public.pgr_ges pg
+        JOIN public.ges g ON g.id = pg.ges_id AND g.org_id = pg.org_id
+       WHERE pg.org_id = p_org_id AND pg.pgr_id = p_pgr_id AND g.deleted_at IS NULL
+    ), '{}'::uuid[]),
+    (
+      SELECT count(*)::integer
+        FROM public.pgr_ges_exposed_snapshots s
+       WHERE s.org_id = p_org_id AND s.pgr_id = p_pgr_id
+    )
+   WHERE p_org_id = current_setting('app.current_org', true)
+$fn$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.pgr_scope_facts(text, uuid) FROM PUBLIC;--> statement-breakpoint
+GRANT EXECUTE ON FUNCTION public.pgr_scope_facts(text, uuid) TO app_runtime;--> statement-breakpoint
 -- NOB-130 (0137): gatilho de trava do conteúdo do PGR emitido. Vale para escritas do app_runtime (o
 -- papel da aplicação); migrations e manutenção do dono seguem como hoje. SECURITY INVOKER de
 -- propósito, para current_user ser o papel que escreve. Fora do escopo: cascatas de FK
