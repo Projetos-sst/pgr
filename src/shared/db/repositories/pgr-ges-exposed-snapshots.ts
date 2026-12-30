@@ -1,16 +1,19 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import {
   resolveEffectiveExposed,
   type EffectiveExposed,
 } from "@/shared/domains/pgr/exposed-workers";
+import { PGR_PARTIAL_SCOPE_EMISSION_MESSAGE } from "@/shared/domains/pgr/pgr-lock";
+import { ValidationError } from "@/shared/errors/validation-error";
 
 import type { TenantTransaction } from "../with-org";
 import { ges } from "../schema/ges";
 import { gesJobRoles } from "../schema/ges-job-roles";
-import { pgrGes, pgrGesExposedSnapshots } from "../schema/pgr";
+import { pgr, pgrGes, pgrGesExposedSnapshots } from "../schema/pgr";
+import { freezePgrVersionTx } from "./pgr-frozen-versions";
 import { isPgrIssuedTx, PGR_TARGET_TYPE } from "./pgr-issued";
 
 export type PgrGesExposed = { computed: number; effective: number };
@@ -94,13 +97,55 @@ async function freezeExposedSnapshotsTx(
     .onConflictDoNothing();
 }
 
+/**
+ * Sincroniza o que fica congelado no PGR emitido, na transação da assinatura, da assinatura
+ * manual, da publicação, da nova solicitação e da aprovação. Primeiro segura a linha do PGR
+ * (`FOR UPDATE`): a trava de conteúdo do banco (0137) usa `FOR SHARE` na mesma linha, então uma
+ * escrita em andamento termina antes (e entra na versão) ou espera e é recusada depois.
+ */
+/**
+ * NOB-130: congelar (ou descongelar) o PGR é sobre o documento inteiro, mas a RLS do ator só mostra
+ * os GES do escopo dele. Um ator com escopo parcial congelaria um documento incompleto, ou apagaria
+ * só parte dos expostos congelados. Opção conservadora: recusar a operação; quem cobre todas as
+ * unidades do PGR (ou a assinatura pelo link, sem ator) faz a emissão. A contagem do PGR inteiro vem
+ * de `pgr_scope_facts` (DEFINER, org da sessão); a do ator, da leitura normal sob RLS.
+ */
+async function assertActorCoversWholePgrTx(
+  tx: TenantTransaction,
+  orgId: string,
+  pgrId: string,
+  issued: boolean,
+): Promise<void> {
+  const [facts] = (await tx.execute(
+    sql`select ges_ids, exposed_snapshots from public.pgr_scope_facts(${orgId}, ${pgrId}::uuid)`,
+  )) as unknown as { ges_ids: string[] | null; exposed_snapshots: number | null }[];
+  const allGes = facts?.ges_ids ?? [];
+  if (!issued && (facts?.exposed_snapshots ?? 0) === 0) return;
+  if (allGes.length === 0) return;
+  const [visible] = await tx
+    .select({ n: sql<number>`count(*)::int` })
+    .from(ges)
+    .where(and(eq(ges.orgId, orgId), inArray(ges.id, allGes)));
+  if ((visible?.n ?? 0) < allGes.length)
+    throw new ValidationError(PGR_PARTIAL_SCOPE_EMISSION_MESSAGE);
+}
+
 export async function syncExposedSnapshotsTx(
   tx: TenantTransaction,
   orgId: string,
   pgrId: string,
 ): Promise<void> {
-  if (await isPgrIssuedTx(tx, orgId, pgrId)) {
+  await tx
+    .select({ id: pgr.id })
+    .from(pgr)
+    .where(and(eq(pgr.orgId, orgId), eq(pgr.id, pgrId)))
+    .for("update")
+    .limit(1);
+  const issued = await isPgrIssuedTx(tx, orgId, pgrId);
+  await assertActorCoversWholePgrTx(tx, orgId, pgrId, issued);
+  if (issued) {
     await freezeExposedSnapshotsTx(tx, orgId, pgrId);
+    await freezePgrVersionTx(tx, orgId, pgrId);
     return;
   }
   await tx

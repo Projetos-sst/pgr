@@ -3,7 +3,11 @@ import { randomUUID } from "node:crypto";
 import { ForbiddenError } from "@/shared/auth/errors";
 import type { TenantContext } from "@/shared/auth/require-tenant-context";
 import * as repo from "@/shared/db/repositories/pgr-document-approvals";
-import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
+import {
+  getPgrDocumentSource,
+  listPgrFrozenVersions,
+} from "@/shared/db/repositories/pgr-frozen-versions";
+import { pgrSnapshotHash } from "@/shared/domains/pgr/pgr-docx/snapshot-hash";
 import { runAsActor } from "@/shared/db/session-actor";
 import {
   approvalDecisionSchema,
@@ -35,7 +39,6 @@ import {
   type GeneratedPgrDocx,
 } from "@/shared/server/platform/pgr-docx-core";
 import { logTenantEvent } from "@/shared/tenant/audit-log";
-import { pgrSnapshotHash } from "./pgr-readiness-core";
 
 type WriteScope = repo.ApprovalWriteScope & {
   state: ApprovalState;
@@ -67,11 +70,15 @@ function assignmentFor(state: ApprovalState, kind: ApprovalEventKind): ApprovalE
   return state.assignment;
 }
 
+/**
+ * Versão do documento conferida pela aprovação: a congelada quando o PGR está assinado ou
+ * publicado (a que o documento usa), senão a dos dados atuais.
+ */
 async function currentVersion(orgId: string, pgrId: string): Promise<DocumentVersion> {
-  const snapshot = await getPgrGenerationSnapshot(orgId, pgrId);
-  if (!snapshot) throw new NotFoundError();
+  const source = await getPgrDocumentSource(orgId, pgrId);
+  if (!source) throw new NotFoundError();
   return {
-    snapshotSha256: pgrSnapshotHash(snapshot),
+    snapshotSha256: pgrSnapshotHash(source.snapshot),
     templateSha256: await pgrDocxTemplateSha256(),
   };
 }
@@ -214,6 +221,7 @@ export async function getDocumentApproval(ctx: TenantContext, pgrId: string) {
   return runAsActor(ctx.userId, async () => {
     const version = await currentVersion(ctx.tenantId, key);
     const { head, events } = await repo.getApprovalContext(ctx, key);
+    const frozenVersions = await listPgrFrozenVersions(ctx.tenantId, key);
     const state = deriveApprovalState(events, version);
     const assignment = "assignment" in state ? state.assignment : null;
     const decision = "decision" in state ? state.decision : null;
@@ -237,6 +245,8 @@ export async function getDocumentApproval(ctx: TenantContext, pgrId: string) {
       },
       history: events,
       issues: listFinalIssues(events),
+      /** Versões congeladas do PGR (assinatura/publicação), da mais nova para a mais antiga. */
+      frozenVersions,
       permissions: {
         canRequire: administrator && state.status === "not_required",
         canAssign: administrator && state.status !== "not_required",

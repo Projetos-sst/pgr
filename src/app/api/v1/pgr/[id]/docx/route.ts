@@ -37,7 +37,7 @@ async function respond(
     ctx = resolved;
     const { id } = await params;
     const options = await read();
-    const { fileName, contentType, file, missingTags, provenance, issue } =
+    const { fileName, contentType, file, missingTags, provenance, issue, frozenVersion } =
       await runAsActor(resolved.userId, () => issuePgrDocument(resolved, id, options));
     return new NextResponse(new Uint8Array(file), {
       status: 200,
@@ -55,6 +55,10 @@ async function respond(
           ? { "X-Pgr-Snapshot-Sha256": provenance.snapshotSha256 }
           : {}),
         "X-Pgr-File-Sha256": provenance.fileSha256,
+        // PGR assinado/publicado: número da versão congelada de onde o arquivo saiu.
+        ...(frozenVersion
+          ? { "X-Pgr-Frozen-Version": String(frozenVersion.versionNumber) }
+          : {}),
         ...(issue?.documentId
           ? { "X-Pgr-Issue-Id": issue.id, "X-Pgr-Document-Id": issue.documentId }
           : {}),

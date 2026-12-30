@@ -1,6 +1,10 @@
 import { ZodError } from "zod";
 
 import { GES_ALREADY_VERSIONED_MESSAGE } from "@/shared/domains/pgr/ges-lineage";
+import {
+  PGR_ISSUED_CONTENT_LOCK_CONSTRAINT,
+  PGR_ISSUED_CONTENT_LOCK_MESSAGE,
+} from "@/shared/domains/pgr/pgr-lock";
 import { AppError } from "@/shared/errors/app-error";
 
 import type { ActionError } from "./result";
@@ -35,15 +39,19 @@ function postgresErrorCode(error: unknown): string | null {
   return null;
 }
 
-function isUniqueViolationOf(error: unknown, constraint: string): boolean {
+function isViolationOf(error: unknown, sqlState: string, constraint: string): boolean {
   let current: unknown = error;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && current; depth += 1) {
     if (typeof current !== "object") return false;
     const pg = current as { code?: string; constraint_name?: string; cause?: unknown };
-    if (pg.code === "23505" && pg.constraint_name === constraint) return true;
+    if (pg.code === sqlState && pg.constraint_name === constraint) return true;
     current = pg.cause;
   }
   return false;
+}
+
+function isUniqueViolationOf(error: unknown, constraint: string): boolean {
+  return isViolationOf(error, "23505", constraint);
 }
 
 const UNIQUE_FIELD_DUPLICATES = [
@@ -93,6 +101,13 @@ export function toActionError(error: unknown): ActionError | null {
           message: duplicate.message,
           fields: { [duplicate.field]: duplicate.message },
         };
+  // NOB-130 (0137): trava do conteúdo do PGR assinado/publicado no banco — mensagem clara, não
+  // o genérico "Valor fora do permitido".
+  if (
+    pgCode === "23514" &&
+    isViolationOf(error, "23514", PGR_ISSUED_CONTENT_LOCK_CONSTRAINT)
+  )
+    return { code: "VALIDATION", message: PGR_ISSUED_CONTENT_LOCK_MESSAGE };
   if (pgCode && PG_ERROR_MAP[pgCode]) {
     return { ...PG_ERROR_MAP[pgCode] };
   }

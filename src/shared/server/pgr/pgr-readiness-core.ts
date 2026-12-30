@@ -1,28 +1,15 @@
 import "server-only";
-import { createHash } from "node:crypto";
-import { getPgrGenerationSnapshot } from "@/shared/db/repositories/pgr-generation-snapshot";
+import { getPgrDocumentSource } from "@/shared/db/repositories/pgr-frozen-versions";
+import { pgrSnapshotHash } from "@/shared/domains/pgr/pgr-docx/snapshot-hash";
 import { getPgrById } from "@/shared/db/repositories/pgr";
 import { countOpenInternalCommunications } from "@/shared/db/repositories/medical-pgr-communications";
 import { requiredUuid } from "@/shared/domains/pgr/form-fields";
 import { checkPgrReadiness } from "@/shared/domains/pgr/pgr-readiness";
-import { pgrDocxTextsSha256 } from "@/shared/domains/pgr/pgr-docx/texts-hash";
 import { NotFoundError } from "@/shared/errors/not-found-error";
 import { pgrExemptInForce } from "./pgr-exemption-core";
 import { isPgrLocked } from "./pgr-lock";
-export function pgrSnapshotHash(
-  snapshot: NonNullable<Awaited<ReturnType<typeof getPgrGenerationSnapshot>>>,
-) {
-  return createHash("sha256")
-    .update(
-      JSON.stringify({
-        consolidated: snapshot.consolidated,
-        extras: snapshot.extras,
-        classificationBands: snapshot.methodology.classificationBands,
-        textsSha256: pgrDocxTextsSha256(snapshot.textVersion?.overrides ?? {}),
-      }),
-    )
-    .digest("hex");
-}
+/** Mesmo hash da versão do documento (mora no repositório, junto da leitura da fonte). */
+export { pgrSnapshotHash };
 /**
  * Contexto da conferência que depende do banco (empresa, dispensa e trava). O editor e a
  * emissão final usam o mesmo, para a mesma pendência não ser aviso numa tela e bloqueio na outra.
@@ -39,12 +26,14 @@ export async function pgrReadinessLinks(
 
 export async function getPgrReadiness(orgId: string, pgrId: string) {
   const id = requiredUuid("PGR inválido.").parse(pgrId);
-  const [snapshot, head] = await Promise.all([
-    getPgrGenerationSnapshot(orgId, id),
+  const [source, head] = await Promise.all([
+    // PGR assinado/publicado: confere a versão congelada (a que o documento usa).
+    getPgrDocumentSource(orgId, id),
     // Só para os links das pendências de cadastro da empresa (leitura já existente, `withOrg`).
     getPgrById(orgId, id),
   ]);
-  if (!snapshot) throw new NotFoundError();
+  if (!source) throw new NotFoundError();
+  const { snapshot } = source;
   const report = checkPgrReadiness(
     snapshot.consolidated,
     snapshot.extras,
